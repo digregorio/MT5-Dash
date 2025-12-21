@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # MetaTrader 5 Dashboard
 
 A comprehensive web-based dashboard for MetaTrader 5 trading platform built with Python and Streamlit. Monitor your account, manage positions, set profit targets, and receive alerts - all from a modern, intuitive interface.
@@ -234,5 +235,3 @@ For issues or questions:
 ---
 
 **Disclaimer**: Trading involves risk. This tool is for informational and educational purposes. Always use proper risk management and test thoroughly before using with real money.
-
-
