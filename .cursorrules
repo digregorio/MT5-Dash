@@ -1,0 +1,137 @@
+# Cursor Rules for MT5 Dashboard Project
+
+## 🚨🚨🚨 CRITICAL: NO FLICKERING RULE - RECURRING PROBLEM 🚨🚨🚨
+
+### ⚠️ ATTENTION: THIS IS A RECURRING ISSUE
+This problem has occurred MULTIPLE TIMES. You MUST check these rules BEFORE making ANY code changes that might affect rendering or auto-refresh.
+
+### The Problem
+The Profit Management auto-refresh feature MUST update constantly, but this CANNOT cause flickering (pulsing/blinking) in other dashboard tabs. When flickering occurs, users report that tabs "flash" or "shake" constantly, making the dashboard unusable.
+
+### Root Cause
+Using `st.rerun()` causes a complete rerun of the Streamlit application, making ALL tabs re-render even when not visible, causing flickering and poor user experience.
+
+### MANDATORY RULES FOR ALL CODE CHANGES
+
+1. **NEVER use `st.rerun()` outside of Overview tab**, except for explicit user actions (button clicks, form submissions, etc.)
+
+2. **NEVER call `st.rerun()` in tab rendering functions** that are not the Overview tab (`tabs/overview.py`)
+
+3. **NEVER trigger reruns in loops or automatic updates** that affect other tabs
+
+4. **ALWAYS use ProfitUpdater service** (`services/profit_updater.py`) for background profit data updates - it updates data without triggering reruns
+
+5. **ONLY use `st.rerun()` in Overview tab** and ONLY when:
+   - The `_overview_tab_marker` exists in session_state (tab is active)
+   - Auto-refresh is enabled
+   - The marker is verified to still exist after sleep interval
+
+6. **ALWAYS verify tab marker** before rerun:
+   ```python
+   if '_overview_tab_marker' in st.session_state:
+       # Only then proceed with rerun
+       if '_overview_tab_marker' in st.session_state:  # Double-check
+           st.rerun()
+   ```
+
+### MANDATORY Checklist When Adding New Features
+
+**BEFORE adding ANY `st.rerun()` call, you MUST answer these questions:**
+
+1. [ ] **Is this code in the Overview tab (`tabs/overview.py`)?**
+2. [ ] **Is this triggered by an EXPLICIT user action (button click, form submission)?**
+3. [ ] **Will this cause other tabs to re-render unnecessarily?**
+4. [ ] **Can this be done with ProfitUpdater or session_state update instead?**
+5. [ ] **Have I verified the `_overview_tab_marker` exists before rerun?**
+
+**If ANY answer is "No" or you're unsure: DO NOT use `st.rerun()`**
+
+**If you're adding auto-refresh or update logic:**
+- [ ] Use `ProfitUpdater.update_profit_data()` instead of direct `st.rerun()`
+- [ ] Update data in `session_state`, not through rerun
+- [ ] Test that other tabs don't flicker when Overview is refreshing
+- [ ] Verify the marker system is working correctly
+
+### Anti-Pattern Examples (DO NOT DO)
+
+```python
+# ❌ BAD: Rerun in non-Overview tab
+def render_positions_tab():
+    # Some update logic
+    st.rerun()  # ❌ This will cause flickering!
+
+# ❌ BAD: Rerun without checking tab marker
+if auto_refresh_enabled:
+    time.sleep(1)
+    st.rerun()  # ❌ Wrong! Check marker first!
+
+# ❌ BAD: Rerun in a loop
+for item in items:
+    process(item)
+    st.rerun()  # ❌ This will flicker everything!
+```
+
+### Correct Pattern (DO THIS)
+
+```python
+# ✅ GOOD: Use ProfitUpdater for background updates
+profit_data = st.session_state.profit_updater.update_profit_data(
+    refresh_interval=1.0
+)
+# No rerun needed - data is updated in session_state
+
+# ✅ GOOD: Rerun only in Overview tab with marker check
+if ('_overview_tab_marker' in st.session_state and 
+    st.session_state.get('auto_refresh_enabled', True)):
+    time.sleep(refresh_interval)
+    if '_overview_tab_marker' in st.session_state:  # Double-check
+        st.rerun()
+
+# ✅ GOOD: Rerun only for explicit user actions
+if st.button("Save"):
+    save_data()
+    st.success("Saved!")
+    st.rerun()  # OK - user clicked button
+```
+
+### Testing Checklist
+
+After ANY code change that might affect rendering:
+- [ ] Test that other tabs don't flicker when Overview tab is refreshing
+- [ ] Test that Overview tab still updates profit correctly
+- [ ] Test that switching between tabs is smooth (no flickering)
+- [ ] Verify no unnecessary reruns are happening
+
+### Files to Check Before Committing
+
+- `app.py` - Check auto-refresh logic (lines ~347-361)
+- `tabs/overview.py` - Check if it sets `_overview_tab_marker`
+- Any new tab files - Verify no `st.rerun()` calls
+- Any service files that might trigger UI updates
+
+### Reference
+
+See `docs/ARCHITECTURE_RULES.md` for detailed architecture rules.
+See `IMPLEMENTATION_AUTO_REFRESH_FIX.md` for implementation details.
+
+---
+
+## Other Rules
+
+### Dependency Injection
+- Always inject dependencies (especially `DataStorage`) instead of creating instances internally
+- See `ARCHITECTURAL_IMPROVEMENTS.md` for details
+
+### Session State Management
+- Use helpers from `utils/session_state.py` for consistent initialization
+- Never access `st.session_state` directly without checking existence
+
+### Configuration Management
+- Use `ConfigManager` for nested configuration updates
+- Avoid manual load/update/save patterns
+
+### Code Quality
+- Keep functions focused and small
+- Add error handling and logging
+- Document complex logic
+

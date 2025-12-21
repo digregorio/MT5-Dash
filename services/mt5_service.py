@@ -245,7 +245,6 @@ class MT5Service:
                     'price_current': pos.price_current,
                     'profit': pos.profit,
                     'swap': pos.swap,
-                    'commission': pos.commission,
                     'comment': pos.comment,
                     'time': datetime.fromtimestamp(pos.time),
                     'magic': pos.magic,

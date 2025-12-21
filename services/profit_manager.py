@@ -3,6 +3,7 @@ from typing import Dict, Any, Optional, Callable
 from services.mt5_service import MT5Service
 from services.position_manager import PositionManager
 from services.data_storage import DataStorage
+from services.config_manager import ConfigManager
 import logging
 
 logger = logging.getLogger(__name__)
@@ -11,10 +12,20 @@ logger = logging.getLogger(__name__)
 class ProfitManager:
     """Manages profit tracking and take profit automation"""
     
-    def __init__(self, mt5_service: MT5Service, position_manager: PositionManager):
+    def __init__(self, mt5_service: MT5Service, position_manager: PositionManager, 
+                 data_storage: Optional[DataStorage] = None):
+        """Initialize ProfitManager
+        
+        Args:
+            mt5_service: MT5Service instance
+            position_manager: PositionManager instance
+            data_storage: DataStorage instance (creates new one if not provided for backward compatibility)
+        """
         self.mt5_service = mt5_service
         self.position_manager = position_manager
-        self.data_storage = DataStorage()
+        self.data_storage = data_storage if data_storage is not None else DataStorage()
+        self.config_manager = ConfigManager(self.data_storage, 'alerts')
+        
         self.take_profit_target: Optional[float] = None
         self.auto_close_enabled: bool = False
         
@@ -27,8 +38,7 @@ class ProfitManager:
         
         # Load take profit settings from alerts config (for backward compatibility)
         # Note: Take profit is now managed by TradeAutomation, but we keep this for the old UI
-        alerts_config = self.data_storage.load_alerts_config()
-        automation = alerts_config.get('automation', {})
+        automation = self.config_manager.get_section('automation')
         # Load take profit target if exists (can be value or percentage)
         if automation.get('take_profit_value'):
             self.take_profit_target = automation.get('take_profit_value')
@@ -46,32 +56,23 @@ class ProfitManager:
         if target is None or target <= 0:
             # Clear take profit if target is 0 or None
             self.take_profit_target = None
-            alerts_config = self.data_storage.load_alerts_config()
-            if 'automation' not in alerts_config:
-                alerts_config['automation'] = {}
-            alerts_config['automation']['take_profit_value'] = None
-            self.data_storage.save_alerts_config(alerts_config)
+            self.config_manager.set('automation', 'take_profit_value', value=None)
             logger.info("Take profit target cleared")
         else:
             self.take_profit_target = target
-            # Save to persistent storage
-            alerts_config = self.data_storage.load_alerts_config()
-            if 'automation' not in alerts_config:
-                alerts_config['automation'] = {}
-            alerts_config['automation']['take_profit_value'] = target
-            alerts_config['automation']['take_profit_percentage'] = None  # Clear percentage when using value
-            self.data_storage.save_alerts_config(alerts_config)
+            # Save to persistent storage using ConfigManager
+            self.config_manager.update(
+                'automation',
+                take_profit_value=target,
+                take_profit_percentage=None  # Clear percentage when using value
+            )
             logger.info(f"Take profit target set to {target}")
     
     def enable_auto_close(self, enabled: bool = True):
         """Enable/disable automatic position closing on target and save to persistent storage"""
         self.auto_close_enabled = enabled
-        # Save to persistent storage
-        alerts_config = self.data_storage.load_alerts_config()
-        if 'automation' not in alerts_config:
-            alerts_config['automation'] = {}
-        alerts_config['automation']['take_profit_enabled'] = enabled
-        self.data_storage.save_alerts_config(alerts_config)
+        # Save to persistent storage using ConfigManager
+        self.config_manager.set('automation', 'take_profit_enabled', value=enabled)
         logger.info(f"Auto close {'enabled' if enabled else 'disabled'}")
     
     def update_profit_tracking(self, on_new_max: Optional[Callable] = None, 

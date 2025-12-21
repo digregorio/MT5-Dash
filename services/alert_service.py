@@ -20,8 +20,13 @@ logger = logging.getLogger(__name__)
 class AlertService:
     """Manages alerts and notifications across multiple channels"""
     
-    def __init__(self):
-        self.data_storage = DataStorage()
+    def __init__(self, data_storage: Optional[DataStorage] = None):
+        """Initialize AlertService
+        
+        Args:
+            data_storage: DataStorage instance (creates new one if not provided for backward compatibility)
+        """
+        self.data_storage = data_storage if data_storage is not None else DataStorage()
         # Load alert history from persistent storage (last 10)
         self.alert_history: list = self.data_storage.load_alert_history()
         self.enable_desktop = ENABLE_DESKTOP_NOTIFICATIONS

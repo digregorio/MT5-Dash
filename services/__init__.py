@@ -9,6 +9,7 @@ from .history_service import HistoryService
 from .asset_service import AssetService
 from .price_alert_service import PriceAlertService
 from .smart_money_service import SmartMoneyService
-from .smart_money_visualizer import SmartMoneyVisualizer
+
+# Import from subpackages (they have their own __init__.py)
 from .smart_money_automation import SmartMoneyAutomation, TradingSignal
-from .backtest_service import BacktestService
+from .backtest import BacktestService

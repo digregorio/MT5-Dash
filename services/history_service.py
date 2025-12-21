@@ -75,7 +75,8 @@ class HistoryService:
                     'position_id': deal.position_id,
                     'volume': deal.volume,
                     'price': deal.price,
-                    'commission': deal.commission,
+                    'commission': 0.0, # Removed commission
+
                     'swap': deal.swap,
                     'profit': deal.profit,
                     'fee': deal.fee,
@@ -147,7 +148,8 @@ class HistoryService:
                 
                 # Calculate trade metrics (sum all deals for this position)
                 total_profit = position_deals['profit'].sum()
-                total_commission = position_deals['commission'].sum()
+                total_commission = 0.0 # Removed commission
+
                 total_swap = position_deals['swap'].sum()
                 
                 # Volume should be from entry deal
@@ -169,7 +171,8 @@ class HistoryService:
                     'profit': total_profit,
                     'commission': total_commission,
                     'swap': total_swap,
-                    'net_profit': total_profit + total_commission + total_swap,
+                    'net_profit': total_profit + total_swap, # Removed commission
+
                     'duration': exit_deal['time'] - entry_deal['time'],
                     'entry_ticket': entry_deal['ticket'],
                     'exit_ticket': exit_deal['ticket'],
@@ -217,7 +220,7 @@ class HistoryService:
             daily_summary = closed_trades.groupby('date').agg({
                 'net_profit': 'sum',
                 'profit': 'sum',
-                'commission': 'sum',
+
                 'swap': 'sum',
                 'volume': 'sum',
             }).reset_index()
@@ -303,7 +306,7 @@ class HistoryService:
                 'max_profit': max_profit,
                 'max_loss': max_loss,
                 'profit_factor': round(profit_factor, 2),
-                'total_commission': closed_trades['commission'].sum(),
+
                 'total_swap': closed_trades['swap'].sum(),
             }
             
@@ -349,7 +352,8 @@ class HistoryService:
             deals_df['equity'] = initial_balance + deals_df['cumulative_profit']
             
             # Calculate running balance (considering commissions and swaps)
-            deals_df['cumulative_net'] = (deals_df['profit'] + deals_df['commission'] + deals_df['swap']).cumsum()
+            deals_df['cumulative_net'] = (deals_df['profit'] + deals_df['swap']).cumsum() # Removed commission
+
             deals_df['balance'] = initial_balance + deals_df['cumulative_net']
             
             # Calculate drawdown

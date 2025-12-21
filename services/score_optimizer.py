@@ -2,7 +2,7 @@
 import logging
 from typing import Dict, List, Optional, Tuple, Callable
 from datetime import datetime
-from services.backtest_service import BacktestService, BacktestResult
+from services.backtest import BacktestService, BacktestResult
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,6 @@ class ScoreOptimizer:
                     initial_balance=initial_balance,
                     volume=volume,
                     min_confluence_score=score,
-                    commission=commission,
                     spread_points=spread_points,
                     progress_callback=nested_progress  # Show backtest progress with candle count
                 )
@@ -110,7 +109,18 @@ class ScoreOptimizer:
                     'max_drawdown': result.max_drawdown,
                     'max_drawdown_pct': result.max_drawdown_pct,
                     'sharpe_ratio': getattr(result, 'sharpe_ratio', 0.0),
-                    'trades': result.trades
+                    'trades': [
+                        {
+                            'entry_time': t.entry_time.isoformat() if t.entry_time else None,
+                            'exit_time': t.exit_time.isoformat() if t.exit_time else None,
+                            'entry_price': t.entry_price,
+                            'exit_price': t.exit_price,
+                            'action': t.action,
+                            'profit': t.profit,
+                            'profit_pct': t.profit_pct,
+                            # Add other fields if needed, or use asdict
+                        } for t in result.trades
+                    ]
                 }
                 
                 results.append(result_dict)

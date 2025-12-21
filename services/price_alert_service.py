@@ -11,16 +11,20 @@ logger = logging.getLogger(__name__)
 class PriceAlertService:
     """Manages price alerts for assets"""
     
-    def __init__(self, alert_service: AlertService):
+    def __init__(self, alert_service: AlertService, data_storage: Optional[DataStorage] = None):
         """Initialize PriceAlertService
         
         Args:
             alert_service: AlertService instance for sending notifications
+            data_storage: DataStorage instance (uses alert_service's if not provided)
         """
-        self.data_storage = DataStorage()
+        self.data_storage = data_storage if data_storage is not None else alert_service.data_storage
         self.alert_service = alert_service
         # Track triggered alerts to prevent loops
         self._triggered_alerts = set()
+        # Track last price for each alert (for "cross" condition)
+        # Key: alert_id, Value: last_price
+        self._last_prices: Dict[str, float] = {}
     
     def add_price_alert(self, symbol: str, price: float, condition: str, 
                        enabled: bool = True) -> str:
@@ -35,8 +39,8 @@ class PriceAlertService:
         Returns:
             Alert ID
         """
-        if condition not in ['above', 'below', 'equals']:
-            raise ValueError(f"Invalid condition: {condition}. Must be 'above', 'below', or 'equals'")
+        if condition not in ['above', 'below', 'equals', 'cross']:
+            raise ValueError(f"Invalid condition: {condition}. Must be 'above', 'below', 'equals', or 'cross'")
         
         alert = {
             'id': f"price_{symbol}_{datetime.now().timestamp()}",
@@ -62,6 +66,8 @@ class PriceAlertService:
         self.data_storage.remove_price_alert(alert_id)
         # Remove from triggered set if present
         self._triggered_alerts.discard(alert_id)
+        # Remove from last prices tracking
+        self._last_prices.pop(alert_id, None)
         logger.info(f"Removed price alert: {alert_id}")
     
     def get_price_alerts(self, symbol: Optional[str] = None, 
@@ -121,6 +127,20 @@ class PriceAlertService:
                 tolerance = max(alert_price * 0.001, 0.0001)
                 if abs(current_price - alert_price) <= tolerance:
                     should_trigger = True
+            elif condition == 'cross':
+                # For cross, check if price crossed the threshold (from above or below)
+                last_price = self._last_prices.get(alert_id)
+                if last_price is not None:
+                    # Check if price crossed from below to above OR from above to below
+                    if (last_price < alert_price and current_price >= alert_price) or \
+                       (last_price > alert_price and current_price <= alert_price):
+                        should_trigger = True
+                else:
+                    # If no previous price, just store current (don't trigger yet)
+                    should_trigger = False
+                
+                # Always store current price for next check
+                self._last_prices[alert_id] = current_price
             
             if should_trigger:
                 # Mark as triggered
@@ -157,7 +177,8 @@ class PriceAlertService:
         condition_text = {
             'above': 'acima de',
             'below': 'abaixo de',
-            'equals': 'igual a'
+            'equals': 'igual a',
+            'cross': 'cruzou'
         }.get(condition, condition)
         
         title = f"Alerta de Preço: {symbol}"

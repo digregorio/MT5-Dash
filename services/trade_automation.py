@@ -5,6 +5,7 @@ from services.mt5_service import MT5Service
 from services.position_manager import PositionManager
 from services.alert_service import AlertService
 from services.data_storage import DataStorage
+from services.config_manager import ConfigManager
 
 logger = logging.getLogger(__name__)
 
@@ -13,11 +14,21 @@ class TradeAutomation:
     """Manages automated trade actions based on account value thresholds"""
     
     def __init__(self, mt5_service: MT5Service, position_manager: PositionManager, 
-                 alert_service: AlertService):
+                 alert_service: AlertService, data_storage: Optional[DataStorage] = None):
+        """Initialize TradeAutomation
+        
+        Args:
+            mt5_service: MT5Service instance
+            position_manager: PositionManager instance
+            alert_service: AlertService instance
+            data_storage: DataStorage instance (uses alert_service's if not provided)
+        """
         self.mt5_service = mt5_service
         self.position_manager = position_manager
         self.alert_service = alert_service
-        self.data_storage = DataStorage()
+        # Use alert_service's data_storage if not provided (they share the same config)
+        self.data_storage = data_storage if data_storage is not None else alert_service.data_storage
+        self.config_manager = ConfigManager(self.data_storage, 'alerts')
         
         # Track triggered states to prevent alert loops
         self.stop_loss_triggered = False
@@ -30,8 +41,7 @@ class TradeAutomation:
     
     def load_settings(self):
         """Load automation settings from storage"""
-        config = self.data_storage.load_alerts_config()
-        automation = config.get('automation', {})
+        automation = self.config_manager.get_section('automation')
         self.stop_loss_enabled = automation.get('stop_loss_enabled', False)
         self.stop_loss_value = automation.get('stop_loss_value', 0.0)
         self.stop_loss_percentage = automation.get('stop_loss_percentage', None)  # % of account
@@ -41,20 +51,16 @@ class TradeAutomation:
         self.take_profit_percentage = automation.get('take_profit_percentage', None)  # % of account
     
     def save_settings(self):
-        """Save automation settings"""
-        config = self.data_storage.load_alerts_config()
-        if 'automation' not in config:
-            config['automation'] = {}
-        
-        config['automation'].update({
-            'stop_loss_enabled': self.stop_loss_enabled,
-            'stop_loss_value': self.stop_loss_value,
-            'stop_loss_percentage': self.stop_loss_percentage,
-            'take_profit_enabled': self.take_profit_enabled,
-            'take_profit_value': self.take_profit_value,
-            'take_profit_percentage': self.take_profit_percentage,
-        })
-        self.data_storage.save_alerts_config(config)
+        """Save automation settings using ConfigManager"""
+        self.config_manager.update(
+            'automation',
+            stop_loss_enabled=self.stop_loss_enabled,
+            stop_loss_value=self.stop_loss_value,
+            stop_loss_percentage=self.stop_loss_percentage,
+            take_profit_enabled=self.take_profit_enabled,
+            take_profit_value=self.take_profit_value,
+            take_profit_percentage=self.take_profit_percentage,
+        )
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
                      percentage: Optional[float] = None):
