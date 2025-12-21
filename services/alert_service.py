@@ -37,27 +37,67 @@ class AlertService:
         # Load margin threshold from config if available
         alert_settings = config.get('alert_settings', {})
         self.margin_warning_threshold = alert_settings.get('margin_threshold', 200.0)
+        # Load desktop enabled state from config if available
+        if 'desktop_enabled' in alert_settings:
+            self.enable_desktop = alert_settings.get('desktop_enabled', ENABLE_DESKTOP_NOTIFICATIONS)
         # Load sound enabled state from config if available
         if 'sound_enabled' in alert_settings:
             self.enable_sound = alert_settings.get('sound_enabled', ENABLE_SOUND_ALERTS)
     
     def send_desktop_notification(self, title: str, message: str) -> bool:
-        """Send desktop notification"""
+        """Send desktop notification (Windows toast notifications above clock)"""
         if not self.enable_desktop:
+            logger.debug("Desktop notifications are disabled")
             return False
         
+        import platform
+        system = platform.system()
+        
+        # On Windows, prioritize win10toast for native toast notifications
+        if system == "Windows":
+            try:
+                from win10toast import ToastNotifier
+                toaster = ToastNotifier()
+                # duration is in seconds, threaded=True prevents blocking
+                toaster.show_toast(
+                    title=title,
+                    msg=message,
+                    duration=10,  # Show for 10 seconds
+                    threaded=True,  # Non-blocking
+                    icon_path=None  # Can be set to an icon path if needed
+                )
+                logger.info(f"Windows toast notification sent: {title} - {message}")
+                return True
+            except ImportError:
+                logger.warning("win10toast not available. Install with: pip install win10toast")
+                # Fallback to plyer if win10toast not available
+                return self._send_notification_plyer(title, message)
+            except Exception as e:
+                logger.error(f"Error with Windows toast notification: {e}", exc_info=True)
+                # Fallback to plyer if win10toast fails
+                return self._send_notification_plyer(title, message)
+        
+        # On other platforms, use plyer
+        return self._send_notification_plyer(title, message)
+    
+    def _send_notification_plyer(self, title: str, message: str) -> bool:
+        """Fallback method using plyer for cross-platform notifications"""
         try:
             from plyer import notification
             notification.notify(
                 title=title,
                 message=message,
-                timeout=5,
-                app_name="MT5 Dashboard"
+                timeout=10,
+                app_name="MT5 Dashboard",
+                app_icon=None
             )
-            logger.info(f"Desktop notification sent: {title}")
+            logger.info(f"Desktop notification sent via plyer: {title} - {message}")
             return True
+        except ImportError as e:
+            logger.error(f"plyer library not installed. Install with: pip install plyer. Error: {e}")
+            return False
         except Exception as e:
-            logger.error(f"Error sending desktop notification: {e}")
+            logger.error(f"Error sending desktop notification via plyer: {e}", exc_info=True)
             return False
     
     def send_sound_alert(self, frequency: int = 1000, duration: int = 500, 
@@ -444,5 +484,63 @@ class AlertService:
         """Get current timestamp as string"""
         from datetime import datetime
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    
+    def check_notification_status(self) -> Dict[str, Any]:
+        """Check the status of desktop notifications and return diagnostic information"""
+        status = {
+            'enabled': self.enable_desktop,
+            'plyer_available': False,
+            'plyer_error': None,
+            'windows_toast_available': False,
+            'windows_toast_error': None,
+            'platform': None,
+            'primary_method': None,
+            'recommendations': []
+        }
+        
+        try:
+            import platform
+            status['platform'] = platform.system()
+        except:
+            pass
+        
+        # On Windows, win10toast is the primary method
+        if status['platform'] == "Windows":
+            try:
+                from win10toast import ToastNotifier
+                status['windows_toast_available'] = True
+                status['primary_method'] = "win10toast (Windows native toast)"
+            except ImportError as e:
+                status['windows_toast_error'] = str(e)
+                status['recommendations'].append("⚠️ Install win10toast for Windows toast notifications: pip install win10toast")
+                status['primary_method'] = "win10toast (not installed - will use plyer as fallback)"
+            except Exception as e:
+                status['windows_toast_error'] = str(e)
+                status['recommendations'].append(f"⚠️ Error with win10toast: {e}")
+            
+            # Check plyer as fallback
+            try:
+                from plyer import notification
+                status['plyer_available'] = True
+                if not status['windows_toast_available']:
+                    status['primary_method'] = "plyer (fallback - win10toast recommended)"
+            except ImportError as e:
+                status['plyer_error'] = str(e)
+                if not status['windows_toast_available']:
+                    status['recommendations'].append("Install plyer as fallback: pip install plyer")
+        else:
+            # On other platforms, plyer is primary
+            try:
+                from plyer import notification
+                status['plyer_available'] = True
+                status['primary_method'] = "plyer"
+            except ImportError as e:
+                status['plyer_error'] = str(e)
+                status['recommendations'].append("Install plyer: pip install plyer")
+        
+        if not status['enabled']:
+            status['recommendations'].append("Enable desktop notifications in Alert Settings sidebar")
+        
+        return status
 
 

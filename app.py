@@ -462,6 +462,62 @@ def render_sidebar():
         st.session_state.alert_settings['margin_threshold'] = margin_threshold
         st.session_state.alert_service.set_margin_warning_threshold(margin_threshold)
         
+        # Desktop Notifications
+        st.subheader("Desktop Notifications")
+        desktop_enabled = st.checkbox(
+            "Enable Desktop Notifications",
+            value=st.session_state.alert_service.enable_desktop,
+            help="Enable/disable desktop popup notifications",
+            key="sidebar_desktop_enabled"
+        )
+        if desktop_enabled != st.session_state.alert_service.enable_desktop:
+            st.session_state.alert_service.enable_desktop = desktop_enabled
+            alerts_config = st.session_state.data_storage.load_alerts_config()
+            if 'alert_settings' not in alerts_config:
+                alerts_config['alert_settings'] = {}
+            alerts_config['alert_settings']['desktop_enabled'] = desktop_enabled
+            st.session_state.data_storage.save_alerts_config(alerts_config)
+            if desktop_enabled:
+                st.success("Desktop notifications enabled!")
+            else:
+                st.info("Desktop notifications disabled")
+        
+        # Test Desktop Notification button
+        if st.button("🔔 Test Desktop Notification", key="sidebar_test_desktop", help="Test if desktop notifications are working"):
+            result = st.session_state.alert_service.send_desktop_notification(
+                "Test Notification",
+                "This is a test notification from MT5 Dashboard. If you see this, desktop notifications are working!"
+            )
+            if result:
+                st.success("✅ Test notification sent! Check your system notifications.")
+            else:
+                st.error("❌ Failed to send notification.")
+                # Show diagnostic information
+                status = st.session_state.alert_service.check_notification_status()
+                with st.expander("🔍 Diagnostic Information", expanded=True):
+                    st.write(f"**Desktop Notifications Enabled:** {status['enabled']}")
+                    st.write(f"**Platform:** {status.get('platform', 'Unknown')}")
+                    st.write(f"**Primary Method:** {status.get('primary_method', 'Unknown')}")
+                    
+                    if status.get('platform') == "Windows":
+                        st.write(f"**Windows Toast (win10toast) Available:** {status['windows_toast_available']}")
+                        if status.get('windows_toast_error'):
+                            st.error(f"**Windows Toast Error:** {status['windows_toast_error']}")
+                        st.write(f"**Plyer (fallback) Available:** {status['plyer_available']}")
+                        if status.get('plyer_error'):
+                            st.write(f"**Plyer Error:** {status['plyer_error']}")
+                    else:
+                        st.write(f"**Plyer Available:** {status['plyer_available']}")
+                        if status.get('plyer_error'):
+                            st.write(f"**Plyer Error:** {status['plyer_error']}")
+                    
+                    if status['recommendations']:
+                        st.write("**Recommendations:**")
+                        for rec in status['recommendations']:
+                            st.write(f"- {rec}")
+                
+                st.info("💡 Make sure 'plyer' is installed: pip install plyer")
+        
         # Sound Alerts
         st.subheader("Sound Alerts")
         sound_enabled = st.checkbox(
@@ -495,6 +551,10 @@ def render_sidebar():
 # Render functions for each tab (will be implemented)
 def render_overview_tab(account_info):
     """Render Overview tab - Dashboard principal com resumo"""
+    # Create a marker element that only exists when Overview tab is rendered
+    # This will be used to detect if Overview tab is active for auto-refresh
+    st.session_state._overview_tab_marker = True
+    
     # Account Metrics Section
     st.header("📊 Account Overview")
     display_account_metrics(account_info)
@@ -630,15 +690,6 @@ def render_overview_tab(account_info):
                 st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
     else:
         st.info("No recent alerts")
-    
-    # Auto-refresh logic: only refresh if enabled
-    # Note: This is inside render_overview_tab, so it only runs when Overview tab is active
-    # The st.rerun() will cause the entire page to refresh, but since this code is only
-    # executed when Overview tab is being rendered, it effectively refreshes only when on Overview
-    if st.session_state.get('auto_refresh_enabled', True):
-        refresh_interval = st.session_state.get('refresh_interval', 1.0)
-        time.sleep(refresh_interval)
-        st.rerun()
 
 
 def render_positions_tab(account_info):
@@ -2722,28 +2773,38 @@ def main():
     ])
     
     with tab1:
-        st.session_state.current_tab = "overview"
         render_overview_tab(account_info)
     
     with tab2:
-        st.session_state.current_tab = "positions"
         render_positions_tab(account_info)
     
     with tab3:
-        st.session_state.current_tab = "assets"
         render_assets_tab()
     
     with tab4:
-        st.session_state.current_tab = "smart_money"
         render_smart_money_tab()
     
     with tab5:
-        st.session_state.current_tab = "performance"
         render_performance_tab()
     
     with tab6:
-        st.session_state.current_tab = "alerts"
         render_alerts_tab()
+    
+    # Auto-refresh logic for Overview tab
+    # The marker _overview_tab_marker is set inside render_overview_tab()
+    # Since Streamlit renders all tabs but only shows the active one,
+    # we check if the marker exists (meaning Overview tab was rendered)
+    # and if auto-refresh is enabled
+    # Note: This will refresh whenever Overview tab content is rendered,
+    # which happens when Overview is the active tab
+    if (st.session_state.get('_overview_tab_marker', False) and 
+        st.session_state.get('auto_refresh_enabled', True)):
+        refresh_interval = st.session_state.get('refresh_interval', 1.0)
+        # Clear the marker to avoid immediate re-triggering
+        st.session_state._overview_tab_marker = False
+        # Use a small delay to allow UI to render, then refresh
+        time.sleep(refresh_interval)
+        st.rerun()
 
 
 if __name__ == "__main__":
