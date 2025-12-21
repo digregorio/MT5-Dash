@@ -584,19 +584,29 @@ def render_overview_tab(account_info):
             currency = account_info.get('currency', 'USD') if account_info else 'USD'
             st.success(f"✓ Take profit target reached! ({format_profit(take_profit_result['current_profit'], currency)})")
     
-    # Auto-refresh logic: only refresh if enabled and we're on Overview tab
-    # This ensures auto-refresh only happens when viewing the Overview tab
-    if st.session_state.get('auto_refresh_enabled', True) and st.session_state.get('current_tab') == 'overview':
-        refresh_interval = st.session_state.get('refresh_interval', 1.0)
-        time.sleep(refresh_interval)
-        st.rerun()
+    # Check price alerts for watchlist symbols
+    if st.session_state.mt5_service.connected:
+        watchlist = st.session_state.data_storage.load_watchlist()
+        if watchlist:
+            for symbol in watchlist:
+                try:
+                    tick = st.session_state.mt5_service.get_symbol_tick(symbol)
+                    if tick:
+                        current_price = tick.bid if tick.bid > 0 else tick.last
+                        if current_price > 0:
+                            # Check price alerts (this will trigger desktop notifications)
+                            st.session_state.price_alert_service.check_price_alerts(symbol, current_price)
+                except Exception as e:
+                    logger.debug(f"Error checking price alerts for {symbol}: {e}")
     
     # Recent Alerts
     st.divider()
     st.subheader("🔔 Recent Alerts")
-    alert_history = st.session_state.alert_service.get_alert_history(limit=5)
+    st.caption("💡 Alerts are shown here and also sent as desktop notifications (popups)")
+    alert_history = st.session_state.alert_service.get_alert_history(limit=10)
     if alert_history:
-        for alert in reversed(alert_history[-5:]):
+        # Group alerts by type for better visualization
+        for alert in reversed(alert_history[-10:]):
             alert_type = alert.get('type', 'unknown')
             icon_map = {
                 'profit_threshold': '💰',
@@ -610,9 +620,25 @@ def render_overview_tab(account_info):
                 'price_alert': '🔔',
             }
             icon = icon_map.get(alert_type, '📢')
-            st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+            
+            # Use different styling based on alert type
+            if alert_type in ['new_max_profit', 'profit_threshold', 'financial_alert']:
+                st.success(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+            elif alert_type in ['new_min_profit', 'margin_warning', 'loss_threshold']:
+                st.error(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+            else:
+                st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
     else:
         st.info("No recent alerts")
+    
+    # Auto-refresh logic: only refresh if enabled
+    # Note: This is inside render_overview_tab, so it only runs when Overview tab is active
+    # The st.rerun() will cause the entire page to refresh, but since this code is only
+    # executed when Overview tab is being rendered, it effectively refreshes only when on Overview
+    if st.session_state.get('auto_refresh_enabled', True):
+        refresh_interval = st.session_state.get('refresh_interval', 1.0)
+        time.sleep(refresh_interval)
+        st.rerun()
 
 
 def render_positions_tab(account_info):
@@ -2172,13 +2198,13 @@ def render_smart_money_tab():
                 
                 opt_start_date = st.date_input(
                     "Start Date",
-                    value=backtest_start_date if 'backtest_start_date' in locals() else datetime.now().date() - timedelta(days=30),
+                    value=datetime.now().date() - timedelta(days=30),
                     key="opt_start_date"
                 )
                 
                 opt_end_date = st.date_input(
                     "End Date",
-                    value=backtest_end_date if 'backtest_end_date' in locals() else datetime.now().date(),
+                    value=datetime.now().date(),
                     key="opt_end_date"
                 )
             
@@ -2718,9 +2744,6 @@ def main():
     with tab6:
         st.session_state.current_tab = "alerts"
         render_alerts_tab()
-    
-    # Auto-refresh is handled by explicit user actions and new bar detection
-    # Removed constant refresh loop that was causing UI blinking
 
 
 if __name__ == "__main__":
