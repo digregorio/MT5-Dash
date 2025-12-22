@@ -18,6 +18,7 @@ from services.smart_money_visualizer import SmartMoneyVisualizer
 from services.config_manager import ConfigManager
 from services.realtime_scanner import RealtimeScanner
 from services.signals_service import SignalsService
+from services.signal_archive_service import SignalArchiveService
 from services.positions_service import PositionsService
 from services.assets_tab_service import AssetsTabService
 from services.alerts_tab_service import AlertsTabService
@@ -121,8 +122,17 @@ def initialize_services():
             mt5_service=mt5_service,
         )
     
-    # Signals Service (depends on DataStorage + AssetService)
-    init_session_state('signals_service', SignalsService, data_storage, asset_service)
+    # Signal archive service (depends on DataStorage)
+    init_session_state('signal_archive_service', SignalArchiveService, data_storage)
+
+    # Signals Service (depends on DataStorage + AssetService + SignalArchiveService)
+    init_session_state(
+        'signals_service',
+        SignalsService,
+        data_storage,
+        asset_service,
+        st.session_state.signal_archive_service,
+    )
 
     # Positions Service (depends on PositionManager)
     init_session_state('positions_service', PositionsService, st.session_state.position_manager)

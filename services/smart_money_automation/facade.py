@@ -71,7 +71,10 @@ class SmartMoneyAutomation:
                         'confluence_score': signal.confluence_score,
                         'confluences': signal.confluences,
                         'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-                        'reasoning': signal.reasoning
+                        'reasoning': signal.reasoning,
+                        # Logic tagging for statistical separation
+                        'logic_type': 'legacy_confluence',
+                        'logic_label': 'Legacy (Confluence Score)',
                     }
                     data_storage.save_smart_money_signal(signal_dict)
                 except Exception as e:

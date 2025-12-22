@@ -20,6 +20,7 @@ WATCHLIST_FILE = DATA_DIR / "watchlist.json"
 PRICE_ALERTS_FILE = DATA_DIR / "price_alerts.json"
 SMART_MONEY_CONFIG_FILE = DATA_DIR / "smart_money_config.json"
 SMART_MONEY_SIGNALS_FILE = DATA_DIR / "smart_money_signals.json"
+ARCHIVED_SMART_MONEY_SIGNALS_FILE = DATA_DIR / "archived_smart_money_signals.json"
 
 
 class DataStorage:
@@ -378,11 +379,18 @@ class DataStorage:
     
     # Smart Money Signals Management
     def save_smart_money_signal(self, signal: Dict):
-        """Save a Smart Money trading signal
-        
-        Args:
-            signal: Signal dict with all signal information
+        """Save a Smart Money trading signal.
+
+        Ensures each signal has a stable `id` so it can be archived.
         """
+        # Ensure stable id
+        if 'id' not in signal or not signal.get('id'):
+            ts = signal.get('timestamp', '')
+            symbol = signal.get('symbol', '')
+            action = signal.get('action', '')
+            entry = signal.get('entry_price', '')
+            signal['id'] = f"{symbol}_{action}_{entry}_{ts}"
+
         signals = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
         signals.append(signal)
         
@@ -421,6 +429,40 @@ class DataStorage:
     def clear_smart_money_signals(self):
         """Clear all Smart Money signals"""
         self._save_json(SMART_MONEY_SIGNALS_FILE, [])
+
+    # Archived Smart Money Signals
+    def get_archived_smart_money_signals(self, limit: int = 200) -> List[Dict]:
+        archived = self._load_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, [])
+        if not isinstance(archived, list):
+            archived = []
+        archived.sort(key=lambda x: x.get('archived_at', ''), reverse=True)
+        return archived[:limit]
+
+    def archive_smart_money_signal(self, signal: Dict) -> None:
+        archived = self._load_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, [])
+        if not isinstance(archived, list):
+            archived = []
+
+        to_store = dict(signal)
+        to_store['archived_at'] = datetime.now().isoformat()
+
+        # avoid duplicates by id
+        sid = to_store.get('id')
+        if sid and any(a.get('id') == sid for a in archived):
+            return
+
+        archived.append(to_store)
+        if len(archived) > 2000:
+            archived = archived[-2000:]
+        self._save_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, archived)
+
+        # Also remove from main signals list to keep active/completed views clean
+        if sid:
+            signals = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
+            if isinstance(signals, list):
+                signals = [s for s in signals if s.get('id') != sid]
+                self._save_json(SMART_MONEY_SIGNALS_FILE, signals)
+
     
     # Optimization Results Management
     OPTIMIZATION_RESULTS_FILE = DATA_DIR / "optimization_results.json"

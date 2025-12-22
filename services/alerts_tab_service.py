@@ -69,3 +69,12 @@ class AlertsTabService:
 
     def get_financial_alerts(self) -> list:
         return self.alert_service.get_financial_alerts()
+
+    def add_financial_alert(self, alert_type: str, value: float, sound_config: dict) -> str:
+        return self.alert_service.add_financial_alert(alert_type, value, sound_config)
+
+    def remove_financial_alert(self, alert_id: str) -> None:
+        self.alert_service.remove_financial_alert(alert_id)
+
+    def clear_all_financial_alerts(self) -> None:
+        self.alert_service.clear_all_financial_alerts()

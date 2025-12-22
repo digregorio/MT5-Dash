@@ -90,6 +90,15 @@ class RealtimeScanner:
         if not signal_alerts_enabled or timeframe is None:
             return
 
+        # Prepare SMC Trend Following strategy instance once per scan
+        try:
+            from services.strategies.smc_trend import SMCTrendFollowingStrategy
+
+            smc_trend_strategy = SMCTrendFollowingStrategy()
+        except Exception as e:
+            smc_trend_strategy = None
+            logger.debug("SMC trend strategy unavailable: %s", e)
+
         for symbol in watchlist:
             try:
                 sm_data = self.smart_money_service.get_all_data(
@@ -98,9 +107,40 @@ class RealtimeScanner:
                 if not sm_data:
                     continue
 
+                # --- Stream 1: Legacy (Confluence Score) ---
                 # SmartMoneyAutomation handles de-dupe + alerting + optional persistence
                 self.smart_money_automation.generate_signal(
                     symbol, timeframe, sm_data, data_storage=self.data_storage
                 )
+
+                # --- Stream 2: SMC Trend Following (New Logic) ---
+                if smc_trend_strategy is not None:
+                    df = sm_data.get('data')
+                    if df is not None and not getattr(df, 'empty', True) and len(df) > 0:
+                        current_candle = df.iloc[-1].to_dict()
+                        context = {
+                            'symbol': symbol,
+                            'timeframe': timeframe,
+                            'smart_money_data': sm_data,
+                            'atr': self.smart_money_service.calculate_atr(df, period=14),
+                        }
+                        sig_obj = smc_trend_strategy.on_bar(current_candle, context)
+                        if sig_obj:
+                            # Persist a separate signal record for statistical separation
+                            signal_dict = {
+                                'symbol': sig_obj.symbol,
+                                'action': sig_obj.action,
+                                'entry_price': float(sig_obj.price) if sig_obj.price is not None else 0.0,
+                                'stop_loss': float(sig_obj.stop_loss) if sig_obj.stop_loss is not None else 0.0,
+                                'take_profit': float(sig_obj.take_profit) if sig_obj.take_profit is not None else 0.0,
+                                'timeframe': tf_label,
+                                'confluence_score': 0,
+                                'confluences': [],
+                                'timestamp': sig_obj.time.strftime("%Y-%m-%d %H:%M:%S"),
+                                'reasoning': sig_obj.reason,
+                                'logic_type': 'smc_trend_following',
+                                'logic_label': 'SMC Trend Following',
+                            }
+                            self.data_storage.save_smart_money_signal(signal_dict)
             except Exception as e:
                 logger.debug("Error running Smart Money scan for %s: %s", symbol, e)

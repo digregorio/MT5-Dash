@@ -109,7 +109,7 @@ def render_alerts_tab():
         
         if financial_alerts:
             if st.button("🗑️ Clear All Financial Alerts", help="Remove all financial alerts"):
-                st.session_state.alert_service.clear_all_financial_alerts()
+                alerts_tab_service.clear_all_financial_alerts()
                 st.success("All financial alerts cleared!")
                 st.rerun()
             
@@ -130,7 +130,7 @@ def render_alerts_tab():
                     st.write(f"{status_icon} {type_icon} {alert_type.title()}: {display_value:.2f}")
                 with col2:
                     if st.button(DELETE, key=f"alerts_tab_del_financial_{alert_id}"):
-                        st.session_state.alert_service.remove_financial_alert(alert_id)
+                        alerts_tab_service.remove_financial_alert(alert_id)
                         st.rerun()
         
         with st.expander("➕ Add New Financial Alert"):
@@ -178,7 +178,7 @@ def render_alerts_tab():
                     'frequency': sound_frequency,
                     'duration': sound_duration,
                 }
-                st.session_state.alert_service.add_financial_alert(alert_type, alert_value, sound_config)
+                alerts_tab_service.add_financial_alert(alert_type, alert_value, sound_config)
                 st.success(f"Alert added: {alert_type} threshold at {alert_value}")
                 st.rerun()
     

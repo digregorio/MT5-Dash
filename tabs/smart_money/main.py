@@ -218,23 +218,37 @@ def render_smart_money_tab():
     # or when user manually refreshes. Smart Money analysis is point-in-time
     # and doesn't require constant real-time updates like Profit Management.
     
-    try:
-        # Get Smart Money data
-        smart_money_data = st.session_state.smart_money_service.get_all_data(
+    import time as _time
+    from utils.realtime import render_realtime_status, safe_call
+
+    ok, smart_money_data, err = safe_call(
+        lambda: st.session_state.smart_money_service.get_all_data(
             selected_symbol,
             selected_timeframe,
-            count=candles_count
-        )
-        
-        if not smart_money_data:
-            st.warning(f"No data available for {selected_symbol}")
-            return
-        
-        data_df = smart_money_data.get('data')
-        if data_df is None or (hasattr(data_df, 'empty') and data_df.empty):
-            st.warning(f"No data available for {selected_symbol}")
-            return
-        
+            count=candles_count,
+        ),
+        error_prefix=f"Smart Money data unavailable for {selected_symbol}",
+    )
+
+    status = render_realtime_status(
+        key_prefix=f"smart_money_{selected_symbol}",
+        now_ts=_time.time(),
+        ok=ok,
+        error=err,
+    )
+    if not status.ok:
+        return
+
+    if not smart_money_data:
+        st.warning(f"No data available for {selected_symbol}")
+        return
+
+    data_df = smart_money_data.get('data')
+    if data_df is None or (hasattr(data_df, 'empty') and data_df.empty):
+        st.warning(f"No data available for {selected_symbol}")
+        return
+
+    try:        
         # Generate signal (pass data_storage to save signal)
         signal = st.session_state.smart_money_automation.generate_signal(
             selected_symbol,
