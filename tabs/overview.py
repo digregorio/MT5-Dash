@@ -1,4 +1,4 @@
-﻿"""Overview tab - Phase 3: Simplified UI and aligned Take Profit/Stop Loss logic"""
+"""Overview tab - Phase 3: Simplified UI and aligned Take Profit/Stop Loss logic"""
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
@@ -187,7 +187,8 @@ def render_overview_tab(account_info):
     # ========================================
     # 1. ACCOUNT OVERVIEW (clean - no actions)
     # ========================================
-    st.header("📊 Account Overview")
+    from utils.emojis import CHART
+    st.header(f"{CHART} Account Overview")
     display_account_metrics(account_info)
     
     st.divider()
@@ -217,13 +218,50 @@ def render_overview_tab(account_info):
         if watchlist:
             for symbol in watchlist:
                 try:
-                    tick = st.session_state.mt5_service.get_symbol_tick(symbol)
-                    if tick:
-                        current_price = tick.bid if tick.bid > 0 else tick.last
-                        if current_price > 0:
-                            st.session_state.price_alert_service.check_price_alerts(symbol, current_price)
+                    price_data = st.session_state.asset_service.get_current_price(symbol)
+                    if price_data:
+                        # Use a single reference price for alert checks
+                        current_price = price_data.get('last') or price_data.get('bid') or price_data.get('ask')
+                        if isinstance(current_price, (int, float)) and current_price > 0:
+                            st.session_state.price_alert_service.check_price_alerts(symbol, float(current_price))
                 except Exception as e:
                     logger.debug(f"Error checking price alerts for {symbol}: {e}")
+
+    # Smart Money alerts for all watchlist assets (throttled)
+    if st.session_state.mt5_service.connected:
+        watchlist = st.session_state.data_storage.load_watchlist()
+        if watchlist:
+            import time as _time
+            last_run = st.session_state.get('sm_watchlist_scan_last_run', 0.0)
+            scan_interval = st.session_state.get('sm_watchlist_scan_interval', 30.0)  # seconds
+
+            if _time.time() - last_run >= scan_interval:
+                st.session_state.sm_watchlist_scan_last_run = _time.time()
+
+                sm_config = st.session_state.data_storage.load_smart_money_config()
+                tf_label = sm_config.get('default_timeframe', 'H1')
+                candles = int(sm_config.get('default_candles_count', 1000))
+                signal_alerts_enabled = bool(sm_config.get('signal_alerts_enabled', True))
+
+                # Map UI label to MT5 timeframe
+                from utils.constants import TIMEFRAME_MAP
+                timeframe = TIMEFRAME_MAP.get(tf_label)
+
+                if signal_alerts_enabled and timeframe is not None:
+                    for symbol in watchlist:
+                        try:
+                            sm_data = st.session_state.smart_money_service.get_all_data(symbol, timeframe, count=candles)
+                            if not sm_data:
+                                continue
+                            # Generate signal; SmartMoneyAutomation will handle de-dupe + alerting
+                            st.session_state.smart_money_automation.generate_signal(
+                                symbol,
+                                timeframe,
+                                sm_data,
+                                data_storage=st.session_state.data_storage
+                            )
+                        except Exception as e:
+                            logger.debug(f"Error running Smart Money scan for {symbol}: {e}")
     
     # ========================================
     # 5. RECENT ALERTS
@@ -349,15 +387,8 @@ def _render_profit_management_section(account_info):
             current_profit_val = profit_data.get('current_profit', 0.0) if profit_data else 0.0
             st.info(f"📊 No profit history yet. Current profit: {current_profit_val:.2f}. History will be tracked as profit changes.")
         
-        take_profit_result = st.session_state.profit_manager.check_take_profit(
-            on_target_reached=lambda current, target: st.session_state.alert_service.alert_profit_threshold(
-                current, target, "reached"
-            )
-        )
-        
-        if take_profit_result.get('reached'):
-            currency = account_info.get('currency', 'USD') if account_info else 'USD'
-            st.success(f"🎯 Take profit target reached! ({format_profit(take_profit_result['current_profit'], currency)})")
+        # Take profit check is already done in line 308 for automation
+        # Display message only shown via alert service
     
     # ========================================
     # EMERGENCY CLOSE ALL POSITIONS BUTTON

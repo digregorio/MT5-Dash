@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 def render_assets_tab():
     """Render Asset Analysis tab"""
     st.header("📊 Asset Analysis")
-    
+
     # Watchlist Management
     with st.expander("📋 Watchlist Management", expanded=True):
         col_wl1, col_wl2 = st.columns([3, 1])
@@ -29,6 +29,22 @@ def render_assets_tab():
                     logger.error(f"Error getting available symbols: {e}")
             
             watchlist = st.session_state.data_storage.load_watchlist()
+
+            # Validate existing watchlist against broker symbols (if connected)
+            if st.session_state.mt5_service.connected and watchlist:
+                try:
+                    available_symbols_full = st.session_state.asset_service.get_available_symbols()
+                    from utils.watchlist import validate_watchlist
+                    valid_wl, invalid_wl = validate_watchlist(watchlist, available_symbols_full)
+                    if invalid_wl:
+                        st.warning(
+                            "Some symbols in your watchlist are not supported by your broker and were removed: "
+                            + ", ".join(invalid_wl)
+                        )
+                        st.session_state.data_storage.save_watchlist(valid_wl)
+                        watchlist = valid_wl
+                except Exception as e:
+                    logger.debug(f"Watchlist validation skipped: {e}")
             
             new_symbol = st.text_input(
                 "Add Symbol to Watchlist",
@@ -46,15 +62,28 @@ def render_assets_tab():
             st.write("")
             st.write("")
             if st.button("➕ Add", key="add_watchlist_symbol", type="primary"):
-                if new_symbol:
-                    if new_symbol not in watchlist:
-                        st.session_state.data_storage.add_to_watchlist(new_symbol)
-                        st.success(f"Added {new_symbol} to watchlist!")
-                        st.rerun()
-                    else:
-                        st.warning(f"{new_symbol} is already in watchlist")
-                else:
+                if not new_symbol:
                     st.warning("Please enter a symbol")
+                    return
+
+                # Strict broker validation
+                if not st.session_state.mt5_service.connected:
+                    st.error("❌ MT5 not connected. Connect first to validate symbols.")
+                    return
+
+                available_symbols_full = st.session_state.asset_service.get_available_symbols()
+                from utils.symbols import validate_symbol
+                validation = validate_symbol(new_symbol, available_symbols_full)
+                if not validation.ok:
+                    st.error(f"❌ {validation.reason}")
+                    return
+
+                if validation.normalized not in [s.upper() for s in watchlist]:
+                    st.session_state.data_storage.add_to_watchlist(validation.normalized)
+                    st.success(f"✅ Added {validation.normalized} to watchlist!")
+                    st.rerun()
+                else:
+                    st.warning(f"{validation.normalized} is already in watchlist")
         
         if watchlist:
             st.write("**Current Watchlist:**")
@@ -135,23 +164,26 @@ def render_assets_tab():
                     enabled = alert.get('enabled', False)
                     triggered = alert.get('triggered', False)
                     
-                    status_icon = "✅" if enabled else "⏸️"
-                    triggered_icon = "🔔" if triggered else ""
+                    from utils.emojis import SUCCESS, ALERT
+                    status_icon = SUCCESS if enabled else "⏸️"
+                    triggered_icon = ALERT if triggered else ""
                     
                     col_alert1, col_alert2 = st.columns([3, 1])
                     with col_alert1:
                         st.text(f"{status_icon} {triggered_icon} {symbol} {condition} {price:.5f}")
                     with col_alert2:
-                        if st.button("🗑️", key=f"remove_alert_{alert.get('id')}", help="Remove alert"):
+                        from utils.emojis import DELETE
+                        if st.button(DELETE, key=f"remove_alert_{alert.get('id')}", help="Remove alert"):
                             st.session_state.price_alert_service.remove_price_alert(alert.get('id'))
                             st.success("Alert removed!")
                             st.rerun()
                         
                         if triggered:
-                            if st.button("🔄", key=f"reset_alert_{alert.get('id')}", help="Reset alert"):
+                            from utils.emojis import REFRESH
+                            if st.button(REFRESH, key=f"reset_alert_{alert.get('id')}", help="Reset alert"):
                                 st.session_state.price_alert_service.reset_alert(alert.get('id'))
                                 st.success("Alert reset!")
                                 st.rerun()
     
     with col_right:
-        st.info("💡 Real-time prices have been moved to the **Overview** tab for unified monitoring.")
+        pass  # Placeholder - Real-time prices section removed (now in Overview tab)

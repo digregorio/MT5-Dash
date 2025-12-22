@@ -307,43 +307,40 @@ def main():
     account_info = None
     if st.session_state.mt5_service.connected:
         account_info = st.session_state.mt5_service.get_account_info()
-    
-    # Main tabs
+    # Main tabs - Order: Overview -> Signals -> Positions
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
-        "📊 Overview",
-        "📈 Positions",
-        "💹 Asset Analysis",
-        "🧠 Smart Money",
-        "📊 Signals",
-        "📊 Trading Performance",
-        "🧪 Backtest & Optimizer",
-        "🔔 Alerts & Automation"
+        "\U0001F4CA Overview",
+        "\U0001F4E1 Signals",
+        "\U0001F4C8 Positions",
+        "\U0001F4B9 Asset Analysis",
+        "\U0001F9E0 Smart Money",
+        "\U0001F4CA Trading Performance",
+        "\U0001F52C Backtest & Optimizer",
+        "\U0001F514 Alerts & Automation",
     ])
-    
 
-    
     # Render tabs
     with tab1:
         render_overview_tab(account_info)
-    
+
     with tab2:
-        render_positions_tab(account_info)
-    
-    with tab3:
-        render_assets_tab()
-    
-    with tab4:
-        render_smart_money_tab()
-    
-    with tab5:
         render_signals_tab()
+
+    with tab3:
+        render_positions_tab(account_info)
+
+    with tab4:
+        render_assets_tab()
+
+    with tab5:
+        render_smart_money_tab()
 
     with tab6:
         render_performance_tab()
-    
+
     with tab7:
         render_backtester_tab()
-    
+
     with tab8:
         render_alerts_tab()
     

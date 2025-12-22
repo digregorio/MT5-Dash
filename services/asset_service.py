@@ -22,6 +22,10 @@ class AssetService:
         # Cache for prices (symbol -> {price_data, timestamp})
         self._price_cache = {}
         self._cache_duration = 2  # seconds
+
+        # Cache for broker symbol list (group -> {symbols, timestamp})
+        self._symbols_cache = {}
+        self._symbols_cache_ttl = 30  # seconds
         
     def _is_mt5_connected(self) -> bool:
         """Check if MT5 is connected"""
@@ -208,24 +212,34 @@ class AssetService:
             return pd.DataFrame()
     
     def get_available_symbols(self, group: str = "*") -> List[str]:
-        """Get list of available symbols from MT5
-        
+        """Get list of available symbols from MT5.
+
+        Uses a short TTL cache to avoid repeated `mt5.symbols_get(...)` calls during
+        real-time refreshes.
+
         Args:
             group: Symbol group filter (default: "*" for all)
-            
+
         Returns:
             List of symbol names
         """
         if not self._is_mt5_connected():
             logger.warning("MT5 not connected, cannot get available symbols")
             return []
-        
+
+        # Cache by group
+        cached = self._symbols_cache.get(group)
+        if cached and (time.time() - cached['timestamp'] < self._symbols_cache_ttl):
+            return cached['symbols']
+
         try:
             symbols = mt5.symbols_get(group)
             if symbols is None:
                 return []
-            
-            return [sym.name for sym in symbols]
+
+            result = [sym.name for sym in symbols]
+            self._symbols_cache[group] = {'symbols': result, 'timestamp': time.time()}
+            return result
         except Exception as e:
             logger.error(f"Error getting available symbols: {e}")
             return []
@@ -296,6 +310,7 @@ class AssetService:
             return None
     
     def clear_cache(self):
-        """Clear price cache"""
+        """Clear caches (price + symbols)."""
         self._price_cache.clear()
+        self._symbols_cache.clear()
 

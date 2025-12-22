@@ -217,11 +217,11 @@ def render_overview_tab(account_info):
         if watchlist:
             for symbol in watchlist:
                 try:
-                    tick = st.session_state.mt5_service.get_symbol_tick(symbol)
-                    if tick:
-                        current_price = tick.bid if tick.bid > 0 else tick.last
-                        if current_price > 0:
-                            st.session_state.price_alert_service.check_price_alerts(symbol, current_price)
+                    price_data = st.session_state.asset_service.get_current_price(symbol)
+                    if price_data:
+                        current_price = price_data.get('last') or price_data.get('bid') or price_data.get('ask')
+                        if isinstance(current_price, (int, float)) and current_price > 0:
+                            st.session_state.price_alert_service.check_price_alerts(symbol, float(current_price))
                 except Exception as e:
                     logger.debug(f"Error checking price alerts for {symbol}: {e}")
     

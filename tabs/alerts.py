@@ -3,6 +3,7 @@ import streamlit as st
 import logging
 
 from utils.constants import ALERT_ICON_MAP
+from utils.emojis import SUCCESS, ERROR, DELETE, REFRESH, ALERT
 
 logger = logging.getLogger(__name__)
 
@@ -10,11 +11,13 @@ logger = logging.getLogger(__name__)
 def render_alerts_tab():
     """Render Alerts & Automation tab"""
     # Use tabs for different alert sections
+    from utils.emojis import PRICES, CHART, ALERT
+
     alert_tab1, alert_tab2, alert_tab3, alert_tab4 = st.tabs([
-        "💰 Price Alerts",
-        "📊 Financial Alerts", 
+        f"{PRICES} Price Alerts",
+        f"{CHART} Financial Alerts",
         "🤖 Automation",
-        "📜 Alert History"
+        f"{ALERT} Alert History"
     ])
     
     with alert_tab1:
@@ -80,20 +83,19 @@ def render_alerts_tab():
                         enabled = alert.get('enabled', False)
                         triggered = alert.get('triggered', False)
                         
-                        status_icon = "✅" if enabled else "⏸️"
-                        triggered_icon = "🔔" if triggered else ""
-                        
+                        status_icon = SUCCESS if enabled else "⏸️"
+                        triggered_icon = ALERT if triggered else ""  # triggered marker                        
                         col_alert1, col_alert2 = st.columns([3, 1])
                         with col_alert1:
                             st.text(f"{status_icon} {triggered_icon} {symbol} {condition} {price:.5f}")
                         with col_alert2:
-                            if st.button("🗑️", key=f"alerts_tab_remove_{alert.get('id')}"):
+                            if st.button(DELETE, key=f"alerts_tab_remove_{alert.get('id')}"):
                                 st.session_state.price_alert_service.remove_price_alert(alert.get('id'))
                                 st.success("Alert removed!")
                                 st.rerun()
                             
                             if triggered:
-                                if st.button("🔄", key=f"alerts_tab_reset_{alert.get('id')}"):
+                                if st.button(REFRESH, key=f"alerts_tab_reset_{alert.get('id')}"):
                                     st.session_state.price_alert_service.reset_alert(alert.get('id'))
                                     st.success("Alert reset!")
                                     st.rerun()
@@ -120,7 +122,7 @@ def render_alerts_tab():
                 enabled = alert.get('enabled', True)
                 alert_id = alert.get('id')
                 
-                status_icon = "✅" if enabled else "❌"
+                status_icon = SUCCESS if enabled else ERROR
                 type_icon = "💰" if alert_type == 'profit' else "📉"
                 
                 if alert_type == 'loss' and value >= 0:
@@ -134,7 +136,7 @@ def render_alerts_tab():
                 with col1:
                     st.write(f"{status_icon} {type_icon} {alert_type.title()}: {display_value:.2f}")
                 with col2:
-                    if st.button("🗑️", key=f"alerts_tab_del_financial_{alert_id}"):
+                    if st.button(DELETE, key=f"alerts_tab_del_financial_{alert_id}"):
                         st.session_state.alert_service.remove_financial_alert(alert_id)
                         st.rerun()
         

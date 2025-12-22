@@ -22,18 +22,12 @@ def render_smart_money_tab():
     with st.sidebar:
         st.header("📊 Smart Money Settings")
         
-        # Symbol selection
+        # Watchlist is used for analysis and alerts across all assets
         watchlist = st.session_state.data_storage.load_watchlist()
         if not watchlist:
             st.warning("Add symbols to watchlist first")
             return
-        
-        selected_symbol = st.selectbox(
-            "Symbol",
-            watchlist,
-            key="sm_symbol"
-        )
-        
+
         # Timeframe selection
         timeframe_options = COMMON_TIMEFRAMES
         selected_tf_label = st.selectbox(
@@ -198,15 +192,25 @@ def render_smart_money_tab():
         st.session_state.smart_money_automation.sl_atr_multiplier = sl_atr_multiplier
         st.session_state.smart_money_automation.tp_atr_multiplier = tp_atr_multiplier
         
-        # Recent signals
+        # Recent signals (across watchlist)
         st.divider()
         st.subheader("Recent Signals")
-        recent_signals = st.session_state.data_storage.get_smart_money_signals(limit=5, symbol=selected_symbol)
+        recent_signals = st.session_state.data_storage.get_smart_money_signals(limit=10)
         if recent_signals:
-            for signal in recent_signals[:5]:
-                action_icon = "🟢" if signal.get('action') == 'BUY' else "🔴"
-                st.text(f"{action_icon} {signal.get('action')} - Score: {signal.get('confluence_score', 0)}")
-                st.caption(f"{signal.get('timestamp', '')}")
+            rows = []
+            for s in recent_signals:
+                action = s.get('action')
+                rows.append({
+                    'Time': s.get('timestamp', ''),
+                    'Symbol': s.get('symbol', ''),
+                    'Action': action,
+                    'Entry': s.get('entry_price', None),
+                    'Score': s.get('confluence_score', 0),
+                })
+            df_recent = pd.DataFrame(rows)
+            if 'Entry' in df_recent.columns:
+                df_recent['Entry'] = df_recent['Entry'].apply(lambda v: f"{v:.5f}" if isinstance(v, (int, float)) else v)
+            st.dataframe(df_recent, use_container_width=True, hide_index=True)
         else:
             st.caption("No signals yet")
     
@@ -214,6 +218,13 @@ def render_smart_money_tab():
     if not st.session_state.mt5_service.connected:
         st.warning("⚠️ MT5 not connected. Chart data may not be available.")
         return
+
+    # Symbol selection moved out of Smart Money Settings (settings are watchlist-wide)
+    selected_symbol = st.selectbox(
+        "Symbol",
+        options=watchlist,
+        key="sm_symbol_main"
+    )
     
     # Note: Removed automatic rerun on new bar detection
     # This was causing constant flickering. Chart updates on user interaction
@@ -302,12 +313,10 @@ def _display_signal(signal):
         'reasoning': signal.reasoning
     }
     
-    # Save signal
-    st.session_state.data_storage.save_smart_money_signal(signal_dict)
-    
     # Display signal
     action_color = "green" if signal.action == "BUY" else "red"
-    action_icon = "🟢" if signal.action == "BUY" else "🔴"
+    from utils.emojis import BUY, SELL
+    action_icon = BUY if signal.action == "BUY" else SELL
     
     st.success(f"{action_icon} **{signal.action} Signal Detected** - Confluence Score: {signal.confluence_score}/100")
     

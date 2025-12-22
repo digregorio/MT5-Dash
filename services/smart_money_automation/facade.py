@@ -154,7 +154,8 @@ class SmartMoneyAutomation:
             return
         
         # Create alert message
-        action_emoji = "🟢" if signal.action == "BUY" else "🔴"
+        from utils.emojis import BUY, SELL
+        action_emoji = BUY if signal.action == "BUY" else SELL
         title = f"{action_emoji} Smart Money {signal.action} Signal - {signal.symbol}"
         
         message_lines = [
