@@ -1,64 +1,6 @@
 """Positions tab - Open positions management"""
 import streamlit as st
-import pandas as pd
-from utils.formatters import format_currency, format_profit
-
-
-def display_positions_table(positions_df, account_info):
-    """Display positions table with filters and actions"""
-    if positions_df.empty:
-        st.info("No open positions")
-        return None
-    
-    currency = account_info.get('currency', 'USD') if account_info else 'USD'
-    
-    # Format DataFrame for display (keep original profit for calculations)
-    display_df = positions_df.copy()
-    display_df_display = display_df.copy()
-    display_df_display['profit'] = display_df['profit'].apply(lambda x: format_profit(x, currency))
-    display_df_display['swap'] = display_df['swap'].apply(lambda x: format_currency(x, currency))
-
-    display_df_display['volume'] = display_df['volume'].astype(str)
-    display_df_display['price_open'] = display_df['price_open'].apply(lambda x: f"{x:.5f}")
-    display_df_display['price_current'] = display_df['price_current'].apply(lambda x: f"{x:.5f}")
-    
-    # Add selection checkboxes
-    st.write("**Select positions to close:**")
-    
-    # Create checkboxes for each position
-    selected_tickets = []
-    for idx, row in display_df.iterrows():
-        ticket = int(row['ticket'])
-        symbol = row['symbol']
-        position_type = row['type']
-        profit = row['profit']
-        profit_formatted = format_profit(profit, currency)
-        
-        # Create checkbox with position info
-        selected = st.checkbox(
-            f"Ticket {ticket} | {symbol} | {position_type} | Profit: {profit_formatted}",
-            value=ticket in st.session_state.selected_positions,
-            key=f"pos_checkbox_{ticket}"
-        )
-        if selected:
-            selected_tickets.append(ticket)
-    
-    # Update session state with selected positions
-    st.session_state.selected_positions = selected_tickets
-    
-    # Show selection summary
-    if selected_tickets:
-        st.info(f"📌 {len(selected_tickets)} position(s) selected")
-    
-    # Display full table
-    st.write("**All Positions:**")
-    st.dataframe(
-        display_df_display,
-        use_container_width=True,
-        height=400
-    )
-    
-    return positions_df, selected_tickets
+from utils.components import positions_table_with_selection
 
 
 def render_positions_tab(account_info):
@@ -75,7 +17,7 @@ def render_positions_tab(account_info):
     st.caption(f"Auto-refresh: every {refresh_interval:.1f}s")
 
     # Filters (kept outside fragment to avoid flicker/layout shifts)
-    available_symbols = st.session_state.position_manager.get_available_symbols()
+    available_symbols = st.session_state.positions_service.get_available_symbols()
 
     col1, col2, col3 = st.columns(3)
 
@@ -133,11 +75,15 @@ def _render_positions_realtime(symbol_filter, type_filter, profitable_only, acco
     import time as _time
     from utils.realtime import render_realtime_status, safe_call
 
+    from services.positions_service import PositionsFilters
+
     ok, positions_df, err = safe_call(
-        lambda: st.session_state.position_manager.get_filtered_positions(
-            symbol=symbol_filter,
-            position_type=type_filter,
-            profitable_only=profitable_only,
+        lambda: st.session_state.positions_service.get_positions(
+            PositionsFilters(
+                symbol=symbol_filter,
+                position_type=type_filter,
+                profitable_only=profitable_only,
+            )
         ),
         error_prefix="Positions temporarily unavailable",
     )
@@ -155,7 +101,7 @@ def _render_positions_realtime(symbol_filter, type_filter, profitable_only, acco
         st.info("No open positions")
         return
 
-    positions_df, selected_tickets = display_positions_table(positions_df, account_info)
+    positions_df, selected_tickets = positions_table_with_selection(positions_df, account_info)
 
     # Bulk actions
     if selected_tickets:

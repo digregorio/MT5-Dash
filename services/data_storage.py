@@ -1,10 +1,13 @@
 """Data Storage Service - Persistent data management"""
 import json
 import os
+import time
 from datetime import datetime
-from typing import List, Dict, Any, Optional
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 import logging
+
+from utils.file_lock import get_lock
 
 logger = logging.getLogger(__name__)
 
@@ -20,32 +23,77 @@ SMART_MONEY_SIGNALS_FILE = DATA_DIR / "smart_money_signals.json"
 
 
 class DataStorage:
-    """Manages persistent data storage"""
-    
+    """Manages persistent data storage.
+
+    Persistence is JSON-file based under `data/`.
+
+    Improvements:
+    - In-process per-file locks to prevent overlapping read/write corruption.
+    - Small TTL read cache to reduce disk IO during real-time refresh.
+    - Atomic writes via temp file + replace.
+    """
+
     def __init__(self):
         # Ensure data directory exists
         DATA_DIR.mkdir(exist_ok=True)
+
+        # Read cache: filepath -> {data, ts}
+        self._cache: dict[Path, dict[str, Any]] = {}
+        self._cache_ttl_s = 1.0  # short TTL; tuned for real-time refresh
+
     
     def _load_json(self, filepath: Path, default: Any = None) -> Any:
-        """Load JSON file"""
+        """Load a JSON file with a short TTL cache."""
         if default is None:
             default = []
-        try:
-            if filepath.exists():
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            return default
-        except Exception as e:
-            logger.error(f"Error loading {filepath}: {e}")
-            return default
+
+        # cache check
+        cached = self._cache.get(filepath)
+        now = time.time()
+        if cached and (now - float(cached.get('ts', 0.0)) < self._cache_ttl_s):
+            return cached.get('data', default)
+
+        lock = get_lock(filepath)
+        with lock:
+            try:
+                if filepath.exists():
+                    with open(filepath, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                else:
+                    data = default
+
+                self._cache[filepath] = {'data': data, 'ts': now}
+                return data
+            except Exception as e:
+                logger.error(f"Error loading {filepath}: {e}")
+                return default
     
+    def clear_cache(self) -> None:
+        """Clear in-memory read cache."""
+        self._cache.clear()
+
     def _save_json(self, filepath: Path, data: Any):
-        """Save JSON file"""
-        try:
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"Error saving {filepath}: {e}")
+        """Save JSON file atomically (temp file + replace) and invalidate cache."""
+        lock = get_lock(filepath)
+        with lock:
+            try:
+                tmp_path = filepath.with_suffix(filepath.suffix + ".tmp")
+                with open(tmp_path, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+
+                os.replace(tmp_path, filepath)
+
+                # Invalidate cache immediately
+                self._cache.pop(filepath, None)
+            except Exception as e:
+                logger.error(f"Error saving {filepath}: {e}")
+                # Best-effort cleanup
+                try:
+                    tmp_path = filepath.with_suffix(filepath.suffix + ".tmp")
+                    if tmp_path.exists():
+                        tmp_path.unlink()
+                except Exception:
+                    pass
     
     # Trading History Management
     def save_trade_snapshot(self, account_info: Dict, positions: List[Dict], profit: float):

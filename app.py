@@ -17,6 +17,11 @@ from services.smart_money_service import SmartMoneyService
 from services.smart_money_visualizer import SmartMoneyVisualizer
 from services.config_manager import ConfigManager
 from services.realtime_scanner import RealtimeScanner
+from services.signals_service import SignalsService
+from services.positions_service import PositionsService
+from services.assets_tab_service import AssetsTabService
+from services.alerts_tab_service import AlertsTabService
+from services.smart_money_tab_service import SmartMoneyTabService
 from utils.theme import inject_custom_css
 from utils.session_state import init_session_state, init_session_state_value, get_or_default
 
@@ -116,6 +121,40 @@ def initialize_services():
             mt5_service=mt5_service,
         )
     
+    # Signals Service (depends on DataStorage + AssetService)
+    init_session_state('signals_service', SignalsService, data_storage, asset_service)
+
+    # Positions Service (depends on PositionManager)
+    init_session_state('positions_service', PositionsService, st.session_state.position_manager)
+
+    # Asset Analysis tab service (depends on DataStorage + AssetService + MT5 + PriceAlertService)
+    init_session_state(
+        'assets_tab_service',
+        AssetsTabService,
+        data_storage=data_storage,
+        asset_service=asset_service,
+        mt5_service=mt5_service,
+        price_alert_service=st.session_state.price_alert_service,
+    )
+
+    # Alerts tab service (depends on DataStorage + AssetService + PriceAlertService + AlertService)
+    init_session_state(
+        'alerts_tab_service',
+        AlertsTabService,
+        data_storage=data_storage,
+        asset_service=asset_service,
+        price_alert_service=st.session_state.price_alert_service,
+        alert_service=alert_service,
+    )
+
+    # Smart Money tab service (depends on DataStorage + PriceAlertService)
+    init_session_state(
+        'smart_money_tab_service',
+        SmartMoneyTabService,
+        data_storage=data_storage,
+        price_alert_service=st.session_state.price_alert_service,
+    )
+
     # Backtest Service (depends on SmartMoneyService, AssetService)
     if 'backtest_service' not in st.session_state:
         from services.backtest import BacktestService

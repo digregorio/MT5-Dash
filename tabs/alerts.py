@@ -22,7 +22,8 @@ def render_alerts_tab():
     
     with alert_tab1:
         st.header("💰 Price Alerts")
-        watchlist = st.session_state.data_storage.load_watchlist()
+        alerts_tab_service = st.session_state.alerts_tab_service
+        watchlist = alerts_tab_service.get_watchlist()
         
         if watchlist:
             col1, col2 = st.columns([1, 1])
@@ -35,14 +36,11 @@ def render_alerts_tab():
                     key="alerts_tab_price_symbol"
                 )
                 
-                current_price_data = st.session_state.asset_service.get_current_price(alert_symbol)
-                current_price_ref = 0.0
-                if current_price_data:
-                    current_price_ref = current_price_data.get('last', current_price_data.get('bid', 0))
-                    if current_price_ref > 0:
-                        st.caption(f"Current price: {current_price_ref:.5f}")
-                
-                default_price = current_price_ref if current_price_ref > 0 else 0.0
+                ctx = alerts_tab_service.get_price_context(alert_symbol)
+                if ctx.current_price_ref > 0:
+                    st.caption(f"Current price: {ctx.current_price_ref:.5f}")
+
+                default_price = ctx.current_price_ref if ctx.current_price_ref > 0 else 0.0
                 alert_price = st.number_input(
                     "Price Threshold",
                     value=default_price,
@@ -60,7 +58,7 @@ def render_alerts_tab():
                 
                 if st.button("➕ Add Alert", key="alerts_tab_add_price_alert", type="primary"):
                     try:
-                        st.session_state.price_alert_service.add_price_alert(
+                        alerts_tab_service.add_price_alert(
                             alert_symbol,
                             alert_price,
                             alert_condition
@@ -72,8 +70,7 @@ def render_alerts_tab():
             
             with col2:
                 st.write("**Active Alerts**")
-                all_alerts = st.session_state.price_alert_service.get_price_alerts()
-                watchlist_alerts = [a for a in all_alerts if a.get('symbol') in watchlist]
+                watchlist_alerts = alerts_tab_service.get_price_alerts_for_watchlist(watchlist)
                 
                 if watchlist_alerts:
                     for alert in watchlist_alerts:
@@ -90,13 +87,13 @@ def render_alerts_tab():
                             st.text(f"{status_icon} {triggered_icon} {symbol} {condition} {price:.5f}")
                         with col_alert2:
                             if st.button(DELETE, key=f"alerts_tab_remove_{alert.get('id')}"):
-                                st.session_state.price_alert_service.remove_price_alert(alert.get('id'))
+                                alerts_tab_service.remove_price_alert(alert.get('id'))
                                 st.success("Alert removed!")
                                 st.rerun()
                             
                             if triggered:
                                 if st.button(REFRESH, key=f"alerts_tab_reset_{alert.get('id')}"):
-                                    st.session_state.price_alert_service.reset_alert(alert.get('id'))
+                                    alerts_tab_service.reset_price_alert(alert.get('id'))
                                     st.success("Alert reset!")
                                     st.rerun()
                 else:
@@ -107,7 +104,8 @@ def render_alerts_tab():
     with alert_tab2:
         st.header("📊 Financial Alerts")
         
-        financial_alerts = st.session_state.alert_service.get_financial_alerts()
+        alerts_tab_service = st.session_state.alerts_tab_service
+        financial_alerts = alerts_tab_service.get_financial_alerts()
         
         if financial_alerts:
             if st.button("🗑️ Clear All Financial Alerts", help="Remove all financial alerts"):
@@ -125,12 +123,7 @@ def render_alerts_tab():
                 status_icon = SUCCESS if enabled else ERROR
                 type_icon = "💰" if alert_type == 'profit' else "📉"
                 
-                if alert_type == 'loss' and value >= 0:
-                    display_value = -abs(value)
-                elif alert_type == 'loss' and value < 0:
-                    display_value = value
-                else:
-                    display_value = abs(value)
+                display_value = alerts_tab_service.normalize_financial_alert_value(alert_type, float(value))
                 
                 col1, col2 = st.columns([4, 1])
                 with col1:
@@ -206,10 +199,16 @@ def render_alerts_tab():
                 key="alerts_tab_sl_threshold"
             )
             
-            alerts_config = st.session_state.data_storage.load_alerts_config()
+            alerts_config = alerts_tab_service.load_alerts_config()
             automation = alerts_config.get('automation', {})
-            saved_sl_enabled = automation.get('stop_loss_enabled', False)
+            saved_sl_enabled = bool(automation.get('stop_loss_enabled', False))
             sl_enabled = st.checkbox("Enable Stop Loss", value=saved_sl_enabled, key="alerts_tab_sl_enabled")
+
+            # Persist automation toggle
+            if sl_enabled != saved_sl_enabled:
+                automation['stop_loss_enabled'] = sl_enabled
+                alerts_config['automation'] = automation
+                alerts_tab_service.save_alerts_config(alerts_config)
             
             if st.session_state.stop_loss_target > 0:
                 st.session_state.trade_automation.set_stop_loss(
@@ -236,8 +235,14 @@ def render_alerts_tab():
                 key="alerts_tab_tp_target"
             )
             
-            saved_tp_enabled = automation.get('take_profit_enabled', False)
+            saved_tp_enabled = bool(automation.get('take_profit_enabled', False))
             tp_enabled = st.checkbox("Enable Take Profit", value=saved_tp_enabled, help="Auto Close on Target", key="alerts_tab_tp_enabled")
+
+            # Persist automation toggle
+            if tp_enabled != saved_tp_enabled:
+                automation['take_profit_enabled'] = tp_enabled
+                alerts_config['automation'] = automation
+                alerts_tab_service.save_alerts_config(alerts_config)
             
             if st.session_state.take_profit_target > 0:
                 st.session_state.profit_manager.set_take_profit_target(st.session_state.take_profit_target)
