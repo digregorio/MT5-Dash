@@ -70,7 +70,7 @@ class SmartMoneyAutomation:
                         'timeframe': signal.timeframe,
                         'confluence_score': signal.confluence_score,
                         'confluences': signal.confluences,
-                        'timestamp': signal.timestamp.isoformat(),
+                        'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
                         'reasoning': signal.reasoning
                     }
                     data_storage.save_smart_money_signal(signal_dict)
@@ -191,7 +191,7 @@ class SmartMoneyAutomation:
                 'take_profit': signal.take_profit,
                 'confluence_score': signal.confluence_score,
                 'timeframe': signal.timeframe,
-                'timestamp': signal.timestamp.isoformat(),
+                'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
                 'title': title,
                 'message': message
             })
@@ -199,7 +199,7 @@ class SmartMoneyAutomation:
         # Store as last alerted signal
         cache_key = f"{signal.symbol}_{signal.timeframe}"
         self.alerted_signals[cache_key] = {
-            'signal_id': f"{signal.symbol}_{signal.timestamp.isoformat()}",
+            'signal_id': f"{signal.symbol}_{signal.timestamp.strftime('%Y-%m-%d %H:%M:%S')}",
             'timestamp': signal.timestamp,
             'action': signal.action,
             'entry_price': signal.entry_price,

@@ -265,17 +265,28 @@ def render_alerts_tab():
             st.success("Alert history cleared!")
             st.rerun()
         
-        alert_history = st.session_state.alert_service.get_alert_history(limit=20)
+        alert_history_raw = st.session_state.alert_service.get_alert_history(limit=50)
         
-        if alert_history:
-            for alert in reversed(alert_history[-10:]):
+        if alert_history_raw:
+            # Deduplicate keeping newest first
+            unique_alerts = []
+            seen_keys = set()
+            for alert in reversed(alert_history_raw):
+                key = (alert.get('title'), alert.get('message'), alert.get('type'))
+                if key not in seen_keys:
+                    unique_alerts.append(alert)
+                    seen_keys.add(key)
+            
+            # Show top 10 unique alerts
+            for alert in unique_alerts[:10]:
                 alert_type = alert.get('type', 'unknown')
                 icon = ALERT_ICON_MAP.get(alert_type, '📢')
                 st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
             
-            if len(alert_history) > 10:
-                with st.expander(f"Show all {len(alert_history)} alerts"):
-                    for alert in reversed(alert_history):
+            # Expand for more unique alerts
+            if len(unique_alerts) > 10:
+                with st.expander(f"Show all {len(unique_alerts)} unique alerts"):
+                    for alert in unique_alerts:
                         alert_type = alert.get('type', 'unknown')
                         icon = ALERT_ICON_MAP.get(alert_type, '📢')
                         st.text(f"{icon} {alert.get('timestamp', '')} - {alert.get('title', '')}: {alert.get('message', '')}")

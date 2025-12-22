@@ -28,7 +28,8 @@ class SmartMoneyVisualizer:
                     show_order_blocks: bool = True,
                     show_fair_value_gaps: bool = True,
                     show_premium_discount: bool = True,
-                    historical_signals: Optional[List[Dict]] = None) -> go.Figure:
+                    historical_signals: Optional[List[Dict]] = None,
+                    price_alerts: Optional[List[Dict]] = None) -> go.Figure:
         """Create a Plotly chart with Smart Money Concepts
         
         Args:
@@ -39,6 +40,7 @@ class SmartMoneyVisualizer:
             show_fair_value_gaps: Whether to show FVGs
             show_premium_discount: Whether to show premium/discount zones
             historical_signals: List of historical signals to display
+            price_alerts: List of active price alerts to display
             
         Returns:
             Plotly Figure object
@@ -439,22 +441,67 @@ class SmartMoneyVisualizer:
                 entry_price = signal.get('entry_price')
                 action = signal.get('action', '')
                 timestamp = signal.get('timestamp')
-                if entry_price:
-                    # Add marker for signal
-                    marker_color = 'green' if action == 'BUY' else 'red'
+                
+                if entry_price and timestamp:
+                    # Map timestamp to index or display directly if x is time
+                    marker_color = LUXALGO_GREEN if action == 'BUY' else LUXALGO_RED
                     marker_symbol = 'triangle-up' if action == 'BUY' else 'triangle-down'
-                    fig.add_scatter(
-                        x=[timestamp] if timestamp else [0],
+                    
+                    # Add scatter point for signal
+                    fig.add_trace(go.Scatter(
+                        x=[timestamp],
                         y=[entry_price],
                         mode='markers',
                         marker=dict(
-                            color=marker_color,
-                            size=10,
+                            color='black',
+                            line=dict(color=marker_color, width=2),
+                            size=12,
                             symbol=marker_symbol
                         ),
                         name=f"{action} Signal",
+                        hoverinfo='text',
+                        hovertext=f"{action} Signal @ {entry_price:.5f}\n{timestamp}",
                         showlegend=False
+                    ))
+        
+        # Add active price alerts
+        if price_alerts:
+            for alert in price_alerts:
+                price = alert.get('price', 0)
+                condition = alert.get('condition', 'cross')
+                
+                if price > 0:
+                    # Color coding: Above (Alta) = Green, Below (Baixa) = Red, Others = Blue
+                    if condition == 'above':
+                        color = LUXALGO_GREEN
+                        label = f"ALTA: {price:.5f}"
+                    elif condition == 'below':
+                        color = LUXALGO_RED
+                        label = f"BAIXA: {price:.5f}"
+                    else:
+                        color = LUXALGO_BLUE
+                        label = f"ALERTA: {price:.5f}"
+                    
+                    fig.add_shape(
+                        type="line",
+                        xref="paper", x0=0, x1=1,
+                        yref="y", y0=price, y1=price,
+                        line=dict(color=color, width=1.5, dash="dashdot"),
+                        opacity=0.7
                     )
+                    fig.add_annotation(
+                        xref="paper", x=0.98,
+                        yref="y", y=price,
+                        text=label,
+                        showarrow=False,
+                        font=dict(color=color, size=11, family="Arial Black"),
+                        bgcolor="rgba(0, 0, 0, 0.7)",
+                        bordercolor=color,
+                        borderwidth=1,
+                        xanchor="right",
+                        yanchor="bottom"
+                    )
+
         
         # Update layout with dark theme (LuxAlgo style)
         fig.update_layout(

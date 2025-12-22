@@ -26,6 +26,7 @@ from tabs import (
     render_assets_tab,
     render_alerts_tab,
     render_smart_money_tab,
+    render_signals_tab,
     render_backtester_tab,
     render_performance_tab,
 )
@@ -313,15 +314,13 @@ def main():
         "📈 Positions",
         "💹 Asset Analysis",
         "🧠 Smart Money",
+        "📊 Signals",
         "📊 Trading Performance",
         "🧪 Backtest & Optimizer",
-        "🔔 Alerts & Automation",
-        "📊 Signals"
+        "🔔 Alerts & Automation"
     ])
     
-    # Clear overview tab marker (will be set if Overview tab is active)
-    if '_overview_tab_marker' in st.session_state:
-        del st.session_state._overview_tab_marker
+
     
     # Render tabs
     with tab1:
@@ -337,37 +336,18 @@ def main():
         render_smart_money_tab()
     
     with tab5:
+        render_signals_tab()
+
+    with tab6:
         render_performance_tab()
     
-    with tab6:
+    with tab7:
         render_backtester_tab()
     
-    with tab7:
+    with tab8:
         render_alerts_tab()
     
-    with tab8:
-        render_signals_tab()
-    
-    # Auto-refresh logic: only refresh if Overview tab marker exists AND auto-refresh is enabled
-    # 
-    # ⚠️ REGRA CRÍTICA: Rerun APENAS quando Overview tab está ativa para evitar flickering
-    # 
-    # IMPORTANT: This rerun ONLY happens when Overview tab is active, preventing flickering in other tabs.
-    # The marker is set by render_overview_tab() and cleared before rendering tabs.
-    # 
-    # NOTE: ProfitUpdater handles background data updates efficiently without rerun.
-    # We still need occasional rerun to update the UI with new data, but ONLY when Overview is active.
-    # This ensures other tabs don't flicker while maintaining profit data updates.
-    # 
-    # See docs/ARCHITECTURE_RULES.md for detailed rules on auto-refresh without flickering.
-    if ('_overview_tab_marker' in st.session_state and 
-        st.session_state.get('auto_refresh_enabled', True)):
-        refresh_interval = st.session_state.get('refresh_interval', 0.5)
-        # Small delay to allow UI to render, then refresh ONLY if Overview tab is still active
-        time.sleep(refresh_interval)
-        # Double-check marker still exists (tab still active) before rerun
-        if '_overview_tab_marker' in st.session_state:
-            st.rerun()
+
 
 
 if __name__ == "__main__":

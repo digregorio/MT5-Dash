@@ -1,6 +1,8 @@
 """Overview tab - Dashboard principal with account summary and profit management"""
 import streamlit as st
 import plotly.graph_objects as go
+import pandas as pd
+from datetime import datetime
 import logging
 
 from utils.formatters import format_currency, format_profit
@@ -182,18 +184,14 @@ def display_account_metrics(account_info):
 
 
 def render_overview_tab(account_info):
-    """Render Overview tab - Dashboard principal com resumo
-    
-    Note: Sets _overview_tab_marker to enable auto-refresh ONLY when this tab is active.
-    This prevents flickering in other tabs while maintaining profit data updates.
-    """
-    # Mark that Overview tab was rendered (used for auto-refresh detection)
-    # ONLY Overview tab sets this marker, ensuring rerun only happens when Overview is active
-    st.session_state._overview_tab_marker = True
-    
-    # Account Metrics Section
+    """Render Overview tab - Dashboard principal com resumo"""
     st.header("📊 Account Overview")
     display_account_metrics(account_info)
+    
+    st.divider()
+    
+    # Real-time Watchlist Prices Section
+    _render_watchlist_prices_section()
     
     st.divider()
     
@@ -219,10 +217,22 @@ def render_overview_tab(account_info):
     st.divider()
     st.subheader("🔔 Recent Alerts")
     st.caption("💡 Alerts are shown here and also sent as desktop notifications (popups)")
-    alert_history = st.session_state.alert_service.get_alert_history(limit=10)
-    if alert_history:
-        # Group alerts by type for better visualization
-        for alert in reversed(alert_history[-10:]):
+    alert_history_raw = st.session_state.alert_service.get_alert_history(limit=20)
+    if alert_history_raw:
+        # Deduplicate keeping the most recent version of each unique alert
+        unique_alerts = []
+        seen_keys = set()
+        
+        # Parse from newest to oldest to preserve most recent instance
+        for alert in reversed(alert_history_raw):
+            # Key ignores timestamp to identify "same" alerts
+            key = (alert.get('title'), alert.get('message'), alert.get('type'))
+            if key not in seen_keys:
+                unique_alerts.append(alert)
+                seen_keys.add(key)
+        
+        # Show top unique alerts
+        for alert in unique_alerts[:10]:
             alert_type = alert.get('type', 'unknown')
             icon = ALERT_ICON_MAP.get(alert_type, '📢')
             
@@ -237,11 +247,12 @@ def render_overview_tab(account_info):
         st.info("No recent alerts")
 
 
+@st.fragment(run_every=st.session_state.get('refresh_interval', 0.5))
 def _render_profit_management_section(account_info):
     """Render profit management section
     
-    Note: Uses ProfitUpdater for background updates without causing flickering in other tabs.
-    Auto-refresh is handled by the main app loop ONLY when Overview tab is active.
+    Note: Uses st.fragment for isolated auto-refresh every X seconds.
+    This completely eliminates flickering in other tabs by preventing global reruns.
     """
     col_header, col_reset_btn = st.columns([4, 1])
     with col_header:
@@ -350,3 +361,61 @@ def _render_profit_management_section(account_info):
             currency = account_info.get('currency', 'USD') if account_info else 'USD'
             st.success(f"✓ Take profit target reached! ({format_profit(take_profit_result['current_profit'], currency)})")
 
+@st.fragment(run_every=2)
+def _render_watchlist_prices_section():
+    """Render real-time prices for watchlist symbols with isolated refresh"""
+    watchlist = st.session_state.data_storage.load_watchlist()
+    if not watchlist:
+        st.info("💡 Add symbols to your watchlist in the 'Asset Analysis' tab to see real-time prices here.")
+        return
+
+    st.subheader("💹 Real-time Prices")
+    
+    price_data_list = []
+    for symbol in watchlist:
+        try:
+            price_data = st.session_state.asset_service.get_current_price(symbol)
+            if price_data:
+                spread = price_data.get('ask', 0) - price_data.get('bid', 0)
+                spread_pips = spread * 10000 if spread > 0 else 0
+                
+                prev_price_key = f"prev_price_{symbol}"
+                if prev_price_key not in st.session_state:
+                    st.session_state[prev_price_key] = price_data.get('last', 0)
+                
+                prev_price = st.session_state[prev_price_key]
+                current_price = price_data.get('last', price_data.get('bid', 0))
+                
+                change_pct = ((current_price - prev_price) / prev_price * 100) if prev_price > 0 else 0
+                st.session_state[prev_price_key] = current_price
+                
+                price_data_list.append({
+                    'Symbol': symbol,
+                    'Bid': price_data.get('bid', 0),
+                    'Ask': price_data.get('ask', 0),
+                    'Last': current_price,
+                    'Spread': spread,
+                    'Spread (pips)': f"{spread_pips:.1f}",
+                    'Change %': change_pct,
+                    'Time': price_data.get('time', datetime.now()).strftime('%H:%M:%S') if isinstance(price_data.get('time'), datetime) else 'N/A'
+                })
+        except Exception as e:
+            logger.error(f"Error getting price for {symbol}: {e}")
+    
+    if price_data_list:
+        price_df = pd.DataFrame(price_data_list)
+        display_df = price_df.copy()
+        for col in ['Bid', 'Ask', 'Last', 'Spread']:
+            display_df[col] = display_df[col].apply(lambda x: f"{x:.5f}" if isinstance(x, (int, float)) else x)
+        display_df['Change %'] = display_df['Change %'].apply(lambda x: f"{x:+.2f}%" if isinstance(x, (int, float)) else x)
+        
+        def color_change(val):
+            if isinstance(val, str) and '%' in val:
+                num = float(val.replace('%', '').replace('+', ''))
+                return 'color: #089981' if num > 0 else ('color: #f23645' if num < 0 else '')
+            return ''
+        
+        styled_df = display_df.style.map(color_change, subset=['Change %'])
+        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+    else:
+        st.info("No price data available.")

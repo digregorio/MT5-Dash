@@ -255,6 +255,10 @@ def render_smart_money_tab():
             symbol=selected_symbol
         )
         
+        # Get active price alerts for this symbol
+        all_price_alerts = st.session_state.price_alert_service.get_price_alerts()
+        symbol_price_alerts = [a for a in all_price_alerts if a.get('symbol') == selected_symbol and a.get('enabled', True)]
+        
         # Create and display chart
         df = smart_money_data['data']
         fig = st.session_state.smart_money_visualizer.create_chart(
@@ -264,7 +268,8 @@ def render_smart_money_tab():
             show_order_blocks=show_order_blocks,
             show_fair_value_gaps=show_fair_value_gaps,
             show_premium_discount=show_premium_discount,
-            historical_signals=historical_signals
+            historical_signals=historical_signals,
+            price_alerts=symbol_price_alerts
         )
         
         # Display the chart
@@ -293,7 +298,7 @@ def _display_signal(signal):
         'timeframe': signal.timeframe,
         'confluences': signal.confluences,
         'confluence_score': signal.confluence_score,
-        'timestamp': signal.timestamp.isoformat(),
+        'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
         'reasoning': signal.reasoning
     }
     
