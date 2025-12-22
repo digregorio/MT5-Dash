@@ -130,26 +130,26 @@ def _render_positions_realtime(symbol_filter, type_filter, profitable_only, acco
     """
     from utils.emojis import INFO, WARNING
 
-    # Lightweight refresh indicator (avoid spinners on every tick to reduce flicker)
     import time as _time
-    last_ok = st.session_state.get('_positions_last_ok', 0.0)
+    from utils.realtime import render_realtime_status, safe_call
 
-    try:
-        positions_df = st.session_state.position_manager.get_filtered_positions(
+    ok, positions_df, err = safe_call(
+        lambda: st.session_state.position_manager.get_filtered_positions(
             symbol=symbol_filter,
             position_type=type_filter,
-            profitable_only=profitable_only
-        )
-        st.session_state._positions_last_ok = _time.time()
-    except Exception as e:
-        st.warning(f"{WARNING} Positions temporarily unavailable: {e}")
-        if last_ok:
-            from datetime import datetime as _dt
-            st.caption(f"Last successful update: {_dt.fromtimestamp(last_ok).strftime('%H:%M:%S')}")
-        return
+            profitable_only=profitable_only,
+        ),
+        error_prefix="Positions temporarily unavailable",
+    )
 
-    from datetime import datetime as _dt
-    st.caption(f"Last updated: {_dt.now().strftime('%H:%M:%S')}")
+    status = render_realtime_status(
+        key_prefix="positions",
+        now_ts=_time.time(),
+        ok=ok,
+        error=err,
+    )
+    if not status.ok:
+        return
 
     if positions_df.empty:
         st.info("No open positions")

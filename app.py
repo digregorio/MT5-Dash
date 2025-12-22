@@ -16,6 +16,7 @@ from services.price_alert_service import PriceAlertService
 from services.smart_money_service import SmartMoneyService
 from services.smart_money_visualizer import SmartMoneyVisualizer
 from services.config_manager import ConfigManager
+from services.realtime_scanner import RealtimeScanner
 from utils.theme import inject_custom_css
 from utils.session_state import init_session_state, init_session_state_value, get_or_default
 
@@ -103,6 +104,17 @@ def initialize_services():
     
     # Smart Money Visualizer (no dependencies)
     init_session_state('smart_money_visualizer', SmartMoneyVisualizer)
+
+    # Realtime scanner (watchlist-driven background tasks)
+    if 'realtime_scanner' not in st.session_state:
+        st.session_state.realtime_scanner = RealtimeScanner(
+            data_storage=data_storage,
+            asset_service=asset_service,
+            price_alert_service=st.session_state.price_alert_service,
+            smart_money_service=smart_money_service,
+            smart_money_automation=st.session_state.smart_money_automation,
+            mt5_service=mt5_service,
+        )
     
     # Backtest Service (depends on SmartMoneyService, AssetService)
     if 'backtest_service' not in st.session_state:

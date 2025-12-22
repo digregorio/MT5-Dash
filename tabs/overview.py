@@ -212,63 +212,17 @@ def render_overview_tab(account_info):
     # ========================================
     _render_watchlist_prices_section()
     
-    # Check price alerts for watchlist symbols (background task)
-    if st.session_state.mt5_service.connected:
-        watchlist = st.session_state.data_storage.load_watchlist()
-        if watchlist:
-            for symbol in watchlist:
-                try:
-                    price_data = st.session_state.asset_service.get_current_price(symbol)
-                    if price_data:
-                        # Use a single reference price for alert checks
-                        current_price = price_data.get('last') or price_data.get('bid') or price_data.get('ask')
-                        if isinstance(current_price, (int, float)) and current_price > 0:
-                            st.session_state.price_alert_service.check_price_alerts(symbol, float(current_price))
-                except Exception as e:
-                    logger.debug(f"Error checking price alerts for {symbol}: {e}")
-
-    # Smart Money alerts for all watchlist assets (throttled)
-    if st.session_state.mt5_service.connected:
-        watchlist = st.session_state.data_storage.load_watchlist()
-        if watchlist:
-            import time as _time
-            last_run = st.session_state.get('sm_watchlist_scan_last_run', 0.0)
-            scan_interval = st.session_state.get('sm_watchlist_scan_interval', 30.0)  # seconds
-
-            if _time.time() - last_run >= scan_interval:
-                st.session_state.sm_watchlist_scan_last_run = _time.time()
-
-                sm_config = st.session_state.data_storage.load_smart_money_config()
-                tf_label = sm_config.get('default_timeframe', 'H1')
-                candles = int(sm_config.get('default_candles_count', 1000))
-                signal_alerts_enabled = bool(sm_config.get('signal_alerts_enabled', True))
-
-                # Map UI label to MT5 timeframe
-                from utils.constants import TIMEFRAME_MAP
-                timeframe = TIMEFRAME_MAP.get(tf_label)
-
-                if signal_alerts_enabled and timeframe is not None:
-                    for symbol in watchlist:
-                        try:
-                            sm_data = st.session_state.smart_money_service.get_all_data(symbol, timeframe, count=candles)
-                            if not sm_data:
-                                continue
-                            # Generate signal; SmartMoneyAutomation will handle de-dupe + alerting
-                            st.session_state.smart_money_automation.generate_signal(
-                                symbol,
-                                timeframe,
-                                sm_data,
-                                data_storage=st.session_state.data_storage
-                            )
-                        except Exception as e:
-                            logger.debug(f"Error running Smart Money scan for {symbol}: {e}")
+    # Watchlist-driven background tasks (alerts + smart money scan)
+    if 'realtime_scanner' in st.session_state:
+        st.session_state.realtime_scanner.run_watchlist_tasks()
     
     # ========================================
     # 5. RECENT ALERTS
     # ========================================
     st.divider()
-    st.subheader("🔔 Recent Alerts")
-    st.caption("💡 Alerts are shown here and also sent as desktop notifications (popups)")
+    from utils.emojis import ALERT, INFO
+    st.subheader(f"{ALERT} Recent Alerts")
+    st.caption(f"{INFO} Alerts are shown here and also sent as desktop notifications (popups)")
     alert_history_raw = st.session_state.alert_service.get_alert_history(limit=20)
     if alert_history_raw:
         # Deduplicate keeping the most recent version of each unique alert
@@ -599,7 +553,8 @@ def _render_watchlist_prices_section():
         st.info("💡 Add symbols to your watchlist in the 'Asset Analysis' tab to see real-time prices here.")
         return
 
-    st.subheader("💹 Real-time Prices")
+    from utils.emojis import PRICES
+    st.subheader(f"{PRICES} Real-time Prices")
     
     price_data_list = []
     for symbol in watchlist:
