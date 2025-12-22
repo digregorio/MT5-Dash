@@ -1,4 +1,4 @@
-"""Trade Automation Service - Stop Loss and Take Profit based on account values"""
+﻿"""Trade Automation Service - Stop Loss and Take Profit based on account values"""
 import logging
 from typing import Dict, Any, Optional
 from services.mt5_service import MT5Service
@@ -64,15 +64,22 @@ class TradeAutomation:
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
                      percentage: Optional[float] = None):
-        """Set stop loss threshold"""
+        """Set stop loss threshold
+        
+        Args:
+            enabled: Whether stop loss automation is enabled
+            value: Stop loss threshold value (can be positive or negative)
+            percentage: Stop loss as percentage of account (alternative to value)
+        """
         self.stop_loss_enabled = enabled
         if value is not None:
-            self.stop_loss_value = value
+            self.stop_loss_value = value  # Accept any value (positive or negative)
             self.stop_loss_percentage = None
         elif percentage is not None:
             self.stop_loss_percentage = percentage
             self.stop_loss_value = None
         self.save_settings()
+        logger.info(f"Stop Loss set: enabled={enabled}, value={value}, percentage={percentage}")
     
     def set_take_profit(self, enabled: bool, value: Optional[float] = None,
                        percentage: Optional[float] = None):
@@ -89,11 +96,16 @@ class TradeAutomation:
     def check_stop_loss(self, account_equity: float, current_profit: float) -> Dict[str, Any]:
         """Check if stop loss should trigger
         
-        Stop Loss works with a positive value - when profit falls to this threshold,
-        all positions are closed. This protects profits by closing positions if profit
-        drops to a certain level.
+        Stop Loss triggers when profit falls BELOW the threshold value:
+        - Positive threshold: Protects profit (e.g.,  closes when profit <= )
+        - Negative threshold: Limits loss (e.g., - closes when profit <= -)
         
-        Example: If stop loss is set to $500, positions will close when profit <= $500
+        Args:
+            account_equity: Current account equity
+            current_profit: Current profit/loss
+            
+        Returns:
+            Dict with trigger status and details
         """
         if not self.stop_loss_enabled:
             # Reset triggered state if stop loss is disabled
@@ -101,17 +113,16 @@ class TradeAutomation:
             self.stop_loss_last_profit = None
             return {'triggered': False}
         
-        # Calculate threshold (positive value)
+        # Calculate threshold (can be positive or negative)
         if self.stop_loss_percentage is not None:
             threshold = account_equity * (self.stop_loss_percentage / 100)
         else:
             threshold = self.stop_loss_value
         
-        # Ensure threshold is positive
-        threshold = abs(threshold)
-        
-        # Check if profit fell to or below the threshold
-        # Stop loss triggers when current profit <= threshold (where threshold is positive)
+        # Stop loss triggers when current profit FALLS TO OR BELOW the threshold
+        # Works for both positive and negative thresholds:
+        # - threshold = 500: closes when profit <= 500 (protects profit)
+        # - threshold = -200: closes when profit <= -200 (limits loss)
         should_trigger = current_profit <= threshold
         
         # Reset triggered state if profit has recovered above threshold
@@ -235,4 +246,3 @@ class TradeAutomation:
         self.take_profit_last_profit = None
         self.save_settings()
         logger.info("All trade automation disabled (all positions closed)")
-
