@@ -46,49 +46,147 @@ class SmartMoneyAutomation:
         # Track alerted signals to avoid duplicates (in-memory cache)
         self.alerted_signals: Dict[str, Dict] = {}
 
+        # Cache stateful strategy instances per symbol/timeframe (SMC Flow)
+        self.live_strategies: Dict[str, object] = {}
+
     def generate_signal(self, symbol: str, timeframe: int, 
                        smart_money_data: Dict, data_storage=None) -> Optional[TradingSignal]:
-        """Generate trading signal based on Smart Money data"""
-        # Delegate to signal generator
-        signal = self.signal_generator.generate_signal(symbol, timeframe, smart_money_data)
+        """Generate trading signal based on Smart Money data.
         
-        if signal:
-            # Determine the bar ID (using last bar time from data)
+        Executes BOTH:
+        1. Legacy 'SignalGenerator' (Confluence Score)
+        2. New 'SMCTrendFollowingStrategy' (LuxAlgo Flow)
+        """
+        actual_storage = data_storage or self.data_storage
+        
+        # --- 1. NEW SMC FLOW STRATEGY ---
+        smc_flow_signal = None
+        try:
+            smc_flow_signal = self._process_smc_flow_strategy(symbol, timeframe, smart_money_data, actual_storage)
+        except Exception as e:
+            # Never allow the new strategy path to block Legacy signal generation.
+            logger.exception("SMC Flow strategy processing failed (falling back to Legacy): %s", e)
+
+        # --- 2. LEGACY LOGIC ---
+        legacy_signal = self.signal_generator.generate_signal(symbol, timeframe, smart_money_data)
+        
+        if legacy_signal:
+            # Check bar ID for persistence
             bar_id = None
             df = smart_money_data.get('data')
-            if df is not None and not df.empty:
+            if df is not None and not (hasattr(df, 'empty') and df.empty):
                 last_bar_time = df.iloc[-1]['time']
                 if self.alert_state_manager:
                     bar_id = self.alert_state_manager.generate_bar_id(symbol, str(timeframe), last_bar_time)
 
-            # Send alert if generated
-            self.alert_new_signal(signal, bar_id=bar_id)
-            signal.alerted = True
+            # Alert
+            self.alert_new_signal(legacy_signal, bar_id=bar_id)
+            legacy_signal.alerted = True
             
-            # Save signal to storage if data_storage is provided
-            actual_storage = data_storage or self.data_storage
+            # Save
             if actual_storage:
-                try:
-                    signal_dict = {
-                        'symbol': signal.symbol,
-                        'action': signal.action,
-                        'entry_price': signal.entry_price,
-                        'stop_loss': signal.stop_loss,
-                        'take_profit': signal.take_profit,
-                        'timeframe': signal.timeframe,
-                        'confluence_score': signal.confluence_score,
-                        'confluences': signal.confluences,
-                        'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-                        'reasoning': signal.reasoning,
-                        # Logic tagging for statistical separation
-                        'logic_type': 'legacy_confluence',
-                        'logic_label': 'Legacy (Confluence Score)',
-                    }
-                    actual_storage.save_smart_money_signal(signal_dict)
-                except Exception as e:
-                    logger.error(f"Error saving signal to storage: {e}")
+                self._save_signal_to_storage(legacy_signal, actual_storage, 'legacy_confluence', 'Legacy (Confluence Score)')
+
+        # Return the SMC Flow signal if it exists (higher quality), otherwise Legacy
+        return smc_flow_signal if smc_flow_signal else legacy_signal
+
+    def _process_smc_flow_strategy(self, symbol: str, timeframe: int, 
+                                  smart_money_data: Dict, data_storage) -> Optional[TradingSignal]:
+        """Execute the stateful SMC Trend Following strategy."""
+
+        try:
+            from services.strategies.smc_trend import SMCTrendFollowingStrategy
+        except Exception as e:
+            logger.debug("SMCTrendFollowingStrategy unavailable: %s", e)
+            return None
+        
+        key = f"{symbol}_{timeframe}"
+        if key not in self.live_strategies:
+            self.live_strategies[key] = SMCTrendFollowingStrategy()
             
-        return signal
+        strategy = self.live_strategies[key]
+        
+        # Prepare inputs for strategy.on_bar
+        df = smart_money_data.get('data')
+        if df is None or (hasattr(df, 'empty') and df.empty):
+            return None
+            
+        current_candle = df.iloc[-1].to_dict()
+        
+        # Context needs atr
+        atr_value = 0.0
+        if 'high' in current_candle and 'low' in current_candle:
+            atr_value = current_candle['high'] - current_candle['low']
+
+        context = {
+            'smart_money_data': smart_money_data,
+            'symbol': symbol,
+            'timeframe': timeframe,
+            'atr': atr_value
+        }
+        
+        try:
+            raw_signal = strategy.on_bar(current_candle, context)
+        except Exception as e:
+            logger.error(f"Error in SMC Flow Strategy: {e}")
+            return None
+        
+        if raw_signal:
+            # Map to TradingSignal
+            ts_signal = TradingSignal(
+                symbol=raw_signal.symbol,
+                action=raw_signal.action,
+                entry_price=raw_signal.price,
+                stop_loss=raw_signal.stop_loss,
+                take_profit=raw_signal.take_profit,
+                timeframe=str(raw_signal.timeframe),
+                confluences=["LuxAlgo SMC Flow", raw_signal.reason],
+                confluence_score=95, # High confidence by definition
+                timestamp=raw_signal.time if isinstance(raw_signal.time, datetime) else datetime.now(),
+                reasoning=raw_signal.reason,
+                entry_price_smart=raw_signal.price,
+                stop_loss_advanced=raw_signal.stop_loss,
+                take_profit_advanced=raw_signal.take_profit,
+                alerted=False
+            )
+            
+            # Use unique ID for SMC flow to separate from legacy
+            bar_id = None
+            if self.alert_state_manager:
+                # Append '_smcflow' to make the ID unique for this logic type
+                base_id = self.alert_state_manager.generate_bar_id(symbol, str(timeframe), raw_signal.time)
+                bar_id = f"{base_id}_smcflow"
+
+            self.alert_new_signal(ts_signal, bar_id=bar_id)
+            ts_signal.alerted = True
+            
+            if data_storage:
+                self._save_signal_to_storage(ts_signal, data_storage, 'smc_trend_following', 'SMC Trend Following')
+                
+            return ts_signal
+            
+        return None
+
+    def _save_signal_to_storage(self, signal: TradingSignal, data_storage, logic_type: str, logic_label: str):
+        """Helper to save signal dict to storage."""
+        try:
+            signal_dict = {
+                'symbol': signal.symbol,
+                'action': signal.action,
+                'entry_price': signal.entry_price,
+                'stop_loss': signal.stop_loss,
+                'take_profit': signal.take_profit,
+                'timeframe': signal.timeframe,
+                'confluence_score': signal.confluence_score,
+                'confluences': signal.confluences,
+                'timestamp': signal.timestamp.strftime("%Y-%m-%d %H:%M:%S") if isinstance(signal.timestamp, datetime) else str(signal.timestamp),
+                'reasoning': signal.reasoning,
+                'logic_type': logic_type,
+                'logic_label': logic_label,
+            }
+            data_storage.save_smart_money_signal(signal_dict)
+        except Exception as e:
+            logger.error(f"Error saving signal to storage: {e}")
 
     def _should_alert_signal(self, signal: TradingSignal, bar_id: Optional[str] = None) -> bool:
         """Check if signal should be alerted (new or significantly different from last)"""
@@ -154,6 +252,11 @@ class SmartMoneyAutomation:
             f"Confluence Score: {signal.confluence_score}/100",
             f"Confluences: {', '.join(signal.confluences)}"
         ]
+        
+        # Add Liquidity Context if available in reasoning
+        if "Liquidity" in signal.reasoning:
+             message_lines.append(f"Targeting Liquidity")
+
         message = "\n".join(message_lines)
         
         # Send desktop notification

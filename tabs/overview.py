@@ -212,10 +212,6 @@ def render_overview_tab(account_info):
     # ========================================
     _render_watchlist_prices_section()
     
-    # Watchlist-driven background tasks (alerts + smart money scan)
-    if 'realtime_scanner' in st.session_state:
-        st.session_state.realtime_scanner.run_watchlist_tasks()
-    
     # ========================================
     # 5. RECENT ALERTS
     # ========================================

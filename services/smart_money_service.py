@@ -111,6 +111,10 @@ class SmartMoneyService:
         self.swing_structures: List[Structure] = []
         self.internal_structures: List[Structure] = []
         
+        # Liquidity (Equal Highs/Lows)
+        self.equal_highs: List[float] = []
+        self.equal_lows: List[float] = []
+        
         # Premium/Discount zones
         self.trailing_top: float = 0.0
         self.trailing_bottom: float = 0.0
@@ -153,6 +157,11 @@ class SmartMoneyService:
         highs_window = df['high'].rolling(window=size, min_periods=size).max()
         lows_window = df['low'].rolling(window=size, min_periods=size).min()
         
+        # Calculate approximate ATR for threshold (simple high-low mean)
+        # In a real scenario, passing ATR would be better, but we estimate here
+        avg_range = (df['high'] - df['low']).mean()
+        threshold = avg_range * 0.1 if avg_range > 0 else df['close'].iloc[0] * 0.0005
+
         # Find pivot points
         for i in range(size, len(df)):
             current_high = df.iloc[i]['high']
@@ -162,6 +171,11 @@ class SmartMoneyService:
             
             # Check for new pivot high (bearish leg start)
             if current_high > highs_window.iloc[i-1]:
+                # Check for Equal Highs before updating
+                if pivot_high.price > 0 and abs(current_high - pivot_high.price) < threshold:
+                    if not internal: # Only track swing liquidity
+                        self.equal_highs.append(current_high)
+
                 # New bearish leg
                 if pivot_high.price > 0 and pivot_high.price != current_high:
                     pivot_high.last_price = pivot_high.price
@@ -180,6 +194,11 @@ class SmartMoneyService:
             
             # Check for new pivot low (bullish leg start)
             elif current_low < lows_window.iloc[i-1]:
+                # Check for Equal Lows before updating
+                if pivot_low.price > 0 and abs(current_low - pivot_low.price) < threshold:
+                    if not internal:
+                        self.equal_lows.append(current_low)
+
                 # New bullish leg
                 if pivot_low.price > 0 and pivot_low.price != current_low:
                     pivot_low.last_price = pivot_low.price
@@ -630,6 +649,8 @@ class SmartMoneyService:
             'internal_order_blocks': internal_obs,
             'fair_value_gaps': fvgs,
             'premium_discount_zones': zones,
+            'equal_highs': self.equal_highs[-10:], # Last 10
+            'equal_lows': self.equal_lows[-10:],
             'current_price': df.iloc[-1]['close'] if (hasattr(df, 'empty') and not df.empty) else None,
             'timestamp': datetime.now()
         }

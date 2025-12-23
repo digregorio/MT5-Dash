@@ -361,6 +361,17 @@ def main():
     
     # Initialize services
     initialize_services()
+
+    @st.fragment(run_every=float(st.session_state.get('refresh_interval', 1.0)))
+    def _run_background_tasks() -> None:
+        try:
+            scanner = st.session_state.get('realtime_scanner')
+            if scanner is not None:
+                scanner.run_watchlist_tasks()
+        except Exception as e:
+            logger.exception("Error running background watchlist tasks: %s", e)
+
+    _run_background_tasks()
     
     # Render sidebar
     render_sidebar()
