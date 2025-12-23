@@ -99,13 +99,14 @@ def initialize_services():
     # Smart Money Service (depends on AssetService)
     smart_money_service = init_session_state('smart_money_service', SmartMoneyService, asset_service)
     
-    # Smart Money Automation (depends on SmartMoneyService, MT5Service, AlertService)
+    # Smart Money Automation (depends on SmartMoneyService, MT5Service, AlertService, DataStorage - INJECTED)
     if 'smart_money_automation' not in st.session_state:
         from services.smart_money_automation import SmartMoneyAutomation
         st.session_state.smart_money_automation = SmartMoneyAutomation(
             smart_money_service,
             mt5_service,
-            alert_service
+            alert_service,
+            data_storage
         )
     
     # Smart Money Visualizer (no dependencies)

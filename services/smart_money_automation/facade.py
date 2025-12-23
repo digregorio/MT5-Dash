@@ -7,6 +7,7 @@ from .models import TradingSignal
 from .risk import RiskCalculator
 from .executor import TradeExecutor
 from .signals import SignalGenerator
+from utils.alerts_state import AlertStateManager
 
 logger = logging.getLogger(__name__)
 
@@ -19,34 +20,32 @@ class SmartMoneyAutomation:
     - TradeExecutor: MT5 order execution
     """
     
-    def __init__(self, smart_money_service, mt5_service=None, alert_service=None):
+    def __init__(self, smart_money_service, mt5_service=None, alert_service=None, data_storage=None):
         """Initialize SmartMoneyAutomation"""
         self.smart_money_service = smart_money_service
         self.mt5_service = mt5_service
         self.alert_service = alert_service
+        # Use provided data_storage or fall back to alert_service's
+        self.data_storage = data_storage or (alert_service.data_storage if alert_service else None)
         
         # Initialize components
         self.risk_calculator = RiskCalculator(smart_money_service)
         self.trade_executor = TradeExecutor(mt5_service)
         self.signal_generator = SignalGenerator(smart_money_service, self.risk_calculator)
         
+        # Alert state manager for persistence
+        self.alert_state_manager = None
+        if self.data_storage:
+            self.alert_state_manager = AlertStateManager(self.data_storage)
+        
         # Configuration
         self.auto_execution_enabled = False
         self.min_confluence_score = 60
         self.signal_alerts_enabled = True
         
-        # Track alerted signals to avoid duplicates
-        # Key: f"{symbol}_{timeframe}", Value: {'signal_id': str, ...}
+        # Track alerted signals to avoid duplicates (in-memory cache)
         self.alerted_signals: Dict[str, Dict] = {}
-        
-    @property
-    def day_trading_enabled(self):
-        return self.risk_calculator.day_trading_enabled
-        
-    @day_trading_enabled.setter
-    def day_trading_enabled(self, value):
-        self.risk_calculator.day_trading_enabled = value
-        
+
     def generate_signal(self, symbol: str, timeframe: int, 
                        smart_money_data: Dict, data_storage=None) -> Optional[TradingSignal]:
         """Generate trading signal based on Smart Money data"""
@@ -54,12 +53,21 @@ class SmartMoneyAutomation:
         signal = self.signal_generator.generate_signal(symbol, timeframe, smart_money_data)
         
         if signal:
+            # Determine the bar ID (using last bar time from data)
+            bar_id = None
+            df = smart_money_data.get('data')
+            if df is not None and not df.empty:
+                last_bar_time = df.iloc[-1]['time']
+                if self.alert_state_manager:
+                    bar_id = self.alert_state_manager.generate_bar_id(symbol, str(timeframe), last_bar_time)
+
             # Send alert if generated
-            self.alert_new_signal(signal)
+            self.alert_new_signal(signal, bar_id=bar_id)
             signal.alerted = True
             
             # Save signal to storage if data_storage is provided
-            if data_storage:
+            actual_storage = data_storage or self.data_storage
+            if actual_storage:
                 try:
                     signal_dict = {
                         'symbol': signal.symbol,
@@ -76,50 +84,26 @@ class SmartMoneyAutomation:
                         'logic_type': 'legacy_confluence',
                         'logic_label': 'Legacy (Confluence Score)',
                     }
-                    data_storage.save_smart_money_signal(signal_dict)
+                    actual_storage.save_smart_money_signal(signal_dict)
                 except Exception as e:
                     logger.error(f"Error saving signal to storage: {e}")
             
         return signal
-        
-    def suggest_trade(self, symbol: str, timeframe: int) -> Optional[TradingSignal]:
-        """Generate trade suggestion for symbol and timeframe"""
-        # Get Smart Money data
-        smart_money_data = self.smart_money_service.get_all_data(
-            symbol, timeframe, count=1000
-        )
-        
-        if not smart_money_data:
-            return None
-        
-        # Generate signal
-        return self.generate_signal(symbol, timeframe, smart_money_data)
 
-    def execute_trade_suggestion(self, signal: TradingSignal) -> Dict:
-        """Execute trade based on signal"""
-        return self.trade_executor.execute_trade_suggestion(signal)
-    
-    def calculate_advanced_stop_loss(self, action: str, entry_price: float,
-                                    smart_money_data: Dict) -> Tuple[float, str]:
-        """Calculate stop loss (delegated to risk calculator)"""
-        return self.risk_calculator.calculate_advanced_stop_loss(action, entry_price, smart_money_data)
-    
-    def should_execute_auto(self, signal: TradingSignal, config: Dict = None) -> bool:
-        """Check if signal should be executed automatically"""
-        # Update executor config
-        self.trade_executor.auto_execution_enabled = self.auto_execution_enabled
-        self.trade_executor.min_confluence_score = self.min_confluence_score
-        
-        return self.trade_executor.should_execute_auto(signal, config)
-
-    def _should_alert_signal(self, signal: TradingSignal) -> bool:
+    def _should_alert_signal(self, signal: TradingSignal, bar_id: Optional[str] = None) -> bool:
         """Check if signal should be alerted (new or significantly different from last)"""
         if not self.signal_alerts_enabled:
             return False
         
         cache_key = f"{signal.symbol}_{signal.timeframe}"
-        last_alerted = self.alerted_signals.get(cache_key)
         
+        # Persistent check first
+        if self.alert_state_manager and bar_id:
+            persistent_key = f"sm_signal_{cache_key}"
+            if not self.alert_state_manager.should_trigger(persistent_key, bar_id):
+                return False
+
+        last_alerted = self.alerted_signals.get(cache_key)
         if not last_alerted:
             return True
         
@@ -127,7 +111,7 @@ class SmartMoneyAutomation:
         # Consider signal "same" if: same action, similar entry price, same SL/TP levels
         signal_signature = {
             'action': signal.action,
-            'entry_price_rounded': round(signal.entry_price, 4),  # Round to avoid minor price differences
+            'entry_price_rounded': round(signal.entry_price, 4),
             'stop_loss_rounded': round(signal.stop_loss, 4),
             'take_profit_rounded': round(signal.take_profit, 4),
         }
@@ -147,9 +131,9 @@ class SmartMoneyAutomation:
         # Signal is different - allow alert
         return True
     
-    def alert_new_signal(self, signal: TradingSignal):
+    def alert_new_signal(self, signal: TradingSignal, bar_id: Optional[str] = None):
         """Send alert for a new trading signal"""
-        if not self._should_alert_signal(signal):
+        if not self._should_alert_signal(signal, bar_id=bar_id):
             return
         
         if not self.alert_service:
@@ -210,5 +194,10 @@ class SmartMoneyAutomation:
             'stop_loss': signal.stop_loss,
             'take_profit': signal.take_profit
         }
+
+        # Persist the alert state
+        if self.alert_state_manager and bar_id:
+            persistent_key = f"sm_signal_{cache_key}"
+            self.alert_state_manager.set_last_alert_id(persistent_key, bar_id)
         
         logger.info(f"Signal alert sent: {signal.action} {signal.symbol} @ {signal.entry_price}")

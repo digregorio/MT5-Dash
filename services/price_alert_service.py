@@ -4,6 +4,7 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 from services.data_storage import DataStorage
 from services.alert_service import AlertService
+from utils.alerts_state import AlertStateManager
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +21,14 @@ class PriceAlertService:
         """
         self.data_storage = data_storage if data_storage is not None else alert_service.data_storage
         self.alert_service = alert_service
-        # Track triggered alerts to prevent loops
+        # Alert state manager for persistence
+        self.alert_state_manager = AlertStateManager(self.data_storage)
+        # Track triggered alerts to prevent loops (in-memory cache)
         self._triggered_alerts = set()
         # Track last price for each alert (for "cross" condition)
         # Key: alert_id, Value: last_price
         self._last_prices: Dict[str, float] = {}
-    
+
     def add_price_alert(self, symbol: str, price: float, condition: str, 
                        enabled: bool = True) -> str:
         """Add a price alert
@@ -112,8 +115,16 @@ class PriceAlertService:
             condition = alert.get('condition')
             already_triggered = alert.get('triggered', False)
             
-            # Skip if already triggered (unless reset manually)
-            if already_triggered and alert_id in self._triggered_alerts:
+            # Persistent check: if already triggered in file, and we are just loading, don't re-alert.
+            # We use the alert_id as the key for persistent triggered state.
+            persistent_key = f"price_alert_{alert_id}"
+            if already_triggered and not self.alert_state_manager.should_trigger(persistent_key, "triggered"):
+                # Also ensure in-memory set is synced
+                self._triggered_alerts.add(alert_id)
+                continue
+            
+            # Skip if already triggered in this session
+            if alert_id in self._triggered_alerts:
                 continue
             
             # Check condition
@@ -143,7 +154,7 @@ class PriceAlertService:
                 self._last_prices[alert_id] = current_price
             
             if should_trigger:
-                # Mark as triggered
+                # Mark as triggered in storage
                 alert['triggered'] = True
                 alert['triggered_at'] = datetime.now().isoformat()
                 self.data_storage.update_price_alert(alert_id, {
@@ -151,7 +162,10 @@ class PriceAlertService:
                     'triggered_at': alert['triggered_at']
                 })
                 
-                # Add to triggered set
+                # Persist the alert state so it doesn't re-fire on restart
+                self.alert_state_manager.set_last_alert_id(persistent_key, "triggered")
+                
+                # Add to triggered set (in-memory)
                 self._triggered_alerts.add(alert_id)
                 
                 # Send notification
@@ -212,6 +226,11 @@ class PriceAlertService:
             'triggered_at': None
         })
         self._triggered_alerts.discard(alert_id)
+        
+        # Clear persistent state
+        persistent_key = f"price_alert_{alert_id}"
+        self.alert_state_manager.set_last_alert_id(persistent_key, "reset")
+        
         logger.info(f"Reset price alert: {alert_id}")
     
     def reset_all_alerts(self, symbol: Optional[str] = None):

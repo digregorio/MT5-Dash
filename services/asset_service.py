@@ -126,7 +126,71 @@ class AssetService:
             logger.error(f"Error getting current price for {symbol}: {e}")
             # Try external API fallback
             return self._get_price_from_external_api(symbol)
-    
+
+    def get_batch_prices(self, symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Get current prices for multiple symbols efficiently.
+        
+        Args:
+            symbols: List of symbol names
+            
+        Returns:
+            Dict mapping symbol -> price_data
+        """
+        results = {}
+        # First check cache
+        symbols_to_fetch = []
+        now = time.time()
+        
+        for symbol in set(symbols):
+            cached = self._price_cache.get(symbol)
+            if cached and (now - cached['timestamp'] < self._cache_duration):
+                results[symbol] = cached['data']
+            else:
+                symbols_to_fetch.append(symbol)
+        
+        if not symbols_to_fetch:
+            return results
+            
+        if not self._is_mt5_connected():
+            # Fallback to individual external API calls
+            for symbol in symbols_to_fetch:
+                p = self._get_price_from_external_api(symbol)
+                if p:
+                    results[symbol] = p
+            return results
+
+        # For MT5, we still have to call symbol_info_tick per symbol
+        # but we do it in a tight loop here to avoid overhead
+        for symbol in symbols_to_fetch:
+            try:
+                tick = mt5.symbol_info_tick(symbol)
+                if tick:
+                    price_data = {
+                        'symbol': symbol,
+                        'bid': tick.bid,
+                        'ask': tick.ask,
+                        'last': tick.last,
+                        'volume': tick.volume,
+                        'time': datetime.fromtimestamp(tick.time),
+                        'time_msc': tick.time_msc,
+                        'flags': tick.flags,
+                        'source': 'MT5'
+                    }
+                    self._price_cache[symbol] = {
+                        'data': price_data,
+                        'timestamp': now
+                    }
+                    results[symbol] = price_data
+                else:
+                    # Fallback
+                    p = self._get_price_from_external_api(symbol)
+                    if p:
+                        results[symbol] = p
+            except Exception:
+                continue
+                
+        return results
+
     def get_historical_rates(self, symbol: str, timeframe: int, count: int = 200, 
                             date_from: Optional[datetime] = None) -> pd.DataFrame:
         """Get historical OHLCV data

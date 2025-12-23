@@ -6,6 +6,7 @@ Revision goals:
 - Show distance to SL and TP with a visual bar
 - Remove archiving UI
 - Filtering should be based on watchlist asset name (symbol)
+- Separate Active and Completed signals into sub-tabs for better fluidity
 
 This tab relies on `SignalsService.build_view_model()` which deduplicates signals by
 (symbol, action, entry_price) and computes per-signal live status.
@@ -44,7 +45,8 @@ def render_signals_tab() -> None:
         watchlist = st.session_state.data_storage.load_watchlist() or []
     watchlist = [s for s in watchlist if isinstance(s, str) and s.strip()]
 
-    col1, col2, col3 = st.columns([2, 1, 1])
+    # Removed "Status" column since we now use sub-tabs
+    col1, col2 = st.columns([2, 1])
 
     with col1:
         symbol_options = ["All"] + watchlist
@@ -60,13 +62,6 @@ def render_signals_tab() -> None:
             "Action",
             ["All", "BUY", "SELL"],
             key="signals_action_filter",
-        )
-
-    with col3:
-        selected_status = st.selectbox(
-            "Status",
-            ["All", "Active", "Completed"],
-            key="signals_status_filter",
         )
 
     st.caption(f"Auto-refresh: every {refresh_interval:.1f}s")
@@ -107,7 +102,6 @@ def render_signals_tab() -> None:
         refresh_interval=refresh_interval,
         selected_symbol=selected_symbol,
         selected_action=selected_action,
-        selected_status=selected_status,
         selected_logic=selected_logic,
         confirmed_only=(confirmed_mode == "Confirmed only"),
         confirm_window_min=int(confirm_window_min),
@@ -121,7 +115,6 @@ def _render_signals_realtime(
     refresh_interval: float,
     selected_symbol: str,
     selected_action: str,
-    selected_status: str,
     selected_logic: str,
     confirmed_only: bool,
     confirm_window_min: int,
@@ -176,27 +169,46 @@ def _render_signals_realtime(
         active_signals = [s for s in active_signals if bool(s.get('confirmed'))]
         completed_signals = [s for s in completed_signals if bool(s.get('confirmed'))]
 
-    # Status filter
-    if selected_status == "Active":
-        completed_signals = []
-    elif selected_status == "Completed":
-        active_signals = []
+    # Create sub-tabs for Active, Completed, and Archived signals
+    tab_active, tab_completed, tab_archived = st.tabs(["Active Signals", "Completed Signals", "Archived Signals"])
 
-    if active_signals:
-        st.subheader("Active Signals")
-        _render_signals_list(active_signals, is_active=True)
-    else:
-        if selected_status in ("All", "Active"):
-            st.caption("No active signals for the current filters.")
+    with tab_active:
+        if active_signals:
+            st.caption(f"{len(active_signals)} active signals")
+            _render_signals_list(active_signals, is_active=True, allow_archive=True)
+        else:
+            st.info("No active signals for the current filters.")
 
-    if completed_signals:
-        _render_completed_summary(completed_signals)
-        _render_performance_metrics(completed_signals)
-        st.subheader("Completed Signals")
-        _render_signals_list(completed_signals, is_active=False)
-    else:
-        if selected_status in ("All", "Completed"):
-            st.caption("No completed signals for the current filters.")
+    with tab_completed:
+        if completed_signals:
+            st.caption(f"{len(completed_signals)} completed signals")
+            _render_completed_summary(completed_signals)
+            _render_performance_metrics(completed_signals)
+            st.divider()
+            _render_signals_list(completed_signals, is_active=False, allow_archive=True)
+        else:
+            st.info("No completed signals for the current filters.")
+
+    with tab_archived:
+        # Fetch archived signals
+        archive_service = st.session_state.get('signal_archive_service')
+        archived_signals = []
+        if archive_service:
+             # Apply same filters to archived signals
+            raw_archived = archive_service.list_archived(limit=100)
+            archived_signals = _apply_filters(
+                raw_archived,
+                selected_symbol=selected_symbol,
+                selected_action=selected_action,
+                selected_logic=selected_logic,
+                watchlist=watchlist,
+            )
+        
+        if archived_signals:
+            st.caption(f"{len(archived_signals)} archived signals")
+            _render_signals_list(archived_signals, is_active=False, allow_archive=False, is_archived_view=True)
+        else:
+            st.caption("No archived signals found.")
 
 
 def _apply_filters(
@@ -395,13 +407,51 @@ def _render_performance_metrics(completed_signals: List[Dict]) -> None:
             st.metric("Expectancy", f"{avg_r:+.2f}R")
 
 
-def _render_signals_list(signals: List[Dict], *, is_active: bool) -> None:
+def _render_signals_list(signals: List[Dict], *, is_active: bool, allow_archive: bool = False, is_archived_view: bool = False) -> None:
     """Render signals as individual cards (no aggregation)."""
     from utils.emojis import BUY, SELL
 
     signals_sorted = sorted(signals or [], key=lambda x: x.get("timestamp", ""), reverse=True)
+    
+    # Pagination
+    PAGE_SIZE = 20
+    total_items = len(signals_sorted)
+    if total_items == 0:
+        return
 
-    for s in signals_sorted:
+    # Session state key for pagination
+    page_suffix = 'archived' if is_archived_view else ('active' if is_active else 'completed')
+    page_key = f"signals_page_{page_suffix}"
+    if page_key not in st.session_state:
+        st.session_state[page_key] = 0
+
+    current_page = st.session_state[page_key]
+    total_pages = (total_items + PAGE_SIZE - 1) // PAGE_SIZE
+    
+    # Ensure valid page
+    if current_page >= total_pages:
+        current_page = max(0, total_pages - 1)
+        st.session_state[page_key] = current_page
+
+    start_idx = current_page * PAGE_SIZE
+    end_idx = min(start_idx + PAGE_SIZE, total_items)
+    
+    # Render pagination controls
+    if total_pages > 1:
+        c1, c2, c3 = st.columns([1, 2, 1])
+        with c1:
+            if st.button("Previous", key=f"prev_{page_key}", disabled=current_page == 0):
+                st.session_state[page_key] = max(0, current_page - 1)
+                st.rerun()
+        with c2:
+            st.markdown(f"<div style='text-align: center'>Page {current_page + 1} of {total_pages}</div>", unsafe_allow_html=True)
+        with c3:
+            if st.button("Next", key=f"next_{page_key}", disabled=current_page >= total_pages - 1):
+                st.session_state[page_key] = min(total_pages - 1, current_page + 1)
+                st.rerun()
+
+    # Render current page items
+    for s in signals_sorted[start_idx:end_idx]:
         symbol = s.get("symbol", "Unknown")
         action = (s.get("action") or "UNKNOWN").upper()
         icon = BUY if action == "BUY" else SELL
@@ -433,10 +483,22 @@ def _render_signals_list(signals: List[Dict], *, is_active: bool) -> None:
         reached_sl = bool(getattr(st_obj, "reached_sl", False))
 
         status_label = "ACTIVE" if is_active else "COMPLETED"
-        if reached_tp:
+        if is_archived_view:
+            status_label = "ARCHIVED"
+        elif reached_tp:
             status_label = "COMPLETED (TP)"
         elif reached_sl:
             status_label = "COMPLETED (SL)"
+
+        # PnL Highlighting for Active and Completed signals
+        pnl_badge = ""
+        if effective_price > 0:
+            if pnl_pct > 0.01:
+                pnl_badge = f" :green-background[**PROFIT +{pnl_pct:.2f}%**]"
+            elif pnl_pct < -0.01:
+                pnl_badge = f" :red-background[**LOSS {pnl_pct:.2f}%**]"
+            else:
+                pnl_badge = f" :gray-background[**NEUTRAL**]"
 
         with st.container(border=True):
             left, right = st.columns([3, 2])
@@ -447,10 +509,12 @@ def _render_signals_list(signals: List[Dict], *, is_active: bool) -> None:
                 # Visual cue for logic
                 badge = "LEGACY" if logic_type == 'legacy_confluence' else "SMC TREND" if logic_type == 'smc_trend_following' else logic_type
                 conf_badge = "CONFIRMED" if bool(s.get('confirmed')) else ""
+                
+                header_text = f"**{symbol}** — {icon} {action}  |  `{badge}`"
                 if conf_badge:
-                    st.write(f"**{symbol}** — {icon} {action}  |  `{badge}`  |  `{conf_badge}`")
-                else:
-                    st.write(f"**{symbol}** — {icon} {action}  |  `{badge}`")
+                    header_text += f"  |  `{conf_badge}`"
+                
+                st.write(f"{header_text}{pnl_badge}")
                 st.caption(f"{status_label} | **{logic_label}** | Score {score}/100 | {ts}")
 
             with right:
@@ -461,6 +525,10 @@ def _render_signals_list(signals: List[Dict], *, is_active: bool) -> None:
                     f"{display_price:.5f}" if display_price > 0 else "N/A",
                     delta=f"{pnl_pct:+.2f}%"
                 )
+                if allow_archive:
+                    if st.button("Archive", key=f"archive_{s.get('id')}", help="Move to archive"):
+                        st.session_state.signals_service.archive_signal(s)
+                        st.rerun()
 
             c1, c2, c3 = st.columns(3)
             with c1:
