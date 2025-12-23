@@ -204,3 +204,4 @@ class EventManager:
         with self._lock:
             self._event_history.clear()
 
+

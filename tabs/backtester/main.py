@@ -4,6 +4,7 @@ Architecture:
 - Uses backtest_service and score_optimizer via session_state
 - Clean separation of UI and logic
 - Progress callbacks for long-running operations
+- Uses @st.fragment for flicker-free results display
 """
 import streamlit as st
 import pandas as pd
@@ -233,8 +234,9 @@ def _execute_optimization(symbol, tf_label, start_date, end_date, volume, s_min,
         logger.error(f"Optimization Failed: {e}", exc_info=True)
 
 
+@st.fragment
 def _display_backtest_results():
-    """Display backtest results"""
+    """Display backtest results (fragment for flicker-free updates)"""
     result = st.session_state.last_backtest_result
     
     st.divider()
@@ -259,8 +261,9 @@ def _display_backtest_results():
             ]), use_container_width=True)
 
 
+@st.fragment
 def _display_optimization_results():
-    """Display optimization results"""
+    """Display optimization results (fragment for flicker-free updates)"""
     data = st.session_state.optimization_results
     results = data['results']
     optimal = data['optimal']

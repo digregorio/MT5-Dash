@@ -410,3 +410,4 @@ def get_metrics_service() -> MetricsService:
     """Get the singleton MetricsService instance."""
     return MetricsService()
 
+

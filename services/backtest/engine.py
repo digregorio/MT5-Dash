@@ -97,7 +97,53 @@ class BacktestEngine:
                 
             # Exit Logic
             if open_trade:
-                exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                exit_reason = None
+                exit_price = None
+                
+                # Use StandardSMCStrategy exit logic if available
+                from services.smart_money_automation.strategy import StandardSMCStrategy
+                from services.smart_money_automation.models import TradingSignal
+                
+                if isinstance(strategy, StandardSMCStrategy):
+                    try:
+                        state_key = f"{symbol}_{timeframe}"
+                        if hasattr(self, '_backtest_states') and state_key in self._backtest_states:
+                            state = self._backtest_states[state_key]
+                            
+                            # Convert Trade to TradingSignal for check_exit
+                            trade_signal = TradingSignal(
+                                symbol=open_trade.symbol,
+                                action=open_trade.action,
+                                entry_price=open_trade.entry_price,
+                                stop_loss=open_trade.stop_loss,
+                                take_profit=open_trade.take_profit,
+                                timeframe=str(timeframe),
+                                confluences=[],
+                                confluence_score=0,
+                                timestamp=open_trade.entry_time
+                            )
+                            
+                            exit_reason = strategy.check_exit(
+                                trade=trade_signal,
+                                state=state,
+                                current_price=current_price,
+                                current_time=current_time
+                            )
+                            
+                            if exit_reason:
+                                if exit_reason == "SL":
+                                    exit_price = open_trade.stop_loss
+                                elif exit_reason == "TP":
+                                    exit_price = open_trade.take_profit
+                                else:
+                                    exit_price = current_price
+                    except Exception as e:
+                        logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
+                        # Fallback to basic exit check
+                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                else:
+                    # Standard exit check
+                    exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 
                 if exit_reason:
                     open_trade.exit_time = current_time
@@ -133,8 +179,47 @@ class BacktestEngine:
             
             # Entry Logic
             if open_trade is None:
-                # STRATEGY-BASED ENTRY
-                if strategy:
+                # Check if strategy is StandardSMCStrategy (new architecture)
+                from services.smart_money_automation.strategy import StandardSMCStrategy
+                
+                if isinstance(strategy, StandardSMCStrategy):
+                    # Use new SMCState-based strategy
+                    try:
+                        state_key = f"{symbol}_{timeframe}"
+                        if hasattr(self, '_backtest_states') and state_key in self._backtest_states:
+                            state = self._backtest_states[state_key]
+                            
+                            signal = strategy.check_entry(
+                                state=state,
+                                current_price=current_price,
+                                current_time=current_time,
+                                symbol=symbol,
+                                timeframe=timeframe,
+                                df=df_upto_current
+                            )
+                            
+                            if signal and signal.confluence_score >= (min_confluence_score or 60):
+                                signals_generated += 1
+                                signals_accepted += 1
+                                
+                                open_trade = Trade(
+                                    symbol=symbol,
+                                    action=signal.action,
+                                    entry_time=current_time,
+                                    entry_price=signal.entry_price,
+                                    exit_time=None,
+                                    exit_price=None,
+                                    stop_loss=signal.stop_loss,
+                                    take_profit=signal.take_profit,
+                                    volume=signal.volume or volume
+                                )
+                                equity_curve.append((current_time, equity))
+                    except Exception as e:
+                        logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
+                        continue
+                
+                # STRATEGY-BASED ENTRY (legacy Strategy interface)
+                elif strategy:
                     # Enrich context with ATR (simple approx or calc)
                     # For now using simple High-Low range as proxy or 0
                     current_atr = high - low # Fallback
@@ -143,30 +228,26 @@ class BacktestEngine:
                         'smart_money_data': {
                             'swing_structure': smart_money_data['swing_structure'],
                             'internal_structure': smart_money_data['internal_structure'],
-                            # Convert objects to dicts if needed by strategy, but strategy expects dict access
-                            # Currently smart_money_data returned by _get_smart_money_data_for_backtest returns lists of OBJECTS for blocks/gaps
-                            # But formatted as dicts in 'swing_structure'.
-                            # Strategy expects list of dicts for obs/fvgs?
-                            # Let's verify _get_smart_money_data_for_backtest returns
+                            # Convert objects to dicts if needed by strategy
                             'swing_order_blocks': [
                                 {
                                     'high': ob.high, 'low': ob.low, 'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
                                     'mitigated': ob.mitigated, 'time': ob.time
-                                } for ob in smart_money_data['swing_order_blocks']
+                                } for ob in smart_money_data.get('swing_order_blocks', [])
                             ],
                             'internal_order_blocks': [
                                 {
                                     'high': ob.high, 'low': ob.low, 'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
                                     'mitigated': ob.mitigated, 'time': ob.time
-                                } for ob in smart_money_data['internal_order_blocks']
+                                } for ob in smart_money_data.get('internal_order_blocks', [])
                             ],
                             'fair_value_gaps': [
                                 {
                                     'top': fvg.top, 'bottom': fvg.bottom, 'bias': fvg.bias.name if hasattr(fvg.bias, 'name') else str(fvg.bias),
                                     'mitigated': fvg.mitigated, 'time': fvg.time
-                                } for fvg in smart_money_data['fair_value_gaps']
+                                } for fvg in smart_money_data.get('fair_value_gaps', [])
                             ],
-                            'premium_discount_zones': smart_money_data['premium_discount_zones']
+                            'premium_discount_zones': smart_money_data.get('premium_discount_zones', {})
                         },
                         'symbol': symbol,
                         'timeframe': timeframe,
@@ -193,7 +274,7 @@ class BacktestEngine:
                             )
                             equity_curve.append((current_time, equity))
                     except Exception as e:
-                        logger.error(f"Strategy error: {e}")
+                        logger.error(f"Strategy error: {e}", exc_info=True)
                         continue
                 
                 # LEGACY AUTOMATION ENTRY
@@ -302,17 +383,43 @@ class BacktestEngine:
         return None, None
 
     def _get_smart_money_data_for_backtest(self, symbol, timeframe, df):
-        """Get SM Data"""
+        """Get SM Data - Uses new SMCEngine architecture if available"""
         try:
-            if len(df) < 50: return None
+            if len(df) < 50: 
+                return None
             
-            # Use temp service instance implied by swapping self.smart_money_service in run()
-            # But here we need to call methods on self.smart_money_service which is ALREADY the temp one
+            # Try to use new SMCEngine architecture if available
+            try:
+                from services.smart_money_automation.engine import SMCEngine
+                from services.smart_money_automation.state import SMCState
+                
+                # Get or create state for this symbol/timeframe
+                state_key = f"{symbol}_{timeframe}"
+                if not hasattr(self, '_backtest_states'):
+                    self._backtest_states = {}
+                
+                if state_key not in self._backtest_states:
+                    self._backtest_states[state_key] = SMCState()
+                
+                state = self._backtest_states[state_key]
+                engine = SMCEngine(swing_size=50, internal_size=5)
+                
+                # Process dataframe
+                result = engine.process_dataframe(state, df)
+                
+                if result:
+                    result['symbol'] = symbol
+                    result['timeframe'] = timeframe
+                    return result
+            except ImportError:
+                # Fallback to old method if new architecture not available
+                pass
             
+            # Legacy method: Use temp service instance
             swing_structure = self.smart_money_service.calculate_structure(df, size=50, internal=False)
             internal_structure = self.smart_money_service.calculate_structure(df, size=5, internal=True)
             
-            from services.smart_money_service import Bias
+            from services.smart_money_automation.models_smc import Bias
             
             if swing_structure.get('new_structure'):
                 struct = swing_structure['new_structure']
@@ -325,14 +432,13 @@ class BacktestEngine:
                 pivot = self.smart_money_service.internal_high if struct['bias'] == 'BULLISH' else self.smart_money_service.internal_low
                 bias = Bias.BULLISH if struct['bias'] == 'BULLISH' else Bias.BEARISH
                 self.smart_money_service.detect_order_blocks(df, pivot, bias, internal=True)
-                
+            
             self.smart_money_service.update_order_block_mitigation(df)
             self.smart_money_service.detect_fair_value_gaps(df)
             self.smart_money_service.update_fvg_mitigation(df)
             zones = self.smart_money_service.calculate_premium_discount_zones()
             
             # Format data for SignalGenerator
-            # Minimal necessary data extraction
             return {
                 'symbol': symbol,
                 'timeframe': timeframe,
@@ -345,4 +451,5 @@ class BacktestEngine:
                 'premium_discount_zones': zones
             }
         except Exception as e:
+            logger.error(f"Error getting smart money data: {e}", exc_info=True)
             return None

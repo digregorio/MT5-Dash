@@ -2,7 +2,7 @@ import logging
 from typing import Dict, Optional, List
 from datetime import datetime
 from services.strategies.base import Strategy, Signal
-from services.smart_money_service import Bias
+from services.smart_money_automation.models_smc import Bias
 from services.smart_money_automation.risk import RiskCalculator
 
 logger = logging.getLogger(__name__)

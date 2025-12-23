@@ -4,6 +4,7 @@ Architecture:
 - Uses SmartMoneyTabService for config and signals data
 - Sidebar config uses streamlined pattern
 - Main chart area with signal display
+- Uses @st.fragment for flicker-free signal list updates
 """
 import streamlit as st
 import pandas as pd
@@ -250,8 +251,9 @@ def _display_signal(signal):
             st.rerun()
 
 
+@st.fragment
 def _render_signals_section(service, symbol):
-    """Render signals list"""
+    """Render signals list (fragment for flicker-free updates)"""
     st.header("Trading Signals")
     
     signals_df = service.list_symbol_signals_deduped_df(symbol=symbol, limit=50)
