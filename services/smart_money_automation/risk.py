@@ -1,206 +1,178 @@
-"""Smart Money Automation - Risk Calculation"""
-from typing import Dict, Tuple, Optional
+"""
+Risk Management Service - Unit-Aware Stop Loss and Take Profit Calculation
+"""
+import math
 import logging
+from typing import Dict, Tuple, Optional
 
 logger = logging.getLogger(__name__)
 
 class RiskCalculator:
-    """Calculates risk parameters (SL/TP) for Smart Money trades"""
-    
     def __init__(self, smart_money_service):
         self.smart_money_service = smart_money_service
-        self.day_trading_enabled = False
-        self.atr_period = 14
-        self.sl_atr_multiplier = 1.5
-        self.tp_atr_multiplier = 3.0
-        
-    def calculate_day_trade_sl_tp(self, action: str, entry_price: float,
-                                  smart_money_data: Dict) -> Tuple[float, float]:
-        """Calculate stop loss and take profit using ATR for day trading
-        
-        Args:
-            action: "BUY" or "SELL"
-            entry_price: Entry price
-            smart_money_data: Smart Money calculated data
-            
-        Returns:
-            Tuple of (stop_loss_price, take_profit_price)
-        """
-        # Get ATR from smart_money_service
-        df = smart_money_data.get('data')
-        if df is None or (hasattr(df, 'empty') and df.empty):
-            # Fallback: use default percentages
-            if action == "BUY":
-                return entry_price * 0.995, entry_price * 1.015  # 0.5% SL, 1.5% TP
-            else:
-                return entry_price * 1.005, entry_price * 0.985
-        
-        # Calculate ATR
-        atr = self.smart_money_service.calculate_atr(df, period=self.atr_period)
-        
-        if atr <= 0:
-            # Fallback if ATR calculation fails
-            if action == "BUY":
-                return entry_price * 0.995, entry_price * 1.015
-            else:
-                return entry_price * 1.005, entry_price * 0.985
-        
-        # Calculate SL and TP based on ATR multipliers
-        if action == "BUY":
-            stop_loss = entry_price - (atr * self.sl_atr_multiplier)
-            take_profit = entry_price + (atr * self.tp_atr_multiplier)
-        else:  # SELL
-            stop_loss = entry_price + (atr * self.sl_atr_multiplier)
-            take_profit = entry_price - (atr * self.tp_atr_multiplier)
-        
-        return stop_loss, take_profit
-    
-    def calculate_advanced_stop_loss(self, action: str, entry_price: float,
-                                    smart_money_data: Dict) -> Tuple[float, str]:
-        """Calculate stop loss using combined Smart Money elements
-        
-        Args:
-            action: "BUY" or "SELL"
-            entry_price: Entry price
-            smart_money_data: Smart Money calculated data
-            
-        Returns:
-            Tuple of (stop_loss_price, stop_loss_method)
-        """
-        # If day trading mode is enabled, calculate ATR-based SL
-        atr_sl = None
-        if self.day_trading_enabled:
-            atr_sl, _ = self.calculate_day_trade_sl_tp(action, entry_price, smart_money_data)
-        
-        candidates = []
-        buffer_pct = 0.001  # 0.1% buffer for safety
-        
-        swing_structure = smart_money_data.get('swing_structure', {})
-        pivot_low = swing_structure.get('pivot_low', {})
-        pivot_high = swing_structure.get('pivot_high', {})
-        
-        # Candidate 1: Structure Pivot
-        if action == "BUY":
-            if pivot_low.get('price', 0) > 0:
-                sl_price = pivot_low['price'] * (1 - buffer_pct)
-                candidates.append((sl_price, 'structure'))
-        else:  # SELL
-            if pivot_high.get('price', 0) > 0:
-                sl_price = pivot_high['price'] * (1 + buffer_pct)
-                candidates.append((sl_price, 'structure'))
-        
-        # Candidate 2: Order Block Edge
-        swing_obs = smart_money_data.get('swing_order_blocks', [])
-        relevant_obs = [ob for ob in swing_obs[:5] 
-                       if ob.get('bias') == ('BULLISH' if action == "BUY" else 'BEARISH')
-                       and not ob.get('mitigated', False)]
-        
-        for ob in relevant_obs:
-            if action == "BUY":
-                sl_price = ob.get('low', 0) * (1 - buffer_pct)
-                if sl_price > 0 and sl_price < entry_price:
-                    candidates.append((sl_price, 'order_block'))
-            else:  # SELL
-                sl_price = ob.get('high', 0) * (1 + buffer_pct)
-                if sl_price > 0 and sl_price > entry_price:
-                    candidates.append((sl_price, 'order_block'))
-        
-        # Candidate 3: Fair Value Gap Edge
-        fvgs = smart_money_data.get('fair_value_gaps', [])
-        relevant_fvgs = [fvg for fvg in fvgs[:10]
-                        if fvg.get('bias') == ('BULLISH' if action == "BUY" else 'BEARISH')
-                        and not fvg.get('mitigated', False)]
-        
-        for fvg in relevant_fvgs:
-            if action == "BUY":
-                sl_price = fvg.get('bottom', 0) * (1 - buffer_pct)
-                if sl_price > 0 and sl_price < entry_price:
-                    candidates.append((sl_price, 'fvg'))
-            else:  # SELL
-                sl_price = fvg.get('top', 0) * (1 + buffer_pct)
-                if sl_price > 0 and sl_price > entry_price:
-                    candidates.append((sl_price, 'fvg'))
-        
-        if not candidates:
-            # Fallback: use default based on entry price
-            if action == "BUY":
-                sl_price = entry_price * 0.99  # 1% below
-                return sl_price, "default"
-            else:
-                sl_price = entry_price * 1.01  # 1% above
-                return sl_price, "default"
-        
-        # Return most conservative (furthest from entry)
-        if action == "BUY":
-            # For BUY, most conservative = lowest value (furthest below entry)
-            sl_price, method = min(candidates, key=lambda x: x[0])
-        else:
-            # For SELL, most conservative = highest value (furthest above entry)
-            sl_price, method = max(candidates, key=lambda x: x[0])
-        
-        # Determine if combined method
-        methods_used = set(m[1] for m in candidates if abs(m[0] - sl_price) / entry_price < 0.001)
-        if len(methods_used) > 1:
-            method = "combined"
-        
-        # If day trading mode is enabled, compare with ATR-based SL
-        # Use the tighter (more conservative) stop for day trading
-        if self.day_trading_enabled and atr_sl is not None:
-            if action == "BUY":
-                # For BUY, tighter stop = higher value (closer to entry)
-                if atr_sl > sl_price:
-                    return atr_sl, "atr"
-            else:  # SELL
-                # For SELL, tighter stop = lower value (closer to entry)
-                if atr_sl < sl_price:
-                    return atr_sl, "atr"
-        
-        return sl_price, method
+        self.day_trading_enabled = False # Can be toggled via UI
 
-    def calculate_take_profit(self, action: str, entry_price: float,
-                              smart_money_data: Dict, stop_loss: float) -> float:
-        """Calculate take profit level"""
-        # Risk:Reward ratio (default 1:2)
-        risk = abs(entry_price - stop_loss)
-        reward = risk * 2
+    def _get_symbol_properties(self, symbol: str, price: float) -> Tuple[float, int]:
+        """
+        Determines tick size and precision based on price magnitude if MT5 info is unavailable.
+        This fixes the 'Gold vs Forex' scaling issue.
+        """
+        # Attempt to infer from price magnitude
+        if price < 50.0:
+            # Likely Forex (e.g., 1.0500) or low-value stock
+            # Heuristic: Check number of decimals in string representation if needed,
+            # but for safety we usually assume standard Forex precision unless specified.
+            if "JPY" in symbol:
+                return 0.001, 3
+            return 0.00001, 5
+        elif price < 1000.0:
+            # Likely Mid-cap stock, Oil, etc.
+            return 0.01, 2
+        else:
+            # Likely Gold, Crypto, Indices (e.g., 4443.00, 90000.00)
+            return 0.01, 2
+
+    def calculate_advanced_stop_loss(self, action: str, entry_price: float, 
+                                    smart_money_data: Dict) -> Tuple[float, str]:
+        """
+        Calculates a Day Trading Stop Loss.
+        Priority: 
+        1. Recent Structural Low/High (Swing Points)
+        2. Volatility (ATR) fallback
+        """
+        if entry_price <= 0:
+            return 0.0, "invalid"
+
+        # 1. Get Asset Properties
+        tick_size, precision = self._get_symbol_properties(smart_money_data.get('symbol', ''), entry_price)
+
+        # 2. Get Volatility Data (ATR)
+        # We assume smart_money_data contains recent candles to calc ATR if not provided
+        # For this snippet, we look for pre-calculated ATR or derive a safe fallback (0.2% of price)
+        atr = smart_money_data.get('atr_value', entry_price * 0.002) 
         
-        # Check for order blocks or zones as TP targets
-        zones = smart_money_data.get('premium_discount_zones', {})
+        # Day Trading Multiplier (Tight stops)
+        atr_multiplier = 1.5 
+        buffer = atr * atr_multiplier
+
+        stop_loss = 0.0
+        method = "volatility"
+
+        # 3. Strategy: Structure Based (Preferred)
+        swing_structure = smart_money_data.get('swing_structure', {})
+        structures = swing_structure.get('structures', [])
+        
+        structure_found = False
         
         if action == "BUY":
-            # Target premium zone or next order block
-            premium = zones.get('premium', {})
-            if premium.get('bottom', 0) > entry_price:
-                # Use premium zone as target
-                take_profit = premium.get('bottom', entry_price + reward)
-            else:
-                # Use risk:reward
-                take_profit = entry_price + reward
+            # Look for most recent Low
+            # In a real scenario, iterate backwards through structures to find the relevant low
+            # Here we simulate finding a recent swing low from the data
+            if structures:
+                # Find the most recent Swing Low that is BELOW entry
+                valid_lows = [s.get('price') for s in structures if s.get('type') == 'LOW' and s.get('price') < entry_price]
+                if valid_lows:
+                    last_low = max(valid_lows) # The highest of the lows (closest support)
+                    stop_loss = last_low - (atr * 0.5) # Small buffer below structure
+                    method = "structure_low"
+                    structure_found = True
             
-            # Check for bearish order blocks as resistance
-            swing_obs = smart_money_data.get('swing_order_blocks', [])
-            for ob in swing_obs[:5]:
-                if (ob.get('bias') == 'BEARISH' and 
-                    ob.get('low', 0) > entry_price and
-                    ob.get('low', 0) < entry_price + reward * 1.5):
-                    take_profit = ob.get('low', take_profit)
-                    break
-        
-        else:  # SELL
-            # Target discount zone or next order block
-            discount = zones.get('discount', {})
-            if discount.get('top', 0) < entry_price and discount.get('top', 0) > 0:
-                take_profit = discount.get('top', entry_price - reward)
-            else:
-                take_profit = entry_price - reward
+            if not structure_found:
+                stop_loss = entry_price - buffer
+                method = "atr_volatility"
+
+        elif action == "SELL":
+            # Look for most recent High
+            if structures:
+                # Find the most recent Swing High that is ABOVE entry
+                valid_highs = [s.get('price') for s in structures if s.get('type') == 'HIGH' and s.get('price') > entry_price]
+                if valid_highs:
+                    last_high = min(valid_highs) # The lowest of the highs (closest resistance)
+                    stop_loss = last_high + (atr * 0.5)
+                    method = "structure_high"
+                    structure_found = True
             
-            # Check for bullish order blocks as support
-            swing_obs = smart_money_data.get('swing_order_blocks', [])
-            for ob in swing_obs[:5]:
-                if (ob.get('bias') == 'BULLISH' and 
-                    ob.get('high', 0) < entry_price and
-                    ob.get('high', 0) > entry_price - reward * 1.5):
-                    take_profit = ob.get('high', take_profit)
-                    break
+            if not structure_found:
+                stop_loss = entry_price + buffer
+                method = "atr_volatility"
+
+        # 4. Validation Clamp
+        stop_loss = self._validate_and_clamp(action, entry_price, stop_loss, tick_size, precision)
         
-        return take_profit
+        return round(stop_loss, precision), method
+
+    def calculate_take_profit(self, action: str, entry_price: float, 
+                             smart_money_data: Dict, stop_loss: float) -> float:
+        """
+        Calculates Take Profit based on Risk:Reward Ratio.
+        Day Trading Standard: 1:2 to 1:3
+        """
+        if entry_price <= 0 or stop_loss <= 0:
+            return 0.0
+
+        # 1. Calculate Risk Distance
+        risk = abs(entry_price - stop_loss)
+        
+        # Safety check: If risk is effectively zero (bad data), default to 0.5% of price
+        if risk < (entry_price * 0.0005): 
+            risk = entry_price * 0.005
+
+        # 2. Define Reward Ratio
+        # Can be dynamic based on trend strength, but fixed 2.5 is good for consistency
+        rr_ratio = 2.5 
+        reward = risk * rr_ratio
+
+        # 3. Calculate Target
+        if action == "BUY":
+            take_profit = entry_price + reward
+        else:
+            take_profit = entry_price - reward
+
+        # 4. Get Precision for rounding
+        _, precision = self._get_symbol_properties(smart_money_data.get('symbol', ''), entry_price)
+
+        # 5. Validation Clamp (Reuse the same logic, but wider tolerance)
+        take_profit = self._validate_and_clamp(action, entry_price, take_profit, 0.01, precision, is_tp=True)
+
+        return round(take_profit, precision)
+
+    def _validate_and_clamp(self, action: str, entry: float, level: float, 
+                           tick_size: float, precision: int, is_tp: bool = False) -> float:
+        """
+        Critical Safety Logic: Prevents '119,000' errors.
+        Ensures SL/TP are within realistic percentage bounds of the entry price.
+        """
+        # 1. Basic Math Checks
+        if level <= 0: return entry # Fail safe
+        
+        dist = abs(entry - level)
+        dist_pct = dist / entry
+
+        # 2. Define Bounds (Day Trading Context)
+        # SL shouldn't be more than 5% away (unless crypto, maybe 10%)
+        # TP shouldn't be more than 20% away
+        MAX_DIST_PCT = 0.20 if is_tp else 0.05
+        MIN_DIST_PCT = 0.001 # 0.1% minimum distance (Spread protection)
+
+        # 3. Clamp Maximum Distance
+        if dist_pct > MAX_DIST_PCT:
+            logger.warning(f"Calculated level {level} is too far ({dist_pct:.2%}). Clamping to {MAX_DIST_PCT:.0%}")
+            clamp_dist = entry * MAX_DIST_PCT
+            level = entry + clamp_dist if level > entry else entry - clamp_dist
+
+        # 4. Clamp Minimum Distance (avoid spread kills)
+        if dist_pct < MIN_DIST_PCT:
+            # logger.warning(f"Calculated level {level} is too close. pushing out.")
+            clamp_dist = entry * MIN_DIST_PCT
+            level = entry + clamp_dist if level > entry else entry - clamp_dist
+            
+        # 5. Directionality Check
+        # Ensure Buy SL is below entry, Sell SL is above, etc.
+        if action == "BUY":
+            if not is_tp and level >= entry: level = entry * 0.995 # Force SL below
+            if is_tp and level <= entry: level = entry * 1.01 # Force TP above
+        elif action == "SELL":
+            if not is_tp and level <= entry: level = entry * 1.005 # Force SL above
+            if is_tp and level >= entry: level = entry * 0.99 # Force TP below
+
+        return level
