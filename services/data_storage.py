@@ -374,6 +374,58 @@ class DataStorage:
         """Clear all Smart Money signals"""
         self._save_json(SMART_MONEY_SIGNALS_FILE, [])
     
+    # Smart Money Signal Archiving
+    ARCHIVED_SIGNALS_FILE = DATA_DIR / "archived_smart_money_signals.json"
+    
+    def archive_smart_money_signal(self, signal: Dict):
+        """Archive a Smart Money signal (move from active to archived)
+        
+        Args:
+            signal: Signal dict to archive
+        """
+        archived = self._load_json(self.ARCHIVED_SIGNALS_FILE, [])
+        
+        # Add archive timestamp
+        signal['archived_at'] = datetime.now().isoformat()
+        archived.append(signal)
+        
+        # Keep only last 500 archived signals
+        if len(archived) > 500:
+            archived = archived[-500:]
+        
+        self._save_json(self.ARCHIVED_SIGNALS_FILE, archived)
+        
+        # Remove from active signals if present
+        active = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
+        signal_id = signal.get('id')
+        if signal_id:
+            active = [s for s in active if s.get('id') != signal_id]
+            self._save_json(SMART_MONEY_SIGNALS_FILE, active)
+    
+    def get_archived_smart_money_signals(self, limit: int = 200,
+                                         symbol: Optional[str] = None) -> List[Dict]:
+        """Get archived Smart Money signals
+        
+        Args:
+            limit: Maximum number of signals to return
+            symbol: Filter by symbol (optional)
+            
+        Returns:
+            List of archived signal dicts
+        """
+        archived = self._load_json(self.ARCHIVED_SIGNALS_FILE, [])
+        
+        if symbol:
+            archived = [s for s in archived if s.get('symbol') == symbol]
+        
+        # Sort by archived_at (newest first) and limit
+        archived.sort(key=lambda x: x.get('archived_at', x.get('timestamp', '')), reverse=True)
+        return archived[:limit]
+    
+    def clear_archived_signals(self):
+        """Clear all archived Smart Money signals"""
+        self._save_json(self.ARCHIVED_SIGNALS_FILE, [])
+    
     # Optimization Results Management
     OPTIMIZATION_RESULTS_FILE = DATA_DIR / "optimization_results.json"
     

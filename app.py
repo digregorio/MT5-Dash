@@ -25,6 +25,12 @@ from services.config_manager import ConfigManager
 from services.profit_background_service import ProfitBackgroundService, get_profit_background_service
 from services.state_store import get_state_store
 from services.metrics import get_metrics_service
+from services.alerts_tab_service import AlertsTabService
+from services.assets_tab_service import AssetsTabService
+from services.smart_money_tab_service import SmartMoneyTabService
+from services.positions_service import PositionsService
+from services.signal_archive_service import SignalArchiveService
+from services.signals_service import SignalsService
 from utils.theme import inject_custom_css
 from utils.session_state import init_session_state, init_session_state_value, get_or_default
 
@@ -133,6 +139,54 @@ def initialize_services():
         alert_service,
         data_storage
     )
+    
+    # =========================================================================
+    # TAB-SPECIFIC SERVICES
+    # These encapsulate non-UI logic for each tab, keeping tabs focused on rendering
+    # =========================================================================
+    
+    # Alerts Tab Service
+    if 'alerts_tab_service' not in st.session_state:
+        st.session_state.alerts_tab_service = AlertsTabService(
+            data_storage=data_storage,
+            asset_service=asset_service,
+            price_alert_service=st.session_state.price_alert_service,
+            alert_service=alert_service
+        )
+    
+    # Assets Tab Service
+    if 'assets_tab_service' not in st.session_state:
+        st.session_state.assets_tab_service = AssetsTabService(
+            data_storage=data_storage,
+            asset_service=asset_service,
+            mt5_service=mt5_service,
+            price_alert_service=st.session_state.price_alert_service
+        )
+    
+    # Smart Money Tab Service
+    if 'smart_money_tab_service' not in st.session_state:
+        st.session_state.smart_money_tab_service = SmartMoneyTabService(
+            data_storage=data_storage,
+            price_alert_service=st.session_state.price_alert_service
+        )
+    
+    # Positions Service
+    if 'positions_service' not in st.session_state:
+        st.session_state.positions_service = PositionsService(
+            st.session_state.position_manager
+        )
+    
+    # Signal Archive Service (for signal persistence)
+    if 'signal_archive_service' not in st.session_state:
+        st.session_state.signal_archive_service = SignalArchiveService(data_storage)
+    
+    # Signals Service (for signals tab - ensures persistence across sessions)
+    if 'signals_service' not in st.session_state:
+        st.session_state.signals_service = SignalsService(
+            data_storage=data_storage,
+            asset_service=asset_service,
+            signal_archive_service=st.session_state.signal_archive_service
+        )
     
     # Initialize UI state variables with defaults
     init_session_state_value('selected_positions', [])

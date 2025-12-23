@@ -1,4 +1,10 @@
-"""Alerts tab - Alerts & Automation settings"""
+"""Alerts tab - Alerts & Automation settings
+
+Architecture:
+- Uses AlertsTabService for data access
+- Uses @st.fragment for auto-updating alert history
+- Clean separation between UI and business logic
+"""
 import streamlit as st
 import logging
 
@@ -9,275 +15,298 @@ logger = logging.getLogger(__name__)
 
 def render_alerts_tab():
     """Render Alerts & Automation tab"""
-    # Use tabs for different alert sections
-    alert_tab1, alert_tab2, alert_tab3, alert_tab4 = st.tabs([
+    service = st.session_state.alerts_tab_service
+    
+    tab1, tab2, tab3, tab4 = st.tabs([
         "💰 Price Alerts",
-        "📊 Financial Alerts", 
+        "📊 Financial Alerts",
         "🤖 Automation",
         "📜 Alert History"
     ])
     
-    with alert_tab1:
-        st.header("💰 Price Alerts")
-        watchlist = st.session_state.data_storage.load_watchlist()
-        
-        if watchlist:
-            col1, col2 = st.columns([1, 1])
-            
-            with col1:
-                st.write("**Create New Alert**")
-                alert_symbol = st.selectbox(
-                    "Symbol",
-                    watchlist,
-                    key="alerts_tab_price_symbol"
-                )
-                
-                current_price_data = st.session_state.asset_service.get_current_price(alert_symbol)
-                current_price_ref = 0.0
-                if current_price_data:
-                    current_price_ref = current_price_data.get('last', current_price_data.get('bid', 0))
-                    if current_price_ref > 0:
-                        st.caption(f"Current price: {current_price_ref:.5f}")
-                
-                default_price = current_price_ref if current_price_ref > 0 else 0.0
-                alert_price = st.number_input(
-                    "Price Threshold",
-                    value=default_price,
-                    step=0.00001,
-                    format="%.5f",
-                    key="alerts_tab_price_threshold"
-                )
-                
-                alert_condition = st.selectbox(
-                    "Condition",
-                    ["cross", "above", "below", "equals"],
-                    index=0,  # Default to "cross"
-                    key="alerts_tab_price_condition"
-                )
-                
-                if st.button("➕ Add Alert", key="alerts_tab_add_price_alert", type="primary"):
-                    try:
-                        st.session_state.price_alert_service.add_price_alert(
-                            alert_symbol,
-                            alert_price,
-                            alert_condition
-                        )
-                        st.success(f"Alert added: {alert_symbol} {alert_condition} {alert_price:.5f}")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Error adding alert: {e}")
-            
-            with col2:
-                st.write("**Active Alerts**")
-                all_alerts = st.session_state.price_alert_service.get_price_alerts()
-                watchlist_alerts = [a for a in all_alerts if a.get('symbol') in watchlist]
-                
-                if watchlist_alerts:
-                    for alert in watchlist_alerts:
-                        symbol = alert.get('symbol', 'Unknown')
-                        price = alert.get('price', 0)
-                        condition = alert.get('condition', 'unknown')
-                        enabled = alert.get('enabled', False)
-                        triggered = alert.get('triggered', False)
-                        
-                        status_icon = "✅" if enabled else "⏸️"
-                        triggered_icon = "🔔" if triggered else ""
-                        
-                        col_alert1, col_alert2 = st.columns([3, 1])
-                        with col_alert1:
-                            st.text(f"{status_icon} {triggered_icon} {symbol} {condition} {price:.5f}")
-                        with col_alert2:
-                            if st.button("🗑️", key=f"alerts_tab_remove_{alert.get('id')}"):
-                                st.session_state.price_alert_service.remove_price_alert(alert.get('id'))
-                                st.success("Alert removed!")
-                                st.rerun()
-                            
-                            if triggered:
-                                if st.button("🔄", key=f"alerts_tab_reset_{alert.get('id')}"):
-                                    st.session_state.price_alert_service.reset_alert(alert.get('id'))
-                                    st.success("Alert reset!")
-                                    st.rerun()
-                else:
-                    st.info("No price alerts configured")
-        else:
-            st.info("Add symbols to watchlist to create price alerts")
+    with tab1:
+        _render_price_alerts_tab(service)
     
-    with alert_tab2:
-        st.header("📊 Financial Alerts")
-        
-        financial_alerts = st.session_state.alert_service.get_financial_alerts()
-        
-        if financial_alerts:
-            if st.button("🗑️ Clear All Financial Alerts", help="Remove all financial alerts"):
-                st.session_state.alert_service.clear_all_financial_alerts()
-                st.success("All financial alerts cleared!")
-                st.rerun()
-            
-            st.write("**Active Alerts:**")
-            for alert in financial_alerts:
-                alert_type = alert.get('type', 'unknown')
-                value = alert.get('value', 0)
-                enabled = alert.get('enabled', True)
-                alert_id = alert.get('id')
-                
-                status_icon = "✅" if enabled else "❌"
-                type_icon = "💰" if alert_type == 'profit' else "📉"
-                
-                if alert_type == 'loss' and value >= 0:
-                    display_value = -abs(value)
-                elif alert_type == 'loss' and value < 0:
-                    display_value = value
-                else:
-                    display_value = abs(value)
-                
-                col1, col2 = st.columns([4, 1])
-                with col1:
-                    st.write(f"{status_icon} {type_icon} {alert_type.title()}: {display_value:.2f}")
-                with col2:
-                    if st.button("🗑️", key=f"alerts_tab_del_financial_{alert_id}"):
-                        st.session_state.alert_service.remove_financial_alert(alert_id)
-                        st.rerun()
-        
-        with st.expander("➕ Add New Financial Alert"):
-            alert_type = st.selectbox("Alert Type", ["profit", "loss"], key="alerts_tab_financial_type")
-            
-            if alert_type == "loss":
-                alert_value = st.number_input(
-                    "Threshold Value (negative for loss)",
-                    value=0.0,
-                    step=5.0,
-                    format="%.2f",
-                    key="alerts_tab_financial_value",
-                    help="Enter negative value (e.g., -300) for loss threshold."
-                )
-            else:
-                alert_value = st.number_input(
-                    "Threshold Value",
-                    min_value=0.0,
-                    step=5.0,
-                    format="%.2f",
-                    key="alerts_tab_financial_value",
-                    help="Enter positive value for profit threshold."
-                )
-            
-            st.write("**Sound Settings:**")
-            sound_frequency = st.slider(
-                "Frequency (Hz)",
-                min_value=200,
-                max_value=5000,
-                value=1000,
-                step=100,
-                key="alerts_tab_financial_freq"
-            )
-            sound_duration = st.slider(
-                "Duration (ms)",
-                min_value=100,
-                max_value=3000,
-                value=500,
-                step=100,
-                key="alerts_tab_financial_dur"
-            )
-            
-            if st.button("Add Alert", key="alerts_tab_add_financial"):
-                sound_config = {
-                    'frequency': sound_frequency,
-                    'duration': sound_duration,
-                }
-                st.session_state.alert_service.add_financial_alert(alert_type, alert_value, sound_config)
-                st.success(f"Alert added: {alert_type} threshold at {alert_value}")
-                st.rerun()
+    with tab2:
+        _render_financial_alerts_tab(service)
     
-    with alert_tab3:
-        st.header("🤖 Automation Settings")
+    with tab3:
+        _render_automation_tab(service)
+    
+    with tab4:
+        _render_alert_history_tab(service)
+
+
+def _render_price_alerts_tab(service):
+    """Render price alerts section"""
+    st.header("💰 Price Alerts")
+    
+    watchlist = service.get_watchlist()
+    if not watchlist:
+        st.info("Add symbols to watchlist to create price alerts")
+        return
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        _render_price_alert_form(service, watchlist)
+    
+    with col2:
+        _render_active_price_alerts(service, watchlist)
+
+
+def _render_price_alert_form(service, watchlist):
+    """Render new price alert form"""
+    st.write("**Create New Alert**")
+    
+    alert_symbol = st.selectbox("Symbol", watchlist, key="alert_price_symbol")
+    
+    # Get current price context
+    ctx = service.get_price_context(alert_symbol)
+    if ctx.current_price_ref > 0:
+        st.caption(f"Current price: {ctx.current_price_ref:.5f}")
+    
+    alert_price = st.number_input(
+        "Price Threshold",
+        value=ctx.current_price_ref,
+        step=0.00001,
+        format="%.5f",
+        key="alert_price_threshold"
+    )
+    
+    alert_condition = st.selectbox(
+        "Condition",
+        ["cross", "above", "below", "equals"],
+        key="alert_price_condition"
+    )
+    
+    if st.button("➕ Add Alert", type="primary", key="alert_add_price"):
+        try:
+            service.add_price_alert(alert_symbol, alert_price, alert_condition)
+            st.success(f"Alert added: {alert_symbol} {alert_condition} {alert_price:.5f}")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Error adding alert: {e}")
+
+
+def _render_active_price_alerts(service, watchlist):
+    """Render active price alerts list"""
+    st.write("**Active Alerts**")
+    
+    alerts = service.get_price_alerts_for_watchlist(watchlist)
+    if not alerts:
+        st.info("No price alerts configured")
+        return
+    
+    for alert in alerts:
+        alert_id = alert.get('id')
+        symbol = alert.get('symbol', 'Unknown')
+        price = alert.get('price', 0)
+        condition = alert.get('condition', 'unknown')
+        enabled = alert.get('enabled', False)
+        triggered = alert.get('triggered', False)
         
-        col1, col2 = st.columns(2)
+        status = "✅" if enabled else "⏸️"
+        trigger_icon = "🔔 " if triggered else ""
         
+        col1, col2 = st.columns([3, 1])
         with col1:
-            st.subheader("Stop Loss")
-            st.session_state.stop_loss_target = st.number_input(
-                "Stop Loss Threshold",
-                min_value=0.0,
-                value=float(st.session_state.stop_loss_target),
-                step=100.0,
-                format="%.2f",
-                help="When profit falls to this value or below, all positions will be closed automatically.",
-                key="alerts_tab_sl_threshold"
-            )
-            
-            alerts_config = st.session_state.data_storage.load_alerts_config()
-            automation = alerts_config.get('automation', {})
-            saved_sl_enabled = automation.get('stop_loss_enabled', False)
-            sl_enabled = st.checkbox("Enable Stop Loss", value=saved_sl_enabled, key="alerts_tab_sl_enabled")
-            
-            if st.session_state.stop_loss_target > 0:
-                st.session_state.trade_automation.set_stop_loss(
-                    enabled=sl_enabled,
-                    value=st.session_state.stop_loss_target
-                )
-            else:
-                st.session_state.trade_automation.set_stop_loss(enabled=False, value=0.0)
-            
-            if st.button("🔄 Reset Stop Loss State", key="alerts_tab_reset_sl"):
-                st.session_state.trade_automation.stop_loss_triggered = False
-                st.session_state.trade_automation.stop_loss_last_profit = None
-                st.success("Stop Loss state reset!")
-                st.rerun()
-        
+            st.text(f"{status} {trigger_icon}{symbol} {condition} {price:.5f}")
         with col2:
-            st.subheader("Take Profit")
-            st.session_state.take_profit_target = st.number_input(
-                "Take Profit Target",
-                min_value=0.0,
-                value=float(st.session_state.take_profit_target),
-                step=100.0,
-                format="%.2f",
-                key="alerts_tab_tp_target"
-            )
-            
-            saved_tp_enabled = automation.get('take_profit_enabled', False)
-            tp_enabled = st.checkbox("Enable Take Profit", value=saved_tp_enabled, help="Auto Close on Target", key="alerts_tab_tp_enabled")
-            
-            if st.session_state.take_profit_target > 0:
-                st.session_state.profit_manager.set_take_profit_target(st.session_state.take_profit_target)
-                st.session_state.trade_automation.set_take_profit(
-                    enabled=tp_enabled,
-                    value=st.session_state.take_profit_target
-                )
-            else:
-                st.session_state.trade_automation.set_take_profit(enabled=False, value=0.0)
-            
-            if st.button("🔄 Reset Take Profit State", key="alerts_tab_reset_tp"):
-                st.session_state.trade_automation.take_profit_triggered = False
-                st.session_state.trade_automation.take_profit_last_profit = None
-                st.success("Take Profit state reset!")
+            if st.button("🗑️", key=f"alert_rm_{alert_id}"):
+                service.remove_price_alert(alert_id)
+                st.success("Alert removed!")
                 st.rerun()
-        
-        if st.button("🔄 Reset Profit Tracking", key="alerts_tab_reset_profit"):
-            st.session_state.profit_manager.reset_tracking()
-            st.success("Profit tracking reset!")
-            st.rerun()
+            if triggered and st.button("🔄", key=f"alert_reset_{alert_id}"):
+                service.reset_price_alert(alert_id)
+                st.success("Alert reset!")
+                st.rerun()
+
+
+def _render_financial_alerts_tab(service):
+    """Render financial alerts section"""
+    st.header("📊 Financial Alerts")
     
-    with alert_tab4:
-        st.header("📜 Alert History")
-        
-        if st.button("🗑️ Clear Alert History", help="Clear all alert history"):
-            st.session_state.alert_service.clear_alert_history()
-            st.success("Alert history cleared!")
+    alerts = service.get_financial_alerts()
+    
+    if alerts:
+        if st.button("🗑️ Clear All Financial Alerts"):
+            service.clear_all_financial_alerts()
+            st.success("All financial alerts cleared!")
             st.rerun()
         
-        alert_history = st.session_state.alert_service.get_alert_history(limit=20)
+        st.write("**Active Alerts:**")
+        for alert in alerts:
+            alert_id = alert.get('id')
+            alert_type = alert.get('type', 'unknown')
+            value = alert.get('value', 0)
+            enabled = alert.get('enabled', True)
+            
+            status = "✅" if enabled else "❌"
+            icon = "💰" if alert_type == 'profit' else "📉"
+            display_value = service.normalize_financial_alert_value(alert_type, value)
+            
+            col1, col2 = st.columns([4, 1])
+            with col1:
+                st.write(f"{status} {icon} {alert_type.title()}: {display_value:.2f}")
+            with col2:
+                if st.button("🗑️", key=f"alert_fin_rm_{alert_id}"):
+                    service.remove_financial_alert(alert_id)
+                    st.rerun()
+    
+    # Add new financial alert
+    with st.expander("➕ Add New Financial Alert"):
+        alert_type = st.selectbox("Alert Type", ["profit", "loss"], key="alert_fin_type")
         
-        if alert_history:
-            for alert in reversed(alert_history[-10:]):
+        help_text = "Enter negative value for loss threshold" if alert_type == "loss" else "Enter positive value"
+        alert_value = st.number_input(
+            "Threshold Value",
+            value=0.0,
+            step=5.0,
+            format="%.2f",
+            help=help_text,
+            key="alert_fin_value"
+        )
+        
+        st.write("**Sound Settings:**")
+        col1, col2 = st.columns(2)
+        with col1:
+            frequency = st.slider("Frequency (Hz)", 200, 5000, 1000, 100, key="alert_fin_freq")
+        with col2:
+            duration = st.slider("Duration (ms)", 100, 3000, 500, 100, key="alert_fin_dur")
+        
+        if st.button("Add Alert", key="alert_fin_add"):
+            sound_config = {'frequency': frequency, 'duration': duration}
+            service.add_financial_alert(alert_type, alert_value, sound_config)
+            st.success(f"Alert added: {alert_type} threshold at {alert_value}")
+            st.rerun()
+
+
+def _render_automation_tab(service):
+    """Render automation settings section"""
+    st.header("🤖 Automation Settings")
+    
+    config = service.load_alerts_config()
+    automation = config.get('automation', {})
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        _render_stop_loss_settings(automation)
+    
+    with col2:
+        _render_take_profit_settings(automation)
+    
+    if st.button("🔄 Reset Profit Tracking", key="alert_reset_profit"):
+        st.session_state.profit_manager.reset_tracking()
+        st.success("Profit tracking reset!")
+        st.rerun()
+
+
+def _render_stop_loss_settings(automation):
+    """Render stop loss settings"""
+    st.subheader("Stop Loss")
+    
+    st.session_state.stop_loss_target = st.number_input(
+        "Stop Loss Threshold",
+        min_value=0.0,
+        value=float(st.session_state.stop_loss_target),
+        step=100.0,
+        format="%.2f",
+        help="When profit falls to this value or below, all positions close automatically.",
+        key="alert_sl_threshold"
+    )
+    
+    sl_enabled = st.checkbox(
+        "Enable Stop Loss",
+        value=automation.get('stop_loss_enabled', False),
+        key="alert_sl_enabled"
+    )
+    
+    trade_automation = st.session_state.trade_automation
+    if st.session_state.stop_loss_target > 0:
+        trade_automation.set_stop_loss(enabled=sl_enabled, value=st.session_state.stop_loss_target)
+    else:
+        trade_automation.set_stop_loss(enabled=False, value=0.0)
+    
+    if st.button("🔄 Reset Stop Loss State", key="alert_sl_reset"):
+        trade_automation.stop_loss_triggered = False
+        trade_automation.stop_loss_last_profit = None
+        st.success("Stop Loss state reset!")
+        st.rerun()
+
+
+def _render_take_profit_settings(automation):
+    """Render take profit settings"""
+    st.subheader("Take Profit")
+    
+    st.session_state.take_profit_target = st.number_input(
+        "Take Profit Target",
+        min_value=0.0,
+        value=float(st.session_state.take_profit_target),
+        step=100.0,
+        format="%.2f",
+        key="alert_tp_target"
+    )
+    
+    tp_enabled = st.checkbox(
+        "Enable Take Profit",
+        value=automation.get('take_profit_enabled', False),
+        help="Auto Close on Target",
+        key="alert_tp_enabled"
+    )
+    
+    profit_manager = st.session_state.profit_manager
+    trade_automation = st.session_state.trade_automation
+    
+    if st.session_state.take_profit_target > 0:
+        profit_manager.set_take_profit_target(st.session_state.take_profit_target)
+        trade_automation.set_take_profit(enabled=tp_enabled, value=st.session_state.take_profit_target)
+    else:
+        trade_automation.set_take_profit(enabled=False, value=0.0)
+    
+    if st.button("🔄 Reset Take Profit State", key="alert_tp_reset"):
+        trade_automation.take_profit_triggered = False
+        trade_automation.take_profit_last_profit = None
+        st.success("Take Profit state reset!")
+        st.rerun()
+
+
+@st.fragment(run_every=5)
+def _render_alert_history_fragment():
+    """Fragment for alert history - auto-refreshes every 5 seconds"""
+    service = st.session_state.alerts_tab_service
+    alert_history = st.session_state.alert_service.get_alert_history(limit=20)
+    
+    if not alert_history:
+        st.info("No alerts yet")
+        return
+    
+    # Show last 10 alerts
+    for alert in reversed(alert_history[-10:]):
+        alert_type = alert.get('type', 'unknown')
+        icon = ALERT_ICON_MAP.get(alert_type, '📢')
+        title = alert.get('title', 'Alert')
+        timestamp = alert.get('timestamp', 'Unknown time')
+        message = alert.get('message', '')
+        st.info(f"{icon} **{title}** - {timestamp}\n\n{message}")
+    
+    # Expandable full history
+    if len(alert_history) > 10:
+        with st.expander(f"Show all {len(alert_history)} alerts"):
+            for alert in reversed(alert_history):
                 alert_type = alert.get('type', 'unknown')
                 icon = ALERT_ICON_MAP.get(alert_type, '📢')
-                st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
-            
-            if len(alert_history) > 10:
-                with st.expander(f"Show all {len(alert_history)} alerts"):
-                    for alert in reversed(alert_history):
-                        alert_type = alert.get('type', 'unknown')
-                        icon = ALERT_ICON_MAP.get(alert_type, '📢')
-                        st.text(f"{icon} {alert.get('timestamp', '')} - {alert.get('title', '')}: {alert.get('message', '')}")
-        else:
-            st.info("No alerts yet")
+                st.text(f"{icon} {alert.get('timestamp', '')} - {alert.get('title', '')}: {alert.get('message', '')}")
+
+
+def _render_alert_history_tab(service):
+    """Render alert history section"""
+    st.header("📜 Alert History")
+    
+    if st.button("🗑️ Clear Alert History"):
+        st.session_state.alert_service.clear_alert_history()
+        st.success("Alert history cleared!")
+        st.rerun()
+    
+    _render_alert_history_fragment()

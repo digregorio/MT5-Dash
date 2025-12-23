@@ -61,7 +61,11 @@ class SmartMoneyAutomation:
             # Save signal to storage if data_storage is provided
             if data_storage:
                 try:
+                    timestamp_iso = signal.timestamp.isoformat()
+                    # Generate unique ID for persistence
+                    signal_id = f"{signal.symbol}_{signal.action}_{signal.entry_price}_{timestamp_iso}"
                     signal_dict = {
+                        'id': signal_id,
                         'symbol': signal.symbol,
                         'action': signal.action,
                         'entry_price': signal.entry_price,
@@ -70,7 +74,7 @@ class SmartMoneyAutomation:
                         'timeframe': signal.timeframe,
                         'confluence_score': signal.confluence_score,
                         'confluences': signal.confluences,
-                        'timestamp': signal.timestamp.isoformat(),
+                        'timestamp': timestamp_iso,
                         'reasoning': signal.reasoning
                     }
                     data_storage.save_smart_money_signal(signal_dict)

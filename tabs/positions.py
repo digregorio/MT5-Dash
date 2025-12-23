@@ -1,150 +1,153 @@
-"""Positions tab - Gestão de posições abertas"""
+"""Positions tab - Open positions management
+
+Architecture:
+- Uses PositionsService for data access (no direct session_state)
+- Uses @st.fragment for auto-refreshing positions table
+- No blocking time.sleep() calls
+"""
 import streamlit as st
-import pandas as pd
-import plotly.express as px
-import time
+import logging
 
 from utils.formatters import format_currency, format_profit
+from services.positions_service import PositionsFilters
 
-
-def display_positions_table(positions_df, account_info):
-    """Display positions table with filters and actions"""
-    if positions_df.empty:
-        st.info("No open positions")
-        return None
-    
-    currency = account_info.get('currency', 'USD') if account_info else 'USD'
-    
-    # Format DataFrame for display (keep original profit for calculations)
-    display_df = positions_df.copy()
-    display_df_display = display_df.copy()
-    display_df_display['profit'] = display_df['profit'].apply(lambda x: format_profit(x, currency))
-    display_df_display['swap'] = display_df['swap'].apply(lambda x: format_currency(x, currency))
-
-    display_df_display['volume'] = display_df['volume'].astype(str)
-    display_df_display['price_open'] = display_df['price_open'].apply(lambda x: f"{x:.5f}")
-    display_df_display['price_current'] = display_df['price_current'].apply(lambda x: f"{x:.5f}")
-    
-    # Add selection checkboxes
-    st.write("**Select positions to close:**")
-    
-    # Create checkboxes for each position
-    selected_tickets = []
-    for idx, row in display_df.iterrows():
-        ticket = int(row['ticket'])
-        symbol = row['symbol']
-        position_type = row['type']
-        profit = row['profit']
-        profit_formatted = format_profit(profit, currency)
-        
-        # Create checkbox with position info
-        selected = st.checkbox(
-            f"Ticket {ticket} | {symbol} | {position_type} | Profit: {profit_formatted}",
-            value=ticket in st.session_state.selected_positions,
-            key=f"pos_checkbox_{ticket}"
-        )
-        if selected:
-            selected_tickets.append(ticket)
-    
-    # Update session state with selected positions
-    st.session_state.selected_positions = selected_tickets
-    
-    # Show selection summary
-    if selected_tickets:
-        st.info(f"📌 {len(selected_tickets)} position(s) selected")
-    
-    # Display full table
-    st.write("**All Positions:**")
-    st.dataframe(
-        display_df_display,
-        use_container_width=True,
-        height=400
-    )
-    
-    return positions_df, selected_tickets
+logger = logging.getLogger(__name__)
 
 
 def render_positions_tab(account_info):
-    """Render Positions tab - Gestão de posições abertas"""
+    """Render Positions tab with filters and bulk actions"""
     st.header("📈 Positions")
     
-    # Filters
-    available_symbols = st.session_state.position_manager.get_available_symbols()
+    service = st.session_state.positions_service
+    available_symbols = service.get_available_symbols()
     
+    # Filters row
     col1, col2, col3 = st.columns(3)
     
     with col1:
         if available_symbols:
+            current_idx = 0
+            if st.session_state.selected_symbols and len(st.session_state.selected_symbols) == 1:
+                try:
+                    current_idx = available_symbols.index(st.session_state.selected_symbols[0]) + 1
+                except ValueError:
+                    current_idx = 0
+            
             selected_filter = st.selectbox(
                 "Filter by Symbol",
                 options=["All"] + available_symbols,
-                index=0 if not st.session_state.selected_symbols or len(st.session_state.selected_symbols) != 1 
-                else available_symbols.index(st.session_state.selected_symbols[0]) + 1
+                index=current_idx,
+                key="pos_symbol_filter"
             )
             symbol_filter = None if selected_filter == "All" else selected_filter
             if symbol_filter:
                 st.session_state.selected_symbols = [symbol_filter]
         else:
-            st.selectbox("Filter by Symbol", ["No positions"], disabled=True)
+            st.selectbox("Filter by Symbol", ["No positions"], disabled=True, key="pos_symbol_filter_empty")
             symbol_filter = None
     
     with col2:
-        type_filter_map = {"All": None, "Buy": "Buy", "Sell": "Sell"}
-        selected_type = st.selectbox(
-            "Filter by Type",
-            ["All", "Buy", "Sell"],
-            index=0 if st.session_state.position_type_filter == "All" 
-            else (1 if st.session_state.position_type_filter == "Buy" else 2)
-        )
-        type_filter = type_filter_map[selected_type]
+        type_options = ["All", "Buy", "Sell"]
+        current_type_idx = type_options.index(st.session_state.position_type_filter) if st.session_state.position_type_filter in type_options else 0
+        selected_type = st.selectbox("Filter by Type", type_options, index=current_type_idx, key="pos_type_filter")
+        type_filter = None if selected_type == "All" else selected_type
         st.session_state.position_type_filter = selected_type
     
     with col3:
-        profit_filter_map = {"All": None, "Profitable": True, "Losing": False}
-        selected_profit = st.selectbox(
-            "Filter by Profit",
-            ["All", "Profitable", "Losing"],
-            index=0 if st.session_state.profit_filter == "All"
-            else (1 if st.session_state.profit_filter == "Profitable" else 2)
-        )
-        profitable_only = profit_filter_map[selected_profit]
+        profit_options = ["All", "Profitable", "Losing"]
+        current_profit_idx = profit_options.index(st.session_state.profit_filter) if st.session_state.profit_filter in profit_options else 0
+        selected_profit = st.selectbox("Filter by Profit", profit_options, index=current_profit_idx, key="pos_profit_filter")
+        profitable_only = True if selected_profit == "Profitable" else (False if selected_profit == "Losing" else None)
         st.session_state.profit_filter = selected_profit
     
-    # Get filtered positions
-    positions_df = st.session_state.position_manager.get_filtered_positions(
+    # Build filters
+    filters = PositionsFilters(
         symbol=symbol_filter,
         position_type=type_filter,
         profitable_only=profitable_only
     )
     
-    # Display positions table
-    if not positions_df.empty:
-        positions_df, selected_tickets = display_positions_table(positions_df, account_info)
-        
-        # Bulk actions
-        if selected_tickets:
-            st.divider()
-            st.subheader("Bulk Actions")
-            col_close1, col_close2, col_close3 = st.columns(3)
-            
-            with col_close1:
-                if st.button("❌ Close Selected Positions", type="primary", use_container_width=True):
-                    results = []
-                    for ticket in selected_tickets:
-                        success = st.session_state.mt5_service.close_position(ticket)
-                        results.append({'ticket': ticket, 'success': success})
-                    
-                    success_count = sum(1 for r in results if r['success'])
-                    if success_count == len(results):
-                        st.success(f"Successfully closed {success_count} position(s)!")
-                    else:
-                        st.warning(f"Closed {success_count} out of {len(results)} position(s)")
-                    time.sleep(1)
-                    st.rerun()
-            
-            with col_close2:
-                if st.button("🔄 Refresh Positions", use_container_width=True):
-                    st.rerun()
-    else:
-        st.info("No open positions")
+    # Render positions fragment (auto-updates)
+    _render_positions_fragment(filters, account_info)
+
+
+@st.fragment(run_every=2)
+def _render_positions_fragment(filters: PositionsFilters, account_info):
+    """Fragment for positions table - auto-refreshes every 2 seconds"""
+    service = st.session_state.positions_service
+    positions_df = service.get_positions(filters)
     
+    if positions_df.empty:
+        st.info("No open positions")
+        return
+    
+    currency = account_info.get('currency', 'USD') if account_info else 'USD'
+    
+    # Build display dataframe
+    display_df = _format_positions_df(positions_df, currency)
+    
+    # Position selection
+    st.write("**Select positions to close:**")
+    selected_tickets = []
+    
+    for _, row in positions_df.iterrows():
+        ticket = int(row['ticket'])
+        profit_formatted = format_profit(row['profit'], currency)
+        
+        selected = st.checkbox(
+            f"Ticket {ticket} | {row['symbol']} | {row['type']} | Profit: {profit_formatted}",
+            value=ticket in st.session_state.selected_positions,
+            key=f"pos_cb_{ticket}"
+        )
+        if selected:
+            selected_tickets.append(ticket)
+    
+    st.session_state.selected_positions = selected_tickets
+    
+    if selected_tickets:
+        st.info(f"📌 {len(selected_tickets)} position(s) selected")
+    
+    # Positions table
+    st.write("**All Positions:**")
+    st.dataframe(display_df, use_container_width=True, height=400)
+    
+    # Bulk actions
+    if selected_tickets:
+        st.divider()
+        st.subheader("Bulk Actions")
+        col1, col2, _ = st.columns(3)
+        
+        with col1:
+            if st.button("❌ Close Selected", type="primary", use_container_width=True, key="pos_close_selected"):
+                _close_positions(selected_tickets)
+        
+        with col2:
+            if st.button("🔄 Refresh", use_container_width=True, key="pos_refresh"):
+                st.rerun()
+
+
+def _format_positions_df(positions_df, currency: str):
+    """Format positions DataFrame for display"""
+    display_df = positions_df.copy()
+    display_df['profit'] = positions_df['profit'].apply(lambda x: format_profit(x, currency))
+    display_df['swap'] = positions_df['swap'].apply(lambda x: format_currency(x, currency))
+    display_df['volume'] = positions_df['volume'].astype(str)
+    display_df['price_open'] = positions_df['price_open'].apply(lambda x: f"{x:.5f}")
+    display_df['price_current'] = positions_df['price_current'].apply(lambda x: f"{x:.5f}")
+    return display_df
+
+
+def _close_positions(tickets: list):
+    """Close selected positions"""
+    mt5_service = st.session_state.mt5_service
+    results = [{'ticket': t, 'success': mt5_service.close_position(t)} for t in tickets]
+    success_count = sum(1 for r in results if r['success'])
+    
+    if success_count == len(results):
+        st.success(f"Successfully closed {success_count} position(s)!")
+    else:
+        st.warning(f"Closed {success_count} out of {len(results)} position(s)")
+    
+    # Clear selection and rerun (user action, so rerun is acceptable)
+    st.session_state.selected_positions = []
+    st.rerun()

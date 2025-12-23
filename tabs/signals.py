@@ -1,19 +1,13 @@
 """Signals tab - Display and manage Smart Money trading signals.
 
-Shows active and completed signals with status tracking, pagination,
-and the ability to archive signals.
-
 Architecture:
 - Uses @st.fragment for auto-refreshing signal list without full page reruns
 - SignalsService handles caching internally (1 second TTL)
 - Optimized for flicker-free updates
 """
 import streamlit as st
-import pandas as pd
 import logging
-from typing import Dict, List, Any, Optional
-
-from utils.formatters import format_currency
+from typing import Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -26,15 +20,7 @@ def render_signals_tab():
     st.header("📊 Trading Signals")
     st.caption("Smart Money signals generated from watchlist analysis")
     
-    # Initialize signals service if not exists
-    if 'signals_service' not in st.session_state:
-        from services.signals_service import SignalsService
-        st.session_state.signals_service = SignalsService(
-            data_storage=st.session_state.data_storage,
-            asset_service=st.session_state.asset_service,
-            signal_archive_service=st.session_state.get('signal_archive_service')
-        )
-    
+    # Get signals service (initialized in app.py for persistence)
     signals_service = st.session_state.signals_service
     
     # Build view model (cached internally for 1 second)
@@ -84,11 +70,7 @@ def _render_signals_content_fragment():
     This provides flicker-free updates without full page reruns.
     The SignalsService internally caches data for 1 second.
     """
-    # Get fresh view model (cached internally by SignalsService)
-    if 'signals_service' not in st.session_state:
-        st.info("Initializing signals service...")
-        return
-    
+    # Get signals service (initialized in app.py for persistence)
     signals_service = st.session_state.signals_service
     
     try:
