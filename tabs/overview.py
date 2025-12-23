@@ -1,17 +1,25 @@
-"""Overview tab - Phase 3: Simplified UI and aligned Take Profit/Stop Loss logic"""
+"""Overview tab - Dashboard principal with account summary and profit management
+
+Features:
+- Real-time profit display using StateStore (updated by background service)
+- SL/TP checks handled by background service (not UI-dependent)
+- Flicker-free updates using @st.fragment
+- Diagnostic panel for observability
+"""
 import streamlit as st
 import plotly.graph_objects as go
-import pandas as pd
-from datetime import datetime
 import logging
+from typing import List, Optional
 
 from utils.formatters import format_currency, format_profit
 from utils.constants import ALERT_ICON_MAP, POSITIVE_ALERT_TYPES, NEGATIVE_ALERT_TYPES
+from services.state_store import get_state_store, ProfitData
+from services.metrics import get_metrics_service
 
 logger = logging.getLogger(__name__)
 
 
-def create_profit_chart(profit_history):
+def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
     """Create simple line chart showing profit variation over time
     
     Args:
@@ -109,7 +117,7 @@ def create_profit_chart(profit_history):
 
 
 def display_account_metrics(account_info):
-    """Display account metrics - CLEAN VERSION (no position info or close button)"""
+    """Display account metrics in columns"""
     if not account_info:
         error_msg = st.session_state.get('mt5_error', 'Unknown error')
         st.error(f"Unable to retrieve account information. Error: {error_msg}")
@@ -182,59 +190,74 @@ def display_account_metrics(account_info):
 
 
 def render_overview_tab(account_info):
-    """Render Overview tab - Phase 3 with simplified UI and aligned logic"""
+    """Render Overview tab - Dashboard principal com resumo
     
-    # ========================================
-    # 1. ACCOUNT OVERVIEW (clean - no actions)
-    # ========================================
-    from utils.emojis import CHART
-    st.header(f"{CHART} Account Overview")
+    Architecture:
+    - SL/TP checks are handled by ProfitBackgroundService (runs independently)
+    - UI reads from StateStore for display (updated by background service)
+    - Fragments provide partial updates to minimize flickering
+    
+    Note: Sets _overview_tab_marker to enable auto-refresh ONLY when this tab is active.
+    This prevents flickering in other tabs while maintaining profit data updates.
+    """
+    # Mark that Overview tab was rendered (used for auto-refresh detection)
+    # ONLY Overview tab sets this marker, ensuring rerun only happens when Overview is active
+    st.session_state._overview_tab_marker = True
+    
+    # Account Metrics Section
+    st.header("📊 Account Overview")
     display_account_metrics(account_info)
     
     st.divider()
     
-    # ========================================
-    # 2. PROFIT MANAGEMENT (with Close All button)
-    # ========================================
+    # Profit Management Section - fragment for partial refresh
     _render_profit_management_section(account_info)
     
+    # Check price alerts for watchlist symbols (lightweight, can stay in UI)
+    _check_price_alerts()
+    
+    # Recent Alerts
     st.divider()
+    _render_recent_alerts()
+
+
+def _check_price_alerts():
+    """Check price alerts for watchlist symbols.
     
-    # ========================================
-    # 3. TAKE PROFIT & STOP LOSS CONTROLS
-    # ========================================
-    _render_take_profit_stop_loss_section(account_info)
+    This is lightweight and can remain in UI since it's display-focused.
+    """
+    if not st.session_state.mt5_service.connected:
+        return
     
-    st.divider()
+    watchlist = st.session_state.data_storage.load_watchlist()
+    if not watchlist:
+        return
     
-    # ========================================
-    # 4. REAL-TIME PRICES (cleaned up)
-    # ========================================
-    _render_watchlist_prices_section()
+    for symbol in watchlist:
+        try:
+            tick = st.session_state.mt5_service.get_symbol_tick(symbol)
+            if tick:
+                current_price = tick.bid if tick.bid > 0 else tick.last
+                if current_price > 0:
+                    # Check price alerts (this will trigger desktop notifications)
+                    st.session_state.price_alert_service.check_price_alerts(symbol, current_price)
+        except Exception as e:
+            logger.debug(f"Error checking price alerts for {symbol}: {e}")
+
+
+def _render_recent_alerts():
+    """Render recent alerts section."""
+    st.subheader("🔔 Recent Alerts")
+    st.caption("💡 Alerts are shown here and also sent as desktop notifications (popups)")
     
-    # ========================================
-    # 5. RECENT ALERTS
-    # ========================================
-    st.divider()
-    from utils.emojis import ALERT, INFO
-    st.subheader(f"{ALERT} Recent Alerts")
-    st.caption(f"{INFO} Alerts are shown here and also sent as desktop notifications (popups)")
-    alert_history_raw = st.session_state.alert_service.get_alert_history(limit=20)
-    if alert_history_raw:
-        # Deduplicate keeping the most recent version of each unique alert
-        unique_alerts = []
-        seen_keys = set()
-        
-        for alert in reversed(alert_history_raw):
-            key = (alert.get('title'), alert.get('message'), alert.get('type'))
-            if key not in seen_keys:
-                unique_alerts.append(alert)
-                seen_keys.add(key)
-        
-        for alert in unique_alerts[:10]:
+    alert_history = st.session_state.alert_service.get_alert_history(limit=10)
+    if alert_history:
+        # Group alerts by type for better visualization
+        for alert in reversed(alert_history[-10:]):
             alert_type = alert.get('type', 'unknown')
-            icon = ALERT_ICON_MAP.get(alert_type, '🔔')
+            icon = ALERT_ICON_MAP.get(alert_type, '📢')
             
+            # Use different styling based on alert type
             if alert_type in POSITIVE_ALERT_TYPES:
                 st.success(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
             elif alert_type in NEGATIVE_ALERT_TYPES:
@@ -245,26 +268,128 @@ def render_overview_tab(account_info):
         st.info("No recent alerts")
 
 
-@st.fragment(run_every=st.session_state.get('refresh_interval', 0.5))
-def _render_profit_management_section(account_info):
-    """Render profit management section with Close All Positions button
+@st.fragment(run_every=1)
+def _render_profit_management_fragment():
+    """Fragment for profit management display - auto-refreshes every 1 second.
     
-    Note: Uses st.fragment to prevent flickering in other sections.
-    Only this section refreshes automatically.
+    This fragment reads from StateStore (updated by background service)
+    and provides partial updates without full page reruns.
+    
+    IMPORTANT: SL/TP checks are NOT done here - they run in background service!
+    This is purely for DISPLAY purposes.
     """
-    col_header, col_reset_btn = st.columns([4, 1])
+    state_store = get_state_store()
+    profit_data = state_store.get_profit_data()
+    account_data = state_store.get_account_data()
+    
+    currency = account_data.currency or 'USD'
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        # Display profit metrics from StateStore
+        st.metric("Current Profit", format_profit(profit_data.current_profit, currency))
+        
+        if profit_data.max_profit is not None:
+            st.metric("Max Profit", format_profit(profit_data.max_profit, currency))
+        else:
+            st.metric("Max Profit", format_profit(0.0, currency))
+        
+        if profit_data.min_profit is not None:
+            st.metric("Min Profit", format_profit(profit_data.min_profit, currency))
+        else:
+            st.metric("Min Profit", format_profit(0.0, currency))
+        
+        # Take profit progress
+        take_profit_target = st.session_state.get('take_profit_target', 0.0)
+        if take_profit_target > 0:
+            progress = min(max(profit_data.current_profit / take_profit_target * 100, 0), 100)
+            progress_normalized = max(0.0, min(progress / 100, 1.0))
+            st.progress(progress_normalized)
+            st.caption(f"Target: {format_currency(take_profit_target, currency)} ({progress:.1f}%)")
+    
+    with col2:
+        # Profit History Chart
+        st.subheader("📈 Profit History")
+        
+        profit_history = profit_data.profit_history
+        
+        # Fallback: try direct access from profit_manager if StateStore doesn't have it
+        if not profit_history:
+            profit_history = getattr(st.session_state.profit_manager, 'profit_history', [])
+        
+        # Display chart or message
+        if profit_history and len(profit_history) > 0:
+            fig = create_profit_chart(profit_history)
+            if fig:
+                st.plotly_chart(fig, use_container_width=True, key="profit_chart_fragment")
+            else:
+                st.info("⚠️ Unable to create profit history chart")
+        else:
+            st.info(f"📊 No profit history yet. Current profit: {profit_data.current_profit:.2f}. History will be tracked as profit changes.")
+        
+        # Show take profit reached message
+        take_profit_target = st.session_state.get('take_profit_target', 0.0)
+        if take_profit_target > 0 and profit_data.current_profit >= take_profit_target:
+            st.success(f"✓ Take profit target reached! ({format_profit(profit_data.current_profit, currency)})")
+
+
+def _render_profit_management_section(account_info):
+    """Render profit management section
+    
+    Architecture:
+    - SL/TP checks run in ProfitBackgroundService (daemon thread)
+    - UI reads from StateStore for display
+    - ProfitUpdater is kept for backward compatibility but data primarily comes from StateStore
+    
+    IMPORTANT: SL/TP automation is handled by background service, NOT here!
+    The background service runs regardless of UI state.
+    """
+    col_header, col_reset_btn, col_diag_btn = st.columns([3, 1, 1])
+    
     with col_header:
         st.header("💰 Profit Management")
+    
     with col_reset_btn:
         st.write("")  # Spacing
         if st.button("🔄 Reset Min/Max", use_container_width=True, help="Reset min and max profit tracking to start counting from current profit"):
             st.session_state.profit_manager.reset_tracking()
+            # Invalidate cache to force immediate update
             if 'profit_updater' in st.session_state:
                 st.session_state.profit_updater.invalidate_cache()
+            # Also reset StateStore
+            state_store = get_state_store()
+            current_profit = st.session_state.profit_manager.get_global_profit()
+            state_store.update_profit_data(
+                current_profit=current_profit,
+                max_profit=current_profit,
+                min_profit=current_profit
+            )
             st.success("Profit tracking reset!")
     
-    col1, col2 = st.columns(2)
+    with col_diag_btn:
+        st.write("")  # Spacing
+        show_diagnostics = st.checkbox("🔍 Diagnostics", value=False, key="show_profit_diagnostics")
     
+    # Show diagnostics panel if enabled
+    if show_diagnostics:
+        _render_diagnostics_panel()
+    
+    # Use fragment for auto-updating profit display
+    # Fragment refreshes independently every 1 second
+    _render_profit_management_fragment()
+    
+    # Legacy: Keep ProfitUpdater for backward compatibility
+    # But primary data comes from StateStore (updated by background service)
+    _update_legacy_profit_data(account_info)
+
+
+def _update_legacy_profit_data(account_info):
+    """Update legacy ProfitUpdater for backward compatibility.
+    
+    Note: SL/TP checks are now handled by ProfitBackgroundService.
+    This is kept for components that might still rely on ProfitUpdater.
+    """
     # Initialize ProfitUpdater if not exists
     if 'profit_updater' not in st.session_state:
         from services.profit_updater import ProfitUpdater
@@ -277,303 +402,64 @@ def _render_profit_management_section(account_info):
     refresh_interval = st.session_state.get('refresh_interval', 1.0)
     
     # Update profit data using ProfitUpdater (only updates if interval passed)
+    # This is now secondary to the background service
     profit_data = st.session_state.profit_updater.update_profit_data(
         refresh_interval=refresh_interval,
         on_new_max=lambda new_max, old_max: st.session_state.alert_service.alert_new_max_profit(new_max, old_max),
         on_new_min=lambda new_min, old_min: st.session_state.alert_service.alert_new_min_profit(new_min, old_min)
     )
     
-    # Update equity tracking
+    # Update equity tracking (for legacy compatibility)
     if account_info:
         equity = account_info.get('equity', 0)
         if equity > 0:
             st.session_state.profit_manager.update_equity_tracking(equity)
+
+
+def _render_diagnostics_panel():
+    """Render diagnostics panel showing system health metrics."""
+    metrics_service = get_metrics_service()
+    diag = metrics_service.get_diagnostics()
     
-    # Check Stop Loss and Take Profit automation
-    current_profit = profit_data.get('current_profit', 0.0)
-    if account_info:
-        equity = account_info.get('equity', 0)
-        st.session_state.trade_automation.check_stop_loss(equity, current_profit)
-        st.session_state.profit_manager.check_take_profit()
-    
-    with col1:
-        current_profit = profit_data.get('current_profit', 0.0)
-        max_profit = profit_data.get('max_profit')
-        min_profit = profit_data.get('min_profit')
+    with st.expander("🔍 System Diagnostics", expanded=True):
+        col1, col2, col3 = st.columns(3)
         
-        currency = account_info.get('currency', 'USD') if account_info else 'USD'
-        
-        st.metric("Current Profit", format_profit(current_profit, currency))
-        if max_profit is not None:
-            st.metric("Max Profit", format_profit(max_profit, currency))
-        else:
-            st.metric("Max Profit", format_profit(0.0, currency))
-        if min_profit is not None:
-            st.metric("Min Profit", format_profit(min_profit, currency))
-        else:
-            st.metric("Min Profit", format_profit(0.0, currency))
-        
-        if st.session_state.take_profit_target and st.session_state.take_profit_target != 0:
-            progress = min(max(current_profit / st.session_state.take_profit_target * 100, 0), 100)
-            progress_normalized = max(0.0, min(progress / 100, 1.0))
-            st.progress(progress_normalized)
-            st.caption(f"Target: {format_currency(st.session_state.take_profit_target, currency)} ({progress:.1f}%)")
-    
-    with col2:
-        st.subheader("📈 Profit History")
-        
-        profit_history = profit_data.get('profit_history', []) if profit_data else []
-        
-        if not profit_history or (isinstance(profit_history, list) and len(profit_history) == 0):
-            profit_history = getattr(st.session_state.profit_manager, 'profit_history', [])
-        
-        if profit_history and isinstance(profit_history, list) and len(profit_history) > 0:
-            fig = create_profit_chart(profit_history)
-            if fig:
-                st.plotly_chart(fig, use_container_width=True)
+        with col1:
+            st.markdown("**Connection**")
+            if diag.mt5_connected:
+                st.success("MT5: Connected")
             else:
-                st.info("📊 Unable to create profit history chart")
-        else:
-            current_profit_val = profit_data.get('current_profit', 0.0) if profit_data else 0.0
-            st.info(f"📊 No profit history yet. Current profit: {current_profit_val:.2f}. History will be tracked as profit changes.")
-        
-        # Take profit check is already done in line 308 for automation
-        # Display message only shown via alert service
-    
-    # ========================================
-    # EMERGENCY CLOSE ALL POSITIONS BUTTON
-    # ========================================
-    st.divider()
-    
-    # Initialize close_all_confirmation state
-    if 'close_all_confirmation' not in st.session_state:
-        st.session_state.close_all_confirmation = False
-    if 'close_all_loading' not in st.session_state:
-        st.session_state.close_all_loading = False
-    
-    # Check if there are open positions
-    positions_df = st.session_state.mt5_service.get_positions()
-    has_positions = not positions_df.empty
-    
-    if not st.session_state.close_all_confirmation:
-        # Normal state - show close all button
-        col_btn, col_spacer = st.columns([2, 3])
-        with col_btn:
-            close_all_btn = st.button(
-                "🚨 CLOSE ALL POSITIONS",
-                type="primary",
-                use_container_width=True,
-                disabled=not has_positions or st.session_state.close_all_loading,
-                help="Emergency action: Close all open positions immediately (requires confirmation)"
-            )
-            if close_all_btn:
-                st.session_state.close_all_confirmation = True
-                st.rerun()
-        
-        with col_spacer:
-            if has_positions:
-                st.caption(f"⚠️ Emergency action available - {len(positions_df)} open position(s)")
+                st.error("MT5: Disconnected")
+            
+            # Background service status
+            if diag.background_service_running:
+                st.success("Background Service: Running")
             else:
-                st.caption("✅ No open positions")
-    else:
-        # Confirmation state
-        st.warning(f"⚠️ **CONFIRM: Close {len(positions_df)} open position(s)?**")
-        st.caption("This action cannot be undone. All open positions will be closed immediately.")
+                st.warning("Background Service: Stopped")
         
-        col_confirm, col_cancel, col_spacer = st.columns([1, 1, 2])
-        with col_confirm:
-            confirm_btn = st.button(
-                "✅ YES, CLOSE ALL",
-                type="primary",
-                use_container_width=True,
-                disabled=st.session_state.close_all_loading
-            )
-            if confirm_btn:
-                st.session_state.close_all_loading = True
-                st.session_state.close_all_confirmation = False
-                
-                # Execute close all
-                with st.spinner("Closing all positions..."):
-                    result = st.session_state.mt5_service.close_all_positions()
-                
-                st.session_state.close_all_loading = False
-                
-                # Show result
-                if result.get('success'):
-                    st.success(f"✅ Successfully closed {result.get('closed', 0)} position(s)")
-                    # Send alert
-                    st.session_state.alert_service.send_desktop_notification(
-                        "All Positions Closed",
-                        f"Successfully closed {result.get('closed', 0)} position(s)"
-                    )
-                else:
-                    st.error(f"❌ Failed to close some positions. Closed: {result.get('closed', 0)}, Failed: {result.get('failed', 0)}")
-                    if result.get('errors'):
-                        with st.expander("View Errors"):
-                            for error in result['errors']:
-                                st.error(error)
-                
-                st.rerun()
+        with col2:
+            st.markdown("**Polling**")
+            st.metric("Poll Count", diag.poll_count)
+            st.metric("Data Age", f"{diag.data_age_seconds:.1f}s")
+            st.metric("Polls/min", f"{diag.polls_per_minute:.1f}")
         
-        with col_cancel:
-            cancel_btn = st.button(
-                "❌ CANCEL",
-                use_container_width=True,
-                disabled=st.session_state.close_all_loading
-            )
-            if cancel_btn:
-                st.session_state.close_all_confirmation = False
-                st.rerun()
-
-
-def _render_take_profit_stop_loss_section(account_info):
-    """Render Take Profit and Stop Loss controls - Phase 3: Aligned logic, clean UI"""
-    st.header("🎯 Risk Management Controls")
-    st.caption("Set profit targets and stop loss levels to automate position management")
-    
-    col_tp, col_sl = st.columns(2)
-    
-    currency = account_info.get('currency', 'USD') if account_info else 'USD'
-    
-    # ========== TAKE PROFIT SECTION - PHASE 3: ACCEPTS POSITIVE & NEGATIVE ==========
-    with col_tp:
-        st.subheader("📈 Take Profit")
+        with col3:
+            st.markdown("**Performance**")
+            st.metric("Latency (avg)", f"{diag.mt5_latency_avg_ms:.2f}ms")
+            st.metric("Latency (p95)", f"{diag.mt5_latency_p95_ms:.2f}ms")
+            
+            # Circuit breaker status
+            if diag.circuit_state == "closed":
+                st.success(f"Circuit: {diag.circuit_state}")
+            elif diag.circuit_state == "half_open":
+                st.warning(f"Circuit: {diag.circuit_state}")
+            else:
+                st.error(f"Circuit: {diag.circuit_state}")
         
-        # Take Profit Value (now accepts any value like Stop Loss)
-        take_profit_value = st.number_input(
-            "Take Profit Threshold",
-            value=float(st.session_state.get('take_profit_target', 0.0)),
-            step=10.0,
-            format="%.2f",
-            key="tp_value_input",
-            help="Close all positions when profit reaches or exceeds this level"
-        )
+        # Show stale data warning
+        if diag.data_age_seconds > 5.0:
+            st.warning(f"⚠️ Data may be stale (last update: {diag.data_age_seconds:.1f}s ago)")
         
-        # Auto-close checkbox
-        tp_auto_close = st.checkbox(
-            "Auto-close positions on target",
-            value=st.session_state.profit_manager.auto_close_enabled,
-            key="tp_auto_close",
-            help="Automatically close all positions when take profit target is reached"
-        )
-        
-        # Apply button
-        col_apply, col_clear = st.columns(2)
-        with col_apply:
-            if st.button("✅ Apply Take Profit", use_container_width=True, type="primary"):
-                st.session_state.take_profit_target = take_profit_value
-                st.session_state.profit_manager.set_take_profit_target(take_profit_value)
-                st.session_state.profit_manager.enable_auto_close(tp_auto_close)
-                
-                # Show appropriate message
-                if take_profit_value > 0:
-                    st.success(f"✅ Take Profit set to {format_currency(take_profit_value, currency)}")
-                elif take_profit_value < 0:
-                    st.success(f"✅ Take Profit set to {format_profit(take_profit_value, currency)}")
-                else:
-                    st.success(f"✅ Take Profit set to {format_currency(take_profit_value, currency)}")
-        
-        with col_clear:
-            if st.button("🗑️ Clear", use_container_width=True, key="tp_clear"):
-                st.session_state.take_profit_target = 0.0
-                st.session_state.profit_manager.set_take_profit_target(None)
-                st.session_state.profit_manager.enable_auto_close(False)
-                st.info("Take Profit cleared")
-        
-        # Status display - simplified
-        if st.session_state.take_profit_target and st.session_state.take_profit_target != 0:
-            threshold_display = format_currency(st.session_state.take_profit_target, currency) if st.session_state.take_profit_target > 0 else format_profit(st.session_state.take_profit_target, currency)
-            st.info(f"🎯 **Active:** {threshold_display}\n\n{'✅ Auto-close enabled' if st.session_state.profit_manager.auto_close_enabled else '⚠️ Auto-close disabled (manual only)'}")
-        else:
-            st.info("⚪ No take profit set")
-    
-    # ========== STOP LOSS SECTION - PHASE 3: CLEAN UI (removed explanatory text) ==========
-    with col_sl:
-        st.subheader("📉 Stop Loss")
-        
-        # Stop Loss Value (accepts both positive and negative)
-        stop_loss_value = st.number_input(
-            "Stop Loss Threshold",
-            value=float(st.session_state.get('stop_loss_target', 0.0)),
-            step=10.0,
-            format="%.2f",
-            key="sl_value_input",
-            help="Close all positions when profit falls to or below this level"
-        )
-        
-        # Auto-close checkbox
-        sl_auto_close = st.checkbox(
-            "Auto-close positions on trigger",
-            value=st.session_state.trade_automation.stop_loss_enabled,
-            key="sl_auto_close",
-            help="Automatically close all positions when stop loss is triggered"
-        )
-        
-        # Apply button
-        col_apply, col_clear = st.columns(2)
-        with col_apply:
-            if st.button("✅ Apply Stop Loss", use_container_width=True, type="primary"):
-                st.session_state.stop_loss_target = stop_loss_value
-                st.session_state.trade_automation.set_stop_loss(
-                    enabled=sl_auto_close,
-                    value=stop_loss_value
-                )
-                
-                # Show appropriate message
-                if stop_loss_value > 0:
-                    st.success(f"✅ Stop Loss set to {format_currency(stop_loss_value, currency)}")
-                elif stop_loss_value < 0:
-                    st.success(f"✅ Stop Loss set to {format_profit(stop_loss_value, currency)}")
-                else:
-                    st.success(f"✅ Stop Loss set to {format_currency(stop_loss_value, currency)}")
-        
-        with col_clear:
-            if st.button("🗑️ Clear", use_container_width=True, key="sl_clear"):
-                st.session_state.stop_loss_target = 0.0
-                st.session_state.trade_automation.set_stop_loss(enabled=False, value=0.0)
-                st.info("Stop Loss cleared")
-        
-        # Status display - simplified (no dynamic caption)
-        if st.session_state.trade_automation.stop_loss_enabled and st.session_state.stop_loss_target != 0:
-            threshold_display = format_currency(st.session_state.stop_loss_target, currency) if st.session_state.stop_loss_target > 0 else format_profit(st.session_state.stop_loss_target, currency)
-            st.info(f"🛡️ **Active:** {threshold_display}\n\n{'✅ Auto-close enabled' if sl_auto_close else '⚠️ Auto-close disabled (manual only)'}")
-        else:
-            st.info("⚪ No stop loss set")
-
-
-@st.fragment(run_every=2)
-def _render_watchlist_prices_section():
-    """Render real-time prices for watchlist symbols - CLEANED UP VERSION"""
-    watchlist = st.session_state.data_storage.load_watchlist()
-    if not watchlist:
-        st.info("💡 Add symbols to your watchlist in the 'Asset Analysis' tab to see real-time prices here.")
-        return
-
-    from utils.emojis import PRICES
-    st.subheader(f"{PRICES} Real-time Prices")
-    
-    price_data_list = []
-    for symbol in watchlist:
-        try:
-            price_data = st.session_state.asset_service.get_current_price(symbol)
-            if price_data:
-                price_data_list.append({
-                    'Symbol': symbol,
-                    'Bid': price_data.get('bid', 0),
-                    'Ask': price_data.get('ask', 0),
-                    'Time': price_data.get('time', datetime.now()).strftime('%H:%M:%S') if isinstance(price_data.get('time'), datetime) else 'N/A'
-                })
-        except Exception as e:
-            logger.error(f"Error getting price for {symbol}: {e}")
-    
-    if price_data_list:
-        price_df = pd.DataFrame(price_data_list)
-        display_df = price_df.copy()
-        
-        # Format prices with 5 decimal places
-        for col in ['Bid', 'Ask']:
-            display_df[col] = display_df[col].apply(lambda x: f"{x:.5f}" if isinstance(x, (int, float)) else x)
-        
-        st.dataframe(display_df, use_container_width=True, hide_index=True)
-    else:
-        st.info("No price data available.")
+        # Show error info if any
+        if diag.consecutive_errors > 0:
+            st.error(f"⚠️ {diag.consecutive_errors} consecutive errors. Last: {diag.last_error}")

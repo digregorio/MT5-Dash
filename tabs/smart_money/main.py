@@ -1,11 +1,13 @@
 """Smart Money tab - Core rendering logic for Smart Money Analysis"""
 import streamlit as st
-import logging
-
-import MetaTrader5 as mt5
 import pandas as pd
+import plotly.graph_objects as go
+from datetime import datetime, timedelta
+import logging
+import MetaTrader5 as mt5
 
-from utils.constants import COMMON_TIMEFRAMES
+from utils.constants import COMMON_TIMEFRAMES, TIMEFRAME_MAP
+
 
 logger = logging.getLogger(__name__)
 
@@ -13,21 +15,25 @@ logger = logging.getLogger(__name__)
 def render_smart_money_tab():
     """Render Smart Money Analysis tab"""
     
-    sm_tab_service = st.session_state.smart_money_tab_service
-
     # Load config
-    config = sm_tab_service.load_config()
-
+    config = st.session_state.data_storage.load_smart_money_config()
+    
     # Sidebar controls
     with st.sidebar:
         st.header("📊 Smart Money Settings")
-
-        # Watchlist is used for analysis and alerts across all assets
-        watchlist = sm_tab_service.get_watchlist()
+        
+        # Symbol selection
+        watchlist = st.session_state.data_storage.load_watchlist()
         if not watchlist:
             st.warning("Add symbols to watchlist first")
             return
-
+        
+        selected_symbol = st.selectbox(
+            "Symbol",
+            watchlist,
+            key="sm_symbol"
+        )
+        
         # Timeframe selection
         timeframe_options = COMMON_TIMEFRAMES
         selected_tf_label = st.selectbox(
@@ -182,7 +188,7 @@ def render_smart_money_tab():
         config['atr_period'] = atr_period
         config['sl_atr_multiplier'] = sl_atr_multiplier
         config['tp_atr_multiplier'] = tp_atr_multiplier
-        sm_tab_service.save_config(config)
+        st.session_state.data_storage.save_smart_money_config(config)
         st.session_state.smart_money_automation.auto_execution_enabled = auto_exec_enabled
         st.session_state.smart_money_automation.min_confluence_score = min_score
         st.session_state.smart_money_automation.default_volume = default_volume
@@ -192,12 +198,15 @@ def render_smart_money_tab():
         st.session_state.smart_money_automation.sl_atr_multiplier = sl_atr_multiplier
         st.session_state.smart_money_automation.tp_atr_multiplier = tp_atr_multiplier
         
-        # Recent signals (across watchlist)
+        # Recent signals
         st.divider()
         st.subheader("Recent Signals")
-        df_recent = sm_tab_service.list_recent_signals_df(limit=10)
-        if not df_recent.empty:
-            st.dataframe(df_recent, use_container_width=True, hide_index=True)
+        recent_signals = st.session_state.data_storage.get_smart_money_signals(limit=5, symbol=selected_symbol)
+        if recent_signals:
+            for signal in recent_signals[:5]:
+                action_icon = "🟢" if signal.get('action') == 'BUY' else "🔴"
+                st.text(f"{action_icon} {signal.get('action')} - Score: {signal.get('confluence_score', 0)}")
+                st.caption(f"{signal.get('timestamp', '')}")
         else:
             st.caption("No signals yet")
     
@@ -205,50 +214,29 @@ def render_smart_money_tab():
     if not st.session_state.mt5_service.connected:
         st.warning("⚠️ MT5 not connected. Chart data may not be available.")
         return
-
-    # Symbol selection moved out of Smart Money Settings (settings are watchlist-wide)
-    selected_symbol = st.selectbox(
-        "Symbol",
-        options=watchlist,
-        key="sm_symbol_main"
-    )
     
     # Note: Removed automatic rerun on new bar detection
     # This was causing constant flickering. Chart updates on user interaction
     # or when user manually refreshes. Smart Money analysis is point-in-time
     # and doesn't require constant real-time updates like Profit Management.
     
-    import time as _time
-    from utils.realtime import render_realtime_status, safe_call
-
-    ok, smart_money_data, err = safe_call(
-        lambda: st.session_state.smart_money_service.get_all_data(
+    try:
+        # Get Smart Money data
+        smart_money_data = st.session_state.smart_money_service.get_all_data(
             selected_symbol,
             selected_timeframe,
-            count=candles_count,
-        ),
-        error_prefix=f"Smart Money data unavailable for {selected_symbol}",
-    )
-
-    status = render_realtime_status(
-        key_prefix=f"smart_money_{selected_symbol}",
-        now_ts=_time.time(),
-        ok=ok,
-        error=err,
-    )
-    if not status.ok:
-        return
-
-    if not smart_money_data:
-        st.warning(f"No data available for {selected_symbol}")
-        return
-
-    data_df = smart_money_data.get('data')
-    if data_df is None or (hasattr(data_df, 'empty') and data_df.empty):
-        st.warning(f"No data available for {selected_symbol}")
-        return
-
-    try:        
+            count=candles_count
+        )
+        
+        if not smart_money_data:
+            st.warning(f"No data available for {selected_symbol}")
+            return
+        
+        data_df = smart_money_data.get('data')
+        if data_df is None or (hasattr(data_df, 'empty') and data_df.empty):
+            st.warning(f"No data available for {selected_symbol}")
+            return
+        
         # Generate signal (pass data_storage to save signal)
         signal = st.session_state.smart_money_automation.generate_signal(
             selected_symbol,
@@ -259,14 +247,13 @@ def render_smart_money_tab():
         
         # Display current signal if exists
         if signal:
-            from utils.components import render_smart_money_signal
-            render_smart_money_signal(signal, st.session_state.smart_money_automation)
+            _display_signal(signal)
         
         # Get historical signals for this symbol
-        historical_signals = sm_tab_service.list_historical_signals(symbol=selected_symbol, limit=100)
-        
-        # Get active price alerts for this symbol
-        symbol_price_alerts = sm_tab_service.list_symbol_price_alerts(symbol=selected_symbol)
+        historical_signals = st.session_state.data_storage.get_smart_money_signals(
+            limit=100, 
+            symbol=selected_symbol
+        )
         
         # Create and display chart
         df = smart_money_data['data']
@@ -277,8 +264,7 @@ def render_smart_money_tab():
             show_order_blocks=show_order_blocks,
             show_fair_value_gaps=show_fair_value_gaps,
             show_premium_discount=show_premium_discount,
-            historical_signals=historical_signals,
-            price_alerts=symbol_price_alerts
+            historical_signals=historical_signals
         )
         
         # Display the chart
@@ -296,28 +282,128 @@ def render_smart_money_tab():
         st.error(f"Error loading Smart Money data: {e}")
 
 
+def _display_signal(signal):
+    """Display the current trading signal"""
+    signal_dict = {
+        'symbol': signal.symbol,
+        'action': signal.action,
+        'entry_price': signal.entry_price,
+        'stop_loss': signal.stop_loss,
+        'take_profit': signal.take_profit,
+        'timeframe': signal.timeframe,
+        'confluences': signal.confluences,
+        'confluence_score': signal.confluence_score,
+        'timestamp': signal.timestamp.isoformat(),
+        'reasoning': signal.reasoning
+    }
+    
+    # Save signal
+    st.session_state.data_storage.save_smart_money_signal(signal_dict)
+    
+    # Display signal
+    action_color = "green" if signal.action == "BUY" else "red"
+    action_icon = "🟢" if signal.action == "BUY" else "🔴"
+    
+    st.success(f"{action_icon} **{signal.action} Signal Detected** - Confluence Score: {signal.confluence_score}/100")
+    
+    # Display signal details with advanced information
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        entry_method = getattr(signal, 'entry_method', 'current_price')
+        entry_method_help = f"Method: {entry_method}"
+        st.metric("Entry", f"{signal.entry_price:.5f}", help=entry_method_help)
+    with col2:
+        sl_method = getattr(signal, 'stop_loss_method', 'default')
+        sl_method_help = f"Method: {sl_method}"
+        st.metric("Stop Loss", f"{signal.stop_loss:.5f}", help=sl_method_help)
+    with col3:
+        st.metric("Take Profit", f"{signal.take_profit:.5f}")
+    with col4:
+        volume = getattr(signal, 'volume', 0.1)
+        st.metric("Volume", f"{volume:.2f}")
+    
+    # Display entry and SL methods
+    col_method1, col_method2 = st.columns(2)
+    with col_method1:
+        entry_method = getattr(signal, 'entry_method', 'current_price')
+        entry_method_display = {
+            'order_block': 'Order Block',
+            'fvg': 'Fair Value Gap',
+            'current_price': 'Current Price'
+        }.get(entry_method, entry_method)
+        st.caption(f"**Entry Method:** {entry_method_display}")
+    
+    with col_method2:
+        sl_method = getattr(signal, 'stop_loss_method', 'default')
+        sl_method_display = {
+            'structure': 'Structure',
+            'order_block': 'Order Block',
+            'fvg': 'Fair Value Gap',
+            'combined': 'Combined (Multiple)',
+            'default': 'Default'
+        }.get(sl_method, sl_method)
+        st.caption(f"**Stop Loss Method:** {sl_method_display}")
+    
+    # Alert status
+    if getattr(signal, 'alerted', False):
+        st.info("🔔 Signal alert has been sent")
+    else:
+        st.warning("⚠️ Signal alert not sent yet")
+        if st.button("🔔 Send Alert Now", key="sm_manual_alert"):
+            st.session_state.smart_money_automation.alert_new_signal(signal)
+            signal.alerted = True
+            st.rerun()
+    
+    st.info(f"**Reasoning:**\n{signal.reasoning}")
+    
+    # Execution buttons
+    col_exec1, col_exec2 = st.columns(2)
+    with col_exec1:
+        if st.button(f"✅ Execute {signal.action} Trade", type="primary", key="sm_execute"):
+            result = st.session_state.smart_money_automation.execute_trade_suggestion(signal)
+            if result.get('success'):
+                st.success("Trade executed successfully!")
+            else:
+                st.error(f"Trade execution failed: {result.get('error', 'Unknown error')}")
+    
+    with col_exec2:
+        if st.button("❌ Dismiss Signal", key="sm_dismiss"):
+            st.info("Signal dismissed")
+            st.rerun()
+
 
 def _render_signals_tab(selected_symbol):
     """Render the signals tab content"""
     st.header("Trading Signals")
-
-    sm_tab_service = st.session_state.smart_money_tab_service
-    signals_df = sm_tab_service.list_symbol_signals_deduped_df(symbol=selected_symbol, limit=50)
-
-    if not signals_df.empty:
-        columns_to_show = [
-            'timestamp',
-            'action',
-            'entry_price',
-            'stop_loss',
-            'take_profit',
-            'confluence_score',
-            'timeframe',
-        ]
-        for extra in ['volume', 'entry_method', 'stop_loss_method']:
-            if extra in signals_df.columns:
-                columns_to_show.append(extra)
-
+    all_signals = st.session_state.data_storage.get_smart_money_signals(limit=50, symbol=selected_symbol)
+    
+    if all_signals:
+        # Deduplicate signals (same symbol, action, timeframe, price)
+        unique_signals = []
+        seen = set()
+        for s in all_signals:
+            # Create a unique key for the signal
+            price = round(s.get('entry_price', 0), 5)
+            # Use date to distinguish if very far apart? 
+            # User wants "not repeated in the list", implying valid duplicates (different times) are bad if identical.
+            # So just deduplicate by content.
+            key = (s.get('symbol'), s.get('action'), s.get('timeframe'), price)
+            
+            if key not in seen:
+                seen.add(key)
+                unique_signals.append(s)
+        
+        signals_df = pd.DataFrame(unique_signals)
+        # Include new fields if available
+        columns_to_show = ['timestamp', 'action', 'entry_price', 'stop_loss', 'take_profit', 
+                          'confluence_score', 'timeframe']
+        if 'volume' in signals_df.columns:
+            columns_to_show.append('volume')
+        if 'entry_method' in signals_df.columns:
+            columns_to_show.append('entry_method')
+        if 'stop_loss_method' in signals_df.columns:
+            columns_to_show.append('stop_loss_method')
+        
         display_df = signals_df[[c for c in columns_to_show if c in signals_df.columns]].copy()
         display_df.columns = [col.replace('_', ' ').title() for col in display_df.columns]
         st.dataframe(display_df, use_container_width=True)

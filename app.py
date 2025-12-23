@@ -1,4 +1,10 @@
-"""MetaTrader 5 Dashboard - Main Streamlit Application"""
+"""MetaTrader 5 Dashboard - Main Streamlit Application
+
+Features:
+- Real-time profit monitoring with background service
+- SL/TP automation that works regardless of UI state
+- Flicker-free UI updates using Streamlit fragments
+"""
 import streamlit as st
 import logging
 import time
@@ -16,13 +22,9 @@ from services.price_alert_service import PriceAlertService
 from services.smart_money_service import SmartMoneyService
 from services.smart_money_visualizer import SmartMoneyVisualizer
 from services.config_manager import ConfigManager
-from services.realtime_scanner import RealtimeScanner
-from services.signals_service import SignalsService
-from services.signal_archive_service import SignalArchiveService
-from services.positions_service import PositionsService
-from services.assets_tab_service import AssetsTabService
-from services.alerts_tab_service import AlertsTabService
-from services.smart_money_tab_service import SmartMoneyTabService
+from services.profit_background_service import ProfitBackgroundService, get_profit_background_service
+from services.state_store import get_state_store
+from services.metrics import get_metrics_service
 from utils.theme import inject_custom_css
 from utils.session_state import init_session_state, init_session_state_value, get_or_default
 
@@ -33,9 +35,9 @@ from tabs import (
     render_assets_tab,
     render_alerts_tab,
     render_smart_money_tab,
-    render_signals_tab,
     render_backtester_tab,
     render_performance_tab,
+    render_signals_tab,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,73 +101,18 @@ def initialize_services():
     # Smart Money Service (depends on AssetService)
     smart_money_service = init_session_state('smart_money_service', SmartMoneyService, asset_service)
     
-    # Smart Money Automation (depends on SmartMoneyService, MT5Service, AlertService, DataStorage - INJECTED)
+    # Smart Money Automation (depends on SmartMoneyService, MT5Service, AlertService)
     if 'smart_money_automation' not in st.session_state:
         from services.smart_money_automation import SmartMoneyAutomation
         st.session_state.smart_money_automation = SmartMoneyAutomation(
             smart_money_service,
             mt5_service,
-            alert_service,
-            data_storage
+            alert_service
         )
     
     # Smart Money Visualizer (no dependencies)
     init_session_state('smart_money_visualizer', SmartMoneyVisualizer)
-
-    # Realtime scanner (watchlist-driven background tasks)
-    if 'realtime_scanner' not in st.session_state:
-        st.session_state.realtime_scanner = RealtimeScanner(
-            data_storage=data_storage,
-            asset_service=asset_service,
-            price_alert_service=st.session_state.price_alert_service,
-            smart_money_service=smart_money_service,
-            smart_money_automation=st.session_state.smart_money_automation,
-            mt5_service=mt5_service,
-        )
     
-    # Signal archive service (depends on DataStorage)
-    init_session_state('signal_archive_service', SignalArchiveService, data_storage)
-
-    # Signals Service (depends on DataStorage + AssetService + SignalArchiveService)
-    init_session_state(
-        'signals_service',
-        SignalsService,
-        data_storage,
-        asset_service,
-        st.session_state.signal_archive_service,
-    )
-
-    # Positions Service (depends on PositionManager)
-    init_session_state('positions_service', PositionsService, st.session_state.position_manager)
-
-    # Asset Analysis tab service (depends on DataStorage + AssetService + MT5 + PriceAlertService)
-    init_session_state(
-        'assets_tab_service',
-        AssetsTabService,
-        data_storage=data_storage,
-        asset_service=asset_service,
-        mt5_service=mt5_service,
-        price_alert_service=st.session_state.price_alert_service,
-    )
-
-    # Alerts tab service (depends on DataStorage + AssetService + PriceAlertService + AlertService)
-    init_session_state(
-        'alerts_tab_service',
-        AlertsTabService,
-        data_storage=data_storage,
-        asset_service=asset_service,
-        price_alert_service=st.session_state.price_alert_service,
-        alert_service=alert_service,
-    )
-
-    # Smart Money tab service (depends on DataStorage + PriceAlertService)
-    init_session_state(
-        'smart_money_tab_service',
-        SmartMoneyTabService,
-        data_storage=data_storage,
-        price_alert_service=st.session_state.price_alert_service,
-    )
-
     # Backtest Service (depends on SmartMoneyService, AssetService)
     if 'backtest_service' not in st.session_state:
         from services.backtest import BacktestService
@@ -206,6 +153,50 @@ def initialize_services():
     if 'stop_loss_target' not in st.session_state:
         config_manager = ConfigManager(data_storage, 'alerts')
         st.session_state.stop_loss_target = config_manager.get('automation', 'stop_loss_value', default=0.0)
+    
+    # Initialize Background Profit Service (daemon thread for SL/TP)
+    # This service runs continuously regardless of which tab is active
+    _initialize_background_service(
+        mt5_service=mt5_service,
+        profit_manager=profit_manager,
+        trade_automation=st.session_state.trade_automation,
+        alert_service=alert_service
+    )
+
+
+def _initialize_background_service(
+    mt5_service,
+    profit_manager,
+    trade_automation,
+    alert_service
+):
+    """Initialize and start the background profit monitoring service.
+    
+    The background service ensures SL/TP checks run continuously,
+    regardless of UI state (tab visibility, browser minimized, etc.)
+    """
+    # Get singleton instances
+    state_store = get_state_store()
+    metrics_service = get_metrics_service()
+    
+    # Initialize the background service with all dependencies
+    background_service = ProfitBackgroundService(
+        mt5_service=mt5_service,
+        profit_manager=profit_manager,
+        trade_automation=trade_automation,
+        alert_service=alert_service,
+        state_store=state_store,
+        metrics_service=metrics_service
+    )
+    
+    # Store reference in session state
+    if 'profit_background_service' not in st.session_state:
+        st.session_state.profit_background_service = background_service
+    
+    # Start the service if not already running
+    if not background_service.is_running:
+        background_service.start()
+        logger.info("Background profit service started")
 
 
 def render_sidebar():
@@ -361,17 +352,6 @@ def main():
     
     # Initialize services
     initialize_services()
-
-    @st.fragment(run_every=float(st.session_state.get('refresh_interval', 1.0)))
-    def _run_background_tasks() -> None:
-        try:
-            scanner = st.session_state.get('realtime_scanner')
-            if scanner is not None:
-                scanner.run_watchlist_tasks()
-        except Exception as e:
-            logger.exception("Error running background watchlist tasks: %s", e)
-
-    _run_background_tasks()
     
     # Render sidebar
     render_sidebar()
@@ -380,44 +360,72 @@ def main():
     account_info = None
     if st.session_state.mt5_service.connected:
         account_info = st.session_state.mt5_service.get_account_info()
-    # Main tabs - Order: Overview -> Signals -> Positions
+    
+    # Main tabs
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
-        "\U0001F4CA Overview",
-        "\U0001F4E1 Signals",
-        "\U0001F4C8 Positions",
-        "\U0001F4B9 Asset Analysis",
-        "\U0001F9E0 Smart Money",
-        "\U0001F4CA Trading Performance",
-        "\U0001F52C Backtest & Optimizer",
-        "\U0001F514 Alerts & Automation",
+        "📊 Overview",
+        "📡 Signals",
+        "📈 Positions",
+        "💹 Asset Analysis",
+        "🧠 Smart Money",
+        "📊 Trading Performance",
+        "🧪 Backtest & Optimizer",
+        "🔔 Alerts & Automation"
     ])
-
+    
+    # Clear overview tab marker (will be set if Overview tab is active)
+    if '_overview_tab_marker' in st.session_state:
+        del st.session_state._overview_tab_marker
+    
     # Render tabs
     with tab1:
         render_overview_tab(account_info)
-
+    
     with tab2:
         render_signals_tab()
-
+    
     with tab3:
         render_positions_tab(account_info)
-
+    
     with tab4:
         render_assets_tab()
-
+    
     with tab5:
         render_smart_money_tab()
-
+    
     with tab6:
         render_performance_tab()
-
+    
     with tab7:
         render_backtester_tab()
-
+    
     with tab8:
         render_alerts_tab()
     
-
+    # =========================================================================
+    # AUTO-REFRESH LOGIC
+    # =========================================================================
+    # 
+    # ARCHITECTURE NOTE:
+    # - SL/TP checks now run in background thread (ProfitBackgroundService)
+    # - They execute regardless of UI state - no more missed triggers!
+    # - The UI refresh below is ONLY for updating the display
+    # - Fragments handle partial updates to minimize flickering
+    # 
+    # The old approach of checking SL/TP in the UI render cycle is deprecated.
+    # Background service handles all critical trading logic.
+    #
+    # See docs/ARCHITECTURE_RULES.md for detailed rules on auto-refresh.
+    # =========================================================================
+    
+    if ('_overview_tab_marker' in st.session_state and 
+        st.session_state.get('auto_refresh_enabled', True)):
+        refresh_interval = st.session_state.get('refresh_interval', 0.5)
+        # Small delay to allow UI to render, then refresh ONLY if Overview tab is still active
+        time.sleep(refresh_interval)
+        # Double-check marker still exists (tab still active) before rerun
+        if '_overview_tab_marker' in st.session_state:
+            st.rerun()
 
 
 if __name__ == "__main__":

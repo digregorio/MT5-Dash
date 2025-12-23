@@ -1,106 +1,149 @@
-# Project Architectural Rules
+# Regras Arquiteturais do Projeto
 
-This document defines critical architectural rules that must be followed for all project changes.
+Este documento define regras arquiteturais críticas que devem ser seguidas em todas as alterações do projeto.
 
-**⚠️ ATTENTION: Always check the rules below before making any changes.**
-
----
-
-## ⚠️ CRITICAL RULE: Auto-Refresh without Flickering
-
-**STATUS: RECURRING ISSUE** - This issue has occurred multiple times and must be prevented with extreme care.
-
-### Problem
-**💰 Profit Management** requires constant updates of profit values, but this MUST NOT cause flickering in other dashboard tabs.
-
-### Root Cause
-Using `st.rerun()` triggers a full Streamlit application rerun, causing all tabs to re-render, even if not visible, leading to flickering and poor user experience.
-
-### Implemented Solution
-
-#### 1. **Conditional Update with Containers**
-- Use `st.empty()` containers for elements requiring constant updates.
-- Update only specific containers, not the entire page.
-- Use `st.container()` with a `key` for fine-grained update control.
-
-#### 2. **Active Tab Marker**
-- Use session state markers (`_overview_tab_marker`) to identify the active tab.
-- Only execute auto-refresh when the Overview tab is active.
-- Clear the marker when switching tabs.
-
-#### 3. **Avoid Unnecessary st.rerun()**
-- **NEVER** use `st.rerun()` in tab functions other than Overview.
-- If data update is needed, update only specific containers.
-- Use `st.rerun()` ONLY in the Overview tab AND only when necessary.
-
-#### 4. **Asynchronous Data Updates**
-- Keep data updated in session state.
-- Services should update data in the background without triggering reruns.
-- UI should read data from session state, not perform direct queries on every render.
-
-### Golden Rules (MANDATORY)
-
-1. **🚫 NEVER use `st.rerun()` outside the Overview tab**, except for specific user actions (buttons, forms).
-2. **🚫 NEVER call `st.rerun()` in tab rendering functions** other than Overview (`tabs/overview.py`).
-3. **🚫 NEVER trigger reruns in loops or automatic updates** that might affect other tabs.
-4. **✅ ALWAYS use ProfitUpdater service** (`services/profit_updater.py`) for background profit data updates - it updates data WITHOUT triggering reruns.
-5. **✅ ALWAYS check the tab marker** (`_overview_tab_marker`) BEFORE triggering a rerun.
-6. **✅ Use empty containers (`st.empty()`) for partial updates** when needing to update only a few elements.
+**⚠️ ATENÇÃO: Este é um problema RECORRENTE. Sempre verifique as regras abaixo antes de fazer qualquer mudança que possa afetar o auto-refresh.**
 
 ---
 
-## ⚠️ CRITICAL RULE: Batch Data Fetching
+## ⚠️ REGRA CRÍTICA: Auto-Refresh sem Flickering
 
-**STATUS: PERFORMANCE BOTTLENECK**
+**STATUS: PROBLEMA RECORRENTE** - Este problema já ocorreu múltiplas vezes e deve ser prevenido com extremo cuidado.
 
-### Problem
-Fetching market data (prices, ticks) one symbol at a time inside a loop causes severe performance degradation, especially when processing lists of signals or assets (e.g., 200+ items).
+### Problema
+O **💰 Profit Management** precisa manter atualização constante dos valores de profit, mas isso NÃO pode causar flickering (piscamento) nas outras tabs do dashboard.
 
-### Solution
-**ALWAYS use batch fetching methods** when dealing with multiple items.
+### Causa Raiz
+O uso de `st.rerun()` causa rerun completo da aplicação Streamlit, fazendo todas as tabs renderizarem novamente, mesmo que não estejam visíveis, causando flickering e má experiência do usuário.
 
-### Implementation
+### Solução Implementada
 
-#### 1. **Service Layer Support**
-- Ensure services (like `AssetService`) provide methods to fetch data for multiple symbols in a single call (e.g., `get_batch_prices(symbols)`).
+#### 1. **Atualização Condicional com Containers**
+- Usar `st.empty()` containers para elementos que precisam atualização constante
+- Apenas atualizar containers específicos, não toda a página
+- Usar `st.container()` com `key` para controle fino de atualização
 
-#### 2. **View Model Construction**
-- In `build_view_model` or similar aggregation methods:
-    1. Collect all unique symbols required.
-    2. Fetch data for all symbols in ONE call.
-    3. Iterate through items and map the pre-fetched data.
+#### 2. **Marcador de Tab Ativa**
+- Usar marcadores de session state (`_overview_tab_marker`) para identificar qual tab está ativa
+- Apenas executar auto-refresh quando a tab Overview estiver ativa
+- Limpar marcador ao mudar de tab
 
-**❌ INCORRECT (O(N) API Calls):**
+#### 3. **Evitar st.rerun() Desnecessário**
+- **NUNCA** usar `st.rerun()` em funções de tabs que não são Overview
+- Se precisar atualizar dados, atualizar apenas os containers específicos
+- Usar `st.rerun()` APENAS na tab Overview E apenas quando necessário
+
+#### 4. **Atualização Assíncrona de Dados**
+- Manter dados atualizados em session state
+- Serviços devem atualizar dados em background sem triggerar rerun
+- UI deve ler dados do session state, não fazer queries diretas a cada render
+
+### Exemplo de Implementação Correta
+
 ```python
-for signal in signals:
-    # ❌ Fetches price individually for every signal
-    price = asset_service.get_current_price(signal['symbol'])
-    compute_status(signal, price)
+# ✅ CORRETO: Atualização condicional com containers
+def render_profit_management():
+    # Container que será atualizado sem rerun completo
+    profit_container = st.container()
+    
+    with profit_container:
+        # Atualizar dados em background (sem rerun)
+        if '_profit_data' not in st.session_state:
+            st.session_state._profit_data = {}
+        
+        # Atualizar dados apenas se necessário (comparar timestamps)
+        last_update = st.session_state._profit_data.get('last_update', 0)
+        now = time.time()
+        if now - last_update > refresh_interval:
+            # Atualizar dados em session state
+            st.session_state._profit_data = {
+                'current_profit': profit_manager.get_global_profit(),
+                'max_profit': profit_manager.max_profit,
+                'min_profit': profit_manager.min_profit,
+                'last_update': now
+            }
+        
+        # Renderizar usando dados do session state
+        data = st.session_state._profit_data
+        st.metric("Current Profit", format_profit(data['current_profit']))
+        st.metric("Max Profit", format_profit(data['max_profit']))
 ```
 
-**✅ CORRECT (O(1) API Call):**
+### Exemplo de Implementação Incorreta
+
 ```python
-# 1. Collect symbols
-symbols = {s['symbol'] for s in signals}
-# 2. Batch fetch
-prices_map = asset_service.get_batch_prices(list(symbols))
-# 3. Use map
-for signal in signals:
-    price = prices_map.get(signal['symbol'])
-    compute_status(signal, price)
+# ❌ INCORRETO: Rerun completo causando flickering
+def render_profit_management():
+    # Isso causa rerun completo e flickering em todas as tabs!
+    if time.time() - last_update > refresh_interval:
+        st.rerun()  # ❌ NUNCA fazer isso em tabs que não são Overview
 ```
+
+### Regras de Ouro (OBRIGATÓRIAS)
+
+1. **🚫 NUNCA use `st.rerun()` fora da tab Overview**, exceto em casos específicos de ação explícita do usuário (botões, forms, etc.)
+
+2. **🚫 NUNCA chame `st.rerun()` em funções de renderização de tabs** que não sejam Overview (`tabs/overview.py`)
+
+3. **🚫 NUNCA dispare reruns em loops ou atualizações automáticas** que possam afetar outras tabs
+
+4. **✅ SEMPRE use ProfitUpdater service** (`services/profit_updater.py`) para atualizações de dados de profit em background - ele atualiza dados SEM triggerar reruns
+
+5. **✅ SEMPRE verifique o marcador de tab** (`_overview_tab_marker`) ANTES de fazer rerun - faça double-check
+
+6. **✅ Use containers vazios (`st.empty()`) para atualização parcial** quando precisar atualizar apenas alguns elementos
+
+7. **✅ Atualize dados em session state**, não faça queries diretas a cada render
+
+8. **✅ Use timestamps para controle de atualização** - só atualize dados se passou tempo suficiente desde última atualização
+
+9. **✅ Mantenha lógica de auto-refresh isolada** - só execute quando tab Overview estiver ativa
+
+### Checklist OBRIGATÓRIO para Novas Features
+
+Ao implementar novas features que precisam de atualização constante:
+
+- [ ] **Verifique se realmente precisa de atualização constante** ou se pode usar eventos
+- [ ] **Use `st.empty()` containers** para elementos que mudam frequentemente
+- [ ] **Atualize dados em session state**, não em render direto
+- [ ] **Use timestamps** para evitar atualizações excessivas
+- [ ] **TESTE se causa flickering em outras tabs** - este é o teste mais importante
+- [ ] **Se usar `st.rerun()`**, justifique por que é necessário e documente
+- [ ] **Verifique se está na tab Overview** antes de usar `st.rerun()`
+- [ ] **Verifique o marcador `_overview_tab_marker`** existe antes de rerun
+- [ ] **Faça double-check do marcador** após sleep interval
+
+### Checklist ANTES de Adicionar `st.rerun()`
+
+**Antes de adicionar QUALQUER `st.rerun()` no código, pergunte:**
+
+1. [ ] Estou na tab Overview (`tabs/overview.py`)?
+2. [ ] Isso é acionado por ação explícita do usuário (botão, form)?
+3. [ ] Isso fará outras tabs re-renderizarem desnecessariamente?
+4. [ ] Posso fazer isso com ProfitUpdater ou atualização de session_state?
+5. [ ] Verifiquei o marcador `_overview_tab_marker` antes do rerun?
+
+**Se QUALQUER resposta for "Não" ou você tiver dúvidas: NÃO use `st.rerun()`**
+
+### Referências
+
+- Ver `tabs/overview.py` para exemplo de implementação correta
+- Ver `app.py` para lógica de auto-refresh condicional
+- Ver `services/profit_manager.py` para atualização de dados em background
 
 ---
 
-## Other Architectural Rules
+## Outras Regras Arquiteturais
 
 ### Dependency Injection
-- Always inject dependencies (especially `DataStorage`) instead of creating internal instances.
+- Sempre injetar dependências (especialmente `DataStorage`) ao invés de criar instâncias internas
+- Ver `ARCHITECTURAL_IMPROVEMENTS.md` para detalhes
 
 ### Session State Management
-- Use helpers from `utils/session_state.py` for consistent initialization.
-- Never access `st.session_state` directly without checking for existence.
+- Usar helpers de `utils/session_state.py` para inicialização consistente
+- Nunca acessar `st.session_state` diretamente sem verificar existência
 
-### Configuration
-- Use `ConfigManager` to update nested configurations.
-- Avoid manual repetitive load/update/save patterns.
+### Configuração
+- Usar `ConfigManager` para atualizar configurações aninhadas
+- Evitar padrão load/update/save manual repetitivo
+

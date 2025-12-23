@@ -22,10 +22,6 @@ class AssetService:
         # Cache for prices (symbol -> {price_data, timestamp})
         self._price_cache = {}
         self._cache_duration = 2  # seconds
-
-        # Cache for broker symbol list (group -> {symbols, timestamp})
-        self._symbols_cache = {}
-        self._symbols_cache_ttl = 30  # seconds
         
     def _is_mt5_connected(self) -> bool:
         """Check if MT5 is connected"""
@@ -126,71 +122,34 @@ class AssetService:
             logger.error(f"Error getting current price for {symbol}: {e}")
             # Try external API fallback
             return self._get_price_from_external_api(symbol)
-
+    
     def get_batch_prices(self, symbols: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Get current prices for multiple symbols efficiently.
+        """Get current prices for multiple symbols in batch.
+        
+        Optimized method that fetches prices for all symbols efficiently,
+        using cache where available.
         
         Args:
             symbols: List of symbol names
             
         Returns:
-            Dict mapping symbol -> price_data
+            Dict mapping symbol -> price data dict
         """
-        results = {}
-        # First check cache
-        symbols_to_fetch = []
-        now = time.time()
+        result = {}
         
-        for symbol in set(symbols):
-            cached = self._price_cache.get(symbol)
-            if cached and (now - cached['timestamp'] < self._cache_duration):
-                results[symbol] = cached['data']
-            else:
-                symbols_to_fetch.append(symbol)
-        
-        if not symbols_to_fetch:
-            return results
-            
-        if not self._is_mt5_connected():
-            # Fallback to individual external API calls
-            for symbol in symbols_to_fetch:
-                p = self._get_price_from_external_api(symbol)
-                if p:
-                    results[symbol] = p
-            return results
-
-        # For MT5, we still have to call symbol_info_tick per symbol
-        # but we do it in a tight loop here to avoid overhead
-        for symbol in symbols_to_fetch:
-            try:
-                tick = mt5.symbol_info_tick(symbol)
-                if tick:
-                    price_data = {
-                        'symbol': symbol,
-                        'bid': tick.bid,
-                        'ask': tick.ask,
-                        'last': tick.last,
-                        'volume': tick.volume,
-                        'time': datetime.fromtimestamp(tick.time),
-                        'time_msc': tick.time_msc,
-                        'flags': tick.flags,
-                        'source': 'MT5'
-                    }
-                    self._price_cache[symbol] = {
-                        'data': price_data,
-                        'timestamp': now
-                    }
-                    results[symbol] = price_data
-                else:
-                    # Fallback
-                    p = self._get_price_from_external_api(symbol)
-                    if p:
-                        results[symbol] = p
-            except Exception:
+        for symbol in symbols:
+            if not symbol:
                 continue
-                
-        return results
-
+            try:
+                price_data = self.get_current_price(symbol)
+                if price_data:
+                    result[symbol] = price_data
+            except Exception as e:
+                logger.debug(f"Error getting price for {symbol}: {e}")
+                continue
+        
+        return result
+    
     def get_historical_rates(self, symbol: str, timeframe: int, count: int = 200, 
                             date_from: Optional[datetime] = None) -> pd.DataFrame:
         """Get historical OHLCV data
@@ -276,34 +235,24 @@ class AssetService:
             return pd.DataFrame()
     
     def get_available_symbols(self, group: str = "*") -> List[str]:
-        """Get list of available symbols from MT5.
-
-        Uses a short TTL cache to avoid repeated `mt5.symbols_get(...)` calls during
-        real-time refreshes.
-
+        """Get list of available symbols from MT5
+        
         Args:
             group: Symbol group filter (default: "*" for all)
-
+            
         Returns:
             List of symbol names
         """
         if not self._is_mt5_connected():
             logger.warning("MT5 not connected, cannot get available symbols")
             return []
-
-        # Cache by group
-        cached = self._symbols_cache.get(group)
-        if cached and (time.time() - cached['timestamp'] < self._symbols_cache_ttl):
-            return cached['symbols']
-
+        
         try:
             symbols = mt5.symbols_get(group)
             if symbols is None:
                 return []
-
-            result = [sym.name for sym in symbols]
-            self._symbols_cache[group] = {'symbols': result, 'timestamp': time.time()}
-            return result
+            
+            return [sym.name for sym in symbols]
         except Exception as e:
             logger.error(f"Error getting available symbols: {e}")
             return []
@@ -374,7 +323,6 @@ class AssetService:
             return None
     
     def clear_cache(self):
-        """Clear caches (price + symbols)."""
+        """Clear price cache"""
         self._price_cache.clear()
-        self._symbols_cache.clear()
 

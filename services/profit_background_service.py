@@ -1,0 +1,456 @@
+"""Profit Background Service - Daemon thread for continuous profit monitoring.
+
+This service runs independently of the Streamlit UI, ensuring that critical
+SL/TP checks execute regardless of which tab is active or whether the
+browser is minimized.
+
+Key Features:
+- True daemon thread that runs continuously
+- Executes SL/TP checks every 500ms (configurable)
+- Updates StateStore for UI consumption
+- Publishes events for alert notifications
+- Uses circuit breaker for MT5 resilience
+- Graceful shutdown support
+"""
+
+from __future__ import annotations
+
+import atexit
+import logging
+import threading
+import time
+from typing import Any, Dict, Optional
+
+from services.circuit_breaker import CircuitBreaker, get_mt5_circuit_breaker
+from services.events import (
+    EventManager,
+    EventType,
+    MT5ErrorEvent,
+    MT5ReconnectedEvent,
+    ProfitUpdatedEvent,
+    SLTPTriggeredEvent,
+)
+from services.metrics import MetricsService, get_metrics_service
+from services.state_store import StateStore, get_state_store
+
+logger = logging.getLogger(__name__)
+
+
+class ProfitBackgroundService:
+    """Daemon thread for continuous profit monitoring and SL/TP execution.
+    
+    This service decouples critical trading operations from the UI lifecycle,
+    ensuring they run reliably regardless of user interaction.
+    
+    Lifecycle:
+    - Created once during app initialization
+    - Starts automatically when start() is called
+    - Runs until stop() is called or app terminates
+    - Uses daemon thread so it won't block app shutdown
+    
+    Example:
+        # In app.py initialization
+        background_service = ProfitBackgroundService(
+            mt5_service=mt5_service,
+            profit_manager=profit_manager,
+            trade_automation=trade_automation,
+            alert_service=alert_service
+        )
+        background_service.start()
+        
+        # Service now runs independently of UI
+        # SL/TP checks happen every 500ms regardless of tab visibility
+    """
+    
+    _instance: Optional['ProfitBackgroundService'] = None
+    _instance_lock = threading.Lock()
+    
+    def __new__(cls, *args, **kwargs) -> 'ProfitBackgroundService':
+        """Singleton pattern to ensure only one background service runs."""
+        with cls._instance_lock:
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+                cls._instance._initialized = False
+            return cls._instance
+    
+    def __init__(
+        self,
+        mt5_service: Any = None,
+        profit_manager: Any = None,
+        trade_automation: Any = None,
+        alert_service: Any = None,
+        event_manager: Optional[EventManager] = None,
+        state_store: Optional[StateStore] = None,
+        circuit_breaker: Optional[CircuitBreaker] = None,
+        metrics_service: Optional[MetricsService] = None,
+        check_interval: float = 0.5
+    ):
+        """Initialize the background service.
+        
+        Args:
+            mt5_service: MT5Service instance for profit data
+            profit_manager: ProfitManager instance for tracking
+            trade_automation: TradeAutomation instance for SL/TP
+            alert_service: AlertService for notifications
+            event_manager: Optional EventManager (creates new if not provided)
+            state_store: Optional StateStore (uses singleton if not provided)
+            circuit_breaker: Optional CircuitBreaker (uses MT5 default if not provided)
+            metrics_service: Optional MetricsService (uses singleton if not provided)
+            check_interval: Seconds between checks (default 0.5 = 500ms)
+        """
+        # Skip re-initialization if already done
+        if self._initialized and self._thread is not None:
+            # Just update services if provided (allows late binding)
+            if mt5_service is not None:
+                self._mt5_service = mt5_service
+            if profit_manager is not None:
+                self._profit_manager = profit_manager
+            if trade_automation is not None:
+                self._trade_automation = trade_automation
+            if alert_service is not None:
+                self._alert_service = alert_service
+            return
+        
+        # Core services (injected)
+        self._mt5_service = mt5_service
+        self._profit_manager = profit_manager
+        self._trade_automation = trade_automation
+        self._alert_service = alert_service
+        
+        # Infrastructure services (use singletons if not provided)
+        self._event_manager = event_manager or EventManager()
+        self._state_store = state_store or get_state_store()
+        self._circuit_breaker = circuit_breaker or get_mt5_circuit_breaker()
+        self._metrics = metrics_service or get_metrics_service()
+        
+        # Threading
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._check_interval = check_interval
+        
+        # State
+        self._running = False
+        self._last_check_time = 0.0
+        self._check_count = 0
+        self._last_mt5_connected = False
+        
+        # Register cleanup on app exit
+        atexit.register(self._cleanup)
+        
+        self._initialized = True
+        logger.info("ProfitBackgroundService initialized")
+    
+    @property
+    def is_running(self) -> bool:
+        """Check if background service is running."""
+        return self._running and self._thread is not None and self._thread.is_alive()
+    
+    @property
+    def check_count(self) -> int:
+        """Get total number of checks performed."""
+        return self._check_count
+    
+    @property
+    def check_interval(self) -> float:
+        """Get current check interval in seconds."""
+        return self._check_interval
+    
+    @check_interval.setter
+    def check_interval(self, value: float) -> None:
+        """Set check interval (minimum 0.1 seconds)."""
+        self._check_interval = max(0.1, value)
+    
+    def start(self) -> bool:
+        """Start the background monitoring thread.
+        
+        Returns:
+            True if started successfully, False if already running or failed
+        """
+        if self.is_running:
+            logger.warning("Background service already running")
+            return False
+        
+        if not self._validate_services():
+            logger.error("Cannot start: required services not configured")
+            return False
+        
+        self._stop_event.clear()
+        self._running = True
+        
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            name="ProfitBackgroundService",
+            daemon=True  # Won't block app shutdown
+        )
+        self._thread.start()
+        
+        self._metrics.set_background_service_status(True, self._check_interval)
+        logger.info(f"Background service started (interval: {self._check_interval}s)")
+        
+        return True
+    
+    def stop(self, timeout: float = 2.0) -> bool:
+        """Stop the background monitoring thread.
+        
+        Args:
+            timeout: Seconds to wait for thread to stop
+            
+        Returns:
+            True if stopped successfully
+        """
+        if not self.is_running:
+            return True
+        
+        self._stop_event.set()
+        self._running = False
+        
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                logger.warning("Background thread did not stop within timeout")
+                return False
+        
+        self._metrics.set_background_service_status(False, self._check_interval)
+        logger.info("Background service stopped")
+        return True
+    
+    def _validate_services(self) -> bool:
+        """Validate that required services are configured."""
+        if self._mt5_service is None:
+            logger.error("MT5Service not configured")
+            return False
+        if self._profit_manager is None:
+            logger.error("ProfitManager not configured")
+            return False
+        if self._trade_automation is None:
+            logger.error("TradeAutomation not configured")
+            return False
+        return True
+    
+    def _run_loop(self) -> None:
+        """Main monitoring loop - runs independently of UI.
+        
+        This is the heart of the background service. It:
+        1. Polls MT5 for profit data
+        2. Updates profit tracking
+        3. Checks SL/TP triggers
+        4. Publishes events
+        5. Updates state store
+        
+        All with circuit breaker protection and comprehensive error handling.
+        """
+        logger.info("Background monitoring loop started")
+        
+        while not self._stop_event.is_set():
+            try:
+                self._execute_check_cycle()
+            except Exception as e:
+                logger.error(f"Error in background check cycle: {e}", exc_info=True)
+                self._metrics.record_error(str(e))
+            
+            # Wait for next cycle (interruptible)
+            self._stop_event.wait(self._check_interval)
+        
+        logger.info("Background monitoring loop exited")
+    
+    def _execute_check_cycle(self) -> None:
+        """Execute a single check cycle."""
+        self._check_count += 1
+        self._last_check_time = time.time()
+        
+        # Check MT5 connection status
+        mt5_connected = getattr(self._mt5_service, 'connected', False)
+        self._metrics.set_mt5_connected(mt5_connected)
+        
+        # Detect reconnection
+        if mt5_connected and not self._last_mt5_connected:
+            self._event_manager.publish(MT5ReconnectedEvent(timestamp=time.time()))
+            self._circuit_breaker.reset()
+        self._last_mt5_connected = mt5_connected
+        
+        if not mt5_connected:
+            self._metrics.record_poll(success=False)
+            return
+        
+        # Use circuit breaker for MT5 operations
+        if not self._circuit_breaker.is_available():
+            logger.debug("Circuit breaker is open, skipping check cycle")
+            self._metrics.record_poll(success=False)
+            return
+        
+        try:
+            # 1. Get current profit from MT5
+            with self._metrics.measure_latency("get_profit"):
+                current_profit = self._mt5_service.get_global_profit()
+            
+            # 2. Get account info for equity
+            with self._metrics.measure_latency("get_account"):
+                account_info = self._mt5_service.get_account_info()
+            
+            equity = account_info.get('equity', 0) if account_info else 0
+            
+            # Record success
+            self._circuit_breaker.record_success()
+            self._metrics.record_poll(success=True)
+            
+            # 3. Update profit tracking
+            self._update_profit_tracking(current_profit)
+            
+            # 4. Update account data in state store
+            if account_info:
+                self._state_store.update_account_data(
+                    balance=account_info.get('balance'),
+                    equity=account_info.get('equity'),
+                    margin=account_info.get('margin'),
+                    free_margin=account_info.get('free_margin'),
+                    margin_level=account_info.get('margin_level'),
+                    currency=account_info.get('currency'),
+                    leverage=account_info.get('leverage'),
+                    server=account_info.get('server')
+                )
+                self._metrics.increment_account_updates()
+            
+            # 5. Check SL/TP triggers (CRITICAL - runs regardless of UI)
+            self._check_sltp_triggers(equity, current_profit)
+            
+        except Exception as e:
+            self._circuit_breaker.record_failure()
+            self._metrics.record_error(str(e))
+            self._event_manager.publish(MT5ErrorEvent(
+                operation="check_cycle",
+                error_message=str(e),
+                timestamp=time.time()
+            ))
+            logger.error(f"MT5 operation failed: {e}")
+    
+    def _update_profit_tracking(self, current_profit: float) -> None:
+        """Update profit tracking and publish events."""
+        # Callbacks for new max/min
+        new_max_profit = None
+        new_min_profit = None
+        
+        def on_new_max(current, old):
+            nonlocal new_max_profit
+            new_max_profit = current
+            if self._alert_service:
+                self._alert_service.alert_new_max_profit(current, old)
+        
+        def on_new_min(current, old):
+            nonlocal new_min_profit
+            new_min_profit = current
+            if self._alert_service:
+                self._alert_service.alert_new_min_profit(current, old)
+        
+        # Update tracking
+        tracking_result = self._profit_manager.update_profit_tracking(
+            on_new_max=on_new_max,
+            on_new_min=on_new_min
+        )
+        
+        # Get current stats
+        stats = self._profit_manager.get_profit_statistics()
+        profit_history = getattr(self._profit_manager, 'profit_history', [])
+        equity_history = getattr(self._profit_manager, 'equity_history', [])
+        
+        # Update state store
+        self._state_store.update_profit_data(
+            current_profit=current_profit,
+            max_profit=stats.get('max_profit'),
+            min_profit=stats.get('min_profit'),
+            profit_history=profit_history,
+            equity_history=equity_history,
+            new_max=tracking_result.get('new_max', False),
+            new_min=tracking_result.get('new_min', False)
+        )
+        self._metrics.increment_profit_updates()
+        
+        # Publish event
+        self._event_manager.publish(ProfitUpdatedEvent(
+            current_profit=current_profit,
+            max_profit=stats.get('max_profit'),
+            min_profit=stats.get('min_profit'),
+            timestamp=time.time(),
+            new_max=tracking_result.get('new_max', False),
+            new_min=tracking_result.get('new_min', False),
+            profit_history=list(profit_history[-100:])  # Last 100 for event
+        ))
+    
+    def _check_sltp_triggers(self, equity: float, current_profit: float) -> None:
+        """Check Stop Loss and Take Profit triggers.
+        
+        This is the critical section that MUST run regardless of UI state.
+        """
+        # Check Stop Loss
+        try:
+            sl_result = self._trade_automation.check_stop_loss(equity, current_profit)
+            
+            if sl_result.get('triggered'):
+                logger.warning(f"STOP LOSS TRIGGERED: profit={current_profit}, threshold={sl_result.get('threshold')}")
+                
+                # Update state
+                self._state_store.update_automation_state(stop_loss_triggered=True)
+                
+                # Publish event
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='stop_loss',
+                    current_profit=current_profit,
+                    threshold=sl_result.get('threshold', 0),
+                    result=sl_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking stop loss: {e}", exc_info=True)
+        
+        # Check Take Profit (from TradeAutomation)
+        try:
+            tp_result = self._trade_automation.check_take_profit(equity, current_profit)
+            
+            if tp_result.get('triggered'):
+                logger.info(f"TAKE PROFIT TRIGGERED: profit={current_profit}, threshold={tp_result.get('threshold')}")
+                
+                # Update state
+                self._state_store.update_automation_state(take_profit_triggered=True)
+                
+                # Publish event
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='take_profit',
+                    current_profit=current_profit,
+                    threshold=tp_result.get('threshold', 0),
+                    result=tp_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking take profit: {e}", exc_info=True)
+        
+        # Also check ProfitManager's take profit (for backward compatibility)
+        try:
+            self._profit_manager.check_take_profit()
+        except Exception as e:
+            logger.error(f"Error in profit_manager.check_take_profit: {e}", exc_info=True)
+    
+    def _cleanup(self) -> None:
+        """Cleanup on app exit."""
+        if self.is_running:
+            self.stop(timeout=1.0)
+    
+    def get_status(self) -> Dict[str, Any]:
+        """Get current service status for debugging."""
+        return {
+            "running": self.is_running,
+            "check_count": self._check_count,
+            "last_check_time": self._last_check_time,
+            "check_interval": self._check_interval,
+            "mt5_connected": self._last_mt5_connected,
+            "circuit_breaker_available": self._circuit_breaker.is_available(),
+            "circuit_state": self._circuit_breaker.state.value
+        }
+
+
+# Convenience function for getting the singleton instance
+def get_profit_background_service() -> ProfitBackgroundService:
+    """Get the singleton ProfitBackgroundService instance.
+    
+    Note: Must be initialized with services before first use.
+    """
+    return ProfitBackgroundService()
+

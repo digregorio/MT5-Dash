@@ -1,13 +1,10 @@
 """Data Storage Service - Persistent data management"""
 import json
 import os
-import time
 from datetime import datetime
+from typing import List, Dict, Any, Optional
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 import logging
-
-from utils.file_lock import get_lock
 
 logger = logging.getLogger(__name__)
 
@@ -20,81 +17,35 @@ WATCHLIST_FILE = DATA_DIR / "watchlist.json"
 PRICE_ALERTS_FILE = DATA_DIR / "price_alerts.json"
 SMART_MONEY_CONFIG_FILE = DATA_DIR / "smart_money_config.json"
 SMART_MONEY_SIGNALS_FILE = DATA_DIR / "smart_money_signals.json"
-ARCHIVED_SMART_MONEY_SIGNALS_FILE = DATA_DIR / "archived_smart_money_signals.json"
 
 
 class DataStorage:
-    """Manages persistent data storage.
-
-    Persistence is JSON-file based under `data/`.
-
-    Improvements:
-    - In-process per-file locks to prevent overlapping read/write corruption.
-    - Small TTL read cache to reduce disk IO during real-time refresh.
-    - Atomic writes via temp file + replace.
-    """
-
+    """Manages persistent data storage"""
+    
     def __init__(self):
         # Ensure data directory exists
         DATA_DIR.mkdir(exist_ok=True)
-
-        # Read cache: filepath -> {data, ts}
-        self._cache: dict[Path, dict[str, Any]] = {}
-        self._cache_ttl_s = 1.0  # short TTL; tuned for real-time refresh
-
     
     def _load_json(self, filepath: Path, default: Any = None) -> Any:
-        """Load a JSON file with a short TTL cache."""
+        """Load JSON file"""
         if default is None:
             default = []
-
-        # cache check
-        cached = self._cache.get(filepath)
-        now = time.time()
-        if cached and (now - float(cached.get('ts', 0.0)) < self._cache_ttl_s):
-            return cached.get('data', default)
-
-        lock = get_lock(filepath)
-        with lock:
-            try:
-                if filepath.exists():
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                else:
-                    data = default
-
-                self._cache[filepath] = {'data': data, 'ts': now}
-                return data
-            except Exception as e:
-                logger.error(f"Error loading {filepath}: {e}")
-                return default
+        try:
+            if filepath.exists():
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            return default
+        except Exception as e:
+            logger.error(f"Error loading {filepath}: {e}")
+            return default
     
-    def clear_cache(self) -> None:
-        """Clear in-memory read cache."""
-        self._cache.clear()
-
     def _save_json(self, filepath: Path, data: Any):
-        """Save JSON file atomically (temp file + replace) and invalidate cache."""
-        lock = get_lock(filepath)
-        with lock:
-            try:
-                tmp_path = filepath.with_suffix(filepath.suffix + ".tmp")
-                with open(tmp_path, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
-
-                os.replace(tmp_path, filepath)
-
-                # Invalidate cache immediately
-                self._cache.pop(filepath, None)
-            except Exception as e:
-                logger.error(f"Error saving {filepath}: {e}")
-                # Best-effort cleanup
-                try:
-                    tmp_path = filepath.with_suffix(filepath.suffix + ".tmp")
-                    if tmp_path.exists():
-                        tmp_path.unlink()
-                except Exception:
-                    pass
+        """Save JSON file"""
+        try:
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Error saving {filepath}: {e}")
     
     # Trading History Management
     def save_trade_snapshot(self, account_info: Dict, positions: List[Dict], profit: float):
@@ -379,18 +330,11 @@ class DataStorage:
     
     # Smart Money Signals Management
     def save_smart_money_signal(self, signal: Dict):
-        """Save a Smart Money trading signal.
-
-        Ensures each signal has a stable `id` so it can be archived.
+        """Save a Smart Money trading signal
+        
+        Args:
+            signal: Signal dict with all signal information
         """
-        # Ensure stable id
-        if 'id' not in signal or not signal.get('id'):
-            ts = signal.get('timestamp', '')
-            symbol = signal.get('symbol', '')
-            action = signal.get('action', '')
-            entry = signal.get('entry_price', '')
-            signal['id'] = f"{symbol}_{action}_{entry}_{ts}"
-
         signals = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
         signals.append(signal)
         
@@ -429,40 +373,6 @@ class DataStorage:
     def clear_smart_money_signals(self):
         """Clear all Smart Money signals"""
         self._save_json(SMART_MONEY_SIGNALS_FILE, [])
-
-    # Archived Smart Money Signals
-    def get_archived_smart_money_signals(self, limit: int = 200) -> List[Dict]:
-        archived = self._load_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, [])
-        if not isinstance(archived, list):
-            archived = []
-        archived.sort(key=lambda x: x.get('archived_at', ''), reverse=True)
-        return archived[:limit]
-
-    def archive_smart_money_signal(self, signal: Dict) -> None:
-        archived = self._load_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, [])
-        if not isinstance(archived, list):
-            archived = []
-
-        to_store = dict(signal)
-        to_store['archived_at'] = datetime.now().isoformat()
-
-        # avoid duplicates by id
-        sid = to_store.get('id')
-        if sid and any(a.get('id') == sid for a in archived):
-            return
-
-        archived.append(to_store)
-        if len(archived) > 2000:
-            archived = archived[-2000:]
-        self._save_json(ARCHIVED_SMART_MONEY_SIGNALS_FILE, archived)
-
-        # Also remove from main signals list to keep active/completed views clean
-        if sid:
-            signals = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
-            if isinstance(signals, list):
-                signals = [s for s in signals if s.get('id') != sid]
-                self._save_json(SMART_MONEY_SIGNALS_FILE, signals)
-
     
     # Optimization Results Management
     OPTIMIZATION_RESULTS_FILE = DATA_DIR / "optimization_results.json"
