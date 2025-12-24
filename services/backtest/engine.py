@@ -102,6 +102,30 @@ class BacktestEngine:
             else:
                 logger.error("Failed to fetch H4 context data!")
         
+        # IVR SCALPING Strategy - M15 context, M1 entry
+        df_m15_context = None
+        
+        if strategy and type(strategy).__name__ == 'IVRScalpStrategy':
+            logger.info("Pre-calculating MTF indicators for IVR SCALPING strategy...")
+            
+            # 1. Calculate Entry Indicators (M1) on full DF
+            df = strategy.calculate_m1_indicators(df)
+            
+            # 2. Fetch and Calculate Context Indicators (M15)
+            # Need M15 data starting earlier for Swing context
+            m15_start = start_date - timedelta(days=5)  # Shorter lookback for M15
+            logger.info(f"Fetching M15 context data from {m15_start}")
+            
+            df_m15_context = self._get_historical_data(
+                symbol, mt5.TIMEFRAME_M15, m15_start, end_date, None
+            )
+            
+            if not df_m15_context.empty:
+                df_m15_context = strategy.calculate_m15_context_indicators(df_m15_context)
+                logger.info(f"M15 Context Data: {len(df_m15_context)} bars")
+            else:
+                logger.error("Failed to fetch M15 context data for scalping!")
+        
         # Service management
         from services.smart_money_service import SmartMoneyService
         backtest_smart_money_service = SmartMoneyService(self.asset_service)
@@ -118,12 +142,15 @@ class BacktestEngine:
         
         if progress_callback:
             progress_callback(0, total_candles, f"Processing {total_candles} candles...")
+        
+        # Dynamic progress update frequency based on data size
+        progress_update_interval = 100 if total_candles > 10000 else 10
             
         for i in range(50, len(df)):
             processed += 1
-            if progress_callback and (processed % 10 == 0 or processed == 1):
+            if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
-                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signal detected: {signals_generated} | Trades: {len(trades)}"
+                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signals: {signals_generated} | Trades: {len(trades)}"
                 progress_callback(processed, total_candles, msg)
                 
             current_candle = df.iloc[i]
@@ -133,11 +160,11 @@ class BacktestEngine:
             low = current_candle['low']
             
             # Prepare data slice
-            # Performance Optimization: Skip SMC calculation for IVR Strategy (it uses pre-calculated indicators)
-            is_ivr = strategy and type(strategy).__name__ == 'IVRStrategy'
+            # Performance Optimization: Skip SMC calculation for IVR strategies (they use pre-calculated indicators)
+            is_ivr = strategy and type(strategy).__name__ in ('IVRStrategy', 'IVRScalpStrategy')
             
             if is_ivr:
-                smart_money_data = {} # Not used by IVR
+                smart_money_data = {} # Not used by IVR/Scalp
             else:
                 df_upto_current = df.iloc[:i+1].copy()
                 smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
@@ -301,6 +328,40 @@ class BacktestEngine:
                             equity_curve.append((current_time, equity))
                     except Exception as e:
                         logger.error(f"IVRStrategy error: {e}", exc_info=True)
+                        continue
+                
+                # IVR SCALPING Strategy - uses M15 context + M1 entry
+                elif strategy and type(strategy).__name__ == 'IVRScalpStrategy':
+                    try:
+                        if df_m15_context is None or df_m15_context.empty:
+                            logger.error("Missing M15 context data for IVR Scalping Strategy")
+                            continue
+                            
+                        signal = strategy.check_entry(
+                            df_m1=df,  # Pass full M1 DF (pre-calculated)
+                            df_m15=df_m15_context,  # Pass full M15 context DF
+                            symbol=symbol,
+                            idx=i  # Current bar index
+                        )
+                        
+                        if signal:
+                            signals_generated += 1
+                            signals_accepted += 1
+                            
+                            open_trade = Trade(
+                                symbol=symbol,
+                                action=signal.action,
+                                entry_time=current_time,
+                                entry_price=signal.entry_price,
+                                exit_time=None,
+                                exit_price=None,
+                                stop_loss=signal.stop_loss,
+                                take_profit=signal.take_profit,
+                                volume=signal.volume or volume
+                            )
+                            equity_curve.append((current_time, equity))
+                    except Exception as e:
+                        logger.error(f"IVRScalpStrategy error: {e}", exc_info=True)
                         continue
                 
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)

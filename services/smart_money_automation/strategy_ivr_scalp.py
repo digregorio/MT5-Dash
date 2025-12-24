@@ -1,0 +1,510 @@
+"""Institutional Value Reversal (IVR) Strategy - SCALPING Edition (M15/M1)
+
+A scalping variant of the IVR strategy using:
+- M15 for Market Structure Context (instead of H4)
+- M1 for Entry Triggers (instead of M15)
+
+Key Differences from Standard IVR:
+- Faster indicators (RSI 7, EMA 20 vs RSI 14, EMA 50)
+- Shorter swing detection (10 vs 20)
+- Tighter stops (scaled for M1 volatility)
+- Lower R:R acceptable (2.0 vs 3.0) for higher win rate
+
+Protocol:
+1. Context (M15):
+   - Determine Swing Trend (Bullish/Bearish) using Swing Length 10.
+   - Determine Value Zone (Premium/Discount) relative to 50% of M15 range.
+   - Long Bias: M15 Bullish + Discount Zone.
+   - Short Bias: M15 Bearish + Premium Zone.
+
+2. Entry (M1):
+   - RSI (7) crosses 30 (Buy) or 70 (Sell).
+   - Price relates to EMA 20 (Close > EMA for Buy).
+   - Structure Shift / Reversal Pattern.
+"""
+import pandas as pd
+import numpy as np
+import logging
+from dataclasses import dataclass
+from typing import Optional, Dict
+from datetime import datetime
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class IVRScalpSignal:
+    """IVR Scalping trading signal"""
+    symbol: str
+    action: str  # "BUY" or "SELL"
+    entry_price: float
+    stop_loss: float
+    take_profit: float
+    timeframe: str  # Entry timeframe ("M1")
+    timestamp: datetime
+    
+    # Confluence info (M15 context instead of H4)
+    m15_trend: str  # "BULLISH" or "BEARISH"
+    m15_zone: str  # "PREMIUM" or "DISCOUNT"
+    m1_rsi: float
+    m1_ema: float
+    trigger_type: str  # "STRUCTURE_BREAK" or "PATTERN"
+    
+    # Additional fields for compatibility
+    confluences: list = None
+    confluence_score: int = 80  # Slightly lower for scalping
+    reasoning: str = ""
+    volume: float = 0.01
+    alerted: bool = False
+    
+    def __post_init__(self):
+        if self.confluences is None:
+            self.confluences = [
+                f"M15 {self.m15_trend}",
+                f"M15 {self.m15_zone}",
+                f"M1 RSI: {self.m1_rsi:.1f}",
+                f"M1 {self.trigger_type}"
+            ]
+        self.reasoning = f"IVR SCALP {self.action}: M15 {self.m15_trend}/{self.m15_zone} + M1 Trigger"
+
+
+class IVRScalpStrategy:
+    """Institutional Value Reversal Strategy - SCALPING Edition (M15/M1)
+    
+    Optimized defaults for scalping:
+    - Faster RSI (7 vs 14)
+    - Shorter EMA (20 vs 50)
+    - Shorter swing detection (10 vs 20)
+    - Smaller ATR multipliers
+    - Lower R:R (2.0 vs 3.0)
+    - Shorter warmup (200 vs 500)
+    """
+    
+    # =====================================================
+    # SCALPING DEFAULTS - DISTINCT FROM STANDARD IVR
+    # =====================================================
+    DEFAULT_SWING_LENGTH = 10      # Standard: 20
+    DEFAULT_RSI_LENGTH = 7         # Standard: 14
+    DEFAULT_RSI_OVERBOUGHT = 70    # Same
+    DEFAULT_RSI_OVERSOLD = 30      # Same
+    DEFAULT_EMA_LENGTH = 20        # Standard: 50
+    DEFAULT_RSI_LOOKBACK = 10      # Standard: 15
+    DEFAULT_WARMUP_BARS = 200      # Standard: 500
+    DEFAULT_RISK_REWARD = 2.0      # Standard: 3.0
+    DEFAULT_ATR_PERIOD = 7         # Standard: 14
+    DEFAULT_ATR_SL_MULT = 1.0      # Standard: 1.5 (tighter for scalp)
+    DEFAULT_ATR_TP_MULT = 2.0      # Standard: 3.0 (tighter for scalp)
+    # =====================================================
+    
+    def __init__(self,
+                 swing_length: int = None,
+                 rsi_length: int = None,
+                 rsi_overbought: int = None,
+                 rsi_oversold: int = None,
+                 ema_length: int = None,
+                 rsi_lookback: int = None,
+                 warmup_bars: int = None,
+                 risk_reward_ratio: float = None,
+                 sl_tp_mode: str = "Fixed R:R",
+                 atr_sl_mult: float = None,
+                 atr_tp_mult: float = None,
+                 atr_period: int = None):
+        """Initialize IVR Scalping Strategy
+        
+        All parameters default to scalping-optimized values if not specified.
+        
+        Args:
+            swing_length: M15 Swing detection length (default 10)
+            rsi_length: M1 RSI Period (default 7)
+            rsi_overbought: M1 Overbought threshold (default 70)
+            rsi_oversold: M1 Oversold threshold (default 30)
+            ema_length: M1 EMA Period (default 20)
+            rsi_lookback: RSI Memory lookback window (default 10)
+            warmup_bars: Minimum bars before trading (default 200)
+            risk_reward_ratio: Target R:R for Fixed R:R mode (default 2.0)
+            sl_tp_mode: "Fixed R:R" or "ATR-based" (default "Fixed R:R")
+            atr_sl_mult: ATR multiplier for Stop Loss (default 1.0)
+            atr_tp_mult: ATR multiplier for Take Profit (default 2.0)
+            atr_period: ATR calculation period (default 7)
+        """
+        # Apply scalping defaults
+        self.swing_length = swing_length if swing_length is not None else self.DEFAULT_SWING_LENGTH
+        self.rsi_length = rsi_length if rsi_length is not None else self.DEFAULT_RSI_LENGTH
+        self.rsi_overbought = rsi_overbought if rsi_overbought is not None else self.DEFAULT_RSI_OVERBOUGHT
+        self.rsi_oversold = rsi_oversold if rsi_oversold is not None else self.DEFAULT_RSI_OVERSOLD
+        self.ema_length = ema_length if ema_length is not None else self.DEFAULT_EMA_LENGTH
+        self.rsi_lookback = rsi_lookback if rsi_lookback is not None else self.DEFAULT_RSI_LOOKBACK
+        self.warmup_bars = warmup_bars if warmup_bars is not None else self.DEFAULT_WARMUP_BARS
+        self.risk_reward_ratio = risk_reward_ratio if risk_reward_ratio is not None else self.DEFAULT_RISK_REWARD
+        
+        # SL/TP Mode Configuration
+        self.sl_tp_mode = sl_tp_mode
+        self.atr_sl_mult = atr_sl_mult if atr_sl_mult is not None else self.DEFAULT_ATR_SL_MULT
+        self.atr_tp_mult = atr_tp_mult if atr_tp_mult is not None else self.DEFAULT_ATR_TP_MULT
+        self.atr_period = atr_period if atr_period is not None else self.DEFAULT_ATR_PERIOD
+        
+        # State tracking for M15 Context
+        self._m15_swing_high: float = 0.0
+        self._m15_swing_low: float = float('inf')
+        self._m15_trend: int = 0  # 1 = Bullish, -1 = Bearish
+        
+        logger.info(f"IVR SCALP initialized: RSI={self.rsi_length}, EMA={self.ema_length}, "
+                   f"Swing={self.swing_length}, R:R={self.risk_reward_ratio}")
+        
+    def calculate_m15_context_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate Context Indicators on M15 Data (replaces H4 in standard IVR)"""
+        df = df.copy()
+        
+        # Swing High/Low Detection (Past-only, no lookahead)
+        df['swing_high'] = df['high'].rolling(window=self.swing_length, min_periods=self.swing_length).max()
+        df['swing_low'] = df['low'].rolling(window=self.swing_length, min_periods=self.swing_length).min()
+        
+        # Initialize columns
+        df['trend'] = 0
+        df['struct_high'] = df['swing_high']
+        df['struct_low'] = df['swing_low']
+        
+        # Initialize from first valid swing points
+        first_valid_idx = df['swing_high'].first_valid_index()
+        if first_valid_idx is not None:
+            curr_struct_high = df.loc[first_valid_idx, 'swing_high']
+            curr_struct_low = df.loc[first_valid_idx, 'swing_low']
+        else:
+            curr_struct_high = df['high'].iloc[0]
+            curr_struct_low = df['low'].iloc[0]
+        
+        curr_trend = 0
+        
+        trends = []
+        struct_highs = []
+        struct_lows = []
+        
+        for i in range(len(df)):
+            high = df.iloc[i]['high']
+            low = df.iloc[i]['low']
+            
+            if i > 0:
+                prev_swing_high = df.iloc[i-1]['swing_high']
+                prev_swing_low = df.iloc[i-1]['swing_low']
+                
+                if not pd.isna(prev_swing_high):
+                    # BOS Logic
+                    if high > curr_struct_high:
+                        curr_trend = 1
+                        curr_struct_high = high
+                        
+                    if low < curr_struct_low:
+                        curr_trend = -1
+                        curr_struct_low = low
+                    
+                    # Update trailing extremums
+                    if high > curr_struct_high: curr_struct_high = high
+                    if low < curr_struct_low: curr_struct_low = low
+            
+            trends.append(curr_trend)
+            struct_highs.append(curr_struct_high)
+            struct_lows.append(curr_struct_low)
+            
+        df['trend'] = trends
+        df['struct_high'] = struct_highs
+        df['struct_low'] = struct_lows
+        
+        # Rolling window for equilibrium (shorter for M15: 30 bars ~7.5 hours)
+        equilibrium_lookback = 30
+        df['rolling_high'] = df['high'].rolling(window=equilibrium_lookback, min_periods=1).max()
+        df['rolling_low'] = df['low'].rolling(window=equilibrium_lookback, min_periods=1).min()
+        df['equilibrium'] = (df['rolling_high'] + df['rolling_low']) / 2
+        
+        return df
+        
+    def calculate_m1_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate Entry Indicators on M1 Data (replaces M15 in standard IVR)"""
+        df = df.copy()
+        
+        # RSI (faster for scalping: 7 vs 14)
+        delta = df['close'].diff()
+        gain = delta.where(delta > 0, 0.0)
+        loss = -delta.where(delta < 0, 0.0)
+        avg_gain = gain.ewm(alpha=1/self.rsi_length, min_periods=self.rsi_length, adjust=False).mean()
+        avg_loss = loss.ewm(alpha=1/self.rsi_length, min_periods=self.rsi_length, adjust=False).mean()
+        rs = avg_gain / avg_loss.replace(0, np.inf)
+        df['rsi'] = 100 - (100 / (1 + rs))
+        
+        # EMA (faster for scalping: 20 vs 50)
+        df['ema'] = df['close'].ewm(span=self.ema_length, adjust=False).mean()
+        
+        # ATR (shorter for scalping: 7 vs 14)
+        high_low = df['high'] - df['low']
+        high_close = (df['high'] - df['close'].shift()).abs()
+        low_close = (df['low'] - df['close'].shift()).abs()
+        true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+        df['atr'] = true_range.rolling(window=self.atr_period, min_periods=self.atr_period).mean()
+        
+        # Structure Shifts (M1) - Very short swing for quick detection
+        short_swing = 3  # 3 bars = 3 minutes
+        df['local_high'] = df['high'].rolling(window=short_swing, min_periods=short_swing).max()
+        df['local_low'] = df['low'].rolling(window=short_swing, min_periods=short_swing).min()
+        
+        return df
+
+    def check_entry(self, 
+                    df_m1: pd.DataFrame, 
+                    df_m15: pd.DataFrame,
+                    symbol: str = "",
+                    idx: int = -1) -> Optional[IVRScalpSignal]:
+        """Check for Scalping Entry Signal
+        
+        Args:
+            df_m1: M1 Data with indicators (entry timeframe)
+            df_m15: M15 Data with indicators (context timeframe)
+            symbol: Trading symbol
+            idx: Index in df_m1 to check
+        """
+        if idx == -1: idx = len(df_m1) - 1
+        
+        # WARMUP BUFFER
+        if idx < self.warmup_bars:
+            return None
+        
+        bar_m1 = df_m1.iloc[idx]
+        ts_m1 = pd.to_datetime(bar_m1['time'])
+        
+        # --- 1. GET M15 CONTEXT (instead of H4) ---
+        m15_candidates = df_m15[df_m15['time'] < ts_m1]
+        if m15_candidates.empty:
+            return None
+            
+        bar_m15 = m15_candidates.iloc[-1]
+        
+        # Determine Context
+        m15_trend = bar_m15['trend']  # 1 or -1
+        m15_equil = bar_m15['equilibrium']
+        
+        # Current M1 price vs M15 Equilibrium
+        current_price = bar_m1['close']
+        
+        is_discount = current_price < m15_equil
+        is_premium = current_price > m15_equil
+        
+        # --- 2. CHECK BIAS ---
+        long_bias = (m15_trend == 1) and is_discount
+        short_bias = (m15_trend == -1) and is_premium
+        
+        if not long_bias and not short_bias:
+            return None
+            
+        # --- 3. M1 ENTRY TRIGGERS ---
+        rsi = bar_m1['rsi']
+        ema = bar_m1['ema']
+        
+        trigger_type = None
+        action = None
+        stop_loss = 0.0
+        take_profit = 0.0
+        
+        # --- LONG SETUP ---
+        if long_bias:
+            prev_local_high = df_m1.iloc[idx-1]['local_high']
+            struct_break_now = current_price > prev_local_high
+            
+            if struct_break_now:
+                ema_aligned = current_price > ema
+                
+                lookback_start = max(0, idx - self.rsi_lookback)
+                rsi_window = df_m1['rsi'].iloc[lookback_start:idx+1]
+                was_oversold = (rsi_window < self.rsi_oversold).any()
+                
+                if ema_aligned and was_oversold:
+                    action = "BUY"
+                    trigger_type = "STRUCT_BREAK+RSI_MEM"
+                    
+                    # SL/TP Calculation
+                    if self.sl_tp_mode == "ATR-based":
+                        atr = bar_m1.get('atr', 0)
+                        if pd.isna(atr) or atr <= 0:
+                            atr = current_price * 0.0005  # 0.05% fallback (tighter for scalp)
+                        stop_loss = current_price - (atr * self.atr_sl_mult)
+                        take_profit = current_price + (atr * self.atr_tp_mult)
+                        trigger_type += f" [ATR:{atr:.5f}]"
+                    else:
+                        stop_loss = df_m1.iloc[idx-1]['local_low']
+                        if stop_loss >= current_price: 
+                            stop_loss = current_price * 0.9995  # Tighter fallback
+                        sl_dist = current_price - stop_loss
+                        take_profit = current_price + (sl_dist * self.risk_reward_ratio)
+
+        # --- SHORT SETUP ---
+        elif short_bias:
+            prev_local_low = df_m1.iloc[idx-1]['local_low']
+            struct_break_now = current_price < prev_local_low
+            
+            if struct_break_now:
+                ema_aligned = current_price < ema
+                
+                lookback_start = max(0, idx - self.rsi_lookback)
+                rsi_window = df_m1['rsi'].iloc[lookback_start:idx+1]
+                was_overbought = (rsi_window > self.rsi_overbought).any()
+                
+                if ema_aligned and was_overbought:
+                    action = "SELL"
+                    trigger_type = "STRUCT_BREAK+RSI_MEM"
+                    
+                    # SL/TP Calculation
+                    if self.sl_tp_mode == "ATR-based":
+                        atr = bar_m1.get('atr', 0)
+                        if pd.isna(atr) or atr <= 0:
+                            atr = current_price * 0.0005
+                        stop_loss = current_price + (atr * self.atr_sl_mult)
+                        take_profit = current_price - (atr * self.atr_tp_mult)
+                        trigger_type += f" [ATR:{atr:.5f}]"
+                    else:
+                        stop_loss = df_m1.iloc[idx-1]['local_high']
+                        if stop_loss <= current_price: 
+                            stop_loss = current_price * 1.0005
+                        sl_dist = stop_loss - current_price
+                        take_profit = current_price - (sl_dist * self.risk_reward_ratio)
+                
+        if action:
+            return IVRScalpSignal(
+                symbol=symbol,
+                action=action,
+                entry_price=current_price,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                timeframe="M1",
+                timestamp=ts_m1,
+                m15_trend="BULLISH" if m15_trend == 1 else "BEARISH",
+                m15_zone="DISCOUNT" if is_discount else "PREMIUM",
+                m1_rsi=rsi,
+                m1_ema=ema,
+                trigger_type=trigger_type
+            )
+            
+        return None
+        
+    def reset(self):
+        """Reset state"""
+        self._m15_swing_high = 0.0
+        self._m15_swing_low = float('inf')
+
+
+class IVRScalpLiveAdapter:
+    """Live Adapter for MTF IVR Scalping Strategy
+    
+    Includes position tracking to prevent duplicate signals while a trade is open.
+    """
+    
+    def __init__(self, smart_money_service=None, **strategy_kwargs):
+        self.strategy_kwargs = strategy_kwargs
+        self.sm_service = smart_money_service
+        self.strategies = {}
+        # M15 Data Cache
+        self.m15_cache = {}
+        
+        # Position tracking
+        self.open_positions: Dict[str, dict] = {}
+        
+    def get_or_create_strategy(self, symbol: str, timeframe: int) -> IVRScalpStrategy:
+        """Get or create strategy for symbol/timeframe"""
+        key = f"{symbol}_{timeframe}"
+        if key not in self.strategies:
+            self.strategies[key] = IVRScalpStrategy(**self.strategy_kwargs)
+            logger.info(f"Created IVR SCALP strategy for {key}")
+        return self.strategies[key]
+
+    def has_open_position(self, symbol: str) -> bool:
+        """Check if we have an open position for this symbol"""
+        return symbol in self.open_positions
+    
+    def register_position(self, symbol: str, action: str, entry_price: float, ticket: int = None):
+        """Register an open position (call after trade execution)"""
+        self.open_positions[symbol] = {
+            'action': action,
+            'entry_price': entry_price,
+            'ticket': ticket,
+            'timestamp': datetime.now()
+        }
+        logger.info(f"IVR SCALP: Registered position {action} {symbol} @ {entry_price}")
+    
+    def clear_position(self, symbol: str):
+        """Clear position tracking (call when trade closes)"""
+        if symbol in self.open_positions:
+            pos = self.open_positions.pop(symbol)
+            logger.info(f"IVR SCALP: Cleared position for {symbol}")
+            return pos
+        return None
+
+    def _get_m15_data(self, symbol: str) -> pd.DataFrame:
+        """Fetch M15 data for Context"""
+        if not self.sm_service:
+            logger.error("SmartMoneyService missing in IVRScalpLiveAdapter")
+            return None
+            
+        try:
+            # Check cache (update every 5 mins for M15 context)
+            now = datetime.now()
+            if symbol in self.m15_cache:
+                last_update, cached_df = self.m15_cache[symbol]
+                if (now - last_update).total_seconds() < 300:  # 5 mins
+                    return cached_df
+
+            # Fetch new data - Use 15 for M15
+            data_dict = self.sm_service.get_all_data(symbol, 15, count=100)
+            if data_dict and 'data' in data_dict:
+                df = data_dict['data']
+                self.m15_cache[symbol] = (now, df)
+                return df
+                
+        except Exception as e:
+            logger.error(f"Error fetching M15 data: {e}")
+            
+        return None
+
+    def process_live_candle(self, symbol: str, timeframe: int,
+                           df_m1: pd.DataFrame) -> Optional[IVRScalpSignal]:
+        """Process Live Candle (M1 entry)
+        
+        Returns signal only if no open position exists for this symbol.
+        """
+        # Don't signal if we already have an open position
+        if self.has_open_position(symbol):
+            return None
+        
+        # Validation
+        if df_m1 is None or len(df_m1) < 50: 
+            return None
+        
+        # Get Strategy
+        strategy = self.get_or_create_strategy(symbol, timeframe)
+        
+        # Calculate M1 Indicators
+        df_m1 = strategy.calculate_m1_indicators(df_m1)
+        
+        # Fetch and Calculate M15 Context
+        df_m15 = self._get_m15_data(symbol)
+        if df_m15 is None or len(df_m15) < 20:
+            logger.warning(f"Insufficient M15 data for {symbol} IVR SCALP context")
+            return None
+            
+        df_m15 = strategy.calculate_m15_context_indicators(df_m15)
+        
+        # Check Signal
+        signal = strategy.check_entry(
+            df_m1=df_m1,
+            df_m15=df_m15,
+            symbol=symbol,
+            idx=-1
+        )
+        
+        if signal:
+            logger.info(f"IVR SCALP LIVE SIGNAL: {signal.action} {symbol} @ {signal.entry_price}")
+            
+        return signal        
+        
+    def reset_state(self, symbol: str, timeframe: int):
+        """Reset strategy state"""
+        key = f"{symbol}_{timeframe}"
+        if key in self.strategies:
+            self.strategies[key].reset()
+            del self.strategies[key]
+        self.clear_position(symbol)

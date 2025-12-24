@@ -22,12 +22,39 @@ SMART_MONEY_CONFIG_FILE = DATA_DIR / "smart_money_config.json"
 SMART_MONEY_SIGNALS_FILE = DATA_DIR / "smart_money_signals.json"
 
 class FileLock:
-    """Cross-platform File Locking using atomic file creation"""
+    """Cross-platform File Locking using atomic file creation
+    
+    Features stale lock detection - if a lock file is older than STALE_THRESHOLD
+    seconds, it's assumed to be from a crashed process and is removed.
+    """
+    STALE_THRESHOLD = 30.0  # Seconds before a lock is considered stale
+    
     def __init__(self, lock_file: Path, timeout: float = 5.0, check_interval: float = 0.1):
         self.lock_file = str(lock_file) + ".lock"
         self.timeout = timeout
         self.check_interval = check_interval
         self._is_locked = False
+        
+    def _is_lock_stale(self) -> bool:
+        """Check if existing lock file is stale (from crashed process)."""
+        try:
+            if os.path.exists(self.lock_file):
+                lock_age = time.time() - os.path.getmtime(self.lock_file)
+                return lock_age > self.STALE_THRESHOLD
+        except Exception:
+            pass
+        return False
+    
+    def _force_remove_stale_lock(self) -> bool:
+        """Attempt to remove a stale lock file."""
+        try:
+            if os.path.exists(self.lock_file):
+                os.remove(self.lock_file)
+                logger.warning(f"Removed stale lock file: {self.lock_file}")
+                return True
+        except Exception as e:
+            logger.error(f"Failed to remove stale lock: {e}")
+        return False
         
     def acquire(self):
         start_time = time.time()
@@ -39,13 +66,14 @@ class FileLock:
                 self._is_locked = True
                 return True
             except FileExistsError:
-                # Lock exists, wait
+                # Lock exists - check if it's stale
+                if self._is_lock_stale():
+                    self._force_remove_stale_lock()
+                    continue  # Try again
+                
+                # Lock is fresh, wait
                 if time.time() - start_time > self.timeout:
-                    # Timeout reached - check if lock is stale?
-                    # For safety, we just log and raise/return False
                     logger.warning(f"Timeout acquiring lock for {self.lock_file}")
-                    # Force break lock if it's very old? (Optional dangerous recovery)
-                    # For now, just raise
                     raise TimeoutError(f"Could not acquire lock for {self.lock_file}")
                 
                 time.sleep(self.check_interval)

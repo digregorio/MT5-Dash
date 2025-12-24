@@ -35,4 +35,4 @@ TIMEFRAME_MAP = {
 }
 
 # Common timeframe options for UI dropdowns
-COMMON_TIMEFRAMES = ['M5', 'M15', 'H1', 'H4']
+COMMON_TIMEFRAMES = ['M1', 'M5', 'M15', 'H1', 'H4']

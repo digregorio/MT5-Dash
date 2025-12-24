@@ -72,7 +72,11 @@ class IVRStrategy:
                  ema_length: int = 50,
                  rsi_lookback: int = 15,
                  warmup_bars: int = 500,
-                 risk_reward_ratio: float = 3.0):
+                 risk_reward_ratio: float = 3.0,
+                 sl_tp_mode: str = "Fixed R:R",
+                 atr_sl_mult: float = 1.5,
+                 atr_tp_mult: float = 3.0,
+                 atr_period: int = 14):
         """Initialize IVR Strategy
         
         Args:
@@ -83,7 +87,11 @@ class IVRStrategy:
             ema_length: M15 EMA Period (default 50)
             rsi_lookback: RSI Memory lookback window (default 15)
             warmup_bars: Minimum bars before trading (default 500 for EMA/RSI/H4 stabilization)
-            risk_reward_ratio: Target R:R (default 3.0)
+            risk_reward_ratio: Target R:R for Fixed R:R mode (default 3.0)
+            sl_tp_mode: "Fixed R:R" or "ATR-based" (default "Fixed R:R")
+            atr_sl_mult: ATR multiplier for Stop Loss in ATR mode (default 1.5)
+            atr_tp_mult: ATR multiplier for Take Profit in ATR mode (default 3.0)
+            atr_period: ATR calculation period (default 14)
         """
         self.swing_length = swing_length
         self.rsi_length = rsi_length
@@ -93,6 +101,12 @@ class IVRStrategy:
         self.rsi_lookback = rsi_lookback
         self.warmup_bars = warmup_bars
         self.risk_reward_ratio = risk_reward_ratio
+        
+        # SL/TP Mode Configuration
+        self.sl_tp_mode = sl_tp_mode
+        self.atr_sl_mult = atr_sl_mult
+        self.atr_tp_mult = atr_tp_mult
+        self.atr_period = atr_period
         
         # State tracking for H4 Context
         self._h4_swing_high: float = 0.0
@@ -194,6 +208,13 @@ class IVRStrategy:
         # EMA
         df['ema'] = df['close'].ewm(span=self.ema_length, adjust=False).mean()
         
+        # ATR (Average True Range) for volatility-based SL/TP
+        high_low = df['high'] - df['low']
+        high_close = (df['high'] - df['close'].shift()).abs()
+        low_close = (df['low'] - df['close'].shift()).abs()
+        true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+        df['atr'] = true_range.rolling(window=self.atr_period, min_periods=self.atr_period).mean()
+        
         # Structure Shifts (M15)
         # Using a shorter swing for agile detection
         short_swing = 5
@@ -281,11 +302,23 @@ class IVRStrategy:
                 if ema_aligned and was_oversold:
                     action = "BUY"
                     trigger_type = "STRUCT_BREAK+RSI_MEM"
-                    stop_loss = df_m15.iloc[idx-1]['local_low']  # Recent low
-                    if stop_loss >= current_price: 
-                        stop_loss = current_price * 0.999
-                    sl_dist = current_price - stop_loss
-                    take_profit = current_price + (sl_dist * self.risk_reward_ratio)
+                    
+                    # SL/TP Calculation based on Mode
+                    if self.sl_tp_mode == "ATR-based":
+                        # ATR-based: Use volatility for levels
+                        atr = bar_m15.get('atr', 0)
+                        if pd.isna(atr) or atr <= 0:
+                            atr = current_price * 0.001  # Fallback: 0.1% of price
+                        stop_loss = current_price - (atr * self.atr_sl_mult)
+                        take_profit = current_price + (atr * self.atr_tp_mult)
+                        trigger_type += f" [ATR:{atr:.5f}]"
+                    else:
+                        # Fixed R:R: Use structure-based SL
+                        stop_loss = df_m15.iloc[idx-1]['local_low']  # Recent low
+                        if stop_loss >= current_price: 
+                            stop_loss = current_price * 0.999
+                        sl_dist = current_price - stop_loss
+                        take_profit = current_price + (sl_dist * self.risk_reward_ratio)
 
         # --- SHORT SETUP (Sequential Logic) ---
         elif short_bias:
@@ -305,11 +338,23 @@ class IVRStrategy:
                 if ema_aligned and was_overbought:
                     action = "SELL"
                     trigger_type = "STRUCT_BREAK+RSI_MEM"
-                    stop_loss = df_m15.iloc[idx-1]['local_high']
-                    if stop_loss <= current_price: 
-                        stop_loss = current_price * 1.001
-                    sl_dist = stop_loss - current_price
-                    take_profit = current_price - (sl_dist * self.risk_reward_ratio)
+                    
+                    # SL/TP Calculation based on Mode
+                    if self.sl_tp_mode == "ATR-based":
+                        # ATR-based: Use volatility for levels
+                        atr = bar_m15.get('atr', 0)
+                        if pd.isna(atr) or atr <= 0:
+                            atr = current_price * 0.001  # Fallback: 0.1% of price
+                        stop_loss = current_price + (atr * self.atr_sl_mult)
+                        take_profit = current_price - (atr * self.atr_tp_mult)
+                        trigger_type += f" [ATR:{atr:.5f}]"
+                    else:
+                        # Fixed R:R: Use structure-based SL
+                        stop_loss = df_m15.iloc[idx-1]['local_high']
+                        if stop_loss <= current_price: 
+                            stop_loss = current_price * 1.001
+                        sl_dist = stop_loss - current_price
+                        take_profit = current_price - (sl_dist * self.risk_reward_ratio)
                 
         if action:
             return IVRSignal(

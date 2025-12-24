@@ -104,14 +104,6 @@ class ProfitManager:
         old_min = None
         
         with self._lock:
-            # Fix inconsistent state: if max_profit is 0.0 but min_profit is negative (or vice versa),
-            # it means max_profit was incorrectly initialized. Re-initialize both.
-            if (self.max_profit == 0.0 and self.min_profit is not None and self.min_profit < 0.0) or \
-               (self.min_profit == 0.0 and self.max_profit is not None and self.max_profit > 0.0):
-                # Inconsistent state - reinitialize
-                self.max_profit = None
-                self.min_profit = None
-            
             # If both are None, initialize both with current value (first value)
             if self.max_profit is None and self.min_profit is None:
                 self.max_profit = current_profit
@@ -223,14 +215,6 @@ class ProfitManager:
         current_profit = self.get_global_profit()
         
         with self._lock:
-            # Fix inconsistent state: if max_profit is 0.0 but min_profit is negative, reinitialize
-            # This handles old saved data where max_profit was incorrectly saved as 0.0
-            if (self.max_profit == 0.0 and self.min_profit is not None and self.min_profit < 0.0) or \
-               (self.min_profit == 0.0 and self.max_profit is not None and self.max_profit > 0.0):
-                # Inconsistent state detected - reinitialize both
-                self.max_profit = None
-                self.min_profit = None
-            
             # Ensure max/min are initialized with current value if both are None
             # This handles the case where get_profit_statistics is called before update_profit_tracking
             if self.max_profit is None and self.min_profit is None:
@@ -256,12 +240,15 @@ class ProfitManager:
         return self.position_manager.get_profit_by_symbol()
     
     def reset_tracking(self):
-        """Reset profit tracking (max/min) - thread-safe"""
+        """Reset profit tracking (max/min and history) - thread-safe"""
         current_profit = self.get_global_profit()
         with self._lock:
             self.max_profit = current_profit
             self.min_profit = current_profit
+            # Clear history to "go back to 0" visually on charts
+            self.profit_history = []
+            self.equity_history = []
         self._save_tracking()
-        logger.info("Profit tracking reset")
+        logger.info("Profit tracking and history reset")
 
 

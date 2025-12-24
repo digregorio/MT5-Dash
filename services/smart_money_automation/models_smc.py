@@ -87,3 +87,4 @@ class EqualHighLow:
             self.pivot2_time = datetime.now()
 
 
+

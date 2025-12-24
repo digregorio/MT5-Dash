@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Timeframe mapping
 TF_MAP = {
+    'M1': mt5.TIMEFRAME_M1,
     'M5': mt5.TIMEFRAME_M5,
     'M15': mt5.TIMEFRAME_M15,
     'H1': mt5.TIMEFRAME_H1,
@@ -89,24 +90,70 @@ def _render_config_section():
 def _render_ivr_settings(symbol, tf_label, start_date, end_date):
     """Render IVR strategy settings and backtest controls"""
     
-    # Strategy Parameters
+    # Strategy Mode Selector
+    with st.container(border=True):
+        st.subheader("🎮 Strategy Mode")
+        
+        strategy_mode = st.radio(
+            "Select IVR Variant",
+            ["Standard (H4/M15)", "Scalping (M15/M1)"],
+            horizontal=True,
+            key="bt_strategy_mode",
+            help="Standard: H4 context + M15 entry. Scalping: M15 context + M1 entry."
+        )
+        
+        is_scalping = strategy_mode == "Scalping (M15/M1)"
+        
+        if is_scalping:
+            st.info("⚡ **Scalping Mode**: Faster indicators, tighter stops. Recommended TF: M1")
+            if tf_label != "M1":
+                st.warning("⚠️ Scalping is optimized for M1 timeframe. Consider switching to M1.")
+        else:
+            if tf_label != "M15":
+                st.warning("⚠️ Standard IVR is optimized for M15 timeframe. Consider switching to M15.")
+    
+    # Strategy Parameters - Dynamic defaults based on mode
     with st.container(border=True):
         st.subheader("🛠️ IVR Strategy Settings")
         
-        if tf_label != "M15":
-            st.warning("⚠️ IVR is optimized for M15 timeframe. Consider switching to M15.")
-        
         strat_params = {}
+        strat_params['is_scalping'] = is_scalping  # Pass mode to execution
+        
+        # Define defaults based on mode
+        if is_scalping:
+            # SCALPING DEFAULTS
+            default_swing = 10
+            default_rsi = 7
+            default_ema = 20
+            default_warmup = 200
+            default_rr = 2.0
+            default_atr_sl = 1.0
+            default_atr_tp = 2.0
+            swing_label = "M15 Swing Length"
+            rsi_label = "M1 RSI Length"
+            ema_label = "M1 EMA Length"
+        else:
+            # STANDARD DEFAULTS
+            default_swing = 20
+            default_rsi = 14
+            default_ema = 50
+            default_warmup = 500
+            default_rr = 3.0
+            default_atr_sl = 1.5
+            default_atr_tp = 3.0
+            swing_label = "H4 Swing Length"
+            rsi_label = "M15 RSI Length"
+            ema_label = "M15 EMA Length"
         
         c1, c2, c3 = st.columns(3)
         with c1:
             strat_params['swing_length'] = st.number_input(
-                "H4 Swing Length", 5, 200, 20, 
-                help="H4 bars for market structure detection"
+                swing_label, 5, 200, default_swing, 
+                help="Bars for market structure detection"
             )
         with c2:
-            strat_params['rsi_len'] = st.number_input("M15 RSI Length", 5, 50, 14)
-            strat_params['ema_len'] = st.number_input("M15 EMA Length", 5, 200, 50)
+            strat_params['rsi_len'] = st.number_input(rsi_label, 3, 50, default_rsi)
+            strat_params['ema_len'] = st.number_input(ema_label, 5, 200, default_ema)
         with c3:
             strat_params['rsi_ob'] = st.number_input("RSI Overbought", 50, 95, 70)
             strat_params['rsi_os'] = st.number_input("RSI Oversold", 5, 50, 30)
@@ -117,17 +164,37 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date):
         
         c1, c2 = st.columns(2)
         with c1:
-            strat_params['risk_reward'] = st.number_input(
-                "Risk:Reward Ratio", 1.0, 10.0, 3.0, 0.5,
-                help="TP = SL distance × this ratio"
+            sl_tp_mode = st.selectbox(
+                "SL/TP Mode",
+                ["Fixed R:R", "ATR-based"],
+                index=0,
+                key="bt_sl_tp_mode",
+                help="Fixed R:R uses structure-based SL. ATR-based uses volatility-scaled levels."
             )
+            strat_params['sl_tp_mode'] = sl_tp_mode
+        
+        with c2:
+            if sl_tp_mode == "Fixed R:R":
+                strat_params['risk_reward'] = st.number_input(
+                    "Risk:Reward Ratio", 1.0, 10.0, default_rr, 0.5,
+                    help="TP = SL distance × this ratio"
+                )
+            else:  # ATR-based
+                strat_params['atr_sl_mult'] = st.number_input(
+                    "ATR SL Multiplier", 0.5, 5.0, default_atr_sl, 0.1,
+                    help="SL = Entry ± (ATR × this multiplier)"
+                )
+                strat_params['atr_tp_mult'] = st.number_input(
+                    "ATR TP Multiplier", 0.5, 10.0, default_atr_tp, 0.5,
+                    help="TP = Entry ± (ATR × this multiplier)"
+                )
     
     # Advanced Settings (collapsed)
     with st.expander("⚙️ Advanced Settings", expanded=False):
         c1, c2 = st.columns(2)
         with c1:
             strat_params['warmup_bars'] = st.number_input(
-                "Warmup Bars", 100, 2000, 500, 50,
+                "Warmup Bars", 50, 2000, default_warmup, 50,
                 help="Bars to skip before trading (indicator stabilization)"
             )
             volume = st.number_input("Lot Size", 0.01, 100.0, 0.01, 0.01, key="bt_vol")
@@ -174,21 +241,44 @@ def _run_diagnostics(symbol, tf_label, start_date, end_date):
 def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_params):
     """Execute IVR backtest"""
     from services.smart_money_automation.strategy_ivr import IVRStrategy
+    from services.smart_money_automation.strategy_ivr_scalp import IVRScalpStrategy
     
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
-    # Create IVR Strategy
-    strategy = IVRStrategy(
-        swing_length=strat_params.get('swing_length', 20),
-        rsi_length=strat_params.get('rsi_len', 14),
-        rsi_overbought=strat_params.get('rsi_ob', 70),
-        rsi_oversold=strat_params.get('rsi_os', 30),
-        ema_length=strat_params.get('ema_len', 50),
-        warmup_bars=strat_params.get('warmup_bars', 500),
-        risk_reward_ratio=strat_params.get('risk_reward', 3.0)
-    )
+    # Create appropriate strategy based on mode
+    is_scalping = strat_params.get('is_scalping', False)
+    
+    if is_scalping:
+        # IVR SCALPING Strategy (M15/M1)
+        strategy = IVRScalpStrategy(
+            swing_length=strat_params.get('swing_length'),
+            rsi_length=strat_params.get('rsi_len'),
+            rsi_overbought=strat_params.get('rsi_ob'),
+            rsi_oversold=strat_params.get('rsi_os'),
+            ema_length=strat_params.get('ema_len'),
+            warmup_bars=strat_params.get('warmup_bars'),
+            risk_reward_ratio=strat_params.get('risk_reward'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            atr_sl_mult=strat_params.get('atr_sl_mult'),
+            atr_tp_mult=strat_params.get('atr_tp_mult')
+        )
+        st.info("⚡ Running IVR **Scalping** strategy (M15/M1)")
+    else:
+        # Standard IVR Strategy (H4/M15)
+        strategy = IVRStrategy(
+            swing_length=strat_params.get('swing_length', 20),
+            rsi_length=strat_params.get('rsi_len', 14),
+            rsi_overbought=strat_params.get('rsi_ob', 70),
+            rsi_oversold=strat_params.get('rsi_os', 30),
+            ema_length=strat_params.get('ema_len', 50),
+            warmup_bars=strat_params.get('warmup_bars', 500),
+            risk_reward_ratio=strat_params.get('risk_reward', 3.0),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
+            atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
+        )
     
     progress = st.progress(0)
     status = st.empty()
@@ -226,6 +316,7 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_para
 def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params):
     """Execute batch backtest on all watchlist symbols"""
     from services.smart_money_automation.strategy_ivr import IVRStrategy
+    from services.smart_money_automation.strategy_ivr_scalp import IVRScalpStrategy
     
     watchlist = st.session_state.data_storage.load_watchlist()
     if not watchlist:
@@ -236,23 +327,43 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
     real_symbols = [s for s in watchlist if s != "FAKE_DATA"]
     if not real_symbols and "FAKE_DATA" in watchlist:
         real_symbols = ["FAKE_DATA"]
-        
-    st.info(f"Starting batch backtest for {len(real_symbols)} symbols...")
+    
+    # Determine mode
+    is_scalping = strat_params.get('is_scalping', False)
+    mode_label = "Scalping (M15/M1)" if is_scalping else "Standard (H4/M15)"
+    st.info(f"Starting batch backtest for {len(real_symbols)} symbols using **{mode_label}**...")
     
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
-    # Create Strategy (same config for all)
-    strategy = IVRStrategy(
-        swing_length=strat_params.get('swing_length', 20),
-        rsi_length=strat_params.get('rsi_len', 14),
-        rsi_overbought=strat_params.get('rsi_ob', 70),
-        rsi_oversold=strat_params.get('rsi_os', 30),
-        ema_length=strat_params.get('ema_len', 50),
-        warmup_bars=strat_params.get('warmup_bars', 500),
-        risk_reward_ratio=strat_params.get('risk_reward', 3.0)
-    )
+    # Create Strategy based on mode
+    if is_scalping:
+        strategy = IVRScalpStrategy(
+            swing_length=strat_params.get('swing_length'),
+            rsi_length=strat_params.get('rsi_len'),
+            rsi_overbought=strat_params.get('rsi_ob'),
+            rsi_oversold=strat_params.get('rsi_os'),
+            ema_length=strat_params.get('ema_len'),
+            warmup_bars=strat_params.get('warmup_bars'),
+            risk_reward_ratio=strat_params.get('risk_reward'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            atr_sl_mult=strat_params.get('atr_sl_mult'),
+            atr_tp_mult=strat_params.get('atr_tp_mult')
+        )
+    else:
+        strategy = IVRStrategy(
+            swing_length=strat_params.get('swing_length', 20),
+            rsi_length=strat_params.get('rsi_len', 14),
+            rsi_overbought=strat_params.get('rsi_ob', 70),
+            rsi_oversold=strat_params.get('rsi_os', 30),
+            ema_length=strat_params.get('ema_len', 50),
+            warmup_bars=strat_params.get('warmup_bars', 500),
+            risk_reward_ratio=strat_params.get('risk_reward', 3.0),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
+            atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
+        )
     
     progress = st.progress(0)
     status = st.empty()
@@ -264,7 +375,6 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
         
         try:
             # Run backtest for this symbol
-            # We don't need detailed progress for individual runs in batch mode
             res = st.session_state.backtest_service.run_backtest(
                 symbol=sym, timeframe=tf, start_date=start_dt, end_date=end_dt,
                 volume=volume, min_confluence_score=0,
@@ -272,9 +382,20 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
                 sl_tp_config=strat_params
             )
             
+            # Determine status based on results
+            if res.total_trades == 0:
+                # Check if it's likely a data issue or just no signals
+                if hasattr(res, 'data_bars') and res.data_bars == 0:
+                    result_status = "📊 No Data"
+                else:
+                    result_status = "⚠️ No Trades"
+            else:
+                result_status = "✅ Success"
+            
             # Extract key metrics
             results.append({
                 'Symbol': sym,
+                'Status': result_status,
                 'Total Trades': res.total_trades,
                 'Win Rate': res.win_rate,
                 'Profit Factor': res.profit_factor,
@@ -284,18 +405,29 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
             })
             
         except Exception as e:
+            error_msg = str(e).lower()
             logger.error(f"Batch test failed for {sym}: {e}")
-            results.append({
-                'Symbol': sym,
-                'Status': f"Error: {str(e)}",
-                'Total Trades': 0
-            })
             
-        except Exception as e:
-            logger.error(f"Batch test failed for {sym}: {e}")
+            # Determine specific error type
+            if "no data" in error_msg or "no rates" in error_msg or "empty" in error_msg:
+                result_status = "📊 No Data"
+            elif "symbol not found" in error_msg or "invalid symbol" in error_msg:
+                result_status = "❌ Invalid Symbol"
+            elif "connection" in error_msg or "timeout" in error_msg:
+                result_status = "❌ Connection Error"
+            else:
+                result_status = f"❌ Error"
+            
             results.append({
                 'Symbol': sym,
-                'Error': str(e)
+                'Status': result_status,
+                'Total Trades': 0,
+                'Win Rate': 0.0,
+                'Profit Factor': 0.0,
+                'Net Profit': 0.0,
+                'Drawdown %': 0.0,
+                'Sharpe': 0.0,
+                'Error Details': str(e)[:50]  # Truncate for display
             })
             
     progress.progress(1.0)
@@ -303,7 +435,15 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
     
     # Store results
     st.session_state.last_batch_result = pd.DataFrame(results)
-    st.success("✅ Batch Backtest Complete!")
+    
+    # Summary message
+    df = st.session_state.last_batch_result
+    success_count = len(df[df['Status'] == '✅ Success'])
+    no_trades_count = len(df[df['Status'] == '⚠️ No Trades'])
+    no_data_count = len(df[df['Status'].str.contains('No Data', na=False)])
+    error_count = len(df[df['Status'].str.startswith('❌', na=False)])
+    
+    st.success(f"✅ Batch Complete: {success_count} success, {no_trades_count} no trades, {no_data_count} no data, {error_count} errors")
 
 
 @st.fragment

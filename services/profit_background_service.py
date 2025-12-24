@@ -160,6 +160,11 @@ class ProfitBackgroundService:
         self._last_tp_check_time = 0.0
         self._processed_tp_tickets = set()
         
+        # Auto-Reset State
+        self._zero_profit_start_time: Optional[float] = None
+        self._auto_reset_primed: bool = False
+        self._auto_reset_threshold: float = 60.0  # Seconds at zero to prime reset
+        
         # Register cleanup on app exit
         atexit.register(self._cleanup)
         
@@ -348,6 +353,9 @@ class ProfitBackgroundService:
             # 8. Check for TP hits (History Polling)
             self._check_tp_execution()
             
+            # 9. Check for Auto-Reset (New Trade Session)
+            self._check_auto_reset(current_profit)
+            
         except Exception as e:
             self._circuit_breaker.record_failure()
             self._metrics.record_error(str(e))
@@ -510,6 +518,171 @@ class ProfitBackgroundService:
         except Exception as e:
             logger.error(f"Error in background price alert check: {e}")
 
+    def _check_profit_cross_zero(self, current_profit: float) -> None:
+        """Check if profit crossed zero and trigger alert.
+        
+        Alerts when profit transitions from negative to positive or vice versa.
+        Has cooldown to prevent alert spam.
+        """
+        try:
+            now = time.time()
+            
+            # Check cooldown
+            if now - self._last_profit_cross_0_time < self._profit_cross_cooldown:
+                return
+            
+            is_positive_now = current_profit > 0
+            
+            # Detect transition
+            if is_positive_now != self._is_profit_positive:
+                # Crossed zero!
+                if is_positive_now:
+                    # Went from negative to positive
+                    if self._alert_service:
+                        self._alert_service.add_alert(
+                            alert_type='profit_threshold',
+                            message=f"Profit crossed above zero: ${current_profit:.2f}",
+                            data={'profit': current_profit, 'direction': 'up'}
+                        )
+                    logger.info(f"Profit crossed above zero: ${current_profit:.2f}")
+                else:
+                    # Went from positive to negative
+                    if self._alert_service:
+                        self._alert_service.add_alert(
+                            alert_type='loss_threshold',
+                            message=f"Profit dropped below zero: ${current_profit:.2f}",
+                            data={'profit': current_profit, 'direction': 'down'}
+                        )
+                    logger.info(f"Profit dropped below zero: ${current_profit:.2f}")
+                
+                self._is_profit_positive = is_positive_now
+                self._last_profit_cross_0_time = now
+                
+        except Exception as e:
+            logger.error(f"Error checking profit cross zero: {e}")
+    
+    def _check_tp_execution(self) -> None:
+        """Check if any take profit orders were executed by polling history.
+        
+        This detects when MT5 executes a TP order and triggers alerts.
+        Throttled to run every 5 seconds to reduce overhead.
+        """
+        try:
+            now = time.time()
+            
+            # Only check every 5 seconds
+            if now - self._last_tp_check_time < 5.0:
+                return
+            
+            self._last_tp_check_time = now
+            
+            if not self._history_service:
+                return
+            
+            # Get recent closed trades (last 5 minutes)
+            from datetime import datetime, timedelta
+            end_time = datetime.now()
+            start_time = end_time - timedelta(minutes=5)
+            
+            try:
+                recent_deals = self._history_service.get_deals_history(
+                    from_date=start_time,
+                    to_date=end_time
+                )
+            except Exception:
+                return  # History not available
+            
+            if not recent_deals:
+                return
+            
+            # Check for TP exits
+            for deal in recent_deals:
+                ticket = deal.get('ticket', 0)
+                if ticket in self._processed_tp_tickets:
+                    continue
+                
+                # Check if this is a TP close
+                comment = str(deal.get('comment', '')).lower()
+                reason = deal.get('reason', 0)
+                
+                # MT5 reason codes: 3 = TP, 4 = SL
+                is_tp = reason == 3 or 'tp' in comment or 'take profit' in comment
+                
+                if is_tp and deal.get('profit', 0) > 0:
+                    symbol = deal.get('symbol', 'Unknown')
+                    profit = deal.get('profit', 0)
+                    
+                    if self._alert_service:
+                        self._alert_service.add_alert(
+                            alert_type='profit_threshold',
+                            message=f"Take Profit hit on {symbol}: +${profit:.2f}",
+                            data={'symbol': symbol, 'profit': profit, 'ticket': ticket}
+                        )
+                    logger.info(f"TP executed: {symbol} profit=${profit:.2f}")
+                    
+                    self._processed_tp_tickets.add(ticket)
+            
+            # Cleanup old tickets (keep last 100)
+            if len(self._processed_tp_tickets) > 100:
+                self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])
+                
+        except Exception as e:
+            logger.error(f"Error checking TP execution: {e}")
+
+    def _check_auto_reset(self, current_profit: float) -> None:
+        """Check if profit stats should be auto-reset.
+        
+        Logic:
+        1. If profit is 0.00 (inactive):
+           - Start timer if not running
+           - If timer > 60s, Prime the reset (mark as ready)
+        2. If profit != 0.00 (active):
+           - If Primed: RESET STATS and Clear Prime
+           - Clear timer
+        """
+        try:
+            # Check if profit is effectively zero (allow small float error)
+            is_zero = abs(current_profit) < 0.001
+            
+            if is_zero:
+                # MARK INACTIVE START
+                if self._zero_profit_start_time is None:
+                    self._zero_profit_start_time = time.time()
+                
+                # CHECK DURATION
+                duration = time.time() - self._zero_profit_start_time
+                if duration > self._auto_reset_threshold and not self._auto_reset_primed:
+                    self._auto_reset_primed = True
+                    logger.info(f"Auto-reset primed: Profit has been zero for {duration:.1f}s")
+            
+            else:
+                # PROFIT IS ACTIVE (NON-ZERO)
+                if self._auto_reset_primed:
+                    # TRIGGER RESET
+                    logger.info(f"Auto-reset triggering! Profit moved to {current_profit:.2f} after long zero period.")
+                    
+                    if self._profit_manager:
+                        self._profit_manager.reset_tracking()
+                        
+                        # Log event for user visibility
+                        if self._event_manager:
+                            self._event_manager.publish(SLTPTriggeredEvent(
+                                trigger_type='auto_reset',
+                                current_profit=current_profit,
+                                threshold=0.0,
+                                result={'message': 'Profit tracking auto-reset (New Trade)'},
+                                timestamp=time.time()
+                            ))
+                            
+                    self._auto_reset_primed = False
+                
+                # Active trade means timer is cleared
+                self._zero_profit_start_time = None
+                
+        except Exception as e:
+            logger.error(f"Error in auto-reset check: {e}")
+
+
 
 # Convenience function for getting the singleton instance
 def get_profit_background_service() -> ProfitBackgroundService:
@@ -518,6 +691,7 @@ def get_profit_background_service() -> ProfitBackgroundService:
     Note: Must be initialized with services before first use.
     """
     return ProfitBackgroundService()
+
 
 
 
