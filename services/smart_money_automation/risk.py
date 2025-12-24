@@ -176,3 +176,109 @@ class RiskCalculator:
             if is_tp and level >= entry: level = entry * 0.99 # Force TP below
 
         return level
+
+    # ==================== ATR-Based TP/SL Methods ====================
+    
+    def calculate_atr_stop_loss(self, action: str, entry_price: float, 
+                                atr: float, multiplier: float = 1.5) -> float:
+        """
+        Calculate Stop Loss using ATR multiplier.
+        
+        Args:
+            action: "BUY" or "SELL"
+            entry_price: Entry price
+            atr: Average True Range value
+            multiplier: ATR multiplier for SL distance (default 1.5)
+            
+        Returns:
+            Stop loss price
+        """
+        if entry_price <= 0 or atr <= 0:
+            return 0.0
+        
+        sl_distance = atr * multiplier
+        _, precision = self._get_symbol_properties("", entry_price)
+        
+        if action == "BUY":
+            stop_loss = entry_price - sl_distance
+        else:
+            stop_loss = entry_price + sl_distance
+        
+        # Validate and clamp
+        stop_loss = self._validate_and_clamp(action, entry_price, stop_loss, 0.01, precision)
+        return round(stop_loss, precision)
+    
+    def calculate_atr_take_profit(self, action: str, entry_price: float,
+                                  atr: float, multiplier: float = 4.5) -> float:
+        """
+        Calculate Take Profit using ATR multiplier.
+        
+        Args:
+            action: "BUY" or "SELL"
+            entry_price: Entry price
+            atr: Average True Range value
+            multiplier: ATR multiplier for TP distance (default 4.5)
+            
+        Returns:
+            Take profit price
+        """
+        if entry_price <= 0 or atr <= 0:
+            return 0.0
+        
+        tp_distance = atr * multiplier
+        _, precision = self._get_symbol_properties("", entry_price)
+        
+        if action == "BUY":
+            take_profit = entry_price + tp_distance
+        else:
+            take_profit = entry_price - tp_distance
+        
+        # Validate and clamp
+        take_profit = self._validate_and_clamp(action, entry_price, take_profit, 0.01, precision, is_tp=True)
+        return round(take_profit, precision)
+    
+    def calculate_sl_tp_from_config(self, action: str, entry_price: float,
+                                    smart_money_data: Dict, config: Dict) -> Tuple[float, float]:
+        """
+        Calculate SL and TP based on configuration mode.
+        
+        Args:
+            action: "BUY" or "SELL"
+            entry_price: Entry price
+            smart_money_data: Dict with SMC data including ATR
+            config: Dict with sl_tp_mode and related params
+            
+        Returns:
+            Tuple of (stop_loss, take_profit)
+        """
+        mode = config.get('sl_tp_mode', 'fixed_rr')
+        atr = smart_money_data.get('atr_value', entry_price * 0.002)
+        
+        if mode == 'atr_based':
+            # Pure ATR-based calculation
+            sl_mult = config.get('sl_atr_mult', 1.5)
+            tp_mult = config.get('tp_atr_mult', 4.5)
+            
+            stop_loss = self.calculate_atr_stop_loss(action, entry_price, atr, sl_mult)
+            take_profit = self.calculate_atr_take_profit(action, entry_price, atr, tp_mult)
+        else:
+            # Fixed R:R - use structure-based SL, then apply ratio for TP
+            stop_loss, _ = self.calculate_advanced_stop_loss(action, entry_price, smart_money_data)
+            rr_ratio = config.get('risk_reward', 3.0)
+            
+            risk = abs(entry_price - stop_loss)
+            if risk < (entry_price * 0.0005):
+                risk = entry_price * 0.005
+            
+            reward = risk * rr_ratio
+            _, precision = self._get_symbol_properties(smart_money_data.get('symbol', ''), entry_price)
+            
+            if action == "BUY":
+                take_profit = entry_price + reward
+            else:
+                take_profit = entry_price - reward
+            
+            take_profit = self._validate_and_clamp(action, entry_price, take_profit, 0.01, precision, is_tp=True)
+            take_profit = round(take_profit, precision)
+        
+        return stop_loss, take_profit

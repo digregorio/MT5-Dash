@@ -86,3 +86,4 @@ class EqualHighLow:
         if self.pivot2_time is None:
             self.pivot2_time = datetime.now()
 
+

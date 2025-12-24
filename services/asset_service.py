@@ -34,6 +34,49 @@ class AssetService:
         except:
             return False
     
+    def _ensure_symbol_visible(self, symbol: str) -> Tuple[bool, str]:
+        """Ensure symbol is visible in Market Watch and resolve correct case.
+        
+        Args:
+            symbol: Symbol name
+            
+        Returns:
+            Tuple (success, corrected_symbol_name)
+        """
+        try:
+            # 1. Try exact match first
+            info = mt5.symbol_info(symbol)
+            
+            if info is not None:
+                if not info.visible:
+                    if not mt5.symbol_select(symbol, True):
+                        logger.warning(f"Failed to select symbol {symbol}")
+                        return False, symbol
+                return True, symbol
+            
+            # 2. If not found, try case-insensitive lookup
+            # This handles HK50CASH vs HK50Cash
+            logger.info(f"Symbol {symbol} not found, trying case-insensitive search...")
+            all_symbols = mt5.symbols_get()
+            if not all_symbols:
+                return False, symbol
+                
+            input_upper = symbol.upper()
+            match = next((s.name for s in all_symbols if s.name.upper() == input_upper), None)
+            
+            if match:
+                logger.info(f"Auto-corrected symbol: {symbol} -> {match}")
+                # Try to select the corrected symbol
+                if mt5.symbol_select(match, True):
+                    return True, match
+                return False, match
+                
+            return False, symbol
+            
+        except Exception as e:
+            logger.error(f"Error ensuring symbol visibility for {symbol}: {e}")
+            return False, symbol
+    
     def get_symbol_info(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Get symbol information from MT5
         
@@ -48,6 +91,9 @@ class AssetService:
             return None
         
         try:
+            # Ensure symbol is visible in Market Watch
+            success, symbol = self._ensure_symbol_visible(symbol)
+            
             symbol_info = mt5.symbol_info(symbol)
             if symbol_info is None:
                 logger.warning(f"Symbol {symbol} not found in MT5")
@@ -94,6 +140,9 @@ class AssetService:
             return self._get_price_from_external_api(symbol)
         
         try:
+            # Ensure symbol is visible in Market Watch (critical for CFD/stock symbols)
+            success, symbol = self._ensure_symbol_visible(symbol)
+            
             tick = mt5.symbol_info_tick(symbol)
             if tick is None:
                 logger.warning(f"Could not get tick for {symbol}, trying external API")
@@ -168,6 +217,13 @@ class AssetService:
             return pd.DataFrame()
         
         try:
+            # CRITICAL: Ensure symbol is visible in Market Watch
+            # Stock/CFD symbols won't return data unless selected first
+            success, symbol = self._ensure_symbol_visible(symbol)
+            if not success:
+                logger.warning(f"Symbol {symbol} not available or cannot be selected")
+                return pd.DataFrame()
+            
             if date_from is None:
                 # Get rates from current time backwards
                 date_to = datetime.now()

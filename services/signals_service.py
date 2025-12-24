@@ -85,6 +85,17 @@ class SignalsService:
             signal: The signal data
             price_data: Optional pre-fetched price data to avoid DB/API calls
         """
+        # If signal is already persistently completed, return that status
+        stored_status = signal.get('status')
+        if stored_status == 'completed':
+            return SignalStatus(
+                status='completed',
+                current_price=safe_float(signal.get('exit_price', 0)) or safe_float(signal.get('entry_price', 0)),
+                pnl_pct=safe_float(signal.get('pnl_pct', 0)),
+                reached_sl=signal.get('outcome') == 'sl',
+                reached_tp=signal.get('outcome') == 'tp'
+            )
+
         symbol = (signal.get("symbol") or "").strip()
         action = (signal.get("action") or "").strip().upper()
         entry_price = safe_float(signal.get("entry_price"))
@@ -219,7 +230,31 @@ class SignalsService:
 
             # Pass pre-fetched price data
             price_data = prices_map.get(s.get("symbol", ""))
+            
+            # Compute status
             st_obj = self.compute_status(s, price_data=price_data)
+            
+            # PERSISTENCE CHECK: If status changed to completed dynamically, save it!
+            # Only if it wasn't already stored as completed
+            if st_obj.status == 'completed' and s.get('status') != 'completed' and sid:
+                # Determine outcome
+                outcome = 'tp' if st_obj.reached_tp else ('sl' if st_obj.reached_sl else 'closed')
+                
+                updates = {
+                    'status': 'completed',
+                    'outcome': outcome,
+                    'exit_price': st_obj.current_price,
+                    'pnl_pct': st_obj.pnl_pct,
+                    'completed_at': datetime.now().isoformat()
+                }
+                # Update storage
+                try:
+                    self.data_storage.update_smart_money_signal(sid, updates)
+                    # Update local object too so UI sees it immediately
+                    s.update(updates)
+                except Exception as e:
+                    # Log but continue
+                    print(f"Error persisting completion: {e}")
             
             status_by_key[key] = st_obj
             if st_obj.status == "active":

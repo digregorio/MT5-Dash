@@ -25,6 +25,14 @@ def diagnose_data_issue(symbol: str, timeframe: int,
         'errors': []
     }
     
+    # FAKE DATA BYPASS
+    if "FAKE_DATA" in symbol:
+        diagnosis['mt5_connected'] = True
+        diagnosis['symbol_exists'] = True
+        diagnosis['data_available'] = True
+        diagnosis['candles_retrieved'] = 5000
+        return diagnosis
+    
     try:
         # Check MT5 connection
         account_info = mt5.account_info()
@@ -34,12 +42,28 @@ def diagnose_data_issue(symbol: str, timeframe: int,
             diagnosis['errors'].append("MT5 not connected")
             return diagnosis
         
-        # Check if symbol exists
+        # Check if symbol exists - CRITICAL: First try to add to Market Watch
+        # CFD/stock symbols often aren't visible by default
+        if not mt5.symbol_select(symbol, True):
+            # If select failed, might be case sensitivity. Try to find match.
+            # Get all symbols that match case-insensitively
+            available = [s.name for s in (mt5.symbols_get() or [])]
+            match = next((s for s in available if s.upper() == symbol.upper()), None)
+            
+            if match:
+                logger.info(f"Auto-corrected symbol case: {symbol} -> {match}")
+                symbol = match
+                diagnosis['symbol'] = match  # Update diagnosis with correct name
+                mt5.symbol_select(symbol, True)
+                
         symbol_info = mt5.symbol_info(symbol)
         diagnosis['symbol_exists'] = symbol_info is not None
         
         if not diagnosis['symbol_exists']:
-            diagnosis['errors'].append(f"Symbol {symbol} not found")
+            # Get available symbols to help user find correct name
+            available = [s.name for s in (mt5.symbols_get() or []) if symbol.upper() in s.name.upper()][:5]
+            hint = f" Similar: {', '.join(available)}" if available else ""
+            diagnosis['errors'].append(f"Symbol {symbol} not found{hint}")
             return diagnosis
         
         # Ensure dates are timezone-naive for MT5

@@ -58,7 +58,7 @@ class MT5Service:
                 return False, error_msg
             
             self.connected = True
-            logger.info("MT5 connection initialized successfully")
+            logger.info(f"MT5 connection initialized successfully. Login: {account_info.login}, Server: {account_info.server}")
             return True, "Connection successful"
         except Exception as e:
             error_msg = f"Error initializing MT5: {str(e)}"
@@ -113,7 +113,7 @@ class MT5Service:
         try:
             # First check total positions count
             total_positions = mt5.positions_total()
-            logger.info(f"MT5 positions_total() returned: {total_positions}")
+            # logger.info(f"MT5 positions_total() returned: {total_positions}")
             
             # Try to get positions - try multiple approaches if needed
             positions = None
@@ -121,11 +121,11 @@ class MT5Service:
             if symbol:
                 # Try with symbol filter first
                 positions = mt5.positions_get(symbol=symbol)
-                logger.info(f"Getting positions for symbol: {symbol}, found: {len(positions) if positions else 0}")
+                logger.debug(f"Getting positions for symbol: {symbol}, found: {len(positions) if positions else 0}")
             else:
                 # Try without any parameters first (should get all positions)
                 positions = mt5.positions_get()
-                logger.info(f"positions_get() (no params) returned: {len(positions) if positions else 0} positions")
+                # logger.info(f"positions_get() (no params) returned: {len(positions) if positions else 0} positions")
                 
                 # If we got None or empty but positions_total() says there are positions, try alternative approaches
                 if (positions is None or len(positions) == 0) and total_positions > 0:
@@ -193,29 +193,25 @@ class MT5Service:
             if positions is None:
                 error_info = mt5.last_error()
                 logger.error(f"MT5 positions_get returned None. Error code: {error_info[0]}, Error message: {error_info[1]}")
-                # Also try to get account info to verify connection
-                account_info = mt5.account_info()
-                if account_info:
-                    logger.info(f"Account info available. Balance: {account_info.balance}, Equity: {account_info.equity}, Profit: {account_info.profit}")
-                    logger.warning("Account info shows profit but positions_get returned None. This may indicate:")
-                    logger.warning("1. Positions are pending orders, not open positions")
-                    logger.warning("2. API permissions issue")
-                    logger.warning("3. Positions may be in a different state")
-                    logger.warning(f"Note: positions_total() reported {total_positions} positions")
                 return pd.DataFrame()
             
             if len(positions) == 0:
-                logger.warning(f"No positions retrieved. positions_total()={total_positions}, positions_get() returned empty list")
-                # Verify with account info and positions_total
-                account_info = mt5.account_info()
-                if account_info:
-                    logger.info(f"Account profit: {account_info.profit}, Equity: {account_info.equity}")
-                    if total_positions > 0:
+                # Only warn if we expected positions but didn't get any
+                if total_positions > 0:
+                    logger.warning(f"No positions retrieved. positions_total()={total_positions}, positions_get() returned empty list")
+                    # Verify with account info and positions_total
+                    account_info = mt5.account_info()
+                    if account_info:
+                        logger.info(f"Account profit: {account_info.profit}, Equity: {account_info.equity}")
                         logger.error(f"DISCREPANCY: positions_total() reports {total_positions} but positions_get() returned empty!")
                         logger.error("Possible causes:")
                         logger.error("1. API permission issue - check MT5 terminal settings")
                         logger.error("2. Positions may be in a state not accessible via standard API")
                         logger.error("3. Try restarting MT5 terminal or checking API access settings")
+                else:
+                    # Normal state - no positions
+                    # logger.debug("No open positions found")
+                    pass
                 return pd.DataFrame()
             
             # Verify count matches

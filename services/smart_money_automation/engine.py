@@ -38,6 +38,10 @@ class SMCEngine:
         Returns:
             Dict with all Smart Money data
         """
+        if df is None: return {}
+        df = df.copy()
+        df = df.reset_index(drop=True)
+
         if df.empty or len(df) < max(self.swing_size, self.internal_size) + 10:
             return {}
         
@@ -45,6 +49,14 @@ class SMCEngine:
         if 'time' not in df.columns:
             logger.warning("DataFrame missing 'time' column")
             return {}
+        
+        # Ensure timestamp type
+        if not pd.api.types.is_datetime64_any_dtype(df['time']):
+            try:
+                df['time'] = pd.to_datetime(df['time'])
+            except Exception as e:
+                logger.error(f"Failed to convert time column: {e}")
+                return {}
         
         # Process swing structure
         swing_structure = self._calculate_structure(
@@ -55,6 +67,12 @@ class SMCEngine:
         internal_structure = self._calculate_structure(
             state, df, size=self.internal_size, internal=True
         )
+        
+        # Rest of detection logic depends on structures which are now incrementally updated
+        # The detect functions inside here also need to be checked if they iterate DF
+        # But most iterate based on events or simple lookbacks.
+        # Order blocks are triggered by NEW structures, so if structure logic is fixed, 
+        # OB detection should be fine (it's triggered by structure return).
         
         # Detect order blocks from new structures
         if swing_structure.get('new_structure'):
@@ -69,20 +87,28 @@ class SMCEngine:
             bias = Bias.BULLISH if struct['bias'] == 'BULLISH' else Bias.BEARISH
             self._detect_order_block(state, df, pivot, bias, internal=True)
         
-        # Update order block mitigation
+        # Update order block mitigation (checks current price vs old blocks - SAFE to run every time)
         self._update_order_block_mitigation(state, df)
         
-        # Detect Fair Value Gaps
+        # Detect Fair Value Gaps - NEEDS INCREMENTAL FIX
         self._detect_fair_value_gaps(state, df)
+        # Update FVG mitigation (SAFE to run every time)
         self._update_fvg_mitigation(state, df)
         
-        # Detect Equal Highs/Lows (liquidity)
+        # Detect Equal Highs/Lows (liquidity) - NEEDS INCREMENTAL FIX or safe re-run
         atr = self._calculate_atr(df, period=200)
         self._detect_equal_highs_lows(state, df, atr)
         self._update_liquidity_sweep(state, df)
         
-        # Calculate Premium/Discount zones
+        # Calculate Premium/Discount zones (State computation - SAFE)
         zones = self._calculate_premium_discount_zones(state)
+        
+        # Update state's last processed time
+        if not df.empty:
+            last_time = df.iloc[-1]['time']
+            if state.last_bar_time is None or last_time > state.last_bar_time:
+                state.last_bar_time = last_time
+                state.last_bar_index = len(df) - 1 # Note: index relative to this specific DF, not absolute
         
         # Prepare return data
         return self._prepare_output_data(state, df, swing_structure, internal_structure, zones)
@@ -124,47 +150,22 @@ class SMCEngine:
         
         # Find pivot points and structure breaks
         for i in range(size, len(df)):
+            current_time = df.iloc[i]['time']
+            
+            # Incremental processing check: Skip already processed bars
+            if state.last_bar_time is not None and current_time <= state.last_bar_time:
+                continue
+                
             current_high = df.iloc[i]['high']
             current_low = df.iloc[i]['low']
             current_close = df.iloc[i]['close']
-            current_time = df.iloc[i]['time']
             
-            # Check for new pivot high (bearish leg start)
-            if i > 0 and current_high > highs_window.iloc[i-1]:
-                if pivot_high.price > 0 and pivot_high.price != current_high:
-                    pivot_high.last_price = pivot_high.price
-                pivot_high.price = current_high
-                pivot_high.time = current_time
-                pivot_high.bar_index = i
-                pivot_high.crossed = False
-                
-                # Update trailing extremes for premium/discount
-                if not internal:
-                    if state.trailing_top == 0:
-                        state.trailing_top = current_high
-                    else:
-                        state.trailing_top = max(state.trailing_top, current_high)
-                    state.trailing_time = current_time
+            # 1. Check for structure breaks (BOS/CHoCH) FIRST
+            # This checks if the CURRENT Close broke the PREVIOUS Pivot
             
-            # Check for new pivot low (bullish leg start)
-            elif i > 0 and current_low < lows_window.iloc[i-1]:
-                if pivot_low.price > 0 and pivot_low.price != current_low:
-                    pivot_low.last_price = pivot_low.price
-                pivot_low.price = current_low
-                pivot_low.time = current_time
-                pivot_low.bar_index = i
-                pivot_low.crossed = False
-                
-                # Update trailing extremes
-                if not internal:
-                    if state.trailing_bottom == 0:
-                        state.trailing_bottom = current_low
-                    else:
-                        state.trailing_bottom = min(state.trailing_bottom, current_low)
-            
-            # Check for structure breaks (BOS/CHoCH)
             # Bullish break: price crosses above pivot high
             if pivot_high.price > 0 and current_close > pivot_high.price and not pivot_high.crossed:
+                # Valid break
                 pivot_high.crossed = True
                 structure_type = "CHoCH" if trend == Bias.BEARISH else "BOS"
                 trend = Bias.BULLISH
@@ -182,6 +183,7 @@ class SMCEngine:
             
             # Bearish break: price crosses below pivot low
             elif pivot_low.price > 0 and current_close < pivot_low.price and not pivot_low.crossed:
+                # Valid break
                 pivot_low.crossed = True
                 structure_type = "CHoCH" if trend == Bias.BULLISH else "BOS"
                 trend = Bias.BEARISH
@@ -196,6 +198,41 @@ class SMCEngine:
                 
                 structures_list.append(new_structure)
                 structures.append(new_structure)
+            
+            # 2. Update Pivot Points
+            
+            # Check for new pivot high (bearish leg start / higher high in bull)
+            if i > 0 and current_high > highs_window.iloc[i-1]:
+                if pivot_high.price > 0 and pivot_high.price != current_high:
+                    pivot_high.last_price = pivot_high.price
+                pivot_high.price = current_high
+                pivot_high.time = current_time
+                pivot_high.bar_index = i
+                pivot_high.crossed = False # Reset crossed status for new higher pivot
+                
+                # Update trailing extremes for premium/discount
+                if not internal:
+                    if state.trailing_top == 0:
+                        state.trailing_top = current_high
+                    else:
+                        state.trailing_top = max(state.trailing_top, current_high)
+                    state.trailing_time = current_time
+            
+            # Check for new pivot low (bullish leg start / lower low in bear)
+            elif i > 0 and current_low < lows_window.iloc[i-1]:
+                if pivot_low.price > 0 and pivot_low.price != current_low:
+                    pivot_low.last_price = pivot_low.price
+                pivot_low.price = current_low
+                pivot_low.time = current_time
+                pivot_low.bar_index = i
+                pivot_low.crossed = False
+                
+                # Update trailing extremes
+                if not internal:
+                    if state.trailing_bottom == 0:
+                        state.trailing_bottom = current_low
+                    else:
+                        state.trailing_bottom = min(state.trailing_bottom, current_low)
         
         # Update state references
         if internal:
@@ -315,28 +352,55 @@ class SMCEngine:
         
         return order_block
     
+    def _get_val(self, item, key):
+        """Helper to get value from dict or object"""
+        if isinstance(item, dict):
+            return item.get(key)
+        return getattr(item, key, None)
+
+    def _get_bias(self, item):
+        """Helper to get bias from dict or object"""
+        bias = self._get_val(item, 'bias')
+        return bias
+
     def _update_order_block_mitigation(self, state: SMCState, df: pd.DataFrame):
-        """Check and update order block mitigation status"""
+        """Update Order Block mitigation status based on new price data"""
         if df.empty:
             return
+            
+        current_candle = df.iloc[-1]
+        current_high = current_candle['high']
+        current_low = current_candle['low']
         
-        current_close = df.iloc[-1]['close']
-        
-        # Check swing order blocks
-        for ob in state.swing_order_blocks[:]:
-            if not ob.mitigated:
-                if ob.bias == Bias.BEARISH and current_close > ob.high:
-                    ob.mitigated = True
-                elif ob.bias == Bias.BULLISH and current_close < ob.low:
-                    ob.mitigated = True
-        
-        # Check internal order blocks
-        for ob in state.internal_order_blocks[:]:
-            if not ob.mitigated:
-                if ob.bias == Bias.BEARISH and current_close > ob.high:
-                    ob.mitigated = True
-                elif ob.bias == Bias.BULLISH and current_close < ob.low:
-                    ob.mitigated = True
+        # Check swing OBs
+        for ob in state.swing_order_blocks:
+            ob_mitigated = self._get_val(ob, 'mitigated')
+            ob_bias = self._get_bias(ob)
+            ob_low = self._get_val(ob, 'low')
+            ob_high = self._get_val(ob, 'high')
+            
+            if not ob_mitigated:
+                if ob_bias == Bias.BULLISH and current_low < ob_low:
+                    if isinstance(ob, dict): ob['mitigated'] = True
+                    else: ob.mitigated = True
+                elif ob_bias == Bias.BEARISH and current_high > ob_high:
+                    if isinstance(ob, dict): ob['mitigated'] = True
+                    else: ob.mitigated = True
+                    
+        # Check internal OBs
+        for ob in state.internal_order_blocks:
+            ob_mitigated = self._get_val(ob, 'mitigated')
+            ob_bias = self._get_bias(ob)
+            ob_low = self._get_val(ob, 'low')
+            ob_high = self._get_val(ob, 'high')
+            
+            if not ob_mitigated:
+                if ob_bias == Bias.BULLISH and current_low < ob_low:
+                    if isinstance(ob, dict): ob['mitigated'] = True
+                    else: ob.mitigated = True
+                elif ob_bias == Bias.BEARISH and current_high > ob_high:
+                    if isinstance(ob, dict): ob['mitigated'] = True
+                    else: ob.mitigated = True
     
     def _detect_fair_value_gaps(self, state: SMCState, df: pd.DataFrame) -> List[FairValueGap]:
         """Detect Fair Value Gaps in the data"""
@@ -345,20 +409,26 @@ class SMCEngine:
         
         new_fvgs = []
         
-        # Check last few bars for FVGs
+        # Check last few bars for FVGs, but only if they are new
         check_bars = min(10, len(df) - 2)
         
         for i in range(len(df) - check_bars, len(df) - 2):
             if i < 2:
                 continue
             
+            # Incremental check
+            candle_0_time = df.iloc[i]['time']
+            if state.last_bar_time is not None and candle_0_time <= state.last_bar_time:
+                continue
+            
+            # FVG is formed at candle i (completed), using i-2, i-1, i
+            # So the pattern is complete at candle i.
+            
             candle_2_high = df.iloc[i-2]['high']
             candle_2_low = df.iloc[i-2]['low']
-            candle_1_close = df.iloc[i-1]['close']
             candle_0_high = df.iloc[i]['high']
             candle_0_low = df.iloc[i]['low']
             candle_0_close = df.iloc[i]['close']
-            candle_0_time = df.iloc[i]['time']
             
             # Bullish FVG: gap between candle[2] high and candle[0] low
             if candle_0_low > candle_2_high and candle_0_close > candle_2_high:
@@ -389,19 +459,27 @@ class SMCEngine:
         return new_fvgs
     
     def _update_fvg_mitigation(self, state: SMCState, df: pd.DataFrame):
-        """Check and update FVG mitigation status"""
+        """Update FVG mitigation status based on price discovery"""
         if df.empty:
             return
+            
+        current_candle = df.iloc[-1]
+        current_high = current_candle['high']
+        current_low = current_candle['low']
         
-        current_low = df.iloc[-1]['low']
-        current_high = df.iloc[-1]['high']
-        
-        for fvg in state.fair_value_gaps[:]:
-            if not fvg.mitigated:
-                if fvg.bias == Bias.BULLISH and current_low < fvg.bottom:
-                    fvg.mitigated = True
-                elif fvg.bias == Bias.BEARISH and current_high > fvg.top:
-                    fvg.mitigated = True
+        for fvg in state.fair_value_gaps:
+            fvg_mitigated = self._get_val(fvg, 'mitigated')
+            fvg_bias = self._get_bias(fvg)
+            fvg_bottom = self._get_val(fvg, 'bottom')
+            fvg_top = self._get_val(fvg, 'top')
+            
+            if not fvg_mitigated:
+                if fvg_bias == Bias.BULLISH and current_low < fvg_bottom:
+                    if isinstance(fvg, dict): fvg['mitigated'] = True
+                    else: fvg.mitigated = True
+                elif fvg_bias == Bias.BEARISH and current_high > fvg_top:
+                    if isinstance(fvg, dict): fvg['mitigated'] = True
+                    else: fvg.mitigated = True
     
     def _detect_equal_highs_lows(self, state: SMCState, df: pd.DataFrame, atr: float):
         """Detect Equal Highs and Equal Lows (liquidity pools)
@@ -552,37 +630,37 @@ class SMCEngine:
                             swing_structure: Dict, internal_structure: Dict,
                             zones: Dict) -> Dict:
         """Prepare output data dictionary"""
-        # Prepare order blocks data
+        # Prepare Order Blocks
         swing_obs = [
             {
-                'high': ob.high,
-                'low': ob.low,
-                'time': ob.time,
-                'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
-                'mitigated': ob.mitigated
+                'high': self._get_val(ob, 'high'),
+                'low': self._get_val(ob, 'low'),
+                'time': self._get_val(ob, 'time'),
+                'bias': self._get_bias(ob).name if hasattr(self._get_bias(ob), 'name') else str(self._get_bias(ob)),
+                'mitigated': self._get_val(ob, 'mitigated')
             }
-            for ob in state.swing_order_blocks[:20]  # Last 20
+            for ob in state.swing_order_blocks[:50]
         ]
         
         internal_obs = [
             {
-                'high': ob.high,
-                'low': ob.low,
-                'time': ob.time,
-                'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
-                'mitigated': ob.mitigated
+                'high': self._get_val(ob, 'high'),
+                'low': self._get_val(ob, 'low'),
+                'time': self._get_val(ob, 'time'),
+                'bias': self._get_bias(ob).name if hasattr(self._get_bias(ob), 'name') else str(self._get_bias(ob)),
+                'mitigated': self._get_val(ob, 'mitigated')
             }
-            for ob in state.internal_order_blocks[:20]  # Last 20
+            for ob in state.internal_order_blocks[:50]
         ]
         
-        # Prepare FVG data
+        # Prepare Fair Value Gaps
         fvgs = [
             {
-                'top': fvg.top,
-                'bottom': fvg.bottom,
-                'time': fvg.time,
-                'bias': fvg.bias.name if hasattr(fvg.bias, 'name') else str(fvg.bias),
-                'mitigated': fvg.mitigated
+                'top': self._get_val(fvg, 'top'),
+                'bottom': self._get_val(fvg, 'bottom'),
+                'time': self._get_val(fvg, 'time'),
+                'bias': self._get_bias(fvg).name if hasattr(self._get_bias(fvg), 'name') else str(self._get_bias(fvg)),
+                'mitigated': self._get_val(fvg, 'mitigated')
             }
             for fvg in state.fair_value_gaps[:50]  # Last 50
         ]

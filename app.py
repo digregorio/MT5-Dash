@@ -214,7 +214,8 @@ def initialize_services():
         mt5_service=mt5_service,
         profit_manager=profit_manager,
         trade_automation=st.session_state.trade_automation,
-        alert_service=alert_service
+        alert_service=alert_service,
+        history_service=st.session_state.history_service
     )
 
 
@@ -222,7 +223,8 @@ def _initialize_background_service(
     mt5_service,
     profit_manager,
     trade_automation,
-    alert_service
+    alert_service,
+    history_service
 ):
     """Initialize and start the background profit monitoring service.
     
@@ -239,6 +241,9 @@ def _initialize_background_service(
         profit_manager=profit_manager,
         trade_automation=trade_automation,
         alert_service=alert_service,
+        price_alert_service=st.session_state.price_alert_service,
+        data_storage=st.session_state.data_storage,
+        history_service=history_service,
         state_store=state_store,
         metrics_service=metrics_service
     )
@@ -427,9 +432,7 @@ def main():
         "🔔 Alerts & Automation"
     ])
     
-    # Clear overview tab marker (will be set if Overview tab is active)
-    if '_overview_tab_marker' in st.session_state:
-        del st.session_state._overview_tab_marker
+
     
     # Render tabs
     with tab1:
@@ -456,30 +459,7 @@ def main():
     with tab8:
         render_alerts_tab()
     
-    # =========================================================================
-    # AUTO-REFRESH LOGIC
-    # =========================================================================
-    # 
-    # ARCHITECTURE NOTE:
-    # - SL/TP checks now run in background thread (ProfitBackgroundService)
-    # - They execute regardless of UI state - no more missed triggers!
-    # - The UI refresh below is ONLY for updating the display
-    # - Fragments handle partial updates to minimize flickering
-    # 
-    # The old approach of checking SL/TP in the UI render cycle is deprecated.
-    # Background service handles all critical trading logic.
-    #
-    # See docs/ARCHITECTURE_RULES.md for detailed rules on auto-refresh.
-    # =========================================================================
-    
-    if ('_overview_tab_marker' in st.session_state and 
-        st.session_state.get('auto_refresh_enabled', True)):
-        refresh_interval = st.session_state.get('refresh_interval', 0.5)
-        # Small delay to allow UI to render, then refresh ONLY if Overview tab is still active
-        time.sleep(refresh_interval)
-        # Double-check marker still exists (tab still active) before rerun
-        if '_overview_tab_marker' in st.session_state:
-            st.rerun()
+
 
 
 if __name__ == "__main__":

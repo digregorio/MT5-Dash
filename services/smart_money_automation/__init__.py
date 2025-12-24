@@ -3,6 +3,7 @@ from .models import TradingSignal
 from .state import SMCState
 from .engine import SMCEngine
 from .strategy import StandardSMCStrategy
+from .strategy_ivr import IVRStrategy, IVRSignal, IVRLiveAdapter
 from .models_smc import Bias, Pivot, OrderBlock, FairValueGap, Structure
 from .backtest import (
     BacktestEngine, 
@@ -18,6 +19,11 @@ __all__ = [
     'SMCState',
     'SMCEngine',
     'StandardSMCStrategy',
+    # IVR Strategy
+    'IVRStrategy',
+    'IVRSignal',
+    'IVRLiveAdapter',
+    # SMC Models
     'Bias',
     'Pivot',
     'OrderBlock',

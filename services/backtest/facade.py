@@ -30,8 +30,23 @@ class BacktestService:
                     min_confluence_score: int = 60,
                     spread_points: float = 0.0,
                     strategy: Optional[object] = None,
-                    progress_callback: Optional[Callable[[int, int, str], None]] = None) -> BacktestResult:
-        """Run backtest on historical data"""
+                    progress_callback: Optional[Callable[[int, int, str], None]] = None,
+                    sl_tp_config: Optional[Dict] = None) -> BacktestResult:
+        """Run backtest on historical data
+        
+        Args:
+            symbol: Trading symbol
+            timeframe: MT5 timeframe constant
+            start_date: Backtest start date
+            end_date: Backtest end date
+            initial_balance: Starting balance
+            volume: Trade volume (lot size)
+            min_confluence_score: Minimum confluence score (legacy)
+            spread_points: Spread in points
+            strategy: Strategy instance (e.g., IVRStrategy)
+            progress_callback: Progress callback function
+            sl_tp_config: TP/SL configuration dict with mode, multipliers, etc.
+        """
         return self.engine.run(
             symbol=symbol,
             timeframe=timeframe,
@@ -42,7 +57,8 @@ class BacktestService:
             min_confluence_score=min_confluence_score,
             spread_points=spread_points,
             strategy=strategy,
-            progress_callback=progress_callback
+            progress_callback=progress_callback,
+            sl_tp_config=sl_tp_config
         )
     
     def generate_report(self, result: BacktestResult) -> Dict:

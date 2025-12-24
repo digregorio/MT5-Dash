@@ -1,10 +1,7 @@
-"""Smart Money tab - Smart Money Concepts Analysis
+"""Smart Money tab - IVR Strategy Analysis
 
-Architecture:
-- Uses SmartMoneyTabService for config and signals data
-- Sidebar config uses streamlined pattern
-- Main chart area with signal display
-- Uses @st.fragment for flicker-free signal list updates
+Simplified interface focused on IVR (Institutional Value Reversal) strategy.
+Uses M15 timeframe for entry signals with H4 context.
 """
 import streamlit as st
 import pandas as pd
@@ -38,57 +35,65 @@ def render_smart_money_tab():
 
 
 def _render_sidebar(service):
-    """Render sidebar controls and return config + ui_settings"""
+    """Render simplified sidebar controls"""
     with st.sidebar:
-        st.header("📊 Smart Money Settings")
+        st.header("📊 IVR Signal Monitor")
         
         # Symbol selection
         watchlist = service.get_watchlist()
         if not watchlist:
-            st.warning("Add symbols to watchlist first")
+            st.warning("Add symbols to watchlist first (Assets tab)")
             return None, None
         
         ui_config = service.load_ui_config()
         
-        # Basic settings
+        # Core Settings
         selected_symbol = st.selectbox("Symbol", watchlist, key="sm_symbol")
         
-        tf_index = COMMON_TIMEFRAMES.index(ui_config.default_timeframe) if ui_config.default_timeframe in COMMON_TIMEFRAMES else 1
-        selected_tf = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=tf_index, key="sm_tf")
+        # Default to M15 for IVR
+        m15_index = COMMON_TIMEFRAMES.index("M15") if "M15" in COMMON_TIMEFRAMES else 1
+        default_idx = COMMON_TIMEFRAMES.index(ui_config.default_timeframe) if ui_config.default_timeframe in COMMON_TIMEFRAMES else m15_index
+        selected_tf = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=default_idx, key="sm_tf")
         
-        candles = st.slider("Candles", 200, 5000, ui_config.default_candles_count, 50, key="sm_candles")
-        
+        # Strategy selector
         st.divider()
+        strategy_options = ["IVR (Institutional Value Reversal)", "SMC (Smart Money Concepts)"]
+        strategy_idx = 0 if ui_config.strategy_mode == "IVR" else 1
+        strategy_choice = st.selectbox("Strategy", strategy_options, index=strategy_idx, key="sm_strategy")
+        strategy_mode = "IVR" if "IVR" in strategy_choice else "SMC"
         
-        # Visual elements
-        st.subheader("Visual Elements")
-        show_structure = st.checkbox("Structure Lines", ui_config.show_structure, key="sm_structure")
-        show_ob = st.checkbox("Order Blocks", ui_config.show_order_blocks, key="sm_ob")
-        show_fvg = st.checkbox("Fair Value Gaps", ui_config.show_fair_value_gaps, key="sm_fvg")
-        show_zones = st.checkbox("Premium/Discount Zones", ui_config.show_premium_discount, key="sm_zones")
+        # Timeframe warning for IVR
+        if strategy_mode == "IVR" and selected_tf != "M15":
+            st.warning("⚠️ IVR requires M15. H4 context is fetched automatically.")
         
+        # Alerts & Execution
         st.divider()
+        st.subheader("🔔 Signals & Execution")
+        alerts = st.checkbox("Enable Signal Alerts", ui_config.signal_alerts_enabled, key="sm_alerts")
+        auto_exec = st.checkbox("Auto Execute Trades", ui_config.auto_execution_enabled, key="sm_auto_exec",
+                               help="⚠️ Automatically execute signals")
         
-        # Automation
-        st.subheader("Automation")
-        auto_exec = st.checkbox("Auto Execution Mode", ui_config.auto_execution_enabled, key="sm_auto_exec",
-                               help="Enable automatic trade execution")
-        min_score = st.slider("Min Confluence Score", 0, 100, ui_config.min_confluence_score, key="sm_score")
-        volume = st.number_input("Default Volume", 0.01, 100.0, ui_config.default_volume, 0.01, "%.2f", key="sm_vol")
-        alerts = st.checkbox("Signal Alerts", ui_config.signal_alerts_enabled, key="sm_alerts")
+        if auto_exec:
+            volume = st.number_input("Trade Volume", 0.01, 10.0, ui_config.default_volume, 0.01, key="sm_vol")
+        else:
+            volume = ui_config.default_volume
         
-        # Day trading settings
+        # Chart Options (collapsed)
         st.divider()
-        with st.expander("⚡ Day Trading (ATR-based)", expanded=False):
-            day_trade = st.checkbox("Use ATR-based SL/TP", ui_config.day_trading_enabled, key="sm_day")
-            atr_period = st.number_input("ATR Period", 10, 30, ui_config.atr_period, disabled=not day_trade, key="sm_atr")
-            c1, c2 = st.columns(2)
-            with c1:
-                sl_mult = st.number_input("SL Multiplier", 0.5, 5.0, ui_config.sl_atr_multiplier, 0.1, disabled=not day_trade, key="sm_sl_mult")
-            with c2:
-                tp_mult = st.number_input("TP Multiplier", 1.0, 10.0, ui_config.tp_atr_multiplier, 0.1, disabled=not day_trade, key="sm_tp_mult")
+        with st.expander("📈 Chart Options", expanded=False):
+            candles = st.slider("Candles", 200, 3000, ui_config.default_candles_count, 100, key="sm_candles")
+            show_structure = st.checkbox("Structure Lines", ui_config.show_structure, key="sm_structure")
+            show_ob = st.checkbox("Order Blocks", ui_config.show_order_blocks, key="sm_ob")
+            show_fvg = st.checkbox("Fair Value Gaps", ui_config.show_fair_value_gaps, key="sm_fvg")
+            show_zones = st.checkbox("Premium/Discount Zones", ui_config.show_premium_discount, key="sm_zones")
         
-        # Build and save config
+        # Default candles if not in expander
+        if 'sm_candles' not in st.session_state:
+            candles = ui_config.default_candles_count
+        else:
+            candles = st.session_state.sm_candles
+        
+        # Build and save config (simplified - removed legacy fields)
         new_config = {
             'default_timeframe': selected_tf,
             'default_candles_count': candles,
@@ -97,22 +102,19 @@ def _render_sidebar(service):
             'show_fair_value_gaps': show_fvg,
             'show_premium_discount': show_zones,
             'auto_execution_enabled': auto_exec,
-            'min_confluence_score': min_score,
+            'min_confluence_score': 0,  # IVR doesn't use this
             'default_volume': volume,
             'signal_alerts_enabled': alerts,
-            'day_trading_enabled': day_trade,
-            'atr_period': atr_period,
-            'sl_atr_multiplier': sl_mult,
-            'tp_atr_multiplier': tp_mult
+            'strategy_mode': strategy_mode
         }
         service.save_config(new_config)
         
         # Update automation service
         automation = st.session_state.smart_money_automation
         automation.auto_execution_enabled = auto_exec
-        automation.min_confluence_score = min_score
+        automation.min_confluence_score = 0  # IVR uses 0
         automation.signal_alerts_enabled = alerts
-        automation.day_trading_enabled = day_trade
+        automation.strategy_mode = strategy_mode
         
         # Recent signals
         st.divider()
@@ -121,7 +123,7 @@ def _render_sidebar(service):
         
         ui_settings = {
             'symbol': selected_symbol,
-            'timeframe': TF_MAP.get(selected_tf, mt5.TIMEFRAME_H1),
+            'timeframe': TF_MAP.get(selected_tf, mt5.TIMEFRAME_M15),
             'tf_label': selected_tf,
             'candles': candles,
             'show_structure': show_structure,
@@ -134,13 +136,16 @@ def _render_sidebar(service):
 
 
 def _render_recent_signals(service, symbol):
-    """Render recent signals in sidebar"""
+    """Render recent signals in sidebar - IVR focused"""
     signals = service.list_historical_signals(symbol=symbol, limit=5)
     if signals:
         for s in signals[:5]:
             icon = "🟢" if s.get('action') == 'BUY' else "🔴"
-            st.text(f"{icon} {s.get('action')} - Score: {s.get('confluence_score', 0)}")
-            st.caption(s.get('timestamp', '')[:19] if s.get('timestamp') else '')
+            entry = s.get('entry_price', 0)
+            entry_str = f"{entry:.5f}" if isinstance(entry, (int, float)) and entry > 0 else "N/A"
+            timestamp = s.get('timestamp', '')[:16].replace('T', ' ') if s.get('timestamp') else ''
+            st.text(f"{icon} {s.get('action')} @ {entry_str}")
+            st.caption(timestamp)
     else:
         st.caption("No signals yet")
 
@@ -213,17 +218,7 @@ def _display_signal(signal):
     c1.metric("Entry", f"{signal.entry_price:.5f}")
     c2.metric("Stop Loss", f"{signal.stop_loss:.5f}")
     c3.metric("Take Profit", f"{signal.take_profit:.5f}")
-    c4.metric("Volume", f"{getattr(signal, 'volume', 0.1):.2f}")
-    
-    # Methods
-    entry_method = getattr(signal, 'entry_method', 'current_price')
-    sl_method = getattr(signal, 'stop_loss_method', 'default')
-    method_labels = {'order_block': 'Order Block', 'fvg': 'Fair Value Gap', 'current_price': 'Current Price',
-                    'structure': 'Structure', 'combined': 'Combined', 'default': 'Default'}
-    
-    c1, c2 = st.columns(2)
-    c1.caption(f"**Entry Method:** {method_labels.get(entry_method, entry_method)}")
-    c2.caption(f"**SL Method:** {method_labels.get(sl_method, sl_method)}")
+    c4.metric("Volume", f"{getattr(signal, 'volume', 0.01):.2f}")
     
     # Alert status
     if getattr(signal, 'alerted', False):
@@ -235,7 +230,8 @@ def _display_signal(signal):
             signal.alerted = True
             st.rerun()
     
-    st.info(f"**Reasoning:** {signal.reasoning}")
+    if signal.reasoning:
+        st.info(f"**Reasoning:** {signal.reasoning}")
     
     # Action buttons
     c1, c2 = st.columns(2)

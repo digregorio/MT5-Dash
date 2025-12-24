@@ -31,11 +31,12 @@ class AssetsTabService:
         self.mt5_service = mt5_service
         self.price_alert_service = price_alert_service
 
-    def get_available_symbols_for_autocomplete(self, limit: int = 100) -> List[str]:
+    def get_available_symbols_for_autocomplete(self) -> List[str]:
+        """Get all available symbols from broker for autocomplete."""
         if not self.mt5_service.connected:
             return []
         symbols = self.asset_service.get_available_symbols()
-        return symbols[:limit]
+        return symbols  # Return ALL symbols for searchable dropdown
 
     def get_watchlist_validated(self) -> Tuple[List[str], List[str]]:
         """Return (watchlist, removed_invalid_symbols)."""

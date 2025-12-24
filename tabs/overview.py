@@ -200,10 +200,6 @@ def render_overview_tab(account_info):
     Note: Sets _overview_tab_marker to enable auto-refresh ONLY when this tab is active.
     This prevents flickering in other tabs while maintaining profit data updates.
     """
-    # Mark that Overview tab was rendered (used for auto-refresh detection)
-    # ONLY Overview tab sets this marker, ensuring rerun only happens when Overview is active
-    st.session_state._overview_tab_marker = True
-    
     # Account Metrics Section
     st.header("📊 Account Overview")
     display_account_metrics(account_info)
@@ -213,38 +209,17 @@ def render_overview_tab(account_info):
     # Profit Management Section - fragment for partial refresh
     _render_profit_management_section(account_info)
     
-    # Check price alerts for watchlist symbols (lightweight, can stay in UI)
-    _check_price_alerts()
+    # Recent Alerts (auto-refreshing fragment)
     
     # Recent Alerts
     st.divider()
     _render_recent_alerts()
 
 
-def _check_price_alerts():
-    """Check price alerts for watchlist symbols.
-    
-    This is lightweight and can remain in UI since it's display-focused.
-    """
-    if not st.session_state.mt5_service.connected:
-        return
-    
-    watchlist = st.session_state.data_storage.load_watchlist()
-    if not watchlist:
-        return
-    
-    for symbol in watchlist:
-        try:
-            tick = st.session_state.mt5_service.get_symbol_tick(symbol)
-            if tick:
-                current_price = tick.bid if tick.bid > 0 else tick.last
-                if current_price > 0:
-                    # Check price alerts (this will trigger desktop notifications)
-                    st.session_state.price_alert_service.check_price_alerts(symbol, current_price)
-        except Exception as e:
-            logger.debug(f"Error checking price alerts for {symbol}: {e}")
 
 
+
+@st.fragment(run_every=5)
 def _render_recent_alerts():
     """Render recent alerts section."""
     st.subheader("🔔 Recent Alerts")

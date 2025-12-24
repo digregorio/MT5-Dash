@@ -83,7 +83,10 @@ class ProfitBackgroundService:
         state_store: Optional[StateStore] = None,
         circuit_breaker: Optional[CircuitBreaker] = None,
         metrics_service: Optional[MetricsService] = None,
-        check_interval: float = 0.5
+        check_interval: float = 0.5,
+        price_alert_service: Any = None,
+        data_storage: Any = None,
+        history_service: Any = None
     ):
         """Initialize the background service.
         
@@ -97,6 +100,9 @@ class ProfitBackgroundService:
             circuit_breaker: Optional CircuitBreaker (uses MT5 default if not provided)
             metrics_service: Optional MetricsService (uses singleton if not provided)
             check_interval: Seconds between checks (default 0.5 = 500ms)
+            price_alert_service: PriceAlertService instance
+            data_storage: DataStorage instance
+            history_service: HistoryService instance (for TP detection)
         """
         # Skip re-initialization if already done
         if self._initialized and self._thread is not None:
@@ -109,6 +115,12 @@ class ProfitBackgroundService:
                 self._trade_automation = trade_automation
             if alert_service is not None:
                 self._alert_service = alert_service
+            if price_alert_service is not None:
+                self._price_alert_service = price_alert_service
+            if data_storage is not None:
+                self._data_storage = data_storage
+            if history_service is not None:
+                self._history_service = history_service
             return
         
         # Core services (injected)
@@ -116,6 +128,9 @@ class ProfitBackgroundService:
         self._profit_manager = profit_manager
         self._trade_automation = trade_automation
         self._alert_service = alert_service
+        self._price_alert_service = price_alert_service
+        self._data_storage = data_storage
+        self._history_service = history_service
         
         # Infrastructure services (use singletons if not provided)
         self._event_manager = event_manager or EventManager()
@@ -133,6 +148,17 @@ class ProfitBackgroundService:
         self._last_check_time = 0.0
         self._check_count = 0
         self._last_mt5_connected = False
+        self._last_mt5_connected = False
+        self._last_alert_check_time = 0.0
+        
+        # New Alert State
+        self._previous_global_profit = 0.0
+        self._is_profit_positive = False  # Track if currently > 0
+        self._last_profit_cross_0_time = 0.0  # Cooldown
+        self._profit_cross_cooldown = 10.0    # Seconds
+        
+        self._last_tp_check_time = 0.0
+        self._processed_tp_tickets = set()
         
         # Register cleanup on app exit
         atexit.register(self._cleanup)
@@ -313,6 +339,15 @@ class ProfitBackgroundService:
             # 5. Check SL/TP triggers (CRITICAL - runs regardless of UI)
             self._check_sltp_triggers(equity, current_profit)
             
+            # 6. Check price alerts (throttled)
+            self._check_price_alerts_safe()
+
+            # 7. Check special profit alerts (Cross 0)
+            self._check_profit_cross_zero(current_profit)
+
+            # 8. Check for TP hits (History Polling)
+            self._check_tp_execution()
+            
         except Exception as e:
             self._circuit_breaker.record_failure()
             self._metrics.record_error(str(e))
@@ -444,6 +479,36 @@ class ProfitBackgroundService:
             "circuit_breaker_available": self._circuit_breaker.is_available(),
             "circuit_state": self._circuit_breaker.state.value
         }
+    
+    def _check_price_alerts_safe(self) -> None:
+        """Check price alerts for watchlist symbols safely."""
+        # Only check every 2 seconds to avoid overloading
+        if time.time() - self._last_alert_check_time < 2.0:
+            return
+
+        if not getattr(self, '_price_alert_service', None) or not getattr(self, '_data_storage', None):
+            return
+
+        try:
+            watchlist = self._data_storage.load_watchlist()
+            if not watchlist:
+                return
+
+            for symbol in watchlist:
+                try:
+                    tick = self._mt5_service.get_symbol_tick(symbol)
+                    if tick:
+                        current_price = tick.bid if tick.bid > 0 else tick.last
+                        if current_price > 0:
+                            self._price_alert_service.check_price_alerts(symbol, current_price)
+                except Exception as e:
+                    # Log debug only to avoid spam
+                    pass
+            
+            self._last_alert_check_time = time.time()
+            
+        except Exception as e:
+            logger.error(f"Error in background price alert check: {e}")
 
 
 # Convenience function for getting the singleton instance
@@ -453,5 +518,6 @@ def get_profit_background_service() -> ProfitBackgroundService:
     Note: Must be initialized with services before first use.
     """
     return ProfitBackgroundService()
+
 
 

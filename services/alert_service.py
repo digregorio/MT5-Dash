@@ -14,6 +14,14 @@ from config import (
 )
 from services.data_storage import DataStorage
 
+# Sound Constants
+SOUND_DEFAULT = "default"
+SOUND_PROFIT_CROSS_0 = "profit_cross_0" # Ascending tone
+SOUND_TP_HIT = "tp_hit"                 # Cash register / double beep
+SOUND_MAX_PROFIT = "max_profit"         # High ascending triad
+SOUND_MIN_PROFIT = "min_profit"         # Low descending tones
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -129,13 +137,44 @@ class AlertService:
         
         try:
             import winsound
+            
+            # Specialized sound patterns
+            if alert_type == SOUND_PROFIT_CROSS_0:
+                # Ascending tone for profit crossing 0
+                winsound.Beep(600, 150)
+                time.sleep(0.05)
+                winsound.Beep(1000, 300)
+                return True
+                
+            elif alert_type == SOUND_TP_HIT:
+                # Cash register / High pitch double beep for TP
+                winsound.Beep(1500, 100)
+                time.sleep(0.05)
+                winsound.Beep(2000, 300)
+                return True
+                
+            elif alert_type == SOUND_MAX_PROFIT:
+                # Celebratory ascending triad (C5-E5-G5)
+                winsound.Beep(523, 100) # C5
+                winsound.Beep(659, 100) # E5
+                winsound.Beep(784, 300) # G5
+                return True
+                
+            elif alert_type == SOUND_MIN_PROFIT:
+                # Warning descending tones (low pitch)
+                winsound.Beep(400, 300)
+                winsound.Beep(300, 300)
+                winsound.Beep(200, 500)
+                return True
+            
+            # Standard single beep
             # Ensure frequency is within valid range (37-32767 Hz for Windows)
             frequency = max(37, min(32767, int(frequency)))
             # Ensure duration is reasonable (max 5 seconds)
             duration = max(50, min(5000, int(duration)))
             
             logger.info(f"Playing sound alert: type={alert_type}, frequency={frequency}Hz, duration={duration}ms")
-            winsound.Beep(frequency, duration)
+            winsound.Beep(int(frequency), int(duration))
             return True
         except ImportError:
             logger.error("winsound module not available (not on Windows)")
@@ -261,7 +300,7 @@ class AlertService:
         message = f"New record! Profit: {current_profit:.2f} (Previous max: {previous_max:.2f})"
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(1200, 600, alert_type='profit_threshold')
+        self.send_sound_alert(alert_type=SOUND_MAX_PROFIT)
         
         self._add_to_history({
             'type': 'new_max_profit',
@@ -276,12 +315,45 @@ class AlertService:
         message = f"New record loss! Profit: {current_profit:.2f} (Previous min: {previous_min:.2f})"
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(400, 800, alert_type='loss_threshold')
+        self.send_sound_alert(alert_type=SOUND_MIN_PROFIT)
         
         self._add_to_history({
             'type': 'new_min_profit',
             'title': title,
             'message': message,
+            'timestamp': self._get_timestamp(),
+        })
+
+    def alert_profit_cross_zero(self, current_profit: float):
+        """Alert when profit crosses from negative to positive"""
+        title = "🚀 Profit Turned Green!"
+        message = f"Global profit crossed 0.00! Current: {current_profit:.2f}"
+        
+        self.send_desktop_notification(title, message)
+        self.send_sound_alert(alert_type=SOUND_PROFIT_CROSS_0)
+        
+        self._add_to_history({
+            'type': 'profit_cross_zero',
+            'title': title,
+            'message': message,
+            'timestamp': self._get_timestamp(),
+        })
+
+    def alert_tp_hit(self, ticket: int, symbol: str, profit: float):
+        """Alert when a Take Profit is hit"""
+        title = "🎯 Take Profit Hit!"
+        message = f"Trade {ticket} ({symbol}) closed with profit: {profit:.2f}"
+        
+        self.send_desktop_notification(title, message)
+        self.send_sound_alert(alert_type=SOUND_TP_HIT)
+        self.send_email_alert(title, message)
+        
+        self._add_to_history({
+            'type': 'tp_hit',
+            'title': title,
+            'message': message,
+            'profit': profit,
+            'symbol': symbol,
             'timestamp': self._get_timestamp(),
         })
     

@@ -141,11 +141,24 @@ class BacktestConfig:
     """Configuration for backtest execution"""
     # Core settings
     symbol: str = "XAUUSD"
-    timeframe: int = 15  # Minutes
+    timeframe: int = 15  # Minutes (M15)
     
-    # SMC Engine settings
+    # ========== STRATEGY MODE ==========
+    strategy_mode: str = "SMC"  # "SMC" or "IVR"
+    
+    # SMC Engine settings (for SMC mode)
     swing_size: int = 50
     internal_size: int = 5
+    
+    # IVR Strategy settings (for IVR mode)
+    ivr_swing_length: int = 20
+    ivr_rsi_length: int = 14
+    ivr_rsi_overbought: int = 70
+    ivr_rsi_oversold: int = 30
+    ivr_ema_length: int = 50
+    ivr_rsi_lookback: int = 15
+    ivr_warmup_bars: int = 500
+    h4_timeframe: int = 240  # H4 for MTF context
     
     # Risk Management
     initial_capital: float = 10000.0
@@ -154,7 +167,7 @@ class BacktestConfig:
     max_concurrent_trades: int = 1
     
     # Risk:Reward settings
-    default_rr: float = 2.5
+    default_rr: float = 3.0
     min_rr: float = 1.5  # Skip trades below this
     max_rr: float = 4.0  # Cap TP at this
     
@@ -177,7 +190,10 @@ class BacktestConfig:
     # Trade cooldown (optional)
     min_bars_between_trades: int = 0
     
-    # ========== DAY TRADING REALISM SETTINGS (NEW) ==========
+    # ========== EXECUTION REALISM SETTINGS ==========
+    
+    # CRITICAL FIX: Next-bar entry for realistic backtesting
+    next_bar_entry: bool = True  # Enter at next bar's open, not signal bar's close
     
     # Spread and slippage modeling
     spread_points: float = 20.0  # Spread in points (e.g., 20 points = 0.20 for gold)
@@ -205,6 +221,10 @@ class BacktestEngine:
     
     Integrates with existing SMCEngine, StandardSMCStrategy, and RiskCalculator
     to simulate trades over historical data.
+    
+    Supports two strategy modes:
+    - SMC: Standard Smart Money Concepts strategy
+    - IVR: Institutional Value Reversal (MTF)
     """
     
     def __init__(self, config: BacktestConfig = None):
@@ -216,20 +236,40 @@ class BacktestEngine:
         """
         self.config = config or BacktestConfig()
         
-        # Initialize SMC components
-        self.smc_engine = SMCEngine(
-            swing_size=self.config.swing_size,
-            internal_size=self.config.internal_size
-        )
-        
-        # RiskCalculator needs a reference, we'll pass None and handle directly
-        self.risk_calculator = RiskCalculator(None)
-        
-        self.strategy = StandardSMCStrategy(
-            risk_calculator=self.risk_calculator,
-            min_confluence_score=self.config.min_confluence_score,
-            risk_reward_ratio=self.config.default_rr
-        )
+        # Initialize strategy based on mode
+        if self.config.strategy_mode == "IVR":
+            # IVR Strategy (MTF)
+            from .strategy_ivr import IVRStrategy
+            self.ivr_strategy = IVRStrategy(
+                swing_length=self.config.ivr_swing_length,
+                rsi_length=self.config.ivr_rsi_length,
+                rsi_overbought=self.config.ivr_rsi_overbought,
+                rsi_oversold=self.config.ivr_rsi_oversold,
+                ema_length=self.config.ivr_ema_length,
+                rsi_lookback=self.config.ivr_rsi_lookback,
+                warmup_bars=self.config.ivr_warmup_bars,
+                risk_reward_ratio=self.config.default_rr
+            )
+            self.strategy = None  # Not using SMC strategy
+            self.smc_engine = None
+            # H4 data for MTF context
+            self.df_h4: Optional[pd.DataFrame] = None
+            self.df_m15_with_indicators: Optional[pd.DataFrame] = None
+            logger.info(f"BacktestEngine initialized in IVR mode (warmup={self.config.ivr_warmup_bars})")
+        else:
+            # Standard SMC Strategy
+            self.ivr_strategy = None
+            self.smc_engine = SMCEngine(
+                swing_size=self.config.swing_size,
+                internal_size=self.config.internal_size
+            )
+            self.risk_calculator = RiskCalculator(None)
+            self.strategy = StandardSMCStrategy(
+                risk_calculator=self.risk_calculator,
+                min_confluence_score=self.config.min_confluence_score,
+                risk_reward_ratio=self.config.default_rr
+            )
+            logger.info("BacktestEngine initialized in SMC mode")
         
         # State management
         self.state: Optional[SMCState] = None
@@ -238,6 +278,9 @@ class BacktestEngine:
         self.trades: List[BacktestTrade] = []
         self.open_trades: List[BacktestTrade] = []
         self.trade_id_counter: int = 0
+        
+        # Pending entry (for next-bar entry)
+        self.pending_signal = None
         
         # Equity tracking
         self.equity_curve: List[float] = []
@@ -269,21 +312,24 @@ class BacktestEngine:
         self.skipped_sl_large = 0
         self.skipped_sl_small = 0
         
-    def run(self, df: pd.DataFrame) -> Tuple[BacktestMetrics, List[BacktestTrade]]:
+    def run(self, df: pd.DataFrame, df_h4: pd.DataFrame = None) -> Tuple[BacktestMetrics, List[BacktestTrade]]:
         """
         Run backtest on historical data.
         
         Args:
             df: DataFrame with columns: time, open, high, low, close, volume (optional)
                 Must be sorted chronologically (oldest first)
+            df_h4: Optional H4 DataFrame for IVR MTF context. If not provided,
+                   will be generated from df via resampling.
         
         Returns:
             Tuple of (BacktestMetrics, List[BacktestTrade])
         """
         self.reset()
         
-        if len(df) < self.config.swing_size + 10:
-            logger.warning("Insufficient data for backtest")
+        min_bars = self.config.ivr_warmup_bars if self.config.strategy_mode == "IVR" else self.config.swing_size + 10
+        if len(df) < min_bars:
+            logger.warning(f"Insufficient data for backtest (need {min_bars}, got {len(df)})")
             return BacktestMetrics(), []
         
         # Validate DataFrame
@@ -291,27 +337,40 @@ class BacktestEngine:
         if not all(col in df.columns for col in required_cols):
             raise ValueError(f"DataFrame must contain columns: {required_cols}")
         
-        logger.info(f"Starting backtest on {len(df)} bars")
+        logger.info(f"Starting backtest on {len(df)} bars (mode: {self.config.strategy_mode})")
+        
+        # === IVR MODE: Pre-calculate indicators ===
+        if self.config.strategy_mode == "IVR":
+            # Generate H4 data if not provided
+            if df_h4 is None:
+                logger.info("Generating H4 context data via resampling...")
+                df_h4 = self._resample_to_h4(df)
+            
+            # Pre-calculate all indicators (performance optimization)
+            logger.info("Pre-calculating M15 indicators...")
+            self.df_m15_with_indicators = self.ivr_strategy.calculate_m15_indicators(df.copy())
+            
+            logger.info("Pre-calculating H4 indicators...")
+            self.df_h4 = self.ivr_strategy.calculate_h4_indicators(df_h4.copy())
+            
+            logger.info(f"IVR data ready: M15={len(self.df_m15_with_indicators)} bars, H4={len(self.df_h4)} bars")
         
         # Process each bar
-        for idx in range(self.config.swing_size + 5, len(df)):
+        start_idx = self.config.ivr_warmup_bars if self.config.strategy_mode == "IVR" else self.config.swing_size + 5
+        
+        for idx in range(start_idx, len(df)):
             self.current_bar_index = idx
-            
-            # Get data up to current bar (look-back window)
-            window_df = df.iloc[max(0, idx - 200):idx + 1].copy()
             
             current_bar = df.iloc[idx]
             current_price = current_bar['close']
+            current_open = current_bar['open']
             current_high = current_bar['high']
             current_low = current_bar['low']
             current_time = pd.to_datetime(current_bar['time'])
             
-            # Process SMC analysis
-            try:
-                smc_data = self.smc_engine.process_dataframe(self.state, window_df)
-            except Exception as e:
-                logger.error(f"SMC processing error at bar {idx}: {e}")
-                continue
+            # === HANDLE PENDING SIGNALS (Next-bar entry) ===
+            if self.pending_signal and self.config.next_bar_entry:
+                self._execute_pending_entry(current_open, current_time)
             
             # Check daily loss limit
             if self.daily_pnl <= -self.config.max_daily_loss_pct * self.config.initial_capital / 100:
@@ -319,14 +378,35 @@ class BacktestEngine:
                     logger.info(f"Daily loss limit reached at bar {idx}")
                 continue
             
-            # 1. Check existing trades for exits
-            self._process_open_trades(current_price, current_high, current_low, current_time, smc_data)
-            
-            # 2. Check for new entry if no open trades (or under limit)
-            if len(self.open_trades) < self.config.max_concurrent_trades:
-                # Check cooldown
-                if self.current_bar_index - self.last_trade_bar >= self.config.min_bars_between_trades:
-                    self._check_entry(current_price, current_time, smc_data, window_df)
+            # === STRATEGY-SPECIFIC LOGIC ===
+            if self.config.strategy_mode == "IVR":
+                # IVR Mode: Use pre-calculated indicators
+                smc_data = {}  # Not used for IVR
+                
+                # 1. Check existing trades for exits
+                self._process_open_trades(current_price, current_high, current_low, current_time, smc_data)
+                
+                # 2. Check for new entry
+                if len(self.open_trades) < self.config.max_concurrent_trades:
+                    if self.current_bar_index - self.last_trade_bar >= self.config.min_bars_between_trades:
+                        self._check_entry_ivr(idx, current_price, current_time)
+            else:
+                # SMC Mode: Original logic
+                window_df = df.iloc[max(0, idx - 200):idx + 1].copy()
+                
+                try:
+                    smc_data = self.smc_engine.process_dataframe(self.state, window_df)
+                except Exception as e:
+                    logger.error(f"SMC processing error at bar {idx}: {e}")
+                    continue
+                
+                # 1. Check existing trades for exits
+                self._process_open_trades(current_price, current_high, current_low, current_time, smc_data)
+                
+                # 2. Check for new entry
+                if len(self.open_trades) < self.config.max_concurrent_trades:
+                    if self.current_bar_index - self.last_trade_bar >= self.config.min_bars_between_trades:
+                        self._check_entry(current_price, current_time, smc_data, window_df)
             
             # Update equity curve
             unrealized = sum(t.calculate_pnl(current_price) for t in self.open_trades)
@@ -741,6 +821,124 @@ class BacktestEngine:
             'rr_achieved': t.rr_achieved,
             'reasoning': t.reasoning
         } for t in self.trades])
+
+    # ========== IVR MODE HELPER METHODS ==========
+    
+    def _resample_to_h4(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Resample M15 data to H4 for MTF context"""
+        df_copy = df.copy()
+        df_copy['time'] = pd.to_datetime(df_copy['time'])
+        df_copy.set_index('time', inplace=True)
+        
+        df_h4 = df_copy.resample('4h').agg({
+            'open': 'first',
+            'high': 'max',
+            'low': 'min',
+            'close': 'last'
+        }).dropna()
+        
+        df_h4.reset_index(inplace=True)
+        return df_h4
+    
+    def _check_entry_ivr(self, idx: int, current_price: float, current_time: datetime):
+        """Check for IVR strategy entry with spread modeling and next-bar entry"""
+        # Get signal from IVR strategy
+        signal = self.ivr_strategy.check_entry(
+            df_m15=self.df_m15_with_indicators,
+            df_h4=self.df_h4,
+            symbol=self.config.symbol,
+            idx=idx
+        )
+        
+        if signal is None:
+            return
+        
+        # For next-bar entry, store signal and execute on next bar
+        if self.config.next_bar_entry:
+            self.pending_signal = signal
+            return
+        
+        # Immediate entry (less realistic but option available)
+        self._create_trade_from_signal(signal, current_price, current_time)
+    
+    def _execute_pending_entry(self, bar_open: float, current_time: datetime):
+        """Execute pending signal at bar open (next-bar entry for realism)"""
+        if not self.pending_signal:
+            return
+        
+        signal = self.pending_signal
+        self.pending_signal = None
+        
+        # Entry at bar OPEN (realistic) with spread adjustment
+        entry_price = bar_open
+        if self.config.enable_spread_model:
+            spread = self.config.spread_points * self.config.point_value
+            if signal.action == "BUY":
+                entry_price = bar_open + spread / 2  # Buy at ask
+            else:
+                entry_price = bar_open - spread / 2  # Sell at bid
+            self.spread_total += spread / 2
+        
+        self._create_trade_from_signal(signal, entry_price, current_time)
+    
+    def _create_trade_from_signal(self, signal, entry_price: float, current_time: datetime):
+        """Create a trade from IVR signal with validation"""
+        # Apply spread to entry if not already done
+        if not self.config.next_bar_entry and self.config.enable_spread_model:
+            spread = self.config.spread_points * self.config.point_value
+            if signal.action == "BUY":
+                entry_price += spread / 2
+            else:
+                entry_price -= spread / 2
+            self.spread_total += spread / 2
+        
+        # Recalculate SL distance with adjusted entry
+        initial_risk = abs(entry_price - signal.stop_loss)
+        if initial_risk <= 0:
+            return
+        
+        # SL validation
+        sl_percent = initial_risk / entry_price if entry_price > 0 else 0
+        if sl_percent > self.config.max_sl_percent:
+            self.skipped_sl_large += 1
+            if self.config.verbose:
+                logger.info(f"IVR: Skipping trade, SL too large ({sl_percent:.2%})")
+            return
+        if sl_percent < self.config.min_sl_percent:
+            self.skipped_sl_small += 1
+            if self.config.verbose:
+                logger.info(f"IVR: Skipping trade, SL too small ({sl_percent:.2%})")
+            return
+        
+        # Calculate position size based on risk
+        risk_amount = self.capital * (self.config.risk_per_trade_pct / 100)
+        position_size = risk_amount / initial_risk
+        
+        # Create trade
+        self.trade_id_counter += 1
+        trade = BacktestTrade(
+            id=self.trade_id_counter,
+            symbol=self.config.symbol,
+            timeframe=self.config.timeframe,
+            action=signal.action,
+            entry_price=entry_price,
+            entry_time=current_time,
+            stop_loss=signal.stop_loss,
+            take_profit=signal.take_profit,
+            initial_risk=initial_risk,
+            position_size=position_size,
+            remaining_size=position_size,
+            confluences=signal.confluences if hasattr(signal, 'confluences') else [],
+            reasoning=signal.reasoning if hasattr(signal, 'reasoning') else ""
+        )
+        
+        self.trades.append(trade)
+        self.open_trades.append(trade)
+        self.last_trade_bar = self.current_bar_index
+        
+        if self.config.verbose:
+            logger.info(f"IVR ENTRY: {trade.action} at {trade.entry_price:.2f}, "
+                       f"SL: {trade.stop_loss:.2f}, TP: {trade.take_profit:.2f}")
 
 
 def run_quick_backtest(df: pd.DataFrame, config: BacktestConfig = None) -> Dict:

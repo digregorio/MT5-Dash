@@ -33,30 +33,33 @@ def render_assets_tab():
 
 
 def _render_watchlist_management(service):
-    """Render watchlist management section"""
+    """Render watchlist management section with searchable symbol browser"""
     with st.expander("📋 Watchlist Management", expanded=True):
+        available = service.get_available_symbols_for_autocomplete()
+        watchlist, _ = service.get_watchlist_validated()
+        
+        # Filter out already added symbols
+        available_to_add = [s for s in available if s.upper() not in [w.upper() for w in watchlist]]
+        
         col1, col2 = st.columns([3, 1])
         
         with col1:
-            available = service.get_available_symbols_for_autocomplete()
-            watchlist, _ = service.get_watchlist_validated()
-            
-            new_symbol = st.text_input(
-                "Add Symbol to Watchlist",
-                placeholder="e.g., EURUSD, BTCUSD",
-                key="asset_new_symbol"
-            ).upper().strip()
-            
-            # Show suggestions
-            if available and new_symbol:
-                suggestions = [s for s in available if new_symbol in s.upper()][:5]
-                if suggestions:
-                    st.caption(f"Suggestions: {', '.join(suggestions)}")
+            if available_to_add:
+                # Searchable dropdown with ALL broker symbols
+                new_symbol = st.selectbox(
+                    "Add Symbol to Watchlist",
+                    options=[""] + available_to_add,  # Empty first option
+                    format_func=lambda x: "Type to search..." if x == "" else x,
+                    key="asset_new_symbol_select"
+                )
+            else:
+                st.info("All available symbols are already in your watchlist!")
+                new_symbol = ""
         
         with col2:
             st.write("")
             st.write("")
-            if st.button("➕ Add", type="primary", key="asset_add_symbol"):
+            if st.button("➕ Add", type="primary", key="asset_add_symbol", disabled=not new_symbol):
                 result = service.add_to_watchlist_strict(new_symbol)
                 if result.ok:
                     st.success(result.message)

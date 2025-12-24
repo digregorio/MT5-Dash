@@ -3,7 +3,7 @@ import logging
 import MetaTrader5 as mt5
 import pandas as pd
 from typing import Dict, List, Optional, Tuple, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .models import Trade, BacktestResult
 from .metrics import calculate_metrics, create_empty_result
@@ -24,8 +24,13 @@ class BacktestEngine:
             min_confluence_score: Optional[int] = 60,
             spread_points: float = 0.0,
             strategy: Optional[object] = None,
-            progress_callback: Optional[Callable[[int, int, str], None]] = None) -> BacktestResult:
-        """Run backtest simulation"""
+            progress_callback: Optional[Callable[[int, int, str], None]] = None,
+            sl_tp_config: Optional[Dict] = None) -> BacktestResult:
+        """Run backtest simulation
+        
+        Args:
+            sl_tp_config: Optional TP/SL config dict with mode, multipliers, etc.
+        """
         
         logger.info(f"Starting backtest for {symbol} from {start_date} to {end_date}")
         
@@ -54,9 +59,48 @@ class BacktestEngine:
         max_drawdown = 0.0
         max_drawdown_pct = 0.0
         
-        # Counters
         signals_generated = 0
         signals_accepted = 0
+        
+        # Pre-calculate IVR indicators (MTF & Performance Optimization)
+        # Avoids O(N^2) indicator calculation inside the loop
+        from services.smart_money_automation.strategy_ivr import IVRStrategy
+        
+        # Import data validator for defensive instrumentation
+        try:
+            from utils.mt5_data_validator import MT5DataValidator, alert_zero_trades
+            has_validator = True
+        except ImportError:
+            has_validator = False
+        
+        df_h4 = None
+        
+        if strategy and type(strategy).__name__ == 'IVRStrategy':
+            logger.info("Pre-calculating MTF indicators for IVR strategy...")
+            
+            # 1. Calculate Entry Indicators (M15) on full DF
+            df = strategy.calculate_m15_indicators(df)
+            
+            # 2. Fetch and Calculate Context Indicators (H4)
+            # Need H4 data starting earlier for Swing context
+            h4_start = start_date - timedelta(days=20) 
+            logger.info(f"Fetching H4 context data from {h4_start}")
+            
+            df_h4 = self._get_historical_data(
+                symbol, mt5.TIMEFRAME_H4, h4_start, end_date, None
+            )
+            
+            if not df_h4.empty:
+                df_h4 = strategy.calculate_h4_indicators(df_h4)
+                logger.info(f"H4 Context Data: {len(df_h4)} bars")
+                
+                # Validate data after indicator calculation
+                if has_validator:
+                    is_valid, report = MT5DataValidator.validate_for_strategy(df, df_h4, symbol)
+                    if not is_valid:
+                        logger.error(f"Data validation failed for {symbol}: {report}")
+            else:
+                logger.error("Failed to fetch H4 context data!")
         
         # Service management
         from services.smart_money_service import SmartMoneyService
@@ -89,11 +133,17 @@ class BacktestEngine:
             low = current_candle['low']
             
             # Prepare data slice
-            df_upto_current = df.iloc[:i+1].copy()
-            smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
+            # Performance Optimization: Skip SMC calculation for IVR Strategy (it uses pre-calculated indicators)
+            is_ivr = strategy and type(strategy).__name__ == 'IVRStrategy'
             
-            if not smart_money_data:
-                continue
+            if is_ivr:
+                smart_money_data = {} # Not used by IVR
+            else:
+                df_upto_current = df.iloc[:i+1].copy()
+                smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
+                
+                if not smart_money_data:
+                    continue
                 
             # Exit Logic
             if open_trade:
@@ -181,6 +231,7 @@ class BacktestEngine:
             if open_trade is None:
                 # Check if strategy is StandardSMCStrategy (new architecture)
                 from services.smart_money_automation.strategy import StandardSMCStrategy
+                from services.smart_money_automation.strategy_ivr import IVRStrategy
                 
                 if isinstance(strategy, StandardSMCStrategy):
                     # Use new SMCState-based strategy
@@ -218,33 +269,87 @@ class BacktestEngine:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
                         continue
                 
+                # IVR Strategy - uses DataFrame directly (Optimized MTF)
+                elif strategy and type(strategy).__name__ == 'IVRStrategy':
+                    try:
+                        if df_h4 is None or df_h4.empty:
+                            logger.error("Missing H4 data for IVR Strategy")
+                            continue
+                            
+                        signal = strategy.check_entry(
+                            df_m15=df,  # Pass full DF (pre-calculated)
+                            df_h4=df_h4, # Pass full H4 DF
+                            symbol=symbol,
+                            idx=i       # Current bar index
+                        )
+                        
+                        if signal:
+                            signals_generated += 1
+                            signals_accepted += 1
+                            
+                            open_trade = Trade(
+                                symbol=symbol,
+                                action=signal.action,
+                                entry_time=current_time,
+                                entry_price=signal.entry_price,
+                                exit_time=None,
+                                exit_price=None,
+                                stop_loss=signal.stop_loss,
+                                take_profit=signal.take_profit,
+                                volume=signal.volume or volume
+                            )
+                            equity_curve.append((current_time, equity))
+                    except Exception as e:
+                        logger.error(f"IVRStrategy error: {e}", exc_info=True)
+                        continue
+                
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)
                 elif strategy:
                     # Enrich context with ATR (simple approx or calc)
                     # For now using simple High-Low range as proxy or 0
                     current_atr = high - low # Fallback
                     
+                    # Helper to get value from dict or object
+                    def get_val(item, key):
+                        if isinstance(item, dict):
+                            return item.get(key)
+                        return getattr(item, key, None)
+                    
+                    def get_bias_name(item):
+                        bias = get_val(item, 'bias')
+                        if hasattr(bias, 'name'):
+                            return bias.name
+                        return str(bias)
+
                     context = {
                         'smart_money_data': {
                             'swing_structure': smart_money_data['swing_structure'],
                             'internal_structure': smart_money_data['internal_structure'],
-                            # Convert objects to dicts if needed by strategy
                             'swing_order_blocks': [
                                 {
-                                    'high': ob.high, 'low': ob.low, 'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
-                                    'mitigated': ob.mitigated, 'time': ob.time
+                                    'high': get_val(ob, 'high'), 
+                                    'low': get_val(ob, 'low'), 
+                                    'bias': get_bias_name(ob),
+                                    'mitigated': get_val(ob, 'mitigated'), 
+                                    'time': get_val(ob, 'time')
                                 } for ob in smart_money_data.get('swing_order_blocks', [])
                             ],
                             'internal_order_blocks': [
                                 {
-                                    'high': ob.high, 'low': ob.low, 'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
-                                    'mitigated': ob.mitigated, 'time': ob.time
+                                    'high': get_val(ob, 'high'), 
+                                    'low': get_val(ob, 'low'), 
+                                    'bias': get_bias_name(ob),
+                                    'mitigated': get_val(ob, 'mitigated'), 
+                                    'time': get_val(ob, 'time')
                                 } for ob in smart_money_data.get('internal_order_blocks', [])
                             ],
                             'fair_value_gaps': [
                                 {
-                                    'top': fvg.top, 'bottom': fvg.bottom, 'bias': fvg.bias.name if hasattr(fvg.bias, 'name') else str(fvg.bias),
-                                    'mitigated': fvg.mitigated, 'time': fvg.time
+                                    'top': get_val(fvg, 'top'), 
+                                    'bottom': get_val(fvg, 'bottom'), 
+                                    'bias': get_bias_name(fvg),
+                                    'mitigated': get_val(fvg, 'mitigated'), 
+                                    'time': get_val(fvg, 'time')
                                 } for fvg in smart_money_data.get('fair_value_gaps', [])
                             ],
                             'premium_discount_zones': smart_money_data.get('premium_discount_zones', {})
@@ -332,15 +437,90 @@ class BacktestEngine:
             balance += profit
             trades.append(open_trade)
             
-        return calculate_metrics(
+        # Calculate metrics
+        result = calculate_metrics(
             symbol, timeframe, start_date, end_date,
             initial_balance, balance, trades, equity_curve,
             max_drawdown, max_drawdown_pct
         )
+        
+        # Alert if zero trades (defensive instrumentation)
+        if result.total_trades == 0 and "FAKE_DATA" not in symbol:
+            try:
+                from utils.mt5_data_validator import alert_zero_trades
+                tf_name = {mt5.TIMEFRAME_M5: 'M5', mt5.TIMEFRAME_M15: 'M15', 
+                          mt5.TIMEFRAME_H1: 'H1', mt5.TIMEFRAME_H4: 'H4'}.get(timeframe, str(timeframe))
+                strategy_name = type(strategy).__name__ if strategy else 'Legacy'
+                alert_zero_trades(symbol, tf_name, len(df), strategy_name)
+            except ImportError:
+                logger.warning(f"Zero trades generated for {symbol} - consider running diagnostic")
+        
+        return result
 
     def _get_historical_data(self, symbol, timeframe, start, end, cb):
         """Fetch historical data"""
         try:
+            # FAKE DATA SUPPORT
+            if "FAKE_DATA" in symbol:
+                from utils.fake_data import generate_fake_market_data
+                
+                # Determine timeframe from request or symbol name
+                tf_minutes = 15
+                if timeframe == mt5.TIMEFRAME_M5: tf_minutes = 5
+                elif timeframe == mt5.TIMEFRAME_H1: tf_minutes = 60
+                elif timeframe == mt5.TIMEFRAME_H4: tf_minutes = 240
+                
+                # CONSISTENCY FIX:
+                # Always generate M15 data as base, then aggregate if needed.
+                # This ensures H4 and M15 are correlated.
+                
+                base_start = start - timedelta(days=5) # Buffer
+                
+                # Generate high-res base data (M15)
+                logger.info(f"Generating BASE FAKE DATA (M15) for {symbol}...")
+                df_base = generate_fake_market_data(
+                    symbol=symbol,
+                    timeframe_minutes=15,
+                    num_bars=10000, # Large enough to cover range
+                    start_date=base_start
+                )
+                
+                if tf_minutes == 15:
+                    df = df_base
+                else:
+                    # Resample to target timeframe
+                    rule = f'{tf_minutes}min'
+                    logger.info(f"Resampling fake data to {rule}...")
+                    
+                    df_base.set_index('time', inplace=True)
+                    df_resampled = df_base.resample(rule).agg({
+                        'open': 'first',
+                        'high': 'max',
+                        'low': 'min',
+                        'close': 'last',
+                        'tick_volume': 'sum',
+                        'spread': 'mean',
+                        'real_volume': 'sum'
+                    }).dropna()
+                    df_resampled.reset_index(inplace=True)
+                    df = df_resampled
+                
+                    df = df_resampled
+                
+                # Filter by date range
+                df = df[(df['time'] >= start) & (df['time'] <= end)].copy()
+                df = df.sort_values('time').reset_index(drop=True)
+                
+                # FIX: Ensure types match MT5 standard to prevent DTypePromotionError in iloc
+                # MT5: spread (int), tick_volume (int/uint), others float
+                # We cast to standard types to ensure Pandas block manager is happy
+                df['spread'] = df['spread'].astype(int)
+                df['tick_volume'] = df['tick_volume'].astype(int)
+                df['real_volume'] = df['real_volume'].astype(int)
+                
+                logger.info(f"Generated {len(df)} fake bars (Timeframe: {tf_minutes}m).")
+                return df
+
             # Ensure connection
             if not mt5.initialize():
                 logger.error(f"MT5 initialize failed in backtest engine: {mt5.last_error()}")
@@ -438,16 +618,34 @@ class BacktestEngine:
             self.smart_money_service.update_fvg_mitigation(df)
             zones = self.smart_money_service.calculate_premium_discount_zones()
             
-            # Format data for SignalGenerator
+            # Format data for SignalGenerator (ensure consistency with new engine output dicts)
             return {
                 'symbol': symbol,
                 'timeframe': timeframe,
                 'data': df,
                 'swing_structure': swing_structure,
                 'internal_structure': internal_structure,
-                'swing_order_blocks': self.smart_money_service.swing_order_blocks[-20:], # objects
-                'internal_order_blocks': self.smart_money_service.internal_order_blocks[-20:],
-                'fair_value_gaps': self.smart_money_service.fair_value_gaps[-20:],
+                'swing_order_blocks': [
+                    {
+                        'high': ob.high, 'low': ob.low, 
+                        'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
+                        'mitigated': ob.mitigated, 'time': ob.time
+                    } for ob in self.smart_money_service.swing_order_blocks[-20:]
+                ],
+                'internal_order_blocks': [
+                    {
+                        'high': ob.high, 'low': ob.low, 
+                        'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
+                        'mitigated': ob.mitigated, 'time': ob.time
+                    } for ob in self.smart_money_service.internal_order_blocks[-20:]
+                ],
+                'fair_value_gaps': [
+                    {
+                        'top': fvg.top, 'bottom': fvg.bottom, 
+                        'bias': fvg.bias.name if hasattr(fvg.bias, 'name') else str(fvg.bias),
+                        'mitigated': fvg.mitigated, 'time': fvg.time
+                    } for fvg in self.smart_money_service.fair_value_gaps[-20:]
+                ],
                 'premium_discount_zones': zones
             }
         except Exception as e:

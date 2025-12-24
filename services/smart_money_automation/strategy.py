@@ -180,6 +180,19 @@ class StandardSMCStrategy:
             }
         }
     
+    def _get_val(self, item, key):
+        """Helper to get value from dict or object"""
+        if isinstance(item, dict):
+            return item.get(key)
+        return getattr(item, key, None)
+
+    def _get_bias_name(self, item):
+        """Helper to get bias name from dict or object"""
+        bias = self._get_val(item, 'bias')
+        if hasattr(bias, 'name'):
+            return bias.name
+        return str(bias)
+
     def _check_poi_touch(self, state: SMCState, current_price: float, 
                         action: str) -> Optional[Dict]:
         """Check if price touches a Point of Interest (OB or FVG)
@@ -191,35 +204,49 @@ class StandardSMCStrategy:
         
         # Check swing order blocks first (higher priority)
         for ob in state.swing_order_blocks[:10]:  # Check most recent 10
-            if ob.bias == bias and not ob.mitigated:
-                if ob.low <= current_price <= ob.high:
+            ob_bias = self._get_bias_name(ob)
+            ob_mitigated = self._get_val(ob, 'mitigated')
+            ob_low = self._get_val(ob, 'low')
+            ob_high = self._get_val(ob, 'high')
+            
+            if ob_bias == bias.name and not ob_mitigated:
+                if ob_low is not None and ob_high is not None and ob_low <= current_price <= ob_high:
                     return {
                         'type': 'order_block',
-                        'level': ob.low if action == "BUY" else ob.high,
+                        'level': ob_low if action == "BUY" else ob_high,
                         'description': f"{'Bullish' if action == 'BUY' else 'Bearish'} Swing OB"
                     }
         
         # Check swing FVGs
         for fvg in state.fair_value_gaps[:15]:  # Check most recent 15
-            if fvg.bias == bias and not fvg.mitigated:
-                if fvg.bottom <= current_price <= fvg.top:
+            fvg_bias = self._get_bias_name(fvg)
+            fvg_mitigated = self._get_val(fvg, 'mitigated')
+            fvg_bottom = self._get_val(fvg, 'bottom')
+            fvg_top = self._get_val(fvg, 'top')
+            
+            if fvg_bias == bias.name and not fvg_mitigated:
+                if fvg_bottom is not None and fvg_top is not None and fvg_bottom <= current_price <= fvg_top:
                     return {
                         'type': 'fvg',
-                        'level': fvg.bottom if action == "BUY" else fvg.top,
+                        'level': fvg_bottom if action == "BUY" else fvg_top,
                         'description': f"{'Bullish' if action == 'BUY' else 'Bearish'} Swing FVG"
                     }
         
         return None
     
     def _check_internal_choch(self, state: SMCState, action: str) -> bool:
-        """Check if latest internal structure is CHoCH in trend direction"""
+        """Check if latest internal structure is BOS or CHoCH in trend direction
+        
+        Both BOS (trend continuation) and CHoCH (trend reversal) are valid
+        structure breaks per LuxAlgo indicator design.
+        """
         if not state.internal_structures:
             return False
         
         latest_structure = state.internal_structures[-1]
         
-        # Must be CHoCH
-        if latest_structure.type != "CHoCH":
+        # Accept both BOS and CHoCH as valid structure triggers
+        if latest_structure.type not in ["CHoCH", "BOS"]:
             return False
         
         # Must match trend direction
@@ -233,12 +260,14 @@ class StandardSMCStrategy:
         """Check if trade is invalidated by structure break"""
         if trade.action == "BUY":
             # Buy invalidated if price breaks below swing low
-            if state.swing_low.price > 0 and state.swing_low.price < trade.entry_price:
+            sl_price = self._get_val(state.swing_low, 'price')
+            if sl_price and sl_price > 0 and sl_price < trade.entry_price:
                 # Check if this low was crossed after entry
                 return True
         else:  # SELL
             # Sell invalidated if price breaks above swing high
-            if state.swing_high.price > 0 and state.swing_high.price > trade.entry_price:
+            sh_price = self._get_val(state.swing_high, 'price')
+            if sh_price and sh_price > 0 and sh_price > trade.entry_price:
                 # Check if this high was crossed after entry
                 return True
         
@@ -250,34 +279,36 @@ class StandardSMCStrategy:
         """Create trading signal with SL/TP"""
         
         # Prepare smart_money_data dict for risk calculator
+        swing_trend_name = state.swing_trend.name if hasattr(state.swing_trend, 'name') else str(state.swing_trend)
+        
         smart_money_data = {
             'symbol': symbol,
             'swing_structure': {
-                'trend': state.swing_trend.name if hasattr(state.swing_trend, 'name') else str(state.swing_trend),
+                'trend': swing_trend_name,
                 'structures': [
                     {
-                        'type': s.type,
-                        'price': s.pivot.price,
-                        'bias': s.bias.name if hasattr(s.bias, 'name') else str(s.bias)
+                        'type': self._get_val(s, 'type'),
+                        'price': self._get_val(self._get_val(s, 'pivot'), 'price'),
+                        'bias': self._get_bias_name(s)
                     }
                     for s in state.swing_structures[-5:]
                 ]
             },
             'swing_order_blocks': [
                 {
-                    'high': ob.high,
-                    'low': ob.low,
-                    'bias': ob.bias.name if hasattr(ob.bias, 'name') else str(ob.bias),
-                    'mitigated': ob.mitigated
+                    'high': self._get_val(ob, 'high'),
+                    'low': self._get_val(ob, 'low'),
+                    'bias': self._get_bias_name(ob),
+                    'mitigated': self._get_val(ob, 'mitigated')
                 }
                 for ob in state.swing_order_blocks[:10]
             ],
             'fair_value_gaps': [
                 {
-                    'top': fvg.top,
-                    'bottom': fvg.bottom,
-                    'bias': fvg.bias.name if hasattr(fvg.bias, 'name') else str(fvg.bias),
-                    'mitigated': fvg.mitigated
+                    'top': self._get_val(fvg, 'top'),
+                    'bottom': self._get_val(fvg, 'bottom'),
+                    'bias': self._get_bias_name(fvg),
+                    'mitigated': self._get_val(fvg, 'mitigated')
                 }
                 for fvg in state.fair_value_gaps[:15]
             ],

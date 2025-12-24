@@ -1,15 +1,11 @@
-"""Backtester Tab - Backtesting and Optimization interface
+"""Backtester Tab - IVR Strategy Backtesting Interface
 
-Architecture:
-- Uses backtest_service and score_optimizer via session_state
-- Clean separation of UI and logic
-- Progress callbacks for long-running operations
-- Uses @st.fragment for flicker-free results display
+Simplified interface for the IVR (Institutional Value Reversal) strategy.
+Supports configurable TP/SL modes: Fixed R:R or ATR-based.
 """
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 from datetime import datetime, timedelta
 import logging
 import MetaTrader5 as mt5
@@ -28,9 +24,9 @@ TF_MAP = {
 
 
 def render_backtester_tab():
-    """Render Backtester & Optimizer tab"""
-    st.header("🧪 Backtester & Optimizer")
-    st.caption("Test and optimize Smart Money strategies on historical data")
+    """Render Backtester tab - IVR only"""
+    st.header("🧪 IVR Strategy Backtester")
+    st.caption("Test the Institutional Value Reversal strategy on historical data")
     
     # Configuration
     config = _render_config_section()
@@ -39,47 +35,46 @@ def render_backtester_tab():
     
     symbol, tf_label, start_date, end_date = config
     
-    # Strategy selection
-    st.selectbox(
-        "Strategy Logic",
-        ["Legacy (Confluence Score)", "SMC Trend Following (New Logic)"],
-        key="bt_strategy_select"
-    )
-    
     st.divider()
     
-    # Mode selection
-    mode = st.radio(
-        "Mode",
-        ["Single Run (Backtest)", "Optimization (Find Best Score)"],
-        horizontal=True,
-        key="bt_mode"
-    )
-    
-    st.divider()
-    
-    if mode == "Single Run (Backtest)":
-        _render_backtest_mode(symbol, tf_label, start_date, end_date)
-    else:
-        _render_optimization_mode(symbol, tf_label, start_date, end_date)
+    # IVR Strategy Settings
+    _render_ivr_settings(symbol, tf_label, start_date, end_date)
 
 
 def _render_config_section():
     """Render configuration section and return params"""
     with st.container(border=True):
-        st.subheader("⚙️ Configuration")
+        st.subheader("⚙️ Data Configuration")
         
         c1, c2, c3 = st.columns(3)
         
         with c1:
             watchlist = st.session_state.data_storage.load_watchlist()
             if not watchlist:
-                st.warning("Add symbols to watchlist first")
-                return None
-            symbol = st.selectbox("Symbol", watchlist, key="bt_symbol")
+                watchlist = ["XAUUSD", "FAKE_DATA"]
+            else:
+                # Ensure FAKE_DATA is LAST for testing
+                if "FAKE_DATA" in watchlist:
+                    watchlist.remove("FAKE_DATA")
+                watchlist.append("FAKE_DATA")
+                
+                # Check if XAUUSD is in list and move to top (or ensure it's selected)
+                if "XAUUSD" in watchlist:
+                    # Optional: move to top if you want it first in list
+                    watchlist.remove("XAUUSD")
+                    watchlist.insert(0, "XAUUSD")
+            
+            # Default to XAUUSD if present
+            default_sym_idx = 0
+            if "XAUUSD" in watchlist:
+                default_sym_idx = watchlist.index("XAUUSD")
+            
+            symbol = st.selectbox("Symbol", watchlist, index=default_sym_idx, key="bt_symbol")
         
         with c2:
-            tf_label = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=1, key="bt_tf")
+            # Default to M15 for IVR
+            default_idx = COMMON_TIMEFRAMES.index("M15") if "M15" in COMMON_TIMEFRAMES else 1
+            tf_label = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=default_idx, key="bt_tf")
         
         with c3:
             d1, d2 = st.columns(2)
@@ -91,59 +86,79 @@ def _render_config_section():
     return symbol, tf_label, start, end
 
 
-def _render_backtest_mode(symbol, tf_label, start_date, end_date):
-    """Render single run backtest UI"""
-    st.subheader("📊 Single Run")
+def _render_ivr_settings(symbol, tf_label, start_date, end_date):
+    """Render IVR strategy settings and backtest controls"""
     
-    config = st.session_state.data_storage.load_smart_money_config()
+    # Strategy Parameters
+    with st.container(border=True):
+        st.subheader("🛠️ IVR Strategy Settings")
+        
+        if tf_label != "M15":
+            st.warning("⚠️ IVR is optimized for M15 timeframe. Consider switching to M15.")
+        
+        strat_params = {}
+        
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            strat_params['swing_length'] = st.number_input(
+                "H4 Swing Length", 5, 200, 20, 
+                help="H4 bars for market structure detection"
+            )
+        with c2:
+            strat_params['rsi_len'] = st.number_input("M15 RSI Length", 5, 50, 14)
+            strat_params['ema_len'] = st.number_input("M15 EMA Length", 5, 200, 50)
+        with c3:
+            strat_params['rsi_ob'] = st.number_input("RSI Overbought", 50, 95, 70)
+            strat_params['rsi_os'] = st.number_input("RSI Oversold", 5, 50, 30)
     
-    c1, c2 = st.columns(2)
-    with c1:
-        volume = st.number_input("Volume", 0.01, 100.0, config.get('default_volume', 0.01), 0.01, "%.2f", key="bt_vol")
-    with c2:
-        min_score = st.slider("Min Score", 0, 100, config.get('min_confluence_score', 60), key="bt_score")
+    # TP/SL Configuration
+    with st.container(border=True):
+        st.subheader("🎯 Take Profit / Stop Loss")
+        
+        c1, c2 = st.columns(2)
+        with c1:
+            strat_params['risk_reward'] = st.number_input(
+                "Risk:Reward Ratio", 1.0, 10.0, 3.0, 0.5,
+                help="TP = SL distance × this ratio"
+            )
     
-    # Diagnostics
-    with st.expander("🔍 Pre-Run Diagnostics", expanded=False):
-        if st.button("Check Data", key="bt_check"):
-            _run_diagnostics(symbol, tf_label, start_date, end_date)
+    # Advanced Settings (collapsed)
+    with st.expander("⚙️ Advanced Settings", expanded=False):
+        c1, c2 = st.columns(2)
+        with c1:
+            strat_params['warmup_bars'] = st.number_input(
+                "Warmup Bars", 100, 2000, 500, 50,
+                help="Bars to skip before trading (indicator stabilization)"
+            )
+            volume = st.number_input("Lot Size", 0.01, 100.0, 0.01, 0.01, key="bt_vol")
+        with c2:
+            # Diagnostics
+            if st.button("🔍 Check Data", key="bt_check"):
+                _run_diagnostics(symbol, tf_label, start_date, end_date)
     
-    if st.button("🚀 Run Backtest", type="primary", key="bt_run"):
-        _execute_backtest(symbol, tf_label, start_date, end_date, volume, min_score)
+    st.divider()
     
+    # Run Button
+    col1, col2 = st.columns([1, 1])
+    with col1:
+        if st.button("🚀 Run Single Backtest", type="primary", key="bt_run", use_container_width=True):
+            _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_params)
+    
+    with col2:
+        if st.button("📚 Run Batch (Watchlist)", type="secondary", key="bt_run_batch", use_container_width=True):
+            _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params)
+    
+    # Batch Results
+    batch_result = st.session_state.get('last_batch_result')
+    if batch_result is not None and not batch_result.empty:
+        _display_batch_results()
+        
+    # Single Results
     if st.session_state.get('last_backtest_result'):
         _display_backtest_results()
-
-
-def _render_optimization_mode(symbol, tf_label, start_date, end_date):
-    """Render optimization UI"""
-    st.subheader("🔬 Optimization")
-    st.info("Test a range of confluence scores to find optimal threshold.")
     
-    c1, c2 = st.columns(2)
-    
-    with c1:
-        volume = st.number_input("Volume", 0.01, 100.0, 0.01, 0.01, key="opt_vol")
-        criteria = st.selectbox(
-            "Criteria",
-            ["profit_factor", "win_rate", "sharpe_ratio", "total_profit", "balanced"],
-            format_func=lambda x: x.replace('_', ' ').title(),
-            key="opt_crit"
-        )
-    
-    with c2:
-        s_min = st.number_input("Min Score", 0, 100, 20, 5, key="opt_min")
-        s_max = st.number_input("Max Score", 0, 100, 60, 5, key="opt_max")
-        s_step = st.number_input("Step", 1, 20, 5, key="opt_step")
-    
-    if st.button("🚀 Start Optimization", type="primary", key="opt_run"):
-        if s_min >= s_max:
-            st.error("Min score must be less than max score.")
-        else:
-            _execute_optimization(symbol, tf_label, start_date, end_date, volume, s_min, s_max, s_step, criteria)
-    
-    if st.session_state.get('optimization_results'):
-        _display_optimization_results()
+    # Saved Reports Section
+    _render_saved_reports_section()
 
 
 def _run_diagnostics(symbol, tf_label, start_date, end_date):
@@ -156,17 +171,24 @@ def _run_diagnostics(symbol, tf_label, start_date, end_date):
     st.json(diagnosis)
 
 
-def _execute_backtest(symbol, tf_label, start_date, end_date, volume, min_score):
-    """Execute backtest"""
+def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_params):
+    """Execute IVR backtest"""
+    from services.smart_money_automation.strategy_ivr import IVRStrategy
+    
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
-    # Strategy
-    strategy = None
-    if st.session_state.bt_strategy_select == "SMC Trend Following (New Logic)":
-        from services.strategies.smc_trend import SMCTrendFollowingStrategy
-        strategy = SMCTrendFollowingStrategy()
+    # Create IVR Strategy
+    strategy = IVRStrategy(
+        swing_length=strat_params.get('swing_length', 20),
+        rsi_length=strat_params.get('rsi_len', 14),
+        rsi_overbought=strat_params.get('rsi_ob', 70),
+        rsi_oversold=strat_params.get('rsi_os', 30),
+        ema_length=strat_params.get('ema_len', 50),
+        warmup_bars=strat_params.get('warmup_bars', 500),
+        risk_reward_ratio=strat_params.get('risk_reward', 3.0)
+    )
     
     progress = st.progress(0)
     status = st.empty()
@@ -179,59 +201,152 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, min_score)
     try:
         result = st.session_state.backtest_service.run_backtest(
             symbol=symbol, timeframe=tf, start_date=start_dt, end_date=end_dt,
-            volume=volume, min_confluence_score=min_score,
-            strategy=strategy, progress_callback=on_progress
+            volume=volume, min_confluence_score=0,  # IVR doesn't use confluence score
+            strategy=strategy, progress_callback=on_progress,
+            sl_tp_config=strat_params  # Pass TP/SL config
         )
         
         st.session_state.last_backtest_result = result
+        st.session_state.last_backtest_config = {
+            'symbol': symbol,
+            'timeframe': tf_label,
+            'start_date': start_date,
+            'end_date': end_date,
+            'volume': volume,
+            **strat_params
+        }
         progress.empty()
         status.empty()
-        st.success("Backtest Complete!")
+        st.success("✅ Backtest Complete!")
     except Exception as e:
         st.error(f"Backtest Failed: {e}")
         logger.error(f"Backtest Failed: {e}", exc_info=True)
 
 
-def _execute_optimization(symbol, tf_label, start_date, end_date, volume, s_min, s_max, s_step, criteria):
-    """Execute optimization"""
-    from services.score_optimizer import ScoreOptimizer
+def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params):
+    """Execute batch backtest on all watchlist symbols"""
+    from services.smart_money_automation.strategy_ivr import IVRStrategy
     
-    if 'score_optimizer' not in st.session_state:
-        st.session_state.score_optimizer = ScoreOptimizer(st.session_state.backtest_service)
+    watchlist = st.session_state.data_storage.load_watchlist()
+    if not watchlist:
+        st.error("Watchlist is empty!")
+        return
+        
+    # Filter out FAKE_DATA for batch unless only one
+    real_symbols = [s for s in watchlist if s != "FAKE_DATA"]
+    if not real_symbols and "FAKE_DATA" in watchlist:
+        real_symbols = ["FAKE_DATA"]
+        
+    st.info(f"Starting batch backtest for {len(real_symbols)} symbols...")
     
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
+    # Create Strategy (same config for all)
+    strategy = IVRStrategy(
+        swing_length=strat_params.get('swing_length', 20),
+        rsi_length=strat_params.get('rsi_len', 14),
+        rsi_overbought=strat_params.get('rsi_ob', 70),
+        rsi_oversold=strat_params.get('rsi_os', 30),
+        ema_length=strat_params.get('ema_len', 50),
+        warmup_bars=strat_params.get('warmup_bars', 500),
+        risk_reward_ratio=strat_params.get('risk_reward', 3.0)
+    )
+    
     progress = st.progress(0)
     status = st.empty()
+    results = []
     
-    def on_progress(idx, total, msg):
-        if total > 0:
-            progress.progress(min((idx + 1) / total, 1.0))
-        status.text(msg)
+    for i, sym in enumerate(real_symbols):
+        progress.progress((i) / len(real_symbols))
+        status.text(f"Testing {sym} ({i+1}/{len(real_symbols)})...")
+        
+        try:
+            # Run backtest for this symbol
+            # We don't need detailed progress for individual runs in batch mode
+            res = st.session_state.backtest_service.run_backtest(
+                symbol=sym, timeframe=tf, start_date=start_dt, end_date=end_dt,
+                volume=volume, min_confluence_score=0,
+                strategy=strategy, progress_callback=None,
+                sl_tp_config=strat_params
+            )
+            
+            # Extract key metrics
+            results.append({
+                'Symbol': sym,
+                'Total Trades': res.total_trades,
+                'Win Rate': res.win_rate,
+                'Profit Factor': res.profit_factor,
+                'Net Profit': res.total_profit,
+                'Drawdown %': res.max_drawdown_pct,
+                'Sharpe': res.sharpe_ratio
+            })
+            
+        except Exception as e:
+            logger.error(f"Batch test failed for {sym}: {e}")
+            results.append({
+                'Symbol': sym,
+                'Status': f"Error: {str(e)}",
+                'Total Trades': 0
+            })
+            
+        except Exception as e:
+            logger.error(f"Batch test failed for {sym}: {e}")
+            results.append({
+                'Symbol': sym,
+                'Error': str(e)
+            })
+            
+    progress.progress(1.0)
+    status.text("Batch processing complete!")
     
-    try:
-        results = st.session_state.score_optimizer.optimize_confluence_score(
-            symbol=symbol, timeframe=tf, start_date=start_dt, end_date=end_dt,
-            score_min=s_min, score_max=s_max, score_step=s_step,
-            volume=volume, progress_callback=on_progress
-        )
+    # Store results
+    st.session_state.last_batch_result = pd.DataFrame(results)
+    st.success("✅ Batch Backtest Complete!")
+
+
+@st.fragment
+def _display_batch_results():
+    """Display batch results summary"""
+    df = st.session_state.last_batch_result
+    if df is None or df.empty:
+        return
         
-        optimal = st.session_state.score_optimizer.find_optimal_score(results, criteria)
+    st.divider()
+    st.subheader("📚 Batch Results Summary")
+    
+    # Summary Metrics
+    if 'Net Profit' in df.columns:
+        total_profit = df['Net Profit'].sum()
+        avg_wr = df['Win Rate'].mean()
+        avg_pf = df['Profit Factor'].mean()
         
-        st.session_state.optimization_results = {
-            'results': results,
-            'optimal': optimal,
-            'symbol': symbol,
-            'criteria': criteria
-        }
-        progress.empty()
-        status.empty()
-        st.success(f"Complete! Optimal Score: {optimal['optimal_score']}")
-    except Exception as e:
-        st.error(f"Optimization Failed: {e}")
-        logger.error(f"Optimization Failed: {e}", exc_info=True)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Total Batch Profit", f"${total_profit:.2f}")
+        c2.metric("Avg Win Rate", f"{avg_wr:.1f}%")
+        c3.metric("Avg Profit Factor", f"{avg_pf:.2f}")
+    
+    # Detailed Table
+    st.dataframe(
+        df.style.format({
+            'Win Rate': '{:.1f}%',
+            'Profit Factor': '{:.2f}',
+            'Net Profit': '${:.2f}',
+            'Drawdown %': '{:.1f}%',
+            'Sharpe': '{:.2f}'
+        }, na_rep="-"),
+        use_container_width=True
+    )
+    
+    # CSV Download
+    csv = df.to_csv(index=False).encode('utf-8')
+    st.download_button(
+        label="📥 Download Batch Report CSV",
+        data=csv,
+        file_name="batch_backtest_report.csv",
+        mime='text/csv'
+    )
 
 
 @st.fragment
@@ -240,44 +355,124 @@ def _display_backtest_results():
     result = st.session_state.last_backtest_result
     
     st.divider()
-    st.subheader("Results")
+    st.subheader("📊 Results")
     
+    # Key Metrics
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Trades", result.total_trades)
+    c1.metric("Total Trades", result.total_trades)
     c2.metric("Win Rate", f"{result.win_rate:.1f}%")
     c3.metric("Profit", f"${result.total_profit:.2f}")
     c4.metric("Profit Factor", f"{result.profit_factor:.2f}")
     
+    # Additional Metrics
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Winning", result.winning_trades)
+    c2.metric("Losing", result.losing_trades)
+    c3.metric("Max Drawdown", f"{result.max_drawdown_pct:.1f}%")
+    c4.metric("Sharpe Ratio", f"{result.sharpe_ratio:.2f}")
+    
+    # Equity Curve
     if result.equity_curve:
         df = pd.DataFrame(result.equity_curve, columns=['Time', 'Equity'])
         fig = px.line(df, x='Time', y='Equity', title='Equity Curve')
+        fig.update_layout(height=300)
         st.plotly_chart(fig, use_container_width=True)
     
+    # Trade List
     if result.trades:
-        with st.expander("Trade List"):
-            st.dataframe(pd.DataFrame([
-                {'Time': t.entry_time, 'Type': t.action, 'Price': t.entry_price, 'Profit': t.profit}
-                for t in result.trades
-            ]), use_container_width=True)
+        with st.expander(f"📝 Trade Log ({len(result.trades)} trades)", expanded=False):
+            trades_data = []
+            for t in result.trades:
+                trades_data.append({
+                    'Entry Time': t.entry_time,
+                    'Exit Time': t.exit_time or '-',
+                    'Action': t.action,
+                    'Entry': f"{t.entry_price:.5f}",
+                    'Exit': f"{t.exit_price:.5f}" if t.exit_price else '-',
+                    'SL': f"{t.stop_loss:.5f}",
+                    'TP': f"{t.take_profit:.5f}",
+                    'Reason': t.exit_reason or '-',
+                    'Profit': f"${t.profit:.2f}" if t.profit else '-'
+                })
+            st.dataframe(pd.DataFrame(trades_data), use_container_width=True)
+    
+    # Save Report Button
+    col1, col2 = st.columns([3, 1])
+    with col2:
+        if st.button("💾 Save Report", key="save_report_btn"):
+            _save_current_report()
 
 
-@st.fragment
-def _display_optimization_results():
-    """Display optimization results (fragment for flicker-free updates)"""
-    data = st.session_state.optimization_results
-    results = data['results']
-    optimal = data['optimal']
+def _save_current_report():
+    """Save current backtest result as a persistent report"""
+    result = st.session_state.get('last_backtest_result')
+    config = st.session_state.get('last_backtest_config', {})
     
-    st.divider()
-    st.subheader("Results")
-    st.success(f"Best Score: **{optimal['optimal_score']}** ({optimal['reasoning']})")
+    if not result:
+        st.warning("No backtest result to save")
+        return
     
-    df = pd.DataFrame(results)
-    if 'score' in df.columns:
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=df['score'], y=df['profit_factor'], mode='lines+markers'))
-        fig.update_layout(title="Profit Factor by Score", xaxis_title="Score", yaxis_title="Profit Factor")
-        st.plotly_chart(fig, use_container_width=True)
+    # Initialize report service if needed
+    if 'backtest_report_service' not in st.session_state:
+        from services.backtest_report_service import BacktestReportService
+        st.session_state.backtest_report_service = BacktestReportService()
     
-    display_cols = ['score', 'total_trades', 'win_rate', 'profit_factor', 'total_profit']
-    st.dataframe(df[[c for c in display_cols if c in df.columns]], use_container_width=True)
+    try:
+        report_id = st.session_state.backtest_report_service.save_report(result, config)
+        st.success(f"Report saved! ID: {report_id[:8]}...")
+    except Exception as e:
+        st.error(f"Failed to save report: {e}")
+        logger.error(f"Failed to save report: {e}", exc_info=True)
+
+
+def _render_saved_reports_section():
+    """Render section for viewing saved reports"""
+    with st.expander("📂 Saved Reports", expanded=False):
+        # Initialize report service if needed
+        if 'backtest_report_service' not in st.session_state:
+            from services.backtest_report_service import BacktestReportService
+            st.session_state.backtest_report_service = BacktestReportService()
+        
+        reports = st.session_state.backtest_report_service.list_reports()
+        
+        if not reports:
+            st.info("No saved reports yet. Run a backtest and click 'Save Report'.")
+            return
+        
+        # Display reports
+        for report in reports:
+            col1, col2, col3 = st.columns([3, 1, 1])
+            with col1:
+                st.markdown(f"**{report['symbol']}** - {report['timeframe']} | "
+                           f"{report['total_trades']} trades | "
+                           f"WR: {report['win_rate']:.1f}% | "
+                           f"PF: {report['profit_factor']:.2f}")
+                st.caption(f"Created: {report['created_at'][:19]}")
+            with col2:
+                if st.button("📄 Load", key=f"load_{report['id']}"):
+                    _load_report(report['id'])
+            with col3:
+                if st.button("🗑️ Delete", key=f"del_{report['id']}"):
+                    _delete_report(report['id'])
+            st.divider()
+
+
+def _load_report(report_id: str):
+    """Load a saved report for viewing"""
+    try:
+        report = st.session_state.backtest_report_service.load_report(report_id)
+        st.session_state.loaded_report = report
+        st.success(f"Loaded report: {report_id[:8]}...")
+        st.rerun()
+    except Exception as e:
+        st.error(f"Failed to load report: {e}")
+
+
+def _delete_report(report_id: str):
+    """Delete a saved report"""
+    try:
+        st.session_state.backtest_report_service.delete_report(report_id)
+        st.success("Report deleted")
+        st.rerun()
+    except Exception as e:
+        st.error(f"Failed to delete: {e}")

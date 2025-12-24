@@ -26,13 +26,10 @@ class SmartMoneyUiConfig:
     show_fair_value_gaps: bool
     show_premium_discount: bool
     auto_execution_enabled: bool
-    min_confluence_score: int
+    min_confluence_score: int  # Legacy, kept for compatibility
     default_volume: float
     signal_alerts_enabled: bool
-    day_trading_enabled: bool
-    atr_period: int
-    sl_atr_multiplier: float
-    tp_atr_multiplier: float
+    strategy_mode: str = "IVR"
 
 
 class SmartMoneyTabService:
@@ -52,20 +49,17 @@ class SmartMoneyTabService:
     def load_ui_config(self) -> SmartMoneyUiConfig:
         c = self.load_config()
         return SmartMoneyUiConfig(
-            default_timeframe=c.get('default_timeframe', 'H1'),
+            default_timeframe=c.get('default_timeframe', 'M15'),  # Default M15 for IVR
             default_candles_count=int(c.get('default_candles_count', 1000)),
             show_structure=bool(c.get('show_structure', True)),
             show_order_blocks=bool(c.get('show_order_blocks', True)),
             show_fair_value_gaps=bool(c.get('show_fair_value_gaps', True)),
             show_premium_discount=bool(c.get('show_premium_discount', True)),
             auto_execution_enabled=bool(c.get('auto_execution_enabled', False)),
-            min_confluence_score=int(c.get('min_confluence_score', 60)),
+            min_confluence_score=int(c.get('min_confluence_score', 0)),  # IVR uses 0
             default_volume=float(c.get('default_volume', 0.01)),
             signal_alerts_enabled=bool(c.get('signal_alerts_enabled', True)),
-            day_trading_enabled=bool(c.get('day_trading_enabled', False)),
-            atr_period=int(c.get('atr_period', 14)),
-            sl_atr_multiplier=float(c.get('sl_atr_multiplier', 1.5)),
-            tp_atr_multiplier=float(c.get('tp_atr_multiplier', 3.0)),
+            strategy_mode=c.get('strategy_mode', 'IVR'),
         )
 
     def list_recent_signals_df(self, *, limit: int = 10) -> pd.DataFrame:

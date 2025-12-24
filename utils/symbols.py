@@ -9,12 +9,17 @@ from typing import Iterable, Optional
 @dataclass(frozen=True)
 class SymbolValidationResult:
     ok: bool
-    normalized: str
+    normalized: str  # The exact symbol name as it appears in broker
     reason: str = ""
 
 
 def normalize_symbol(symbol: str) -> str:
-    return (symbol or "").strip().upper()
+    """Normalize symbol: strip whitespace only.
+    
+    NOTE: We DO NOT uppercase because MT5 symbol names are case-sensitive!
+    For example: HK50Cash, US500Cash, BTCUsd are valid broker names.
+    """
+    return (symbol or "").strip()
 
 
 def validate_symbol(symbol: str, available_symbols: Iterable[str]) -> SymbolValidationResult:
@@ -22,21 +27,26 @@ def validate_symbol(symbol: str, available_symbols: Iterable[str]) -> SymbolVali
 
     Rules:
     - symbol must be non-empty
-    - must exist in available_symbols (case-insensitive)
+    - must exist in available_symbols (case-insensitive matching, but return exact broker name)
 
-    Returns normalized symbol (uppercased) and ok flag.
+    Returns the EXACT broker symbol name (preserving case) and ok flag.
     """
-    normalized = normalize_symbol(symbol)
-    if not normalized:
-        return SymbolValidationResult(False, normalized, "Symbol is empty")
+    input_sym = (symbol or "").strip()
+    if not input_sym:
+        return SymbolValidationResult(False, input_sym, "Symbol is empty")
 
-    # Case-insensitive lookup
-    available_upper = {s.upper() for s in (available_symbols or [])}
-    if normalized not in available_upper:
+    # Build case-insensitive lookup: upper -> exact_name
+    available_map = {s.upper(): s for s in (available_symbols or [])}
+    
+    # Look up by uppercase
+    input_upper = input_sym.upper()
+    if input_upper not in available_map:
         # Provide a helpful hint for common metal naming mismatch.
         hint = "" 
-        if normalized in {"XAUUSD", "XAGUSD"}:
+        if input_upper in {"XAUUSD", "XAGUSD"}:
             hint = " (This broker may use GOLD / SILVER instead)"
-        return SymbolValidationResult(False, normalized, f"Symbol '{normalized}' is not available from broker{hint}")
+        return SymbolValidationResult(False, input_sym, f"Symbol '{input_sym}' is not available from broker{hint}")
 
-    return SymbolValidationResult(True, normalized, "")
+    # Return the EXACT broker name (preserves case like HK50Cash)
+    exact_name = available_map[input_upper]
+    return SymbolValidationResult(True, exact_name, "")

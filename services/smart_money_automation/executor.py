@@ -1,9 +1,23 @@
 """Smart Money Automation - Trade Execution"""
-from typing import Dict, Any
+from typing import Dict, Any, List, Optional
 import logging
+from dataclasses import dataclass
 from .models import TradingSignal
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PartialTPConfig:
+    """Configuration for partial take profit levels"""
+    enabled: bool = True
+    tp1_rr: float = 1.0      # 1R for TP1
+    tp1_close_pct: float = 0.5  # Close 50% at TP1
+    tp2_rr: float = 2.0      # 2R for TP2
+    tp2_close_pct: float = 0.3  # Close 30% at TP2
+    tp3_rr: float = 3.0      # 3R for TP3 (full exit)
+    move_sl_to_be_at_tp1: bool = True  # Move SL to breakeven after TP1
+
 
 class TradeExecutor:
     """Handles execution of Smart Money trading signals"""
@@ -12,6 +26,13 @@ class TradeExecutor:
         self.mt5_service = mt5_service
         self.auto_execution_enabled = False
         self.min_confluence_score = 60
+        
+        # Partial TP configuration
+        self.partial_tp_config = PartialTPConfig()
+        
+        # Track open positions for partial TP management
+        # Key: position ticket, Value: tracking info
+        self.tracked_positions: Dict[int, Dict] = {}
         
     def should_execute_auto(self, signal: TradingSignal, config: Dict = None) -> bool:
         """Check if signal should be executed automatically"""
@@ -28,6 +49,36 @@ class TradeExecutor:
             return False
             
         return True
+    
+    def calculate_partial_tp_levels(self, signal: TradingSignal) -> Dict:
+        """Calculate partial TP price levels based on signal entry and SL"""
+        if not self.partial_tp_config.enabled:
+            return {}
+        
+        entry = signal.entry_price
+        sl = signal.stop_loss
+        risk = abs(entry - sl)
+        
+        if risk <= 0:
+            return {}
+        
+        if signal.action == "BUY":
+            tp1 = entry + risk * self.partial_tp_config.tp1_rr
+            tp2 = entry + risk * self.partial_tp_config.tp2_rr
+            tp3 = entry + risk * self.partial_tp_config.tp3_rr
+        else:  # SELL
+            tp1 = entry - risk * self.partial_tp_config.tp1_rr
+            tp2 = entry - risk * self.partial_tp_config.tp2_rr
+            tp3 = entry - risk * self.partial_tp_config.tp3_rr
+        
+        return {
+            'tp1': {'price': tp1, 'close_pct': self.partial_tp_config.tp1_close_pct},
+            'tp2': {'price': tp2, 'close_pct': self.partial_tp_config.tp2_close_pct},
+            'tp3': {'price': tp3, 'close_pct': 1.0 - self.partial_tp_config.tp1_close_pct - self.partial_tp_config.tp2_close_pct},
+            'entry': entry,
+            'sl': sl,
+            'risk': risk
+        }
         
     def execute_trade_suggestion(self, signal: TradingSignal) -> Dict:
         """Execute trade based on signal"""
@@ -36,10 +87,6 @@ class TradeExecutor:
                 'success': False,
                 'error': 'MT5 not connected'
             }
-        
-        # Note: We don't check should_execute_auto here because this method
-        # can be called manually from the UI button. The caller should check
-        # auto execution flags if calling from automation loop.
         
         try:
             import MetaTrader5 as mt5
@@ -91,12 +138,29 @@ class TradeExecutor:
                     'error': f'Order failed: {result.retcode} - {result.comment}'
                 }
             
+            # Track position for partial TP if enabled
+            if self.partial_tp_config.enabled and result.order:
+                tp_levels = self.calculate_partial_tp_levels(signal)
+                self.tracked_positions[result.order] = {
+                    'ticket': result.order,
+                    'symbol': signal.symbol,
+                    'action': signal.action,
+                    'entry_price': price,
+                    'original_volume': volume,
+                    'remaining_volume': volume,
+                    'partial_tps': tp_levels,
+                    'tp1_hit': False,
+                    'tp2_hit': False,
+                    'sl_moved_to_be': False
+                }
+            
             return {
                 'success': True,
                 'order': result.order,
                 'volume': result.volume,
                 'price': result.price,
-                'message': 'Trade executed successfully'
+                'message': 'Trade executed successfully',
+                'partial_tp_enabled': self.partial_tp_config.enabled
             }
             
         except Exception as e:
@@ -105,3 +169,4 @@ class TradeExecutor:
                 'success': False,
                 'error': str(e)
             }
+
