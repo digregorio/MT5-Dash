@@ -333,45 +333,32 @@ def _run_diagnostics(symbol, tf_label, start_date, end_date):
 
 def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_params):
     """Execute IVR backtest"""
-    from services.smart_money_automation.strategy_ivr import IVRStrategy
-    from services.smart_money_automation.strategy_ivr_scalp import IVRScalpStrategy
+    from services.strategy_factory import StrategyFactory
     
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
-    # Create appropriate strategy based on mode
+    # Create Strategy via Factory
     is_scalping = strat_params.get('is_scalping', False)
+    mode_name = "Scalping (M15/M1)" if is_scalping else "Standard (H4/M15)"
     
-    if is_scalping:
-        # IVR SCALPING Strategy (M15/M1)
-        strategy = IVRScalpStrategy(
-            swing_length=strat_params.get('swing_length'),
-            rsi_length=strat_params.get('rsi_len'),
-            rsi_overbought=strat_params.get('rsi_ob'),
-            rsi_oversold=strat_params.get('rsi_os'),
-            ema_length=strat_params.get('ema_len'),
-            warmup_bars=strat_params.get('warmup_bars'),
-            risk_reward_ratio=strat_params.get('risk_reward'),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
-            atr_sl_mult=strat_params.get('atr_sl_mult'),
-            atr_tp_mult=strat_params.get('atr_tp_mult')
-        )
-        st.info("⚡ Running IVR **Scalping** strategy (M15/M1)")
-    else:
-        # Standard IVR Strategy (H4/M15)
-        strategy = IVRStrategy(
-            swing_length=strat_params.get('swing_length', 20),
-            rsi_length=strat_params.get('rsi_len', 14),
-            rsi_overbought=strat_params.get('rsi_ob', 70),
-            rsi_oversold=strat_params.get('rsi_os', 30),
-            ema_length=strat_params.get('ema_len', 50),
-            warmup_bars=strat_params.get('warmup_bars', 500),
-            risk_reward_ratio=strat_params.get('risk_reward', 3.0),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
-            atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
-            atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
-        )
+    strategy = StrategyFactory.create_strategy(
+        "IVRStrategy", 
+        mode_name=mode_name,
+        # Pass overrides from UI
+        swing_length=strat_params.get('swing_length'),
+        rsi_length=strat_params.get('rsi_len'),
+        rsi_overbought=strat_params.get('rsi_ob'),
+        rsi_oversold=strat_params.get('rsi_os'),
+        ema_length=strat_params.get('ema_len'),
+        warmup_bars=strat_params.get('warmup_bars'),
+        risk_reward_ratio=strat_params.get('risk_reward'),
+        sl_tp_mode=strat_params.get('sl_tp_mode'),
+        atr_sl_mult=strat_params.get('atr_sl_mult'),
+        atr_tp_mult=strat_params.get('atr_tp_mult')
+    )
+
     
     progress = st.progress(0)
     status = st.empty()
@@ -408,8 +395,7 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_para
 
 def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params):
     """Execute batch backtest on all watchlist symbols"""
-    from services.smart_money_automation.strategy_ivr import IVRStrategy
-    from services.smart_money_automation.strategy_ivr_scalp import IVRScalpStrategy
+    from services.strategy_factory import StrategyFactory
     
     watchlist = st.session_state.data_storage.load_watchlist()
     if not watchlist:
@@ -430,33 +416,22 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     
-    # Create Strategy based on mode
-    if is_scalping:
-        strategy = IVRScalpStrategy(
-            swing_length=strat_params.get('swing_length'),
-            rsi_length=strat_params.get('rsi_len'),
-            rsi_overbought=strat_params.get('rsi_ob'),
-            rsi_oversold=strat_params.get('rsi_os'),
-            ema_length=strat_params.get('ema_len'),
-            warmup_bars=strat_params.get('warmup_bars'),
-            risk_reward_ratio=strat_params.get('risk_reward'),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
-            atr_sl_mult=strat_params.get('atr_sl_mult'),
-            atr_tp_mult=strat_params.get('atr_tp_mult')
-        )
-    else:
-        strategy = IVRStrategy(
-            swing_length=strat_params.get('swing_length', 20),
-            rsi_length=strat_params.get('rsi_len', 14),
-            rsi_overbought=strat_params.get('rsi_ob', 70),
-            rsi_oversold=strat_params.get('rsi_os', 30),
-            ema_length=strat_params.get('ema_len', 50),
-            warmup_bars=strat_params.get('warmup_bars', 500),
-            risk_reward_ratio=strat_params.get('risk_reward', 3.0),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
-            atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
-            atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
-        )
+    # Create Strategy via Factory
+    strategy = StrategyFactory.create_strategy(
+        "IVRStrategy", 
+        mode_name=mode_label,
+        swing_length=strat_params.get('swing_length'),
+        rsi_length=strat_params.get('rsi_len'),
+        rsi_overbought=strat_params.get('rsi_ob'),
+        rsi_oversold=strat_params.get('rsi_os'),
+        ema_length=strat_params.get('ema_len'),
+        warmup_bars=strat_params.get('warmup_bars'),
+        risk_reward_ratio=strat_params.get('risk_reward'),
+        sl_tp_mode=strat_params.get('sl_tp_mode'),
+        atr_sl_mult=strat_params.get('atr_sl_mult'),
+        atr_tp_mult=strat_params.get('atr_tp_mult')
+    )
+
     
     progress = st.progress(0)
     status = st.empty()

@@ -50,21 +50,21 @@ class StrategyConfig:
 STRATEGY_REGISTRY: Dict[str, StrategyConfig] = {
     'IVRStrategy': StrategyConfig(
         strategy_type='mtf',
-        context_timeframe=mt5.TIMEFRAME_H4,
+        context_timeframe=mt5.TIMEFRAME_H4, # Default, overridden by instance config
         context_lookback=timedelta(days=20),
-        context_indicator_method='calculate_h4_indicators',
-        entry_indicator_method='calculate_m15_indicators',
-        entry_df_name='df_m15',
-        context_df_name='df_h4',
+        context_indicator_method='calculate_context_indicators',
+        entry_indicator_method='calculate_entry_indicators',
+        entry_df_name='df_entry',
+        context_df_name='df_context',
     ),
     'IVRScalpStrategy': StrategyConfig(
         strategy_type='mtf',
         context_timeframe=mt5.TIMEFRAME_M15,
         context_lookback=timedelta(days=5),
-        context_indicator_method='calculate_m15_context_indicators',
-        entry_indicator_method='calculate_m1_indicators',
-        entry_df_name='df_m1',
-        context_df_name='df_m15',
+        context_indicator_method='calculate_context_indicators',
+        entry_indicator_method='calculate_entry_indicators',
+        entry_df_name='df_entry',
+        context_df_name='df_context',
     ),
 }
 

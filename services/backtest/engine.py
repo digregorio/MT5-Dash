@@ -144,6 +144,12 @@ class BacktestEngine:
             strategy_name = type(strategy).__name__
             logger.info(f"Pre-calculating MTF indicators for {strategy_name}...")
             
+            # Resolve Context Timeframe (Dynamic Support)
+            context_tf = strategy_config.context_timeframe
+            # Check if strategy instance has a specific config (e.g. IVRStrategy ModeConfig)
+            if hasattr(strategy, 'config') and hasattr(strategy.config, 'context_timeframe'):
+                context_tf = strategy.config.context_timeframe
+            
             # 1. Calculate Entry Indicators on main DF
             entry_method = getattr(strategy, strategy_config.entry_indicator_method, None)
             if entry_method:
@@ -151,10 +157,10 @@ class BacktestEngine:
             
             # 2. Fetch and Calculate Context Indicators
             context_start = start_date - strategy_config.context_lookback
-            logger.info(f"Fetching context data (TF:{strategy_config.context_timeframe}) from {context_start}")
+            logger.info(f"Fetching context data (TF:{context_tf}) from {context_start}")
             
             df_context = self._get_historical_data(
-                symbol, strategy_config.context_timeframe, context_start, end_date, None
+                symbol, context_tf, context_start, end_date, None
             )
             
             if not df_context.empty:
@@ -386,15 +392,18 @@ class BacktestEngine:
                     else:
                         price_diff = open_trade.entry_price - exit_price
                     
-                    # Proper profit calculation: (price_diff / tick_size) * tick_value * volume
-                    if tick_size > 0:
-                        profit = (price_diff / tick_size) * tick_value * open_trade.volume
-                    else:
-                        profit = price_diff * open_trade.volume * contract_size
-                        
-                    # Spread cost
-                    spread_cost = (spread_points * point / tick_size) * tick_value * open_trade.volume if tick_size > 0 else 0
-                    profit -= spread_cost
+                    
+                    # Proper profit calculation
+                    from .profit import calculate_trade_profit
+                    profit = calculate_trade_profit(
+                        trade=open_trade,
+                        exit_price=exit_price,
+                        tick_size=tick_size,
+                        tick_value=tick_value,
+                        contract_size=contract_size,
+                        spread_points=spread_points,
+                        point=point
+                    )
                     
                     # Debug logging for first 3 trades
                     if len(trades) < 3:
@@ -626,15 +635,17 @@ class BacktestEngine:
             else:
                 price_diff = open_trade.entry_price - last_price
             
-            # Proper profit calculation using tick_value
-            if tick_size > 0:
-                profit = (price_diff / tick_size) * tick_value * open_trade.volume
-            else:
-                profit = price_diff * open_trade.volume * contract_size
-                
-            # Spread cost
-            spread_cost = (spread_points * point / tick_size) * tick_value * open_trade.volume if tick_size > 0 else 0
-            profit -= spread_cost
+            # Proper profit calculation
+            from .profit import calculate_trade_profit
+            profit = calculate_trade_profit(
+                trade=open_trade,
+                exit_price=last_price,
+                tick_size=tick_size,
+                tick_value=tick_value,
+                contract_size=contract_size,
+                spread_points=spread_points,
+                point=point
+            )
             
             open_trade.profit = profit
             open_trade.profit_pct = (profit / balance) * 100

@@ -1,0 +1,83 @@
+"""Core Mode Configurations"""
+from dataclasses import dataclass, field, asdict
+from typing import Dict, Any, Optional
+import MetaTrader5 as mt5
+
+@dataclass
+class ModeConfig:
+    """Configuration for Strategy Modes"""
+    name: str
+    context_timeframe: int
+    context_tf_label: str  # "H4", "M15"
+    entry_timeframe: int
+    entry_tf_label: str    # "M15", "M1"
+    
+    # Common Strategy Params
+    swing_length: int = 20
+    rsi_length: int = 14
+    rsi_overbought: int = 70
+    rsi_oversold: int = 30
+    ema_length: int = 50
+    warmup_bars: int = 500
+    
+    # Risk Management
+    risk_reward_ratio: float = 3.0
+    sl_tp_mode: str = "ATR-based"  # "Fixed R:R" or "ATR-based"
+    atr_sl_mult: float = 1.5
+    atr_tp_mult: float = 3.0
+    atr_period: int = 14
+    
+    # Metadata
+    description: str = ""
+    is_scalping: bool = False
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+        
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'ModeConfig':
+        # Filter keys that exist in the dataclass
+        valid_keys = cls.__annotations__.keys()
+        filtered_data = {k: v for k, v in data.items() if k in valid_keys}
+        return cls(**filtered_data)
+
+# --- Standard Presets ---
+
+STANDARD_IVR_MODE = ModeConfig(
+    name="Standard (H4/M15)",
+    context_timeframe=mt5.TIMEFRAME_H4,
+    context_tf_label="H4",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=20,
+    rsi_length=14,
+    ema_length=50,
+    warmup_bars=500,
+    risk_reward_ratio=3.0,
+    atr_sl_mult=1.5,
+    atr_tp_mult=3.0,
+    description="Classic IVR strategy using H4 market structure context and M15 entry triggers.",
+    is_scalping=False
+)
+
+SCALPING_IVR_MODE = ModeConfig(
+    name="Scalping (M15/M1)",
+    context_timeframe=mt5.TIMEFRAME_M15,
+    context_tf_label="M15",
+    entry_timeframe=mt5.TIMEFRAME_M1,
+    entry_tf_label="M1",
+    swing_length=10,
+    rsi_length=7,
+    ema_length=20,
+    warmup_bars=200,
+    risk_reward_ratio=2.0,
+    atr_sl_mult=1.0,  # Tighter SL for scalping
+    atr_tp_mult=2.0,
+    description="Fast-paced IVR variant using M15 structure context and M1 rapid entries.",
+    is_scalping=True
+)
+
+AVAILABLE_MODES = {
+    "Standard (H4/M15)": STANDARD_IVR_MODE,
+    "Scalping (M15/M1)": SCALPING_IVR_MODE
+}

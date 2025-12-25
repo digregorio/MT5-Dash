@@ -1,0 +1,43 @@
+"""Strategy Factory Service"""
+from typing import Dict, Any, Optional
+from core.modes import AVAILABLE_MODES, ModeConfig
+from services.smart_money_automation.strategy_ivr import IVRStrategy
+
+class StrategyFactory:
+    """Factory for creating strategy instances with proper configuration"""
+    
+    @staticmethod
+    def create_strategy(strategy_name: str, mode_name: str = None, **overrides) -> Any:
+        """
+        Create a strategy instance.
+        
+        Args:
+            strategy_name: Name of the strategy class (e.g. "IVRStrategy")
+            mode_name: Name of the mode (e.g. "Standard (H4/M15)")
+            **overrides: Configuration overrides
+        
+        Returns:
+            Strategy instance
+        """
+        
+        # IVR Strategy
+        if "IVR" in strategy_name:
+            config = None
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            # If no specific mode requested, try to infer or default
+            if config is None:
+                # Default to Standard if not specified
+                from core.modes import STANDARD_IVR_MODE
+                config = STANDARD_IVR_MODE
+                
+            return IVRStrategy(config, **overrides)
+            
+        # Support for other strategies can be added here
+        
+        return None
+
+    @staticmethod
+    def get_available_modes() -> Dict[str, ModeConfig]:
+        return AVAILABLE_MODES
