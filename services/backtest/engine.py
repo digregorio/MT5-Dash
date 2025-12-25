@@ -10,6 +10,33 @@ from .metrics import calculate_metrics, create_empty_result
 
 logger = logging.getLogger(__name__)
 
+# Bars per day for each timeframe (approximate, forex 24h market)
+BARS_PER_DAY = {
+    mt5.TIMEFRAME_M1: 1440,
+    mt5.TIMEFRAME_M5: 288,
+    mt5.TIMEFRAME_M15: 96,
+    mt5.TIMEFRAME_M30: 48,
+    mt5.TIMEFRAME_H1: 24,
+    mt5.TIMEFRAME_H4: 6,
+    mt5.TIMEFRAME_D1: 1,
+}
+
+
+def calculate_warmup_days(timeframe: int, warmup_bars: int, buffer_factor: float = 1.5) -> int:
+    """Calculate how many extra days to fetch for warmup period.
+    
+    Args:
+        timeframe: MT5 timeframe constant
+        warmup_bars: Number of bars needed for warmup
+        buffer_factor: Safety multiplier to account for weekends/gaps (default 1.5)
+        
+    Returns:
+        Number of days to fetch before start_date
+    """
+    bars_per_day = BARS_PER_DAY.get(timeframe, 96)  # Default to M15
+    days_needed = (warmup_bars / bars_per_day) * buffer_factor
+    return max(1, int(days_needed) + 1)  # At least 1 day, round up
+
 class BacktestEngine:
     """Core engine for running backtests"""
     
@@ -20,7 +47,7 @@ class BacktestEngine:
     def run(self, symbol: str, timeframe: int, 
             start_date: datetime, end_date: datetime,
             initial_balance: float = 10000.0,
-            volume: float = 0.01,
+            volume: float = 0.10,
             min_confluence_score: Optional[int] = 60,
             spread_points: float = 0.0,
             strategy: Optional[object] = None,
@@ -52,12 +79,38 @@ class BacktestEngine:
             start_date = start_date.replace(tzinfo=None)
         if end_date.tzinfo is not None:
             end_date = end_date.replace(tzinfo=None)
-            
-        # Get historical data
-        df = self._get_historical_data(symbol, timeframe, start_date, end_date, progress_callback)
+        
+        # Store original dates for result reporting
+        user_start_date = start_date
+        user_end_date = end_date
+        
+        # SMART WARMUP: Calculate extra days needed for indicator stabilization
+        # This ensures the user's requested period is fully analyzed
+        warmup_bars = 500  # Default, will be overridden by strategy if available
+        if strategy and hasattr(strategy, 'warmup_bars'):
+            warmup_bars = strategy.warmup_bars
+        
+        warmup_days = calculate_warmup_days(timeframe, warmup_bars)
+        warmup_start = start_date - timedelta(days=warmup_days)
+        
+        logger.info(f"Smart Warmup: Fetching {warmup_days} extra days (from {warmup_start.date()}) for {warmup_bars} bar warmup")
+        
+        # Get historical data WITH warmup period
+        df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
         
         if df.empty:
-            return create_empty_result(symbol, timeframe, start_date, end_date)
+            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
+        
+        # Find index where user's analysis period starts
+        df['time'] = pd.to_datetime(df['time'])
+        analysis_start_idx = df[df['time'] >= user_start_date].index.min()
+        if pd.isna(analysis_start_idx):
+            analysis_start_idx = 0
+        else:
+            # Convert to integer position
+            analysis_start_idx = df.index.get_loc(analysis_start_idx)
+        
+        logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time'] if analysis_start_idx < len(df) else 'N/A'})")
             
         # Initialize state
         balance = initial_balance
@@ -124,9 +177,117 @@ class BacktestEngine:
         original_smart_money_service = self.smart_money_service
         self.smart_money_service = backtest_smart_money_service
         
-        # Symbol info
+        # Symbol info for profit calculation - FORCE RETRIEVAL for accurate profit
+        import time as _time
+        
+        # Step 1: Force symbol selection in Market Watch
+        if not mt5.symbol_select(symbol, True):
+            logger.warning(f"Could not select {symbol} in Market Watch")
+        _time.sleep(0.05)  # Brief pause for MT5 to refresh
+        
+        # Step 2: Get symbol info
         symbol_info = mt5.symbol_info(symbol)
-        point = symbol_info.point if symbol_info else 0.00001
+        
+        # Lot size validation defaults
+        volume_min = 0.01
+        volume_step = 0.01
+        
+        if symbol_info and symbol_info.trade_tick_value > 0:
+            # Valid MT5 symbol info - use real values
+            point = symbol_info.point
+            contract_size = symbol_info.trade_contract_size
+            tick_value = symbol_info.trade_tick_value  # Value of 1 tick movement per lot
+            tick_size = symbol_info.trade_tick_size    # Size of 1 tick
+            volume_min = symbol_info.volume_min
+            volume_step = symbol_info.volume_step
+            
+            # CRITICAL: Check if profit currency matches account currency
+            # For BTCJPY, profit is in JPY but account is USD - need conversion!
+            profit_currency = symbol_info.currency_profit  # e.g., "JPY"
+            
+            # Currency conversion factor (profit currency -> account currency USD)
+            currency_conversion = 1.0
+            
+            if profit_currency and profit_currency.upper() != "USD":
+                # Need to convert from profit currency to USD
+                # Try to get conversion rate from MT5
+                conversion_symbol = f"USD{profit_currency}"  # e.g., USDJPY
+                conv_info = mt5.symbol_info(conversion_symbol)
+                
+                if conv_info and conv_info.bid > 0:
+                    # USDJPY rate (e.g., 150) -> divide profit by this
+                    currency_conversion = 1.0 / conv_info.bid
+                    logger.info(f"  Currency conversion: {profit_currency} -> USD using {conversion_symbol} @ {conv_info.bid:.4f}")
+                else:
+                    # Try reverse pair
+                    reverse_symbol = f"{profit_currency}USD"  # e.g., JPYUSD
+                    rev_info = mt5.symbol_info(reverse_symbol)
+                    if rev_info and rev_info.bid > 0:
+                        currency_conversion = rev_info.bid
+                        logger.info(f"  Currency conversion: {profit_currency} -> USD using {reverse_symbol} @ {rev_info.bid:.6f}")
+                    else:
+                        # Fallback: estimate common rates
+                        fallback_rates = {
+                            'JPY': 1/150.0,  # ~0.0067
+                            'EUR': 1.08,
+                            'GBP': 1.27,
+                            'CHF': 1.13,
+                            'AUD': 0.65,
+                            'CAD': 0.74,
+                        }
+                        if profit_currency.upper() in fallback_rates:
+                            currency_conversion = fallback_rates[profit_currency.upper()]
+                            logger.warning(f"  Using fallback rate for {profit_currency}: {currency_conversion:.6f}")
+                        else:
+                            logger.warning(f"  Cannot find conversion rate for {profit_currency}, profits may be wrong!")
+                
+                # Apply currency conversion to tick_value
+                tick_value = tick_value * currency_conversion
+            
+            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={profit_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
+        else:
+            # Symbol info unavailable or tick_value is 0 - CANNOT calculate profit accurately!
+            error_msg = (
+                f"Cannot get valid symbol info for '{symbol}'. "
+                f"Please ensure the symbol exists in MT5 Market Watch. "
+                f"Without accurate tick_value, profit calculation will be wrong!"
+            )
+            logger.error(error_msg)
+            
+            # Return error result instead of using wrong fallbacks
+            return BacktestResult(
+                symbol=symbol,
+                timeframe=timeframe,
+                start_date=start_date,
+                end_date=end_date,
+                initial_balance=initial_balance,
+                final_balance=initial_balance,
+                total_return=0.0,
+                total_return_pct=0.0,
+                total_trades=0,
+                winning_trades=0,
+                losing_trades=0,
+                win_rate=0.0,
+                profit_factor=0.0,
+                max_drawdown=0.0,
+                max_drawdown_pct=0.0,
+                avg_trade_profit=0.0,
+                avg_trade_duration=timedelta(0),
+                sharpe_ratio=0.0,
+                trades=[],
+                equity_curve=[],
+                signals_generated=0,
+                signals_accepted=0,
+                error=error_msg
+            )
+        
+        # Helper function to validate and round volume
+        def validate_volume(vol):
+            if vol < volume_min:
+                logger.warning(f"Volume {vol} below minimum {volume_min} for {symbol}, adjusting")
+                return volume_min
+            # Round to nearest step
+            return round(vol / volume_step) * volume_step
         
         # Process loop
         total_candles = len(df) - 50
@@ -221,12 +382,25 @@ class BacktestEngine:
                     open_trade.duration = current_time - open_trade.entry_time
                     
                     if open_trade.action == "BUY":
-                        profit = (exit_price - open_trade.entry_price) * open_trade.volume * 100000
+                        price_diff = exit_price - open_trade.entry_price
                     else:
-                        profit = (open_trade.entry_price - exit_price) * open_trade.volume * 100000
+                        price_diff = open_trade.entry_price - exit_price
+                    
+                    # Proper profit calculation: (price_diff / tick_size) * tick_value * volume
+                    if tick_size > 0:
+                        profit = (price_diff / tick_size) * tick_value * open_trade.volume
+                    else:
+                        profit = price_diff * open_trade.volume * contract_size
                         
-                    profit -= spread_points * point * open_trade.volume * 100000
-                    # Commission removed
+                    # Spread cost
+                    spread_cost = (spread_points * point / tick_size) * tick_value * open_trade.volume if tick_size > 0 else 0
+                    profit -= spread_cost
+                    
+                    # Debug logging for first 3 trades
+                    if len(trades) < 3:
+                        logger.info(f"TRADE CALC: entry={open_trade.entry_price:.5f}, exit={exit_price:.5f}, "
+                                   f"diff={price_diff:.5f}, tick_size={tick_size}, tick_val={tick_value}, "
+                                   f"vol={open_trade.volume}, profit=${profit:.2f}")
                     
                     open_trade.profit = profit
                     open_trade.profit_pct = (profit / balance) * 100
@@ -281,7 +455,7 @@ class BacktestEngine:
                                     exit_price=None,
                                     stop_loss=signal.stop_loss,
                                     take_profit=signal.take_profit,
-                                    volume=signal.volume or volume
+                                    volume=validate_volume(signal.volume or volume)
                                 )
                                 equity_curve.append((current_time, equity))
                     except Exception as e:
@@ -318,7 +492,7 @@ class BacktestEngine:
                                 exit_price=None,
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit,
-                                volume=signal.volume or volume
+                                volume=validate_volume(signal.volume or volume)
                             )
                             equity_curve.append((current_time, equity))
                     except Exception as e:
@@ -397,7 +571,7 @@ class BacktestEngine:
                                 exit_price=None,
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit,
-                                volume=volume
+                                volume=validate_volume(volume)
                             )
                             equity_curve.append((current_time, equity))
                     except Exception as e:
@@ -427,7 +601,7 @@ class BacktestEngine:
                                 exit_price=None,
                                 stop_loss=signal.stop_loss_advanced or signal.stop_loss,
                                 take_profit=signal.take_profit_advanced or signal.take_profit,
-                                volume=signal.volume or volume
+                                volume=validate_volume(signal.volume or volume)
                             )
                             equity_curve.append((current_time, equity))
                     except Exception:
@@ -448,20 +622,28 @@ class BacktestEngine:
             open_trade.duration = open_trade.exit_time - open_trade.entry_time
             
             if open_trade.action == "BUY":
-                profit = (last_price - open_trade.entry_price) * open_trade.volume * 100000
+                price_diff = last_price - open_trade.entry_price
             else:
-                profit = (open_trade.entry_price - last_price) * open_trade.volume * 100000
+                price_diff = open_trade.entry_price - last_price
+            
+            # Proper profit calculation using tick_value
+            if tick_size > 0:
+                profit = (price_diff / tick_size) * tick_value * open_trade.volume
+            else:
+                profit = price_diff * open_trade.volume * contract_size
                 
-            profit -= spread_points * point * open_trade.volume * 100000
+            # Spread cost
+            spread_cost = (spread_points * point / tick_size) * tick_value * open_trade.volume if tick_size > 0 else 0
+            profit -= spread_cost
             
             open_trade.profit = profit
             open_trade.profit_pct = (profit / balance) * 100
             balance += profit
             trades.append(open_trade)
             
-        # Calculate metrics
+        # Calculate metrics (use user's original dates for reporting)
         result = calculate_metrics(
-            symbol, timeframe, start_date, end_date,
+            symbol, timeframe, user_start_date, user_end_date,
             initial_balance, balance, trades, equity_curve,
             max_drawdown, max_drawdown_pct
         )

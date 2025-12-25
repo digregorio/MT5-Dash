@@ -305,13 +305,29 @@ class IVRStrategy:
                     
                     # SL/TP Calculation based on Mode
                     if self.sl_tp_mode == "ATR-based":
-                        # ATR-based: Use volatility for levels
-                        atr = bar_m15.get('atr', 0)
-                        if pd.isna(atr) or atr <= 0:
-                            atr = current_price * 0.001  # Fallback: 0.1% of price
-                        stop_loss = current_price - (atr * self.atr_sl_mult)
-                        take_profit = current_price + (atr * self.atr_tp_mult)
-                        trigger_type += f" [ATR:{atr:.5f}]"
+                        # PineScript-inspired: Use Low as anchor for BUY stop loss
+                        # This places SL below recent low, reducing wick stop-outs
+                        raw_atr = bar_m15.get('atr', 0)
+                        candle_low = bar_m15['low']
+                        
+                        if pd.isna(raw_atr) or raw_atr <= 0:
+                            atr_pct = 0.003  # Fallback: 0.3% of price
+                        else:
+                            atr_pct = raw_atr / current_price  # Normalize as % of price
+                        
+                        # Enforce minimum SL distance (0.15% = ~10 points on US500)
+                        MIN_ATR_PCT = 0.0015
+                        atr_pct = max(atr_pct, MIN_ATR_PCT)
+                        
+                        # SL: Below the Low (PineScript: Low - ATR × mult)
+                        sl_distance = candle_low * atr_pct * self.atr_sl_mult
+                        stop_loss = candle_low - sl_distance
+                        
+                        # TP: Above entry by same risk ratio
+                        risk = current_price - stop_loss
+                        take_profit = current_price + (risk * (self.atr_tp_mult / self.atr_sl_mult))
+                        
+                        trigger_type += f" [ATR%:{atr_pct:.4%}, SL:{stop_loss:.2f}]"
                     else:
                         # Fixed R:R: Use structure-based SL
                         stop_loss = df_m15.iloc[idx-1]['local_low']  # Recent low
@@ -341,13 +357,29 @@ class IVRStrategy:
                     
                     # SL/TP Calculation based on Mode
                     if self.sl_tp_mode == "ATR-based":
-                        # ATR-based: Use volatility for levels
-                        atr = bar_m15.get('atr', 0)
-                        if pd.isna(atr) or atr <= 0:
-                            atr = current_price * 0.001  # Fallback: 0.1% of price
-                        stop_loss = current_price + (atr * self.atr_sl_mult)
-                        take_profit = current_price - (atr * self.atr_tp_mult)
-                        trigger_type += f" [ATR:{atr:.5f}]"
+                        # PineScript-inspired: Use High as anchor for SELL stop loss
+                        # This places SL above recent high, reducing wick stop-outs
+                        raw_atr = bar_m15.get('atr', 0)
+                        candle_high = bar_m15['high']
+                        
+                        if pd.isna(raw_atr) or raw_atr <= 0:
+                            atr_pct = 0.003  # Fallback: 0.3% of price
+                        else:
+                            atr_pct = raw_atr / current_price  # Normalize as % of price
+                        
+                        # Enforce minimum SL distance (0.15% = ~10 points on US500)
+                        MIN_ATR_PCT = 0.0015
+                        atr_pct = max(atr_pct, MIN_ATR_PCT)
+                        
+                        # SL: Above the High (PineScript: High + ATR × mult)
+                        sl_distance = candle_high * atr_pct * self.atr_sl_mult
+                        stop_loss = candle_high + sl_distance
+                        
+                        # TP: Below entry by same risk ratio
+                        risk = stop_loss - current_price
+                        take_profit = current_price - (risk * (self.atr_tp_mult / self.atr_sl_mult))
+                        
+                        trigger_type += f" [ATR%:{atr_pct:.4%}, SL:{stop_loss:.2f}]"
                     else:
                         # Fixed R:R: Use structure-based SL
                         stop_loss = df_m15.iloc[idx-1]['local_high']

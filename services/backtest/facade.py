@@ -26,7 +26,7 @@ class BacktestService:
     def run_backtest(self, symbol: str, timeframe: int, 
                     start_date: datetime, end_date: datetime,
                     initial_balance: float = 10000.0,
-                    volume: float = 0.01,
+                    volume: float = 0.10,
                     min_confluence_score: int = 60,
                     spread_points: float = 0.0,
                     strategy: Optional[object] = None,

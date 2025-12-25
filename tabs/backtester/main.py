@@ -36,6 +36,10 @@ def render_backtester_tab():
     
     symbol, tf_label, start_date, end_date, is_scalping = config
     
+    # Data Quality Validation (collapsible)
+    with st.expander("📊 Data Quality Check", expanded=False):
+        _render_data_quality_card(symbol, tf_label, start_date, end_date)
+    
     # IVR Strategy Settings
     _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping)
 
@@ -136,6 +140,65 @@ def _render_config_section():
     return symbol, tf_label, start, end, is_scalping
 
 
+def _render_data_quality_card(symbol: str, tf_label: str, start_date, end_date):
+    """Render data quality validation card"""
+    try:
+        from services.backtest.data_validator import validate_backtest_data
+        import MetaTrader5 as mt5
+        
+        # Skip for FAKE_DATA
+        if "FAKE_DATA" in symbol:
+            st.success("✅ Using synthetic test data")
+            return True
+        
+        # Map timeframe label to MT5 constant
+        tf_map = {
+            'M1': mt5.TIMEFRAME_M1,
+            'M5': mt5.TIMEFRAME_M5,
+            'M15': mt5.TIMEFRAME_M15,
+            'H1': mt5.TIMEFRAME_H1,
+            'H4': mt5.TIMEFRAME_H4,
+        }
+        timeframe = tf_map.get(tf_label, mt5.TIMEFRAME_M15)
+        
+        # Convert dates
+        start = datetime.combine(start_date, datetime.min.time())
+        end = datetime.combine(end_date, datetime.max.time())
+        
+        # Validate
+        report = validate_backtest_data(symbol, timeframe, start, end)
+        
+        # Display compact card
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([2, 2, 1])
+            
+            with c1:
+                st.metric("Bars Available", f"{report.total_bars:,}")
+            with c2:
+                st.metric("Coverage", f"{report.coverage_pct:.1f}%")
+            with c3:
+                if report.is_valid:
+                    st.success("Valid")
+                else:
+                    st.error("Invalid")
+            
+            # Show warnings/errors
+            if report.errors:
+                for err in report.errors:
+                    st.error(f"❌ {err}")
+            if report.warnings:
+                for warn in report.warnings:
+                    st.warning(f"⚠️ {warn}")
+        
+        return report.is_valid
+        
+    except ImportError:
+        return True  # Validator not available
+    except Exception as e:
+        st.warning(f"⚠️ Data validation skipped: {e}")
+        return True
+
+
 def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping):
     
     # Strategy Parameters - Dynamic defaults based on mode
@@ -223,7 +286,11 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping):
                 "Warmup Bars", 50, 2000, default_warmup, 50,
                 help="Bars to skip before trading (indicator stabilization)"
             )
-            volume = st.number_input("Lot Size", 0.01, 100.0, 0.01, 0.01, key="bt_vol")
+            volume = st.number_input(
+                "Lot Size", 0.01, 100.0, 0.10, 0.01, 
+                key="bt_vol",
+                help="Volume per trade. If below MT5 minimum (e.g., 0.1 for indices), it will be auto-adjusted."
+            )
         with c2:
             # Diagnostics
             if st.button("🔍 Check Data", key="bt_check"):
@@ -493,11 +560,11 @@ def _display_batch_results():
         c2.metric("Avg Win Rate", f"{avg_wr:.1f}%")
         c3.metric("Avg Profit Factor", f"{avg_pf:.2f}")
     
-    # Detailed Table - sorted by Win Rate by default
+    # Detailed Table - ALWAYS sorted by Win Rate (descending)
     if 'Win Rate' in df.columns:
-        df_sorted = df.sort_values('Win Rate', ascending=False)
+        df_sorted = df.sort_values('Win Rate', ascending=False, ignore_index=True)
     else:
-        df_sorted = df
+        df_sorted = df.reset_index(drop=True)
     
     st.dataframe(
         df_sorted.style.format({
@@ -510,8 +577,8 @@ def _display_batch_results():
         use_container_width=True
     )
     
-    # CSV Download
-    csv = df.to_csv(index=False).encode('utf-8')
+    # CSV Download (also sorted by Win Rate)
+    csv = df_sorted.to_csv(index=False).encode('utf-8')
     st.download_button(
         label="📥 Download Batch Report CSV",
         data=csv,
@@ -527,6 +594,11 @@ def _display_backtest_results():
     
     st.divider()
     st.subheader("📊 Results")
+    
+    # Check for errors first
+    if hasattr(result, 'error') and result.error:
+        st.error(f"⚠️ **Backtest Error:** {result.error}")
+        return
     
     # Key Metrics
     c1, c2, c3, c4 = st.columns(4)
@@ -558,6 +630,7 @@ def _display_backtest_results():
                     'Entry Time': t.entry_time,
                     'Exit Time': t.exit_time or '-',
                     'Action': t.action,
+                    'Volume': t.volume,  # Lot size
                     'Entry': f"{t.entry_price:.5f}",
                     'Exit': f"{t.exit_price:.5f}" if t.exit_price else '-',
                     'SL': f"{t.stop_loss:.5f}",
