@@ -77,7 +77,27 @@ SCALPING_IVR_MODE = ModeConfig(
     is_scalping=True
 )
 
+SMC_LIQUIDITY_MODE = ModeConfig(
+    name="SMC Liquidity Raids (4H/M15)",
+    context_timeframe=mt5.TIMEFRAME_H4,
+    context_tf_label="H4",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=50,          # Major swing (matches LuxAlgo)
+    rsi_length=14,            # Not used
+    ema_length=50,            # 4H EMA for macro bias
+    warmup_bars=1700,         # Calculated: 4H EMA stabilization + swing lookback
+    risk_reward_ratio=3.0,
+    sl_tp_mode="Fixed R:R",
+    atr_sl_mult=1.5,
+    atr_tp_mult=3.0,
+    description="Liquidity Raids: Asia sweeps + BOS/ChoCH entries (LuxAlgo-compatible).",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
-    "Scalping (M15/M1)": SCALPING_IVR_MODE
+    "Scalping (M15/M1)": SCALPING_IVR_MODE,
+    "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE
 }
+

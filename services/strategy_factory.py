@@ -7,6 +7,14 @@ class StrategyFactory:
     """Factory for creating strategy instances with proper configuration"""
     
     @staticmethod
+    def get_available_strategies() -> Dict[str, str]:
+        """Get list of available strategies (name -> display name)"""
+        return {
+            "IVRStrategy": "Institutional Value Reversal (IVR)",
+            "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)"
+        }
+
+    @staticmethod
     def create_strategy(strategy_name: str, mode_name: str = None, **overrides) -> Any:
         """
         Create a strategy instance.
@@ -19,6 +27,17 @@ class StrategyFactory:
         Returns:
             Strategy instance
         """
+        
+        # SMC Liquidity Raids Strategy
+        if "SMCLiquidity" in strategy_name:
+            from services.smart_money_automation.strategy_smc_liquidity import SMCLiquidityRaidsStrategy
+            from core.modes import SMC_LIQUIDITY_MODE
+            
+            config = SMC_LIQUIDITY_MODE
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+                
+            return SMCLiquidityRaidsStrategy(config, **overrides)
         
         # IVR Strategy
         if "IVR" in strategy_name:
@@ -41,3 +60,4 @@ class StrategyFactory:
     @staticmethod
     def get_available_modes() -> Dict[str, ModeConfig]:
         return AVAILABLE_MODES
+

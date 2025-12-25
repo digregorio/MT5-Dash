@@ -66,32 +66,51 @@ class AlertService:
         import platform
         system = platform.system()
         
-        # On Windows, prioritize win10toast for native toast notifications
+        # On Windows, use PowerShell for native toast notifications
         if system == "Windows":
-            try:
-                from win10toast import ToastNotifier
-                toaster = ToastNotifier()
-                # duration is in seconds, threaded=True prevents blocking
-                toaster.show_toast(
-                    title=title,
-                    msg=message,
-                    duration=10,  # Show for 10 seconds
-                    threaded=True,  # Non-blocking
-                    icon_path=None  # Can be set to an icon path if needed
-                )
-                logger.info(f"Windows toast notification sent: {title} - {message}")
-                return True
-            except ImportError:
-                logger.warning("win10toast not available. Install with: pip install win10toast")
-                # Fallback to plyer if win10toast not available
-                return self._send_notification_plyer(title, message)
-            except Exception as e:
-                logger.error(f"Error with Windows toast notification: {e}", exc_info=True)
-                # Fallback to plyer if win10toast fails
-                return self._send_notification_plyer(title, message)
+            return self._send_windows_notification_powershell(title, message)
         
         # On other platforms, use plyer
         return self._send_notification_plyer(title, message)
+
+    def _send_windows_notification_powershell(self, title: str, message: str) -> bool:
+        """Send Windows toast notification using PowerShell (more robust than win10toast)"""
+        try:
+            import subprocess
+            
+            # PowerShell script to create a toast notification
+            # We use a simple script that constructs the XML payload
+            ps_script = f"""
+            $ErrorActionPreference = 'Stop'
+            $notificationTitle = '{title.replace("'", "''")}'
+            $notificationText = '{message.replace("'", "''")}'
+            
+            [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+            $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+            
+            $textNodes = $template.GetElementsByTagName("text")
+            $textNodes.Item(0).AppendChild($template.CreateTextNode($notificationTitle)) > $null
+            $textNodes.Item(1).AppendChild($template.CreateTextNode($notificationText)) > $null
+            
+            $toast = [Windows.UI.Notifications.ToastNotification]::new($template)
+            $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("MetaTrader Dash")
+            $notifier.Show($toast)
+            """
+            
+            # Execute PowerShell command
+            subprocess.run(["powershell", "-Command", ps_script], check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            
+            logger.info(f"Windows toast notification sent (PowerShell): {title} - {message}")
+            return True
+            
+        except subprocess.CalledProcessError as e:
+            logger.error(f"PowerShell notification failed: {e.stderr.decode('utf-8', errors='ignore')}")
+            # Fallback to plyer
+            return self._send_notification_plyer(title, message)
+        except Exception as e:
+            logger.error(f"Error sending Windows notification via PowerShell: {e}")
+            # Fallback to plyer
+            return self._send_notification_plyer(title, message)
     
     def _send_notification_plyer(self, title: str, message: str) -> bool:
         """Fallback method using plyer for cross-platform notifications"""
@@ -568,8 +587,8 @@ class AlertService:
             'enabled': self.enable_desktop,
             'plyer_available': False,
             'plyer_error': None,
-            'windows_toast_available': False,
-            'windows_toast_error': None,
+            'powershell_available': False,
+            'powershell_error': None,
             'platform': None,
             'primary_method': None,
             'recommendations': []
@@ -581,29 +600,28 @@ class AlertService:
         except:
             pass
         
-        # On Windows, win10toast is the primary method
+        # On Windows, PowerShell is the primary method
         if status['platform'] == "Windows":
             try:
-                from win10toast import ToastNotifier
-                status['windows_toast_available'] = True
-                status['primary_method'] = "win10toast (Windows native toast)"
-            except ImportError as e:
-                status['windows_toast_error'] = str(e)
-                status['recommendations'].append("⚠️ Install win10toast for Windows toast notifications: pip install win10toast")
-                status['primary_method'] = "win10toast (not installed - will use plyer as fallback)"
+                import subprocess
+                # Check if we can run poweshell
+                subprocess.run(["powershell", "-Command", "Write-Host 'Test'"], check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                status['powershell_available'] = True
+                status['primary_method'] = "PowerShell (Windows native toast)"
             except Exception as e:
-                status['windows_toast_error'] = str(e)
-                status['recommendations'].append(f"⚠️ Error with win10toast: {e}")
+                status['powershell_error'] = str(e)
+                status['recommendations'].append(f"⚠️ Error checking PowerShell: {e}")
+                status['primary_method'] = "plyer (fallback - PowerShell failed)"
             
             # Check plyer as fallback
             try:
                 from plyer import notification
                 status['plyer_available'] = True
-                if not status['windows_toast_available']:
-                    status['primary_method'] = "plyer (fallback - win10toast recommended)"
+                if not status['powershell_available']:
+                    status['primary_method'] = "plyer (fallback - PowerShell unavailable)"
             except ImportError as e:
                 status['plyer_error'] = str(e)
-                if not status['windows_toast_available']:
+                if not status['powershell_available']:
                     status['recommendations'].append("Install plyer as fallback: pip install plyer")
         else:
             # On other platforms, plyer is primary

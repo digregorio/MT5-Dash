@@ -30,50 +30,131 @@ def render_backtester_tab():
     st.caption("Test the Institutional Value Reversal strategy on historical data")
     
     # Configuration (includes strategy mode selector with auto-sync timeframe)
-    config = _render_config_section()
-    if config is None:
+    config_result = _render_config_section()
+    if config_result is None:
         return
     
-    symbol, tf_label, start_date, end_date, is_scalping = config
+    # Unpack config
+    strategy_name, strategy_mode = config_result
     
+    # Heuristic for IVR Scalping (until we have better metadata)
+    is_scalping = "Scalping" in strategy_mode
+    
+    # Data Data Configuration (moved out of _render_config_section to avoid nesting depth issues)
+    # Re-using previous logic structure but flattened
+    with st.container(border=True):
+        st.subheader("⚙️ Data Configuration")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            watchlist = st.session_state.data_storage.load_watchlist()
+            if not watchlist: watchlist = ["XAUUSD", "FAKE_DATA"]
+            else:
+                if "FAKE_DATA" in watchlist: watchlist.remove("FAKE_DATA")
+                watchlist.append("FAKE_DATA")
+                if "XAUUSD" in watchlist:
+                    watchlist.remove("XAUUSD")
+                    watchlist.insert(0, "XAUUSD")
+            
+            try:
+                from utils.symbol_validator import normalize_watchlist
+                watchlist, _ = normalize_watchlist(watchlist)
+            except ImportError: pass
+            
+            default_sym_idx = watchlist.index("XAUUSD") if "XAUUSD" in watchlist else 0
+            symbol = st.selectbox("Symbol", watchlist, index=default_sym_idx, key="bt_symbol")
+            
+        with c2:
+            # Timeframe
+            if "bt_tf" not in st.session_state: st.session_state.bt_tf = "M15"
+            tf_label = st.selectbox("Timeframe", COMMON_TIMEFRAMES, key="bt_tf")
+            
+        with c3:
+            d1, d2 = st.columns(2)
+            with d1: start_date = st.date_input("Start", datetime.now().date() - timedelta(days=30), key="bt_start")
+            with d2: end_date = st.date_input("End", datetime.now().date(), key="bt_end")
+
     # Data Quality Validation (collapsible)
     with st.expander("📊 Data Quality Check", expanded=False):
         _render_data_quality_card(symbol, tf_label, start_date, end_date)
     
     # IVR Strategy Settings
-    _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping)
+    _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, strategy_mode, strategy_name)
 
 
 def _render_config_section():
     """Render configuration section and return params"""
     
-    # Strategy Mode Selector FIRST (controls timeframe default)
+    # Strategy Selection
     with st.container(border=True):
-        st.subheader("🎮 Strategy Mode")
+        st.subheader("🎮 Strategy Selection")
         
-        def on_strategy_mode_change():
-            """Callback to auto-sync timeframe with strategy mode"""
-            mode = st.session_state.get("bt_strategy_mode", "Standard (H4/M15)")
-            if mode == "Scalping (M15/M1)":
-                st.session_state.bt_tf = "M1"
-            else:
-                st.session_state.bt_tf = "M15"
+        from services.strategy_factory import StrategyFactory
         
-        strategy_mode = st.radio(
-            "Select IVR Variant",
-            ["Standard (H4/M15)", "Scalping (M15/M1)"],
-            horizontal=True,
-            key="bt_strategy_mode",
-            on_change=on_strategy_mode_change,
-            help="Standard: H4 context + M15 entry. Scalping: M15 context + M1 entry."
+        # 1. Strategy Type Selector
+        strategies = StrategyFactory.get_available_strategies()
+        strategy_names = list(strategies.keys())
+        strategy_display_names = list(strategies.values())
+        
+        selected_strat_idx = 0
+        current_strat_name = st.session_state.get("bt_strategy_name", "IVRStrategy")
+        if current_strat_name in strategy_names:
+            selected_strat_idx = strategy_names.index(current_strat_name)
+            
+        selected_strat_display = st.selectbox(
+            "Select Strategy",
+            strategy_display_names,
+            index=selected_strat_idx,
+            key="bt_strategy_display"
         )
         
-        is_scalping = strategy_mode == "Scalping (M15/M1)"
+        # Reverse lookup name
+        strategy_name = [k for k, v in strategies.items() if v == selected_strat_display][0]
+        st.session_state.bt_strategy_name = strategy_name
         
-        if is_scalping:
-            st.info("⚡ **Scalping Mode**: Faster indicators, tighter stops. Timeframe: M1")
-        else:
-            st.caption("📊 **Standard Mode**: H4 context + M15 entry. Timeframe: M15")
+        # 2. Mode Selector (Dynamic)
+        modes = StrategyFactory.get_available_modes()
+        mode_names = list(modes.keys())
+        
+        # Filter modes if relevant to strategy? 
+        # Currently all modes are for IVR, but generic design allows filtering later.
+        
+        def on_mode_change():
+            mode_name = st.session_state.bt_strategy_mode
+            if mode_name in modes:
+                mode_config = modes[mode_name]
+                # Auto-set timeframe from mode config
+                # Map generic TF names to UI labels if possible, or just used stored value
+                # Using simple mapping for now
+                tf_map_rev = {
+                    mt5.TIMEFRAME_M1: "M1",
+                    mt5.TIMEFRAME_M15: "M15", 
+                    mt5.TIMEFRAME_H1: "H1",
+                    mt5.TIMEFRAME_H4: "H4"
+                }
+                if hasattr(mode_config, 'entry_timeframe') and mode_config.entry_timeframe in tf_map_rev:
+                    st.session_state.bt_tf = tf_map_rev[mode_config.entry_timeframe]
+        
+        current_mode = st.session_state.get("bt_strategy_mode", "Standard (H4/M15)")
+        if current_mode not in mode_names:
+            current_mode = mode_names[0] if mode_names else ""
+            
+        mode_idx = mode_names.index(current_mode) if current_mode in mode_names else 0
+        
+        strategy_mode = st.selectbox(
+            "Strategy Mode",
+            mode_names,
+            index=mode_idx,
+            key="bt_strategy_mode",
+            on_change=on_mode_change,
+            help="Select the configuration mode for this strategy."
+        )
+        
+        # Display Mode Info
+        if strategy_mode in modes:
+            desc = modes[strategy_mode].description
+            st.info(f"📋 **{strategy_mode}**: {desc}")
+        
+    return strategy_name, strategy_mode
     
     # Data Configuration
     with st.container(border=True):
@@ -199,16 +280,19 @@ def _render_data_quality_card(symbol: str, tf_label: str, start_date, end_date):
         return True
 
 
-def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping):
+def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, strategy_mode, strategy_name="IVRStrategy"):
     
     # Strategy Parameters - Dynamic defaults based on mode
     with st.container(border=True):
-        st.subheader("🛠️ IVR Strategy Settings")
+        st.subheader(f"🛠️ {strategy_mode} Settings")
         
         strat_params = {}
         strat_params['is_scalping'] = is_scalping  # Pass mode to execution
+        strat_params['mode'] = strategy_mode
+        strat_params['strategy_name'] = strategy_name
         
         # Define defaults based on mode
+        # FUTURE: Move these defaults to ModeConfig objects directly
         if is_scalping:
             # SCALPING DEFAULTS
             default_swing = 10
@@ -221,8 +305,20 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping):
             swing_label = "M15 Swing Length"
             rsi_label = "M1 RSI Length"
             ema_label = "M1 EMA Length"
+        elif "SMC Liquidity" in strategy_mode:
+            # LIQUIDITY RAIDS DEFAULTS
+            default_swing = 5
+            default_rsi = 14
+            default_ema = 50
+            default_warmup = 500
+            default_rr = 3.0
+            default_atr_sl = 1.5
+            default_atr_tp = 3.0
+            swing_label = "M15 Swing Length (MSS)"
+            rsi_label = "M15 RSI Length (Unused)"
+            ema_label = "4H EMA Length"
         else:
-            # STANDARD DEFAULTS
+            # STANDARD DEFAULTS (and fallback)
             default_swing = 20
             default_rsi = 14
             default_ema = 50
@@ -340,11 +436,11 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_para
     end_dt = datetime.combine(end_date, datetime.max.time())
     
     # Create Strategy via Factory
-    is_scalping = strat_params.get('is_scalping', False)
-    mode_name = "Scalping (M15/M1)" if is_scalping else "Standard (H4/M15)"
+    mode_name = strat_params.get('mode', "Standard (H4/M15)")
+    strategy_name_cls = strat_params.get('strategy_name', "IVRStrategy")
     
     strategy = StrategyFactory.create_strategy(
-        "IVRStrategy", 
+        strategy_name_cls, 
         mode_name=mode_name,
         # Pass overrides from UI
         swing_length=strat_params.get('swing_length'),
@@ -408,8 +504,7 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
         real_symbols = ["FAKE_DATA"]
     
     # Determine mode
-    is_scalping = strat_params.get('is_scalping', False)
-    mode_label = "Scalping (M15/M1)" if is_scalping else "Standard (H4/M15)"
+    mode_label = strat_params.get('mode', "Standard (H4/M15)")
     st.info(f"Starting batch backtest for {len(real_symbols)} symbols using **{mode_label}**...")
     
     tf = TF_MAP.get(tf_label, mt5.TIMEFRAME_H1)
@@ -417,8 +512,9 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
     end_dt = datetime.combine(end_date, datetime.max.time())
     
     # Create Strategy via Factory
+    strategy_name_cls = strat_params.get('strategy_name', 'IVRStrategy')
     strategy = StrategyFactory.create_strategy(
-        "IVRStrategy", 
+        strategy_name_cls, 
         mode_name=mode_label,
         swing_length=strat_params.get('swing_length'),
         rsi_length=strat_params.get('rsi_len'),
