@@ -73,7 +73,7 @@ class IVRStrategy:
                  rsi_lookback: int = 15,
                  warmup_bars: int = 500,
                  risk_reward_ratio: float = 3.0,
-                 sl_tp_mode: str = "Fixed R:R",
+                 sl_tp_mode: str = "ATR-based",
                  atr_sl_mult: float = 1.5,
                  atr_tp_mult: float = 3.0,
                  atr_period: int = 14):

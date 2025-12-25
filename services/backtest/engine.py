@@ -32,6 +32,16 @@ class BacktestEngine:
             sl_tp_config: Optional TP/SL config dict with mode, multipliers, etc.
         """
         
+        # Normalize symbol name (case-insensitive matching)
+        try:
+            from utils.symbol_validator import normalize_symbol
+            original_symbol = symbol
+            symbol = normalize_symbol(symbol)
+            if symbol != original_symbol:
+                logger.info(f"Symbol normalized: '{original_symbol}' -> '{symbol}'")
+        except ImportError:
+            pass  # Validator not available, use original
+        
         logger.info(f"Starting backtest for {symbol} from {start_date} to {end_date}")
         
         if progress_callback:
@@ -62,9 +72,9 @@ class BacktestEngine:
         signals_generated = 0
         signals_accepted = 0
         
-        # Pre-calculate IVR indicators (MTF & Performance Optimization)
+        # Pre-calculate indicators using Strategy Registry (MTF & Performance Optimization)
         # Avoids O(N^2) indicator calculation inside the loop
-        from services.smart_money_automation.strategy_ivr import IVRStrategy
+        from .strategy_registry import get_strategy_config, is_registered_strategy
         
         # Import data validator for defensive instrumentation
         try:
@@ -73,58 +83,40 @@ class BacktestEngine:
         except ImportError:
             has_validator = False
         
-        df_h4 = None
+        # Context data for MTF strategies (unified via registry)
+        df_context = None
+        strategy_config = get_strategy_config(strategy)
         
-        if strategy and type(strategy).__name__ == 'IVRStrategy':
-            logger.info("Pre-calculating MTF indicators for IVR strategy...")
+        if strategy_config and strategy_config.strategy_type == 'mtf':
+            strategy_name = type(strategy).__name__
+            logger.info(f"Pre-calculating MTF indicators for {strategy_name}...")
             
-            # 1. Calculate Entry Indicators (M15) on full DF
-            df = strategy.calculate_m15_indicators(df)
+            # 1. Calculate Entry Indicators on main DF
+            entry_method = getattr(strategy, strategy_config.entry_indicator_method, None)
+            if entry_method:
+                df = entry_method(df)
             
-            # 2. Fetch and Calculate Context Indicators (H4)
-            # Need H4 data starting earlier for Swing context
-            h4_start = start_date - timedelta(days=20) 
-            logger.info(f"Fetching H4 context data from {h4_start}")
+            # 2. Fetch and Calculate Context Indicators
+            context_start = start_date - strategy_config.context_lookback
+            logger.info(f"Fetching context data (TF:{strategy_config.context_timeframe}) from {context_start}")
             
-            df_h4 = self._get_historical_data(
-                symbol, mt5.TIMEFRAME_H4, h4_start, end_date, None
+            df_context = self._get_historical_data(
+                symbol, strategy_config.context_timeframe, context_start, end_date, None
             )
             
-            if not df_h4.empty:
-                df_h4 = strategy.calculate_h4_indicators(df_h4)
-                logger.info(f"H4 Context Data: {len(df_h4)} bars")
+            if not df_context.empty:
+                context_method = getattr(strategy, strategy_config.context_indicator_method, None)
+                if context_method:
+                    df_context = context_method(df_context)
+                logger.info(f"Context Data: {len(df_context)} bars")
                 
                 # Validate data after indicator calculation
                 if has_validator:
-                    is_valid, report = MT5DataValidator.validate_for_strategy(df, df_h4, symbol)
+                    is_valid, report = MT5DataValidator.validate_for_strategy(df, df_context, symbol)
                     if not is_valid:
                         logger.error(f"Data validation failed for {symbol}: {report}")
             else:
-                logger.error("Failed to fetch H4 context data!")
-        
-        # IVR SCALPING Strategy - M15 context, M1 entry
-        df_m15_context = None
-        
-        if strategy and type(strategy).__name__ == 'IVRScalpStrategy':
-            logger.info("Pre-calculating MTF indicators for IVR SCALPING strategy...")
-            
-            # 1. Calculate Entry Indicators (M1) on full DF
-            df = strategy.calculate_m1_indicators(df)
-            
-            # 2. Fetch and Calculate Context Indicators (M15)
-            # Need M15 data starting earlier for Swing context
-            m15_start = start_date - timedelta(days=5)  # Shorter lookback for M15
-            logger.info(f"Fetching M15 context data from {m15_start}")
-            
-            df_m15_context = self._get_historical_data(
-                symbol, mt5.TIMEFRAME_M15, m15_start, end_date, None
-            )
-            
-            if not df_m15_context.empty:
-                df_m15_context = strategy.calculate_m15_context_indicators(df_m15_context)
-                logger.info(f"M15 Context Data: {len(df_m15_context)} bars")
-            else:
-                logger.error("Failed to fetch M15 context data for scalping!")
+                logger.error(f"Failed to fetch context data for {strategy_name}!")
         
         # Service management
         from services.smart_money_service import SmartMoneyService
@@ -160,11 +152,11 @@ class BacktestEngine:
             low = current_candle['low']
             
             # Prepare data slice
-            # Performance Optimization: Skip SMC calculation for IVR strategies (they use pre-calculated indicators)
-            is_ivr = strategy and type(strategy).__name__ in ('IVRStrategy', 'IVRScalpStrategy')
+            # Performance Optimization: Skip SMC calculation for registered MTF strategies (they use pre-calculated indicators)
+            is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
             
-            if is_ivr:
-                smart_money_data = {} # Not used by IVR/Scalp
+            if is_registered_mtf:
+                smart_money_data = {} # Not used by registered MTF strategies
             else:
                 df_upto_current = df.iloc[:i+1].copy()
                 smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
@@ -296,19 +288,22 @@ class BacktestEngine:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
                         continue
                 
-                # IVR Strategy - uses DataFrame directly (Optimized MTF)
-                elif strategy and type(strategy).__name__ == 'IVRStrategy':
+                # REGISTERED MTF STRATEGY - uses registry for unified handling
+                elif strategy_config and strategy_config.strategy_type == 'mtf':
                     try:
-                        if df_h4 is None or df_h4.empty:
-                            logger.error("Missing H4 data for IVR Strategy")
+                        if df_context is None or df_context.empty:
+                            logger.error(f"Missing context data for {type(strategy).__name__}")
                             continue
-                            
-                        signal = strategy.check_entry(
-                            df_m15=df,  # Pass full DF (pre-calculated)
-                            df_h4=df_h4, # Pass full H4 DF
-                            symbol=symbol,
-                            idx=i       # Current bar index
-                        )
+                        
+                        # Build kwargs dynamically from registry config
+                        entry_kwargs = {
+                            strategy_config.entry_df_name: df,
+                            strategy_config.context_df_name: df_context,
+                            'symbol': symbol,
+                            'idx': i
+                        }
+                        
+                        signal = strategy.check_entry(**entry_kwargs)
                         
                         if signal:
                             signals_generated += 1
@@ -327,41 +322,7 @@ class BacktestEngine:
                             )
                             equity_curve.append((current_time, equity))
                     except Exception as e:
-                        logger.error(f"IVRStrategy error: {e}", exc_info=True)
-                        continue
-                
-                # IVR SCALPING Strategy - uses M15 context + M1 entry
-                elif strategy and type(strategy).__name__ == 'IVRScalpStrategy':
-                    try:
-                        if df_m15_context is None or df_m15_context.empty:
-                            logger.error("Missing M15 context data for IVR Scalping Strategy")
-                            continue
-                            
-                        signal = strategy.check_entry(
-                            df_m1=df,  # Pass full M1 DF (pre-calculated)
-                            df_m15=df_m15_context,  # Pass full M15 context DF
-                            symbol=symbol,
-                            idx=i  # Current bar index
-                        )
-                        
-                        if signal:
-                            signals_generated += 1
-                            signals_accepted += 1
-                            
-                            open_trade = Trade(
-                                symbol=symbol,
-                                action=signal.action,
-                                entry_time=current_time,
-                                entry_price=signal.entry_price,
-                                exit_time=None,
-                                exit_price=None,
-                                stop_loss=signal.stop_loss,
-                                take_profit=signal.take_profit,
-                                volume=signal.volume or volume
-                            )
-                            equity_curve.append((current_time, equity))
-                    except Exception as e:
-                        logger.error(f"IVRScalpStrategy error: {e}", exc_info=True)
+                        logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
                         continue
                 
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)

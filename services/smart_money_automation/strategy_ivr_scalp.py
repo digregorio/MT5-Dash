@@ -105,7 +105,7 @@ class IVRScalpStrategy:
                  rsi_lookback: int = None,
                  warmup_bars: int = None,
                  risk_reward_ratio: float = None,
-                 sl_tp_mode: str = "Fixed R:R",
+                 sl_tp_mode: str = "ATR-based",
                  atr_sl_mult: float = None,
                  atr_tp_mult: float = None,
                  atr_period: int = None):

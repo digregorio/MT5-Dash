@@ -29,21 +29,49 @@ def render_backtester_tab():
     st.header("🧪 IVR Strategy Backtester")
     st.caption("Test the Institutional Value Reversal strategy on historical data")
     
-    # Configuration
+    # Configuration (includes strategy mode selector with auto-sync timeframe)
     config = _render_config_section()
     if config is None:
         return
     
-    symbol, tf_label, start_date, end_date = config
-    
-    st.divider()
+    symbol, tf_label, start_date, end_date, is_scalping = config
     
     # IVR Strategy Settings
-    _render_ivr_settings(symbol, tf_label, start_date, end_date)
+    _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping)
 
 
 def _render_config_section():
     """Render configuration section and return params"""
+    
+    # Strategy Mode Selector FIRST (controls timeframe default)
+    with st.container(border=True):
+        st.subheader("🎮 Strategy Mode")
+        
+        def on_strategy_mode_change():
+            """Callback to auto-sync timeframe with strategy mode"""
+            mode = st.session_state.get("bt_strategy_mode", "Standard (H4/M15)")
+            if mode == "Scalping (M15/M1)":
+                st.session_state.bt_tf = "M1"
+            else:
+                st.session_state.bt_tf = "M15"
+        
+        strategy_mode = st.radio(
+            "Select IVR Variant",
+            ["Standard (H4/M15)", "Scalping (M15/M1)"],
+            horizontal=True,
+            key="bt_strategy_mode",
+            on_change=on_strategy_mode_change,
+            help="Standard: H4 context + M15 entry. Scalping: M15 context + M1 entry."
+        )
+        
+        is_scalping = strategy_mode == "Scalping (M15/M1)"
+        
+        if is_scalping:
+            st.info("⚡ **Scalping Mode**: Faster indicators, tighter stops. Timeframe: M1")
+        else:
+            st.caption("📊 **Standard Mode**: H4 context + M15 entry. Timeframe: M15")
+    
+    # Data Configuration
     with st.container(border=True):
         st.subheader("⚙️ Data Configuration")
         
@@ -65,17 +93,38 @@ def _render_config_section():
                     watchlist.remove("XAUUSD")
                     watchlist.insert(0, "XAUUSD")
             
+            # Normalize symbols (case-insensitive matching)
+            try:
+                from utils.symbol_validator import normalize_watchlist, validate_symbol
+                watchlist, norm_warnings = normalize_watchlist(watchlist)
+            except ImportError:
+                norm_warnings = []
+            
             # Default to XAUUSD if present
             default_sym_idx = 0
             if "XAUUSD" in watchlist:
                 default_sym_idx = watchlist.index("XAUUSD")
             
             symbol = st.selectbox("Symbol", watchlist, index=default_sym_idx, key="bt_symbol")
+            
+            # Show symbol validation status
+            try:
+                from utils.symbol_validator import validate_symbol
+                is_valid, msg, _ = validate_symbol(symbol)
+                if not is_valid and "FAKE_DATA" not in symbol:
+                    st.error(f"⚠️ {msg}")
+            except ImportError:
+                pass
         
         with c2:
-            # Default to M15 for IVR
-            default_idx = COMMON_TIMEFRAMES.index("M15") if "M15" in COMMON_TIMEFRAMES else 1
-            tf_label = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=default_idx, key="bt_tf")
+            # Timeframe synced with strategy mode
+            # Only set default index if not already set via callback
+            if "bt_tf" not in st.session_state:
+                current_mode = st.session_state.get("bt_strategy_mode", "Standard (H4/M15)")
+                default_tf = "M1" if current_mode == "Scalping (M15/M1)" else "M15"
+                st.session_state.bt_tf = default_tf
+            
+            tf_label = st.selectbox("Timeframe", COMMON_TIMEFRAMES, key="bt_tf")
         
         with c3:
             d1, d2 = st.columns(2)
@@ -84,33 +133,10 @@ def _render_config_section():
             with d2:
                 end = st.date_input("End", datetime.now().date(), key="bt_end")
     
-    return symbol, tf_label, start, end
+    return symbol, tf_label, start, end, is_scalping
 
 
-def _render_ivr_settings(symbol, tf_label, start_date, end_date):
-    """Render IVR strategy settings and backtest controls"""
-    
-    # Strategy Mode Selector
-    with st.container(border=True):
-        st.subheader("🎮 Strategy Mode")
-        
-        strategy_mode = st.radio(
-            "Select IVR Variant",
-            ["Standard (H4/M15)", "Scalping (M15/M1)"],
-            horizontal=True,
-            key="bt_strategy_mode",
-            help="Standard: H4 context + M15 entry. Scalping: M15 context + M1 entry."
-        )
-        
-        is_scalping = strategy_mode == "Scalping (M15/M1)"
-        
-        if is_scalping:
-            st.info("⚡ **Scalping Mode**: Faster indicators, tighter stops. Recommended TF: M1")
-            if tf_label != "M1":
-                st.warning("⚠️ Scalping is optimized for M1 timeframe. Consider switching to M1.")
-        else:
-            if tf_label != "M15":
-                st.warning("⚠️ Standard IVR is optimized for M15 timeframe. Consider switching to M15.")
+def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping):
     
     # Strategy Parameters - Dynamic defaults based on mode
     with st.container(border=True):
@@ -167,7 +193,7 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date):
             sl_tp_mode = st.selectbox(
                 "SL/TP Mode",
                 ["Fixed R:R", "ATR-based"],
-                index=0,
+                index=1,
                 key="bt_sl_tp_mode",
                 help="Fixed R:R uses structure-based SL. ATR-based uses volatility-scaled levels."
             )
@@ -260,7 +286,7 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_para
             ema_length=strat_params.get('ema_len'),
             warmup_bars=strat_params.get('warmup_bars'),
             risk_reward_ratio=strat_params.get('risk_reward'),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
             atr_sl_mult=strat_params.get('atr_sl_mult'),
             atr_tp_mult=strat_params.get('atr_tp_mult')
         )
@@ -275,7 +301,7 @@ def _execute_backtest(symbol, tf_label, start_date, end_date, volume, strat_para
             ema_length=strat_params.get('ema_len', 50),
             warmup_bars=strat_params.get('warmup_bars', 500),
             risk_reward_ratio=strat_params.get('risk_reward', 3.0),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
             atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
             atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
         )
@@ -347,7 +373,7 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
             ema_length=strat_params.get('ema_len'),
             warmup_bars=strat_params.get('warmup_bars'),
             risk_reward_ratio=strat_params.get('risk_reward'),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
             atr_sl_mult=strat_params.get('atr_sl_mult'),
             atr_tp_mult=strat_params.get('atr_tp_mult')
         )
@@ -360,7 +386,7 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
             ema_length=strat_params.get('ema_len', 50),
             warmup_bars=strat_params.get('warmup_bars', 500),
             risk_reward_ratio=strat_params.get('risk_reward', 3.0),
-            sl_tp_mode=strat_params.get('sl_tp_mode', 'Fixed R:R'),
+            sl_tp_mode=strat_params.get('sl_tp_mode', 'ATR-based'),
             atr_sl_mult=strat_params.get('atr_sl_mult', 1.5),
             atr_tp_mult=strat_params.get('atr_tp_mult', 3.0)
         )
@@ -467,9 +493,14 @@ def _display_batch_results():
         c2.metric("Avg Win Rate", f"{avg_wr:.1f}%")
         c3.metric("Avg Profit Factor", f"{avg_pf:.2f}")
     
-    # Detailed Table
+    # Detailed Table - sorted by Win Rate by default
+    if 'Win Rate' in df.columns:
+        df_sorted = df.sort_values('Win Rate', ascending=False)
+    else:
+        df_sorted = df
+    
     st.dataframe(
-        df.style.format({
+        df_sorted.style.format({
             'Win Rate': '{:.1f}%',
             'Profit Factor': '{:.2f}',
             'Net Profit': '${:.2f}',
