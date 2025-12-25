@@ -20,6 +20,8 @@ SOUND_PROFIT_CROSS_0 = "profit_cross_0" # Ascending tone
 SOUND_TP_HIT = "tp_hit"                 # Cash register / double beep
 SOUND_MAX_PROFIT = "max_profit"         # High ascending triad
 SOUND_MIN_PROFIT = "min_profit"         # Low descending tones
+SOUND_CROSS_ZERO_UP = "zero_cross_up"   # Fanfare / Success sound
+SOUND_CROSS_ZERO_DOWN = "zero_cross_down" # Warning / Failure sound
 
 
 logger = logging.getLogger(__name__)
@@ -158,8 +160,24 @@ class AlertService:
             import winsound
             
             # Specialized sound patterns
-            if alert_type == SOUND_PROFIT_CROSS_0:
-                # Ascending tone for profit crossing 0
+            if alert_type == SOUND_CROSS_ZERO_UP:
+                # Fanfare / Success sound (Ascending major arpeggio)
+                winsound.Beep(523, 100) # C5
+                winsound.Beep(659, 100) # E5
+                winsound.Beep(784, 100) # G5
+                winsound.Beep(1046, 300) # C6
+                return True
+                
+            elif alert_type == SOUND_CROSS_ZERO_DOWN:
+                 # Warning / Failure sound (Descending diminished arpeggio)
+                winsound.Beep(1046, 100) # C6
+                winsound.Beep(740, 100) # F#5
+                winsound.Beep(622, 100) # D#5
+                winsound.Beep(523, 300) # C5
+                return True
+                
+            elif alert_type == SOUND_PROFIT_CROSS_0:
+                # Legacy simple ascending tone (kept for backward compatibility)
                 winsound.Beep(600, 150)
                 time.sleep(0.05)
                 winsound.Beep(1000, 300)
@@ -343,18 +361,32 @@ class AlertService:
             'timestamp': self._get_timestamp(),
         })
 
-    def alert_profit_cross_zero(self, current_profit: float):
-        """Alert when profit crosses from negative to positive"""
-        title = "🚀 Profit Turned Green!"
-        message = f"Global profit crossed 0.00! Current: {current_profit:.2f}"
+    def alert_profit_cross_zero(self, current_profit: float, direction: str = "up") -> None:
+        """Alert when profit crosses from negative to positive or vice versa
+        
+        Args:
+            current_profit: Current profit value
+            direction: Direction of crossing ("up" or "down")
+        """
+        if direction == "up":
+            title = "🚀 Profit Turned Green!"
+            message = f"Global profit crossed 0.00! Current: {format_currency(current_profit)}"
+            alert_sound = SOUND_CROSS_ZERO_UP
+            alert_type = 'profit_cross_zero_up'
+        else:
+            title = "⚠️ Profit Turned Red!"
+            message = f"Global profit dropped below zero! Current: {format_currency(current_profit)}"
+            alert_sound = SOUND_CROSS_ZERO_DOWN
+            alert_type = 'profit_cross_zero_down'
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(alert_type=SOUND_PROFIT_CROSS_0)
+        self.send_sound_alert(alert_type=alert_sound)
         
         self._add_to_history({
-            'type': 'profit_cross_zero',
+            'type': alert_type,
             'title': title,
             'message': message,
+            'profit': current_profit,
             'timestamp': self._get_timestamp(),
         })
 

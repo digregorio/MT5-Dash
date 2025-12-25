@@ -316,29 +316,77 @@ def render_sidebar():
     
     st.sidebar.divider()
     
-    # Take Profit Settings
-    with st.sidebar.expander("💰 Take Profit Settings", expanded=False):
-        take_profit_target = st.number_input(
-            "Take Profit Target",
-            min_value=0.0,
-            value=float(st.session_state.take_profit_target),
-            step=10.0,
-            format="%.2f",
-            key="sidebar_take_profit_target"
-        )
+    # Take Profit & Stop Loss Settings
+    with st.sidebar.expander("💰 Take Profit & Stop Loss", expanded=False):
+        st.write("**Take Profit (TP)**")
+        st.caption("Auto-close when profit >= Target. Can be negative (recovery).")
         
-        if take_profit_target != st.session_state.take_profit_target:
+        # Take Profit Inputs
+        col_tp_val, col_tp_en = st.columns([2, 1])
+        
+        with col_tp_val:
+            take_profit_target = st.number_input(
+                "Value ($)",
+                value=float(st.session_state.trade_automation.take_profit_value),
+                step=10.0,
+                format="%.2f",
+                key="sidebar_tp_value",
+                label_visibility="collapsed"
+            )
+        
+        with col_tp_en:
+            tp_enabled = st.checkbox(
+                "Enable",
+                value=st.session_state.trade_automation.take_profit_enabled,
+                key="sidebar_tp_enabled"
+            )
+            
+        if (take_profit_target != st.session_state.trade_automation.take_profit_value or 
+            tp_enabled != st.session_state.trade_automation.take_profit_enabled):
+            
+            # Update TradeAutomation (Primary)
+            st.session_state.trade_automation.set_take_profit(tp_enabled, value=take_profit_target)
+            
+            # Update ProfitManager (Legacy/Sync)
+            st.session_state.profit_manager.set_take_profit_target(take_profit_target if tp_enabled else None)
+            st.session_state.profit_manager.enable_auto_close(tp_enabled)
+            
+            # Update session state var
             st.session_state.take_profit_target = take_profit_target
-            st.session_state.profit_manager.set_take_profit_target(take_profit_target if take_profit_target > 0 else None)
+            
+        st.divider()
         
-        auto_close_enabled = st.checkbox(
-            "Auto Close on Target",
-            value=st.session_state.profit_manager.auto_close_enabled,
-            key="sidebar_auto_close"
-        )
+        st.write("**Stop Loss (SL)**")
+        st.caption("Auto-close when profit <= Target. Positive = Stop in Profit.")
         
-        if auto_close_enabled != st.session_state.profit_manager.auto_close_enabled:
-            st.session_state.profit_manager.enable_auto_close(auto_close_enabled)
+        # Stop Loss Inputs
+        col_sl_val, col_sl_en = st.columns([2, 1])
+        
+        with col_sl_val:
+            stop_loss_target = st.number_input(
+                "Value ($)",
+                value=float(st.session_state.trade_automation.stop_loss_value),
+                step=10.0,
+                format="%.2f",
+                key="sidebar_sl_value",
+                label_visibility="collapsed"
+            )
+            
+        with col_sl_en:
+            sl_enabled = st.checkbox(
+                "Enable",
+                value=st.session_state.trade_automation.stop_loss_enabled,
+                key="sidebar_sl_enabled"
+            )
+            
+        if (stop_loss_target != st.session_state.trade_automation.stop_loss_value or 
+            sl_enabled != st.session_state.trade_automation.stop_loss_enabled):
+            
+            # Update TradeAutomation
+            st.session_state.trade_automation.set_stop_loss(sl_enabled, value=stop_loss_target)
+            
+            # Update session state var
+            st.session_state.stop_loss_target = stop_loss_target
     
     st.sidebar.divider()
     

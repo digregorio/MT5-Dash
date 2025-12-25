@@ -350,6 +350,28 @@ def _render_profit_management_section(account_info):
     if show_diagnostics:
         _render_diagnostics_panel()
     
+    # Seek Zero Protection Toggle
+    st.divider()
+    col_sz, col_sz_status = st.columns([1, 3])
+    with col_sz:
+        seek_zero_enabled = st.toggle(
+            "🎯 Seek Zero",
+            value=st.session_state.trade_automation.seek_zero_enabled,
+            help="Automatically close all positions when profit recovers to 0 (from negative) or drops to 0 (from positive)."
+        )
+    
+    with col_sz_status:
+        if seek_zero_enabled:
+            st.info("✅ **Protection Active** - Will close all positions at 0.00 net profit")
+        else:
+            st.caption("⚪ Inactive")
+            
+    if seek_zero_enabled != st.session_state.trade_automation.seek_zero_enabled:
+        st.session_state.trade_automation.set_seek_zero(seek_zero_enabled)
+        st.rerun()
+
+    st.divider()
+    
     # Use fragment for auto-updating profit display
     # Fragment refreshes independently every 1 second
     _render_profit_management_fragment()

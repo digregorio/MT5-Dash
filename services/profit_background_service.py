@@ -470,6 +470,27 @@ class ProfitBackgroundService:
             self._profit_manager.check_take_profit()
         except Exception as e:
             logger.error(f"Error in profit_manager.check_take_profit: {e}", exc_info=True)
+            
+        # Check Seek Zero Protection (New Feature)
+        try:
+            sz_result = self._trade_automation.check_seek_zero(equity, current_profit)
+            
+            if sz_result.get('triggered'):
+                logger.info(f"SEEK ZERO TRIGGERED: profit={current_profit}")
+                
+                # Update state
+                self._state_store.update_automation_state(seek_zero_triggered=True)
+                
+                # Publish event
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='seek_zero',
+                    current_profit=current_profit,
+                    threshold=sz_result.get('threshold', 0),
+                    result=sz_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking seek zero: {e}", exc_info=True)
     
     def _cleanup(self) -> None:
         """Cleanup on app exit."""
@@ -536,24 +557,15 @@ class ProfitBackgroundService:
             # Detect transition
             if is_positive_now != self._is_profit_positive:
                 # Crossed zero!
-                if is_positive_now:
-                    # Went from negative to positive
-                    if self._alert_service:
-                        self._alert_service.add_alert(
-                            alert_type='profit_threshold',
-                            message=f"Profit crossed above zero: ${current_profit:.2f}",
-                            data={'profit': current_profit, 'direction': 'up'}
-                        )
-                    logger.info(f"Profit crossed above zero: ${current_profit:.2f}")
-                else:
-                    # Went from positive to negative
-                    if self._alert_service:
-                        self._alert_service.add_alert(
-                            alert_type='loss_threshold',
-                            message=f"Profit dropped below zero: ${current_profit:.2f}",
-                            data={'profit': current_profit, 'direction': 'down'}
-                        )
-                    logger.info(f"Profit dropped below zero: ${current_profit:.2f}")
+                direction = "up" if is_positive_now else "down"
+                
+                if self._alert_service:
+                    self._alert_service.alert_profit_cross_zero(
+                        current_profit=current_profit,
+                        direction=direction
+                    )
+                
+                logger.info(f"Profit crossed {direction}: ${current_profit:.2f}")
                 
                 self._is_profit_positive = is_positive_now
                 self._last_profit_cross_0_time = now

@@ -39,6 +39,8 @@ class TradeAutomation:
         self.stop_loss_last_profit = None
         self.take_profit_triggered = False
         self.take_profit_last_profit = None
+        self.seek_zero_triggered = False
+
         
         # Thread safety lock for concurrent access from background service
         self._lock = threading.RLock()
@@ -56,6 +58,8 @@ class TradeAutomation:
         self.take_profit_enabled = automation.get('take_profit_enabled', False)
         self.take_profit_value = automation.get('take_profit_value', 0.0)
         self.take_profit_percentage = automation.get('take_profit_percentage', None)  # % of account
+        
+        self.seek_zero_enabled = automation.get('seek_zero_enabled', False)
     
     def save_settings(self):
         """Save automation settings using ConfigManager"""
@@ -67,6 +71,7 @@ class TradeAutomation:
             take_profit_enabled=self.take_profit_enabled,
             take_profit_value=self.take_profit_value,
             take_profit_percentage=self.take_profit_percentage,
+            seek_zero_enabled=self.seek_zero_enabled,
         )
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
@@ -91,6 +96,12 @@ class TradeAutomation:
         elif percentage is not None:
             self.take_profit_percentage = percentage
             self.take_profit_value = None
+            self.take_profit_value = None
+        self.save_settings()
+
+    def set_seek_zero(self, enabled: bool):
+        """Set Seek Zero Protection enabled state"""
+        self.seek_zero_enabled = enabled
         self.save_settings()
     
     def check_stop_loss(self, account_equity: float, current_profit: float) -> Dict[str, Any]:
@@ -109,17 +120,19 @@ class TradeAutomation:
                 self.stop_loss_last_profit = None
                 return {'triggered': False}
             
-            # Calculate threshold (positive value)
+            # Calculate threshold (can be positive or negative)
             if self.stop_loss_percentage is not None:
+                # If percentage is used, it's relative to equity (usually negative for SL)
+                # But here we stick to the value logic for simplicity or existing behavior
                 threshold = account_equity * (self.stop_loss_percentage / 100)
             else:
                 threshold = self.stop_loss_value
             
-            # Ensure threshold is positive
-            threshold = abs(threshold)
+            # REMOVED abs() to allow positive Stop Loss (protect profit)
+            # threshold = abs(threshold)
             
             # Check if profit fell to or below the threshold
-            # Stop loss triggers when current profit <= threshold (where threshold is positive)
+            # Stop loss triggers when current profit <= threshold
             should_trigger = current_profit <= threshold
             
             # Reset triggered state if profit has recovered above threshold
@@ -240,6 +253,265 @@ class TradeAutomation:
         
         return result
     
+    def check_seek_zero(self, account_equity: float, current_profit: float) -> Dict[str, Any]:
+        """Check if Seek Zero Protection should trigger (thread-safe)
+        
+        Triggers when:
+        1. Profit was negative and recovers to >= 0
+        2. Profit was positive and drops to <= 0
+        Essentially, it tries to exit flat when profit hits 0 from either direction.
+        """
+        with self._lock:
+            if not self.seek_zero_enabled:
+                self.seek_zero_triggered = False
+                return {'triggered': False}
+
+            # We want to trigger when profit is roughly 0 (or better)
+            # But "better" depends on context.
+            # Simplified logic: If Seek Zero is ON, and we encounter 0 profit (or slight positive close to 0), we close.
+            # Actually, the user requirement is:
+            # 1. Recovered above 0 (profit >= 0)
+            # 2. Dropped below 0 (profit <= 0) (Protection of capital)
+            # This covers basically ANY crossing of 0 line.
+            
+            # To avoid immediate triggering if we start at 0, we might need a state?
+            # But usually we turn this on when we are in a trade.
+            
+            # Let's implement robust logic:
+            # If we are >= 0, we close? No, that would prevent making profit.
+            # The requirement says:
+            # - "encerrar todas as operações quando o preço se recuperar acima de 0" (Recover from negative)
+            # - "ou proteger o patrimonio quando estiver no positivo e cair baixo de 0" (Protect from positive)
+            
+            # This implies we want to exit at 0.0 effectively.
+            # If we are slightly positive (e.g. 0.01), we should trigger? Yes, "recuperar ACIMA de 0".
+            # If we are slightly negative (e.g. -0.01)? Maybe not yet.
+            
+            # Trigger conditions:
+            # - If profit >= 0 AND we haven't triggered yet.
+            # Wait, if we are making $100 profit, and enable this, it will close immediately?
+            # Yes, "encerrar ... quando se recuperar acima de 0". It implies getting out at breakeven OR BETTER.
+            # So if you are at +100 and turn this on, it closes. Correct.
+            
+            # AND "proteger ... quando cair baixo de 0". 
+            # If you are at +100, turn this on. It closes (condition 1).
+            # If you are at -100, turn this on. It waits. When it hits 0, it closes.
+            
+            # So logic is simply: profit >= 0 ??
+            # But what about "cair baixo de 0"? If profit <= 0?
+            # If I am at +100, I turn it on. It should PROBABLY wait for updated logic?
+            # User description: "ambas as operações buscarão o 0 como net profit para proteção de capital."
+            
+            # Interpretation:
+            # CASE A: Currently Negative. Goal: Exit when profit >= 0.
+            # CASE B: Currently Positive. Goal: Exit when profit <= 0.
+            
+            # We need to know the State when we ENABLED it? Or can we infer from current state?
+            # If I am at -50, I want to exit at 0.
+            # If I am at +50, I want to exit at 0.
+            
+            # BUT user said: "encerrar ... quando o preço se recuperar acima de 0" (implies coming from negative)
+            # AND "proteger ... quando estiver no positivo e cair baixo de 0" (implies coming from positive)
+            
+            # So the target is ALWAYS 0.
+            # However, we can't just check "if profit == 0".
+            # If we are at -50, we wait for >= 0.
+            # If we are at +50, we wait for <= 0.
+            
+            # Implementation Strategy:
+            # We need to know which "side" of 0 we are on to apply the right condition.
+            # OR we simply define a small window around 0?
+            # No, if we gap from -10 to +10, we want to close (Recovered).
+            # If we gap from +10 to -10, we want to close (Protect).
+            
+            # So if we are "close enough" to zero?
+            # Or effectively: "Target Profit = 0" AND "Stop Loss = 0"?
+            # Yes! Seek Zero is effectively setting TP=0 and SL=0 dynamically based on current position?
+            # Actually, no.
+            # If I am at -50: TP=0. SL=Normal.
+            # If I am at +50: SL=0. TP=Normal.
+            
+            # Simpler View:
+            # If Seek Zero is enabled:
+            # Check if we crossed 0?
+            # If we are currently > 0, check if we drop to <= 0.
+            # If we are currently < 0, check if we rise to >= 0.
+            
+            # Problem: If we enable it while at +50, and we want to "Protect when falls below 0",
+            # we don't want to close NOW at +50.
+            # But the first clause says: "encerrar ... quando se recuperar acima de 0".
+            # This usually applies to drawdown recovery.
+            
+            # AMBIGUITY RESOLUTION:
+            # "Seek Zero" usually means "Get me out at Breakeven".
+            # If I am losing, get me out at 0.
+            # If I am winning, don't let me lose (get me out at 0).
+            # So if I am winning +50, and I enable "Seek Zero", loop logic:
+            # - Am I > 0? Yes. Am I trying to recover? No. Am I trying to protect? Yes.
+            # - So wait until <= 0.
+            
+            # If I am losing -50, and I enable "Seek Zero":
+            # - Am I > 0? No. Am I trying to recover? Yes.
+            # - So wait until >= 0.
+            
+            # So we need to track INITIAL state or assume based on current profit?
+            # But profit fluctuates.
+            # If I am -10, then +10. I crossed 0. Close.
+            # If I am +10, then -10. I crossed 0. Close.
+            
+            # Robust Logic:
+            # We need to track the 'start_side' when the feature was enabled?
+            # Or simpler: The user enables it. One of two things happens:
+            # 1. Profit crosses 0 from below (Recovery)
+            # 2. Profit crosses 0 from above (Protection)
+            
+            # IMPORTANT: We need to avoid closing if we are JUST starting a trade at 0.
+            # But this is usually enabled manually for management. 
+            
+            # Let's add 'seek_zero_start_side' state?
+            # No, stateless is better for restarts.
+            # But without state, if profit is +100, do we close?
+            # If the user meant "Recover > 0", then yes +100 satisfies that.
+            # But if they meant "Protect < 0", then +100 does NOT satisfy.
+            
+            # User phrase: "Dispositivo ... para encerrar todas as operações quando o preço se recuperar acima de 0"
+            # AND "proteger o patrimonio quando estiver no positivo e cair baixo de 0".
+            
+            # It seems the INTENT is to close whenever 0 is touched/crossed.
+            # But what if we are ALREADY at +100?
+            # If I am at +100 and enable Seek Zero, do I want to close instantly? 
+            # "Recover above 0" implies I was below.
+            # If I am already above, I am probably in "Protect" mode.
+            
+            # So:
+            # If current_profit < 0: Mode = Recovery. Trigger if profit >= 0.
+            # If current_profit > 0: Mode = Protection. Trigger if profit <= 0.
+            
+            # What if current_profit is exactly 0? Close instantly.
+            
+            # THIS SEEMS TO BE THE LOGIC:
+            # We need to persist the "mode" or infer it?
+            # If we infer it every tick, and we are at +100:
+            # - Infer: Positive. Wait for <= 0.
+            # - THIS IS SAFE. It won't close winning trades instantly.
+            
+            # If we are at -100:
+            # - Infer: Negative. Wait for >= 0.
+            
+            # BUT: What if we go -10 -> +10?
+            # Tick 1: -10. Mode Recovery.
+            # Tick 2: +10. Recovery Condition Met (>=0). TRIGGER CLOSE. Correct.
+            
+            # What if we go +10 -> -10?
+            # Tick 1: +10. Mode Protection.
+            # Tick 2: -10. Protection Condition Met (<=0). TRIGGER CLOSE. Correct.
+            
+            # What if we go +10 -> +20?
+            # Tick 1: +10. Mode Protection. Wait for <= 0.
+            # Tick 2: +20. Mode Protection. Wait for <= 0. No trigger. Correct.
+            
+            # What if we go -10 -> -20?
+            # Tick 1: -10. Mode Recovery. Wait for >= 0.
+            # Tick 2: -20. Mode Recovery. Wait for >= 0. No trigger. Correct.
+            
+            # POTENTIAL ISSUE: Oscillating around 0.
+            # -1 -> +1 -> -1.
+            # Only trigger ONCE.
+            
+            should_trigger = False
+            threshold = 0.0
+            
+            # Determine trigger based on current state (assuming consistent trend for the tick)
+            # Actually, we need to know where we WERE to know if we crossed.
+            # But TradeAutomation is stateless between calls (except triggered flags).
+            # If we don't have history, we can't detect "crossing" without state.
+            
+            # However!
+            # If we assume the purpose is to "Close at 0":
+            # Since we can't perfectly hit 0, we accept anything that "crossed" it.
+            # But we identified a logic gap: If at +100, we don't want to close (Protection mode).
+            # If at -100, we don't want to close (Recovery mode).
+            
+            # So the ONLY ambiguity is when we are at +100, do we trigger "Recover > 0"?
+            # No, because we were not previously negative (in this logic session).
+            
+            # So the logic "If Positive wait for <= 0, If Negative wait for >= 0" seems robust enough
+            # IF we update it dynamically.
+            # Example: Start at -10. Target >= 0.
+            # Price moves to +5.
+            # Check: Current=+5. Logic says "If Positive wait for <= 0".
+            # So at +5, we would switch to Protection mode and NOT close?!
+            # FAILURE CASE!
+            
+            # We MUST know the "Starting Side" or "Intended Side".
+            # We need to store `seek_zero_start_side` when enabled.
+            # But `set_seek_zero` doesn't know the profit at that time.
+            
+            # Alternative: `check_seek_zero` maintains state.
+            # If `self.seek_zero_side` is None, we set it based on first `current_profit`.
+            # If `seek_zero_enabled` is False, we reset `seek_zero_side = None`.
+            
+            if not hasattr(self, 'seek_zero_side'):
+                self.seek_zero_side = None
+            
+            if self.seek_zero_side is None:
+                # Initialize side
+                if current_profit > 0:
+                    self.seek_zero_side = 'positive' # Protection mode
+                else:
+                    self.seek_zero_side = 'negative' # Recovery mode
+                logger.info(f"Seek Zero initialized in {self.seek_zero_side} mode (Profit: {current_profit})")
+            
+            # Check triggers based on established side
+            if self.seek_zero_side == 'positive':
+                # Protection Mode: Trigger if drops to 0 or below
+                if current_profit <= 0:
+                    should_trigger = True
+                    threshold = 0.0
+            else: # negative
+                # Recovery Mode: Trigger if recovers to 0 or above
+                if current_profit >= 0:
+                    should_trigger = True
+                    threshold = 0.0
+            
+            triggered = should_trigger and not self.seek_zero_triggered
+            
+            result = {
+                'triggered': triggered,
+                'threshold': threshold,
+                'current_profit': current_profit,
+                'type': 'seek_zero'
+            }
+            
+            if triggered:
+                logger.info(f"Seek Zero triggered: Profit {current_profit} crossed 0 from {self.seek_zero_side} side")
+                self.seek_zero_triggered = True
+        
+        # Execute close and alerts outside lock
+        if triggered:
+            close_result = self.mt5_service.close_all_positions()
+            result['close_result'] = close_result
+            
+            direction = "down" if self.seek_zero_side == 'positive' else "up"
+            alert_sound = "zero_cross_down" if direction == "down" else "zero_cross_up"
+            
+            if close_result.get('closed', 0) > 0:
+                self.alert_service.alert_all_positions_closed(
+                    close_result.get('closed', 0),
+                    current_profit
+                )
+                self.alert_service.send_sound_alert(alert_type=alert_sound)
+            else:
+                 self.alert_service.send_desktop_notification(
+                    "Seek Zero Triggered - Close Failed",
+                    f"Tried to close positions at 0 but failed. Profit: {current_profit}"
+                )
+            
+            # Disable Seek Zero after triggering (one-shot)
+            self.set_seek_zero(False)
+            
+        return result
+
     def disable_all_automation(self):
         """Disable all automation (Stop Loss and Take Profit) - thread-safe"""
         with self._lock:
@@ -249,6 +521,12 @@ class TradeAutomation:
             self.stop_loss_last_profit = None
             self.take_profit_triggered = False
             self.take_profit_last_profit = None
+            
+            self.seek_zero_enabled = False
+            self.seek_zero_triggered = False
+            if hasattr(self, 'seek_zero_side'):
+                self.seek_zero_side = None
+                
         self.save_settings()
         logger.info("All trade automation disabled (all positions closed)")
 
