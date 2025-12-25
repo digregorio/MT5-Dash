@@ -148,6 +148,20 @@ class SMCLiquidityRaidsStrategy:
         self._prev_swing_high = np.nan
         self._prev_swing_low = np.nan
         
+        # --- PROTECTIVE FILTERS STATE ---
+        
+        # ChoCH Cooldown: Prevent rapid bias flips
+        self._last_choch_time = None  # Timestamp of last ChoCH
+        self._choch_cooldown_hours = 24  # Minimum hours between ChoCH-based flips
+        
+        # Daily Loss Limit: Max trades per day
+        self._current_trade_date = None
+        self._daily_trade_count = 0
+        self._max_trades_per_day = 2  # Configurable
+        
+        # Trend Strength: Minimum EMA slope to trade
+        self._min_trend_strength = 0.002  # 0.2% slope minimum
+        
     @property
     def name(self) -> str:
         return f"SMCLiquidityRaids ({self.config.name})"
@@ -179,25 +193,115 @@ class SMCLiquidityRaidsStrategy:
         return df_entry_processed, df_context_processed
 
     def calculate_context_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Calculate 4H context indicators (Macro Bias via EMA 50).
+        """Calculate 4H context indicators with ChoCH-based early bias detection.
+        
+        Enhanced bias detection:
+        - Primary: EMA 50 crossover (slower, reliable)
+        - Secondary: ChoCH detection (faster, catches reversals early)
+        
+        ChoCH flips bias IMMEDIATELY when structure breaks against trend.
         
         CRITICAL: Data leakage prevention
-        - We only use CLOSED 4H bars for EMA calculation
-        - The EMA value at time T uses data strictly before T
+        - We only use CLOSED 4H bars for calculations
+        - The values at time T use data strictly before T
         
         Args:
             df: 4H DataFrame with OHLCV data
             
         Returns:
-            DataFrame with 'ema_50' and 'bias' columns added
+            DataFrame with 'ema_50', 'bias', 'swing_high_4h', 'swing_low_4h', 'choch_signal' columns
         """
         df = df.copy()
         
-        # Calculate EMA 50 on 4H closes
+        # --- 1. Calculate EMA 50 on 4H closes ---
         df['ema_50'] = df['close'].ewm(span=self.config.ema_length, adjust=False).mean()
         
-        # Macro Bias: 1 = Bullish (close > EMA), -1 = Bearish (close < EMA)
-        df['bias'] = np.where(df['close'] > df['ema_50'], 1, -1)
+        # --- 2. Calculate 4H Swing Structure (for ChoCH detection) ---
+        # Using size=50 (same as 15M swing for consistency with LuxAlgo)
+        swing_size = self.SWING_SIZE
+        df['swing_high_4h'] = df['high'].shift(1).rolling(window=swing_size, min_periods=swing_size).max()
+        df['swing_low_4h'] = df['low'].shift(1).rolling(window=swing_size, min_periods=swing_size).min()
+        
+        # --- 3. Track 4H Trend using Higher Highs / Lower Lows ---
+        # Initialize trend column
+        df['trend_4h'] = 0
+        
+        # Higher High = Bullish continuation
+        # Lower Low = Bearish continuation
+        # Close > Swing High when trend was bearish = ChoCH UP
+        # Close < Swing Low when trend was bullish = ChoCH DOWN
+        
+        trend = 0
+        trends = []
+        choch_signals = []
+        choch_times = []  # Track timestamps of ChoCH events
+        
+        for i in range(len(df)):
+            swing_high = df['swing_high_4h'].iloc[i]
+            swing_low = df['swing_low_4h'].iloc[i]
+            close = df['close'].iloc[i]
+            high = df['high'].iloc[i]
+            low = df['low'].iloc[i]
+            bar_time = df['time'].iloc[i] if 'time' in df.columns else None
+            choch = 0
+            choch_time = None
+            
+            if pd.notna(swing_high) and pd.notna(swing_low):
+                # Check for ChoCH (break against current trend)
+                if trend != 1 and close > swing_high:
+                    # Was not bullish, now breaks above swing high = ChoCH UP
+                    choch = 1
+                    choch_time = bar_time
+                    trend = 1
+                elif trend != -1 and close < swing_low:
+                    # Was not bearish, now breaks below swing low = ChoCH DOWN
+                    choch = -1
+                    choch_time = bar_time
+                    trend = -1
+                # Also check for BOS (break with trend) to maintain trend
+                elif trend == 1 and high > swing_high:
+                    # Already bullish, higher high confirms
+                    trend = 1
+                elif trend == -1 and low < swing_low:
+                    # Already bearish, lower low confirms
+                    trend = -1
+            
+            trends.append(trend)
+            choch_signals.append(choch)
+            choch_times.append(choch_time if choch_time is not None else pd.NaT)
+        
+        df['trend_4h'] = trends
+        df['choch_signal'] = choch_signals  # 1=ChoCH UP, -1=ChoCH DOWN, 0=None
+        df['choch_time'] = pd.Series(choch_times, index=df.index)  # Timestamp of ChoCH events
+        
+        # --- 4. Trend Strength Filter ---
+        # Calculate EMA slope (% change over 10 periods)
+        ema_slope_periods = 10
+        df['ema_slope'] = (df['ema_50'] - df['ema_50'].shift(ema_slope_periods)) / df['ema_50'].shift(ema_slope_periods)
+        df['trend_strength'] = np.where(df['ema_slope'].abs() >= self._min_trend_strength, 1, 0)
+        
+        # --- 5. Compute Final Bias ---
+        # Priority: ChoCH overrides EMA when it fires
+        # Otherwise, use EMA-based bias
+        
+        # EMA-based bias as a Series (not ndarray)
+        ema_bias = pd.Series(
+            np.where(df['close'] > df['ema_50'], 1, -1),
+            index=df.index
+        )
+        
+        # Final bias: Use trend_4h (which incorporates ChoCH)
+        # This is faster than EMA for reversals
+        trend_bias = df['trend_4h'].replace(0, np.nan).ffill()
+        
+        # Where trend_bias is valid, use it; otherwise use ema_bias
+        df['bias'] = trend_bias.where(trend_bias.notna(), ema_bias)
+        
+        # Ensure integer type
+        df['bias'] = df['bias'].fillna(0).astype(int)
+        
+        # Final fallback: if bias is still 0, use ema_bias
+        df.loc[df['bias'] == 0, 'bias'] = ema_bias.loc[df['bias'] == 0]
         
         return df
 
@@ -399,6 +503,38 @@ class SMCLiquidityRaidsStrategy:
         ctx_bar = ctx_before.iloc[-1]
         macro_bias = ctx_bar['bias']  # 1 = Bullish, -1 = Bearish
         
+        # --- PROTECTIVE FILTERS ---
+        
+        # Filter 1: Trend Strength - Skip if trend is weak/choppy
+        trend_strength = ctx_bar.get('trend_strength', 1)
+        if trend_strength == 0:
+            # Trend too weak, skip entry to avoid whipsaws
+            return None
+        
+        # Filter 2: ChoCH Cooldown - Prevent rapid bias flips
+        choch_signal = ctx_bar.get('choch_signal', 0)
+        choch_time = ctx_bar.get('choch_time', None)
+        if choch_signal != 0 and choch_time is not None:
+            choch_time = pd.to_datetime(choch_time)
+            if self._last_choch_time is not None:
+                hours_since_last = (ts - self._last_choch_time).total_seconds() / 3600
+                if hours_since_last < self._choch_cooldown_hours:
+                    # Too soon after last ChoCH, skip
+                    return None
+            # Update last ChoCH time
+            self._last_choch_time = choch_time
+        
+        # Filter 3: Daily Loss Limit - Max trades per day
+        current_date = ts.date()
+        if self._current_trade_date != current_date:
+            # New day, reset counter
+            self._current_trade_date = current_date
+            self._daily_trade_count = 0
+        
+        if self._daily_trade_count >= self._max_trades_per_day:
+            # Already hit daily limit
+            return None
+        
         # --- 2. CHECK KILLZONE ---
         in_killzone = bar.get('in_killzone', False)
             
@@ -508,7 +644,8 @@ class SMCLiquidityRaidsStrategy:
                 # Reset sweep state
                 self._sweep_short_active = False
             
-            return SMCLiquiditySignal(
+            # Create signal
+            signal = SMCLiquiditySignal(
                 symbol=symbol,
                 timeframe=self.config.entry_tf_label,
                 action=action,
@@ -525,6 +662,11 @@ class SMCLiquidityRaidsStrategy:
                 reasoning=f"SMC Liquidity Raid: {trigger_type} ({structure_type}) after Asia {'Low' if action == 'BUY' else 'High'} sweep"
             )
             
+            # Increment daily trade counter
+            self._daily_trade_count += 1
+            
+            return signal
+            
         return None
 
     def reset(self):
@@ -538,3 +680,8 @@ class SMCLiquidityRaidsStrategy:
         self._last_swing_low = np.nan
         self._prev_swing_high = np.nan
         self._prev_swing_low = np.nan
+        
+        # Reset protective filter state
+        self._last_choch_time = None
+        self._current_trade_date = None
+        self._daily_trade_count = 0
