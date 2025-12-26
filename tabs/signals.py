@@ -84,11 +84,12 @@ def _render_signals_content_fragment():
     completed_signals = vm.get('completed', [])
     status_by_key = vm.get('status_by_key', {})
     
-    # Tabs for Active vs Completed
-    tab_active, tab_completed, tab_all = st.tabs([
+    # Tabs for Active vs Completed + Diagnostics
+    tab_active, tab_completed, tab_all, tab_diagnostics = st.tabs([
         f"🟢 Active ({len(active_signals)})",
         f"✅ Completed ({len(completed_signals)})",
-        f"📋 All Signals"
+        f"📋 All Signals",
+        "🔍 Diagnostics"
     ])
     
     with tab_active:
@@ -100,6 +101,9 @@ def _render_signals_content_fragment():
     with tab_all:
         all_signals = active_signals + completed_signals
         _render_signals_list(all_signals, status_by_key, "all")
+    
+    with tab_diagnostics:
+        _render_diagnostics_panel()
 
 
 def _render_signals_list(signals: List[Dict], status_by_key: Dict, list_type: str):
@@ -244,3 +248,155 @@ def _render_signal_card(signal: Dict, status_by_key: Dict):
             # Ensure reasoning is a string (prevents React error #185)
             st.markdown(f"**Reasoning:** {str(reasoning)}")
 
+
+def _render_diagnostics_panel():
+    """Render the diagnostics panel for analyzing why signals aren't generating."""
+    st.markdown("### 🔍 Signal Diagnostics")
+    st.caption("Analyze why symbols are or aren't generating signals for each strategy")
+    
+    # Strategy selector
+    col1, col2, col3 = st.columns([2, 1, 1])
+    
+    # Get available strategies from registry
+    try:
+        from services.backtest.strategy_registry import STRATEGY_REGISTRY
+        # Create friendly names mapping
+        strategy_names = {
+            'IVRStrategy': 'IVR',
+            'IVRScalpStrategy': 'IVR Scalping',
+            'SMCLiquidityRaidsStrategy': 'SMC Liquidity Raids',
+            'BTCLiquidationRaidStrategy': 'BTC Liquidation Raid',
+        }
+        available_strategies = list(STRATEGY_REGISTRY.keys())
+        display_names = [strategy_names.get(s, s) for s in available_strategies]
+    except Exception:
+        available_strategies = ['IVRStrategy']
+        display_names = ['IVR']
+    
+    with col1:
+        display_name = st.selectbox(
+            "Strategy",
+            options=display_names,
+            index=0,
+            key="diagnostics_strategy",
+            help="Select strategy to diagnose"
+        )
+        # Map back to class name
+        strategy_idx = display_names.index(display_name)
+        strategy = available_strategies[strategy_idx]
+    
+    with col2:
+        if st.button("🔄 Refresh", key="diagnostics_refresh", use_container_width=True):
+            # Clear cache and force refresh
+            if 'signal_diagnostics_service' in st.session_state:
+                st.session_state.signal_diagnostics_service.clear_cache()
+            st.rerun()
+    
+    with col3:
+        # Show last update time
+        st.caption(f"Cache: 30s")
+    
+    # Initialize diagnostics service if needed
+    if 'signal_diagnostics_service' not in st.session_state:
+        try:
+            from services.signal_diagnostics_service import SignalDiagnosticsService
+            st.session_state.signal_diagnostics_service = SignalDiagnosticsService(
+                smart_money_service=st.session_state.smart_money_service,
+                data_storage=st.session_state.data_storage
+            )
+        except Exception as e:
+            st.error(f"Error initializing diagnostics service: {e}")
+            return
+    
+    diag_service = st.session_state.signal_diagnostics_service
+    
+    # Get diagnostics
+    try:
+        results = diag_service.diagnose_watchlist(strategy_name=strategy)
+    except Exception as e:
+        logger.error(f"Error running diagnostics: {e}")
+        st.error(f"Error running diagnostics: {e}")
+        return
+    
+    if not results:
+        st.info("No symbols in watchlist. Add symbols to the watchlist first.")
+        return
+    
+    # Summary metrics
+    signal_count = sum(1 for r in results if r.status == "SIGNAL")
+    filtered_count = sum(1 for r in results if r.status == "FILTERED")
+    error_count = sum(1 for r in results if r.status == "ERROR")
+    no_data_count = sum(1 for r in results if r.status == "NO_DATA")
+    
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("🟢 Signal", signal_count)
+    with col2:
+        st.metric("🔴 Filtered", filtered_count)
+    with col3:
+        st.metric("⚪ No Data", no_data_count)
+    with col4:
+        st.metric("❌ Error", error_count)
+    
+    st.divider()
+    
+    # Filter stage breakdown
+    if filtered_count > 0:
+        st.markdown("#### Filter Stage Breakdown")
+        filter_stages = {}
+        for r in results:
+            if r.status == "FILTERED" and r.filter_stage:
+                filter_stages[r.filter_stage] = filter_stages.get(r.filter_stage, 0) + 1
+        
+        if filter_stages:
+            # Sort by count descending
+            sorted_stages = sorted(filter_stages.items(), key=lambda x: x[1], reverse=True)
+            for stage, count in sorted_stages:
+                pct = (count / filtered_count) * 100
+                st.progress(pct / 100, text=f"**{stage}**: {count} ({pct:.0f}%)")
+    
+    st.divider()
+    
+    # Detailed results
+    st.markdown("#### Symbol Details")
+    
+    for result in results:
+        # Status icon
+        if result.status == "SIGNAL":
+            icon = "🟢"
+            color = "green"
+        elif result.status == "FILTERED":
+            icon = "🔴"
+            color = "red"
+        elif result.status == "NO_DATA":
+            icon = "⚪"
+            color = "gray"
+        else:  # ERROR
+            icon = "❌"
+            color = "orange"
+        
+        # Expander title
+        filter_info = f" | {result.filter_stage}" if result.filter_stage else ""
+        title = f"{icon} **{result.symbol}**{filter_info}"
+        
+        with st.expander(title, expanded=(result.status == "SIGNAL")):
+            # Reason
+            if result.filter_reason:
+                st.markdown(f"**Reason:** {result.filter_reason}")
+            if result.error_message:
+                st.error(f"Error: {result.error_message}")
+            
+            # Context values in columns
+            if result.context_values:
+                cols = st.columns(3)
+                items = list(result.context_values.items())
+                for i, (key, value) in enumerate(items):
+                    col_idx = i % 3
+                    with cols[col_idx]:
+                        # Format value nicely
+                        if isinstance(value, float):
+                            st.text(f"{key}: {value:.5f}")
+                        elif isinstance(value, bool):
+                            st.text(f"{key}: {'✓' if value else '✗'}")
+                        else:
+                            st.text(f"{key}: {value}")
