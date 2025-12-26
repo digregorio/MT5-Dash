@@ -837,7 +837,12 @@ class ProfitBackgroundService:
             
             # Get configured timeframe
             tf_label = sm_config.get('default_timeframe', 'H1')
-            candles = int(sm_config.get('default_candles_count', 1000))
+            
+            # Use strategy's required bars (dynamic) or fall back to config
+            # This ensures each strategy gets enough data for its warmup
+            config_candles = int(sm_config.get('default_candles_count', 2000))
+            strategy_bars = self._smart_money_automation.required_bars if self._smart_money_automation else 600
+            candles = max(config_candles, strategy_bars)  # Use whichever is higher
             
             # Map timeframe label to MT5 constant
             from utils.constants import TIMEFRAME_MAP
@@ -847,7 +852,7 @@ class ProfitBackgroundService:
                 logger.warning(f"Invalid timeframe label: {tf_label}")
                 return
             
-            logger.info(f"Signal scan starting for {len(watchlist)} symbols on {tf_label}")
+            logger.info(f"Signal scan: {len(watchlist)} symbols on {tf_label}, {candles} bars (strategy needs {strategy_bars})")
             signals_found = 0
             
             # Scan each symbol

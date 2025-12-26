@@ -113,7 +113,20 @@ class SignalDiagnosticsService:
         # Load config
         sm_config = self.data_storage.load_smart_money_config()
         tf_label = sm_config.get('default_timeframe', 'H1')
-        candles = int(sm_config.get('default_candles_count', 1000))
+        
+        # Use higher of config value or strategy-specific minimum
+        # This ensures diagnostic matches what scanner would use
+        config_candles = int(sm_config.get('default_candles_count', 2000))
+        
+        # Strategy-specific minimums (from modes.py warmup_bars)
+        strategy_minimums = {
+            'IVRStrategy': 600,
+            'IVRScalpStrategy': 300,
+            'SMCLiquidityRaidsStrategy': 1800,
+            'BTCLiquidationRaidStrategy': 10100,
+        }
+        strategy_min = strategy_minimums.get(strategy_name, 600)
+        candles = max(config_candles, strategy_min)
         
         # Map timeframe
         from utils.constants import TIMEFRAME_MAP

@@ -401,7 +401,11 @@ class DataStorage:
     
     def load_smart_money_config(self) -> Dict:
         default = {
-            'style': 'colored', 'default_timeframe': 'H1', 'default_candles_count': 1000,
+            # Candle count must satisfy warmup requirements:
+            # - IVR: 500 bars
+            # - SMC Liquidity: 1700 bars
+            # - BTC Liquidation: 10000 bars (requires manual override)
+            'style': 'colored', 'default_timeframe': 'H1', 'default_candles_count': 2000,
             'show_structure': True, 'show_order_blocks': True, 'show_fair_value_gaps': True, 'show_premium_discount': True,
             'auto_execution_enabled': False, 'min_confluence_score': 60, 'default_volume': 0.01,
             'signal_alerts_enabled': True, 'day_trading_enabled': False, 'atr_period': 14,

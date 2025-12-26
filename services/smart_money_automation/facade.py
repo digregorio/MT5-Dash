@@ -74,6 +74,25 @@ class SmartMoneyAutomation:
     def day_trading_enabled(self, value):
         self.risk_calculator.day_trading_enabled = value
     
+    @property
+    def required_bars(self) -> int:
+        """Get minimum bars required based on active strategy's warmup.
+        
+        Returns the warmup_bars from the active strategy plus a safety buffer.
+        This allows the scanner to dynamically fetch the right amount of data.
+        """
+        if self._strategy_mode == self.STRATEGY_IVR:
+            # IVR uses warmup from config (default 500)
+            if hasattr(self.ivr_adapter, 'strategies') and self.ivr_adapter.strategies:
+                # Get from first configured strategy
+                for strategy in self.ivr_adapter.strategies.values():
+                    if hasattr(strategy, 'warmup_bars'):
+                        return strategy.warmup_bars + 100  # 100 bar buffer
+            return 600  # Default IVR warmup + buffer
+        else:
+            # SMC strategy - typically uses StandardSMCStrategy which doesn't have warmup
+            return 500  # Default for SMC
+    
     def _is_in_cooldown(self, signal: TradingSignal) -> bool:
         """Check if signal is within cooldown period from last signal.
         
