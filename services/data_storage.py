@@ -11,7 +11,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = Path("data")
+# Use absolute path relative to this file's location to avoid CWD issues
+_PROJECT_ROOT = Path(__file__).parent.parent.resolve()
+DATA_DIR = _PROJECT_ROOT / "data"
 HISTORY_FILE = DATA_DIR / "trading_history.json"
 ALERTS_FILE = DATA_DIR / "alerts_config.json"
 PROFIT_TRACKING_FILE = DATA_DIR / "profit_tracking.json"
