@@ -140,17 +140,29 @@ class IVRStrategy:
              
         df['trend'] = trends
         
-        # Equilibrium (Premium/Discount)
-        # Using rolling window to keep relevance
+        # --- EMA for Trend Strength ---
+        df['ema_ctx'] = df['close'].ewm(span=self.config.ema_length, adjust=False).mean()
+        
+        # Trend Strength: EMA slope over 10 periods (min 0.2% slope to confirm trend)
+        ema_slope = (df['ema_ctx'] - df['ema_ctx'].shift(10)) / df['ema_ctx'].shift(10)
+        df['trend_strength'] = np.where(ema_slope.abs() >= 0.002, 1, 0)
+        
+        # --- Equilibrium (Premium/Discount) ---
+        # Using PERCENTILE-based calculation to reduce outlier sensitivity
+        # P75/P25 removes extreme wicks that would distort max/min
         equilibrium_lookback = 50 
-        df['rolling_high'] = df['high'].rolling(window=equilibrium_lookback, min_periods=1).max()
-        df['rolling_low'] = df['low'].rolling(window=equilibrium_lookback, min_periods=1).min()
-        df['equilibrium'] = (df['rolling_high'] + df['rolling_low']) / 2
+        df['rolling_p75'] = df['high'].rolling(window=equilibrium_lookback, min_periods=1).quantile(0.75)
+        df['rolling_p25'] = df['low'].rolling(window=equilibrium_lookback, min_periods=1).quantile(0.25)
+        df['equilibrium'] = (df['rolling_p75'] + df['rolling_p25']) / 2
+        
+        # Keep legacy columns for compatibility
+        df['rolling_high'] = df['rolling_p75']
+        df['rolling_low'] = df['rolling_p25']
         
         return df
         
     def calculate_entry_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Calculate Entry Indicators (RSI, EMA, Structure)"""
+        """Calculate Entry Indicators (RSI, EMA, Structure, Volume, Volatility)"""
         df = df.copy()
         
         # RSI
@@ -165,6 +177,11 @@ class IVRStrategy:
         # EMA
         df['ema'] = df['close'].ewm(span=self.config.ema_length, adjust=False).mean()
         
+        # --- NEW: EMA Slope Direction Filter ---
+        df['ema_slope'] = df['ema'].diff()
+        df['ema_slope_bullish'] = df['ema_slope'] > 0  # EMA pointing up
+        df['ema_slope_bearish'] = df['ema_slope'] < 0  # EMA pointing down
+        
         # ATR
         high_low = df['high'] - df['low']
         high_close = (df['high'] - df['close'].shift()).abs()
@@ -172,10 +189,34 @@ class IVRStrategy:
         true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
         df['atr'] = true_range.rolling(window=self.config.atr_period, min_periods=self.config.atr_period).mean()
         
+        # --- NEW: Volatility Minimum Filter ---
+        # Reject lateral markets with ATR < 0.15% of price
+        df['atr_pct'] = df['atr'] / df['close']
+        MIN_VOLATILITY = 0.0015  # 0.15%
+        df['sufficient_volatility'] = df['atr_pct'] >= MIN_VOLATILITY
+        
         # Local Structure (for entry triggers)
         short_swing = 5
         df['local_high'] = df['high'].rolling(window=short_swing, min_periods=short_swing).max()
         df['local_low'] = df['low'].rolling(window=short_swing, min_periods=short_swing).min()
+        
+        # --- NEW: On-Balance Volume (OBV) ---
+        # Smart volume selection: prefer real_volume if available, else tick_volume
+        vol_col = 'real_volume' if 'real_volume' in df.columns and df['real_volume'].sum() > 0 else 'tick_volume'
+        if vol_col in df.columns:
+            df['obv'] = (np.sign(df['close'].diff()) * df[vol_col]).fillna(0).cumsum()
+            df['obv_ema'] = df['obv'].ewm(span=20, adjust=False).mean()
+            df['obv_bullish'] = df['obv'] > df['obv_ema']  # Volume supports uptrend
+            df['obv_bearish'] = df['obv'] < df['obv_ema']  # Volume supports downtrend
+            
+            # --- NEW: Volume Confirmation Filter ---
+            df['volume_sma'] = df[vol_col].rolling(window=20).mean()
+            df['volume_confirmed'] = df[vol_col] > df['volume_sma']
+        else:
+            # Fallback if no volume data
+            df['obv_bullish'] = True
+            df['obv_bearish'] = True
+            df['volume_confirmed'] = True
         
         return df
 
@@ -233,8 +274,21 @@ class IVRStrategy:
         
         ctx_trend = bar_ctx['trend']
         ctx_equil = bar_ctx['equilibrium']
+        ctx_trend_strength = bar_ctx.get('trend_strength', 1)
         
         current_price = bar_entry['close']
+        
+        # --- NEW: Trend Strength Filter (reject weak/choppy trends) ---
+        if ctx_trend_strength == 0:
+            return None
+        
+        # --- NEW: Volatility Minimum Filter ---
+        if not bar_entry.get('sufficient_volatility', True):
+            return None
+        
+        # --- NEW: Volume Confirmation Filter ---
+        if not bar_entry.get('volume_confirmed', True):
+            return None
         
         is_discount = current_price < ctx_equil
         is_premium = current_price > ctx_equil
@@ -263,13 +317,15 @@ class IVRStrategy:
             
             if struct_break_now:
                 ema_aligned = current_price > ema
+                ema_slope_ok = bar_entry.get('ema_slope_bullish', True)  # NEW: EMA must point up
+                obv_ok = bar_entry.get('obv_bullish', True)  # NEW: OBV must support direction
                 lookback_start = max(0, idx - rsi_lookback)
                 rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
                 was_oversold = (rsi_window < self.config.rsi_oversold).any()
                 
-                if ema_aligned and was_oversold:
+                if ema_aligned and was_oversold and ema_slope_ok and obv_ok:
                     action = "BUY"
-                    trigger_type = "STRUCT_BREAK+RSI_MEM"
+                    trigger_type = "STRUCT_BREAK+RSI_MEM+VOL"
                     stop_loss, take_profit = self._calculate_sl_tp(
                         entry_df, idx, current_price, "BUY", bar_entry['low'], bar_entry.get('atr', 0)
                     )
@@ -280,13 +336,15 @@ class IVRStrategy:
             
             if struct_break_now:
                 ema_aligned = current_price < ema
+                ema_slope_ok = bar_entry.get('ema_slope_bearish', True)  # NEW: EMA must point down
+                obv_ok = bar_entry.get('obv_bearish', True)  # NEW: OBV must support direction
                 lookback_start = max(0, idx - rsi_lookback)
                 rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
                 was_overbought = (rsi_window > self.config.rsi_overbought).any()
                 
-                if ema_aligned and was_overbought:
+                if ema_aligned and was_overbought and ema_slope_ok and obv_ok:
                     action = "SELL"
-                    trigger_type = "STRUCT_BREAK+RSI_MEM"
+                    trigger_type = "STRUCT_BREAK+RSI_MEM+VOL"
                     stop_loss, take_profit = self._calculate_sl_tp(
                         entry_df, idx, current_price, "SELL", bar_entry['high'], bar_entry.get('atr', 0)
                     )
@@ -322,8 +380,10 @@ class IVRStrategy:
             else:
                 atr_pct = atr / price
                 
-            MIN_ATR_PCT = 0.0015
-            atr_pct = max(atr_pct, MIN_ATR_PCT)
+            # --- ATR CAPPING: Prevent gigantic SL in volatility spikes ---
+            MIN_ATR_PCT = 0.0015  # 0.15% minimum
+            MAX_ATR_PCT = 0.012   # 1.2% maximum (prevents huge SL on spikes)
+            atr_pct = max(min(atr_pct, MAX_ATR_PCT), MIN_ATR_PCT)
             
             # Use provided anchor (high/low) + multiplier
             dist = anchor_price * atr_pct * self.config.atr_sl_mult
@@ -353,8 +413,10 @@ class IVRStrategy:
         return sl, tp
 
     def reset(self):
+        """Reset internal state between backtests."""
         self._context_swing_high = 0.0
         self._context_swing_low = float('inf')
+        self._context_trend = 0  # 1 = Bullish, -1 = Bearish, 0 = Unknown
 
 
 class IVRLiveAdapter:

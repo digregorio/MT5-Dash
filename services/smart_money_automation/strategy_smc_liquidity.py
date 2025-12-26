@@ -1,4 +1,4 @@
-"""SMC System 4.0: Trend-Aligned Liquidity Raids Strategy (Enhanced)
+"""SMC System 4.1: Trend-Aligned Liquidity Raids + FVG Strategy (Enhanced)
 
 A Smart Money Concepts strategy that trades liquidity sweeps of Asia session
 highs/lows, confirmed by Market Structure Shifts (MSS) during the Killzone.
@@ -6,6 +6,7 @@ highs/lows, confirmed by Market Structure Shifts (MSS) during the Killzone.
 Enhanced with LuxAlgo-compatible structure detection:
 - Dual-structure: Swing (50 bars) + Internal (5 bars)
 - BOS/ChoCH classification
+- Fair Value Gap (FVG) confirmation filter
 - Proper warmup calculation for reliable backtesting
 
 Protocol:
@@ -13,7 +14,8 @@ Protocol:
 2. Liquidity Generation: Asia session (18:00-00:00 NY time) High/Low
 3. Sweep Detection: Price raids Asia High (for shorts) or Asia Low (for longs)
 4. MSS Trigger: Close breaks previous swing high/low during Killzone (08:00-16:00 NY)
-5. Trade Management: 3:1 Risk/Reward, SL at recent swing extreme
+5. FVG Confirmation: Breakout must show Fair Value Gap (imbalance) for validity
+6. Trade Management: 3:1 Risk/Reward, SL at recent swing extreme
 
 Author: Translated from Pine Script "SMC System 4.0" by AI
 """
@@ -23,6 +25,10 @@ import logging
 from dataclasses import dataclass
 from typing import Optional, Tuple
 from datetime import datetime, timedelta
+try:
+    from zoneinfo import ZoneInfo  # Python 3.9+
+except ImportError:
+    from backports.zoneinfo import ZoneInfo  # Fallback for older Python
 import MetaTrader5 as mt5
 
 from core.protocols import BacktestStrategy, Signal
@@ -94,7 +100,7 @@ SMC_LIQUIDITY_CONFIG = ModeConfig(
 
 
 class SMCLiquidityRaidsStrategy:
-    """SMC System 4.0: Trend-Aligned Liquidity Raids (Enhanced)
+    """SMC System 4.1: Trend-Aligned Liquidity Raids + FVG (Enhanced)
     
     Implements the BacktestStrategy protocol for compatibility with BacktestEngine.
     
@@ -104,23 +110,35 @@ class SMCLiquidityRaidsStrategy:
     - Killzone execution: Only trades during 08:00-16:00 NY
     - Dual Structure: Swing (50) and Internal (5) levels like LuxAlgo
     - BOS/ChoCH: Trend-aware structure break classification
+    - FVG Confirmation: Fair Value Gap filter to avoid fake breakouts
     """
     
     # Structure sizes (matching LuxAlgo)
-    SWING_SIZE = 50    # Major structure
-    INTERNAL_SIZE = 5  # Minor structure
+    SWING_SIZE_LUXALGO = 50  # Major structure (LuxAlgo style)
+    SWING_SIZE_SIMPLE = 5    # Simple swing (per spec)
+    INTERNAL_SIZE = 5        # Minor structure
     
-    def __init__(self, config: ModeConfig = None, **overrides):
+    def __init__(self, config: ModeConfig = None, use_simple_swing: bool = False, 
+                 use_fvg_confirmation: bool = True, **overrides):
         """Initialize strategy with configuration.
         
         Args:
             config: ModeConfig object (defaults to SMC_LIQUIDITY_CONFIG)
+            use_simple_swing: If True, use 5-bar swing (per spec); False uses 50-bar (LuxAlgo)
+            use_fvg_confirmation: If True, require FVG confirmation for entries (recommended)
             **overrides: Override any config values
         """
         base_config = config or SMC_LIQUIDITY_CONFIG
         # Filter out None values from overrides to preserve defaults
         clean_overrides = {k: v for k, v in overrides.items() if v is not None}
         self.config = ModeConfig(**{**base_config.to_dict(), **clean_overrides})
+        
+        # --- STRATEGY CONFIGURATION OPTIONS ---
+        self._use_simple_swing = use_simple_swing  # True=5 bars (spec), False=50 bars (LuxAlgo)
+        self._use_fvg_confirmation = use_fvg_confirmation  # FVG filter for entries
+        
+        # Determine swing size based on configuration
+        self.SWING_SIZE = self.SWING_SIZE_SIMPLE if use_simple_swing else self.SWING_SIZE_LUXALGO
         
         # MT5 data is GMT+2, we need to convert to NY time for sessions
         # NY is typically UTC-5 (EST) or UTC-4 (EDT during DST)
@@ -162,9 +180,14 @@ class SMCLiquidityRaidsStrategy:
         # Trend Strength: Minimum EMA slope to trade
         self._min_trend_strength = 0.002  # 0.2% slope minimum
         
+        # --- CACHED CONTEXT DATA (for optimized lookups) ---
+        self._context_bias_cache = None  # Pre-merged 4H bias for 15M lookups
+        
     @property
     def name(self) -> str:
-        return f"SMCLiquidityRaids ({self.config.name})"
+        swing_type = "Simple" if self._use_simple_swing else "LuxAlgo"
+        fvg_status = "+FVG" if self._use_fvg_confirmation else ""
+        return f"SMCLiquidityRaids ({self.config.name}) [{swing_type}{fvg_status}]"
         
     @property
     def description(self) -> str:
@@ -176,6 +199,9 @@ class SMCLiquidityRaidsStrategy:
 
     def prepare_data(self, df_entry: pd.DataFrame, df_context: pd.DataFrame = None) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
         """Pre-calculate all indicators before backtest loop.
+        
+        OPTIMIZATION: Pre-merges 4H context data into 15M DataFrame to avoid
+        O(n²) lookup during check_entry. Uses asof merge to prevent lookahead bias.
         
         Args:
             df_entry: 15M DataFrame for entry signals
@@ -190,7 +216,54 @@ class SMCLiquidityRaidsStrategy:
         if df_context is not None and not df_context.empty:
             df_context_processed = self.calculate_context_indicators(df_context)
             
+            # --- OPTIMIZED CONTEXT LOOKUP ---
+            # Pre-merge 4H bias/strength into 15M using asof join (no lookahead)
+            # This replaces the O(n²) per-bar lookup with O(n log n) merge
+            df_entry_processed = self._merge_context_to_entry(
+                df_entry_processed, df_context_processed
+            )
+            
         return df_entry_processed, df_context_processed
+    
+    def _merge_context_to_entry(self, df_entry: pd.DataFrame, df_context: pd.DataFrame) -> pd.DataFrame:
+        """Merge 4H context indicators into 15M entry DataFrame.
+        
+        Uses pd.merge_asof with direction='backward' to ensure each 15M bar
+        only sees 4H values from BEFORE its timestamp (no lookahead bias).
+        
+        Args:
+            df_entry: 15M DataFrame with entry indicators
+            df_context: 4H DataFrame with context indicators (bias, trend_strength, etc.)
+            
+        Returns:
+            df_entry with merged context columns
+        """
+        df_entry = df_entry.copy()
+        df_context = df_context.copy()
+        
+        # Ensure time columns are datetime and sorted
+        df_entry['time'] = pd.to_datetime(df_entry['time'])
+        df_context['time'] = pd.to_datetime(df_context['time'])
+        df_entry = df_entry.sort_values('time').reset_index(drop=True)
+        df_context = df_context.sort_values('time').reset_index(drop=True)
+        
+        # Select context columns to merge
+        context_cols = ['time', 'bias', 'trend_strength', 'choch_signal', 'choch_time', 'ema_50']
+        ctx_subset = df_context[[c for c in context_cols if c in df_context.columns]].copy()
+        
+        # Rename to avoid conflicts and mark as context-derived
+        rename_map = {c: f'ctx_{c}' for c in ctx_subset.columns if c != 'time'}
+        ctx_subset = ctx_subset.rename(columns=rename_map)
+        
+        # Merge using asof (backward) - each 15M bar gets the latest 4H bar BEFORE it
+        df_merged = pd.merge_asof(
+            df_entry,
+            ctx_subset,
+            on='time',
+            direction='backward'
+        )
+        
+        return df_merged
 
     def calculate_context_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
         """Calculate 4H context indicators with ChoCH-based early bias detection.
@@ -321,11 +394,18 @@ class SMCLiquidityRaidsStrategy:
         df = df.copy()
         df['time'] = pd.to_datetime(df['time'])
         
-        # --- 1. Convert GMT+2 to NY Time ---
-        # MT5 is GMT+2. NY is UTC-5 (EST) or UTC-4 (EDT)
-        # Approx: NY = GMT+2 - 7 hours (winter) or -6 hours (summer)
-        # Using fixed -7 for simplicity; for precision, use pytz with DST handling
-        df['ny_time'] = df['time'] - timedelta(hours=7)
+        # --- 1. Convert to NY Time (DST-Aware) ---
+        # MT5 server typically uses broker time (often GMT+2 or GMT+3)
+        # We convert to America/New_York which handles DST automatically
+        try:
+            ny_tz = ZoneInfo("America/New_York")
+            # Assume MT5 time is UTC+2 (common for brokers)
+            # First localize to UTC+2, then convert to NY
+            mt5_tz = ZoneInfo("Etc/GMT-2")  # Note: Etc/GMT uses inverted signs
+            df['ny_time'] = df['time'].dt.tz_localize(mt5_tz).dt.tz_convert(ny_tz)
+        except Exception:
+            # Fallback to fixed offset if timezone conversion fails
+            df['ny_time'] = df['time'] - timedelta(hours=7)
         df['ny_hour'] = df['ny_time'].dt.hour
         
         # --- 2. Session Detection ---
@@ -356,24 +436,93 @@ class SMCLiquidityRaidsStrategy:
         df['asia_high'] = df['asia_high'].ffill()
         df['asia_low'] = df['asia_low'].ffill()
         
-        # --- 4. DUAL SWING STRUCTURE (LuxAlgo Style) ---
+        # --- 4. DUAL SWING STRUCTURE ---
+        # Configurable: use_simple_swing=True → 5 bars (per spec)
+        #               use_simple_swing=False → 50 bars (LuxAlgo style)
         
-        # SWING STRUCTURE (size=50) - Major moves
-        swing_size = self.SWING_SIZE
-        df['swing_high'] = df['high'].shift(swing_size).rolling(window=swing_size, min_periods=swing_size).max()
-        df['swing_low'] = df['low'].shift(swing_size).rolling(window=swing_size, min_periods=swing_size).min()
+        swing_size = self.SWING_SIZE  # Set in __init__ based on use_simple_swing
         
-        # INTERNAL STRUCTURE (size=5) - Minor moves
+        if self._use_simple_swing:
+            # SIMPLE SWING (per specification): rolling max/min with shift(1)
+            df['swing_high'] = df['high'].rolling(window=swing_size).max().shift(1)
+            df['swing_low'] = df['low'].rolling(window=swing_size).min().shift(1)
+        else:
+            # LUXALGO SWING: shift then rolling (more lookback)
+            df['swing_high'] = df['high'].shift(swing_size).rolling(window=swing_size, min_periods=swing_size).max()
+            df['swing_low'] = df['low'].shift(swing_size).rolling(window=swing_size, min_periods=swing_size).min()
+        
+        # --- 4b. CONFIRMED PIVOTS (No Lookahead) ---
+        # A confirmed pivot high requires:
+        # - Bar at shift(2) is higher than shift(3) (rising into pivot)
+        # - Bar at shift(2) is higher than shift(1) (falling after pivot)
+        # This means we only know about a pivot 2 bars AFTER it formed
+        df['pivot_high_confirmed'] = (
+            (df['high'].shift(2) > df['high'].shift(3)) &
+            (df['high'].shift(2) > df['high'].shift(1))
+        )
+        df['pivot_low_confirmed'] = (
+            (df['low'].shift(2) < df['low'].shift(3)) &
+            (df['low'].shift(2) < df['low'].shift(1))
+        )
+        # Confirmed swing levels (forward-filled for continuous reference)
+        df['confirmed_swing_high'] = df['high'].shift(2).where(df['pivot_high_confirmed']).ffill()
+        df['confirmed_swing_low'] = df['low'].shift(2).where(df['pivot_low_confirmed']).ffill()
+        
+        # INTERNAL STRUCTURE (size=5) - Minor moves (configurable)
         internal_size = self.INTERNAL_SIZE
         df['internal_high'] = df['high'].shift(internal_size).rolling(window=internal_size, min_periods=internal_size).max()
         df['internal_low'] = df['low'].shift(internal_size).rolling(window=internal_size, min_periods=internal_size).min()
         
-        # --- 5. ATR for potential SL refinement ---
+        # --- 5. ATR for FVG filtering and SL ---
         high_low = df['high'] - df['low']
         high_close = (df['high'] - df['close'].shift()).abs()
         low_close = (df['low'] - df['close'].shift()).abs()
         true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
         df['atr'] = true_range.rolling(window=self.config.atr_period, min_periods=self.config.atr_period).mean()
+        
+        # --- 6. ROBUST FAIR VALUE GAPS (Multi-bar + ATR Filter) ---
+        # Check FVG in 2-5 bar window, filter micro-gaps < 0.25 * ATR
+        MIN_GAP_ATR_MULT = 0.25
+        
+        # Simple FVG (original 2-bar)
+        gap_2 = df['low'] - df['high'].shift(2)
+        df['fvg_bull_2'] = (gap_2 > df['atr'] * MIN_GAP_ATR_MULT) & (df['close'].shift(1) > df['open'].shift(1))
+        
+        gap_2_bear = df['low'].shift(2) - df['high']
+        df['fvg_bear_2'] = (gap_2_bear > df['atr'] * MIN_GAP_ATR_MULT) & (df['close'].shift(1) < df['open'].shift(1))
+        
+        # Extended FVG (3-bar)
+        gap_3 = df['low'] - df['high'].shift(3)
+        df['fvg_bull_3'] = (gap_3 > df['atr'] * MIN_GAP_ATR_MULT) & (df['close'].shift(2) > df['open'].shift(2))
+        
+        gap_3_bear = df['low'].shift(3) - df['high']
+        df['fvg_bear_3'] = (gap_3_bear > df['atr'] * MIN_GAP_ATR_MULT) & (df['close'].shift(2) < df['open'].shift(2))
+        
+        # Combine all FVGs into robust detection
+        df['fvg_bull'] = df['fvg_bull_2'] | df['fvg_bull_3']
+        df['fvg_bear'] = df['fvg_bear_2'] | df['fvg_bear_3']
+        
+        # --- 7. SWEEP VALIDATION (ATR + Volume) ---
+        # Smart volume column selection
+        vol_col = 'real_volume' if 'real_volume' in df.columns and df['real_volume'].sum() > 0 else 'tick_volume'
+        ATR_SWEEP_MULT = 0.5
+        VOLUME_SPIKE_MULT = 1.5
+        
+        if vol_col in df.columns:
+            vol_sma = df[vol_col].rolling(20).mean()
+            # Validated sweep: exceeds ATR threshold AND has volume spike
+            df['sweep_long_valid'] = (
+                (df['low'] < df['asia_low'] - ATR_SWEEP_MULT * df['atr']) &
+                (df[vol_col] > vol_sma * VOLUME_SPIKE_MULT)
+            )
+            df['sweep_short_valid'] = (
+                (df['high'] > df['asia_high'] + ATR_SWEEP_MULT * df['atr']) &
+                (df[vol_col] > vol_sma * VOLUME_SPIKE_MULT)
+            )
+        else:
+            # Fallback without volume validation
+            df['sweep_long_valid'] = df['low'] < df['asia_low'] - ATR_SWEEP_MULT * df['atr']
+            df['sweep_short_valid'] = df['high'] > df['asia_high'] + ATR_SWEEP_MULT * df['atr']
         
         return df
 
@@ -491,29 +640,44 @@ class SMCLiquidityRaidsStrategy:
         self._update_swing_trend(df_entry, idx)
         
         # --- 1. GET MACRO BIAS FROM 4H ---
-        if df_context is None or df_context.empty:
-            return None
+        # OPTIMIZED: Use pre-merged context data if available (from prepare_data)
+        # Falls back to legacy per-bar lookup if not merged
+        
+        if 'ctx_bias' in bar.index:
+            # Use pre-merged context data (O(1) lookup)
+            macro_bias = bar.get('ctx_bias', np.nan)
+            trend_strength = bar.get('ctx_trend_strength', 1)
+            choch_signal = bar.get('ctx_choch_signal', 0)
+            choch_time = bar.get('ctx_choch_time', None)
             
-        # Find latest 4H bar BEFORE current 15M bar (prevent lookahead)
-        df_context['time'] = pd.to_datetime(df_context['time'])
-        ctx_before = df_context[df_context['time'] < ts]
-        if ctx_before.empty:
-            return None
-            
-        ctx_bar = ctx_before.iloc[-1]
-        macro_bias = ctx_bar['bias']  # 1 = Bullish, -1 = Bearish
+            if pd.isna(macro_bias):
+                return None
+            macro_bias = int(macro_bias)
+        else:
+            # Legacy fallback: per-bar context lookup (O(n) per bar)
+            if df_context is None or df_context.empty:
+                return None
+                
+            # Find latest 4H bar BEFORE current 15M bar (prevent lookahead)
+            df_context['time'] = pd.to_datetime(df_context['time'])
+            ctx_before = df_context[df_context['time'] < ts]
+            if ctx_before.empty:
+                return None
+                
+            ctx_bar = ctx_before.iloc[-1]
+            macro_bias = ctx_bar['bias']  # 1 = Bullish, -1 = Bearish
+            trend_strength = ctx_bar.get('trend_strength', 1)
+            choch_signal = ctx_bar.get('choch_signal', 0)
+            choch_time = ctx_bar.get('choch_time', None)
         
         # --- PROTECTIVE FILTERS ---
         
         # Filter 1: Trend Strength - Skip if trend is weak/choppy
-        trend_strength = ctx_bar.get('trend_strength', 1)
         if trend_strength == 0:
             # Trend too weak, skip entry to avoid whipsaws
             return None
         
         # Filter 2: ChoCH Cooldown - Prevent rapid bias flips
-        choch_signal = ctx_bar.get('choch_signal', 0)
-        choch_time = ctx_bar.get('choch_time', None)
         if choch_signal != 0 and choch_time is not None:
             choch_time = pd.to_datetime(choch_time)
             if self._last_choch_time is not None:
@@ -544,17 +708,24 @@ class SMCLiquidityRaidsStrategy:
         if pd.isna(asia_high) or pd.isna(asia_low):
             return None
             
-        # --- 4. SWEEP DETECTION ---
+        # --- 4. SWEEP DETECTION (Using Validated Sweeps when available) ---
         is_asia = bar.get('is_asia', False)
         current_low = bar['low']
         current_high = bar['high']
         current_close = bar['close']
         
-        # Long Sweep: Bullish bias + sweeps Asia Low (outside Asia session)
-        sweep_long = (macro_bias == 1) and (not is_asia) and (current_low < asia_low)
+        # Use validated sweep if available (ATR + Volume confirmed)
+        # Otherwise fallback to simple price crossing
+        sweep_long_valid = bar.get('sweep_long_valid', False)
+        sweep_short_valid = bar.get('sweep_short_valid', False)
         
-        # Short Sweep: Bearish bias + sweeps Asia High (outside Asia session)
-        sweep_short = (macro_bias == -1) and (not is_asia) and (current_high > asia_high)
+        # Simple sweep as fallback
+        sweep_long_simple = (macro_bias == 1) and (not is_asia) and (current_low < asia_low)
+        sweep_short_simple = (macro_bias == -1) and (not is_asia) and (current_high > asia_high)
+        
+        # Prefer validated sweep, fallback to simple if no volume data
+        sweep_long = sweep_long_valid if pd.notna(sweep_long_valid) else sweep_long_simple
+        sweep_short = sweep_short_valid if pd.notna(sweep_short_valid) else sweep_short_simple
         
         # Update sweep state (persists until entry or reset)
         if sweep_long:
@@ -611,6 +782,25 @@ class SMCLiquidityRaidsStrategy:
                 self._internal_trend = -1
         
         if action:
+            # --- FVG CONFIRMATION FILTER ---
+            # Require Fair Value Gap for entry confirmation (filters fake breakouts)
+            # Check current bar AND previous bar for FVG
+            if self._use_fvg_confirmation:
+                fvg_current = bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+                fvg_prev = False
+                if idx > 0:
+                    prev_bar = df_entry.iloc[idx - 1]
+                    fvg_prev = prev_bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+                
+                if not (fvg_current or fvg_prev):
+                    # No FVG confirmation - likely a fake breakout, skip entry
+                    # Reset sweep state but don't generate signal
+                    if action == "BUY":
+                        self._sweep_long_active = False
+                    else:
+                        self._sweep_short_active = False
+                    return None
+            
             # Calculate SL/TP
             if action == "BUY":
                 # SL: Lowest low since sweep occurred
@@ -644,6 +834,9 @@ class SMCLiquidityRaidsStrategy:
                 # Reset sweep state
                 self._sweep_short_active = False
             
+            # Determine FVG confirmation status for signal reasoning
+            fvg_confirmed = "FVG Confirmed" if self._use_fvg_confirmation else "No FVG Filter"
+            
             # Create signal
             signal = SMCLiquiditySignal(
                 symbol=symbol,
@@ -659,7 +852,7 @@ class SMCLiquidityRaidsStrategy:
                 asia_low=asia_low,
                 trigger_type=trigger_type,
                 structure_type=structure_type,
-                reasoning=f"SMC Liquidity Raid: {trigger_type} ({structure_type}) after Asia {'Low' if action == 'BUY' else 'High'} sweep"
+                reasoning=f"SMC Liquidity Raid: {trigger_type} ({structure_type}) after Asia {'Low' if action == 'BUY' else 'High'} sweep [{fvg_confirmed}]"
             )
             
             # Increment daily trade counter

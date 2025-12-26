@@ -26,6 +26,9 @@ class TestSeekZero(unittest.TestCase):
             data_storage=self.data_storage
         )
         
+        # Configure default mock behavior
+        self.mt5_service.close_all_positions.return_value = {'closed': 0, 'errors': []}
+        
     def test_seek_zero_initialization(self):
         """Test that seek_zero_side is initialized correctly"""
         self.automation.set_seek_zero(True)
@@ -58,6 +61,9 @@ class TestSeekZero(unittest.TestCase):
         
         # Reset triggered for next test
         self.automation.seek_zero_triggered = False
+        self.automation.set_seek_zero(True) # Re-enable as it auto-disables
+        
+        # Check: Negative -> Trigger!
         
         # Check: Negative -> Trigger!
         result = self.automation.check_seek_zero(1000, -10.0)
@@ -81,6 +87,9 @@ class TestSeekZero(unittest.TestCase):
         
         # Reset triggered
         self.automation.seek_zero_triggered = False
+        self.automation.set_seek_zero(True) # Re-enable as it auto-disables
+        
+        # Check: Positive -> Trigger!
         
         # Check: Positive -> Trigger!
         result = self.automation.check_seek_zero(1000, 10.0)
@@ -100,7 +109,51 @@ class TestSeekZero(unittest.TestCase):
         self.assertTrue(result['triggered'])
         self.mt5_service.close_all_positions.assert_called_once()
         self.alert_service.alert_all_positions_closed.assert_called()
+        self.assertTrue(result['triggered'])
+        self.mt5_service.close_all_positions.assert_called_once()
+        self.alert_service.alert_all_positions_closed.assert_called()
         self.assertFalse(self.automation.seek_zero_enabled) # Should auto-disable
+
+    def test_trigger_positive_value(self):
+        """Test trigger activates Zero Seeker when profit >= positive trigger"""
+        self.automation.set_seek_zero_trigger(True, 50.0)
+        
+        # Below threshold - no activation
+        result = self.automation.check_seek_zero_trigger(40.0)
+        self.assertFalse(result['activated'])
+        self.assertFalse(self.automation.seek_zero_enabled)
+        
+        # At threshold - activate
+        result = self.automation.check_seek_zero_trigger(50.0)
+        self.assertTrue(result['activated'])
+        self.assertTrue(self.automation.seek_zero_enabled)
+
+    def test_trigger_negative_value(self):
+        """Test trigger activates Zero Seeker when profit <= negative trigger"""
+        self.automation.set_seek_zero_trigger(True, -50.0)
+        
+        # Above threshold - no activation
+        # Note: -40 is GREATER than -50 (closer to zero/positive)
+        result = self.automation.check_seek_zero_trigger(-40.0)
+        self.assertFalse(result['activated'])
+        
+        # At threshold - activate
+        result = self.automation.check_seek_zero_trigger(-50.0)
+        self.assertTrue(result['activated'])
+        self.assertTrue(self.automation.seek_zero_enabled)
+
+    def test_trigger_fires_once(self):
+        """Test trigger only fires once per session"""
+        self.automation.set_seek_zero_trigger(True, 50.0)
+        
+        # First trigger
+        result1 = self.automation.check_seek_zero_trigger(50.0)
+        self.assertTrue(result1['activated'])
+        
+        # Second check - should not re-activate
+        self.automation.set_seek_zero(False)  # Simulate manual disable
+        result2 = self.automation.check_seek_zero_trigger(60.0)
+        self.assertFalse(result2['activated'])
 
 if __name__ == '__main__':
     unittest.main()

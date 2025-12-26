@@ -370,6 +370,42 @@ def _render_profit_management_section(account_info):
         st.session_state.trade_automation.set_seek_zero(seek_zero_enabled)
         st.rerun()
 
+    # Trigger Configuration (New Feature)
+    with st.expander("⚡ Ativar Zero Seeker automaticamente (Trigger)", expanded=False):
+        st.caption("Auto-ativa o *Seek Zero* quando o profit atinge um valor específico.")
+        col_trigger_enable, col_trigger_value = st.columns([1, 2])
+        
+        with col_trigger_enable:
+            trigger_enabled = st.checkbox(
+                "Habilitar Trigger",
+                value=st.session_state.trade_automation.seek_zero_trigger_enabled,
+                help="Ativa automaticamente a função Seek Zero quando o profit atingir o valor definido."
+            )
+        
+        with col_trigger_value:
+            trigger_value = st.number_input(
+                "Ativar quando Profit atingir ($):",
+                value=float(st.session_state.trade_automation.seek_zero_trigger_value),
+                step=10.0,
+                help="Positivo: ativa ao alcançar lucro. Negativo: ativa ao alcançar perda (recuperação).",
+                disabled=not trigger_enabled
+            )
+        
+        # Visual feedback on what will happen
+        if trigger_enabled:
+            if trigger_value > 0:
+                st.success(f"📈 Se o profit subir para **+${trigger_value:.2f}**, o **Seek Zero** será ativado.")
+            elif trigger_value < 0:
+                st.warning(f"📉 Se o profit cair para **-${abs(trigger_value):.2f}**, o **Seek Zero** será ativado.")
+            else:
+                st.info("⚠️ Defina um valor diferente de 0.00 para usar o trigger.")
+        
+        # Save settings if changed
+        if (trigger_enabled != st.session_state.trade_automation.seek_zero_trigger_enabled or 
+            trigger_value != st.session_state.trade_automation.seek_zero_trigger_value):
+            st.session_state.trade_automation.set_seek_zero_trigger(trigger_enabled, trigger_value)
+            st.rerun()
+
     st.divider()
     
     # Use fragment for auto-updating profit display

@@ -40,9 +40,21 @@ def calculate_warmup_days(timeframe: int, warmup_bars: int, buffer_factor: float
 class BacktestEngine:
     """Core engine for running backtests"""
     
+    # Class-level context cache for performance optimization
+    # Stores {"symbol_timeframe": df_context_with_indicators}
+    _context_cache = {}
+    _cache_strategy_name = None  # Track which strategy's indicators are cached
+    
     def __init__(self, smart_money_service, asset_service):
         self.smart_money_service = smart_money_service
         self.asset_service = asset_service
+    
+    @classmethod
+    def clear_context_cache(cls):
+        """Clear the context cache (call when strategy changes or app restarts)"""
+        cls._context_cache.clear()
+        cls._cache_strategy_name = None
+        logger.info("Context cache cleared")
 
     def run(self, symbol: str, timeframe: int, 
             start_date: datetime, end_date: datetime,
@@ -89,6 +101,13 @@ class BacktestEngine:
         warmup_bars = 500  # Default, will be overridden by strategy if available
         if strategy and hasattr(strategy, 'warmup_bars'):
             warmup_bars = strategy.warmup_bars
+        
+        # CRITICAL: Reset strategy state for fresh backtest
+        # This prevents state accumulation bugs where filters (daily limits, cooldowns)
+        # persist incorrectly across long backtests or batch runs
+        if strategy and hasattr(strategy, 'reset'):
+            strategy.reset()
+            logger.info(f"Strategy state reset for clean backtest")
         
         warmup_days = calculate_warmup_days(timeframe, warmup_bars)
         warmup_start = start_date - timedelta(days=warmup_days)
@@ -140,6 +159,17 @@ class BacktestEngine:
         df_context = None
         strategy_config = get_strategy_config(strategy)
         
+        # Protocol-based Strategy Initialization (Generic)
+        if hasattr(strategy, 'prepare_data'):
+            logger.info(f"Initializing protocol-based strategy: {type(strategy).__name__}")
+            try:
+                # Prepare data (calculate indicators/signals)
+                # We don't overwrite df here as strategy might store its own state, 
+                # but we pass the engine's df which has everything needed.
+                strategy.prepare_data(df)
+            except Exception as e:
+                logger.error(f"Failed to prepare data for strategy: {e}", exc_info=True)
+        
         if strategy_config and strategy_config.strategy_type == 'mtf':
             strategy_name = type(strategy).__name__
             logger.info(f"Pre-calculating MTF indicators for {strategy_name}...")
@@ -155,27 +185,46 @@ class BacktestEngine:
             if entry_method:
                 df = entry_method(df)
             
-            # 2. Fetch and Calculate Context Indicators
-            context_start = start_date - strategy_config.context_lookback
-            logger.info(f"Fetching context data (TF:{context_tf}) from {context_start}")
+            # 2. Fetch and Calculate Context Indicators (WITH CACHING)
+            # Cache key: symbol_contextTF (e.g., "AUS200Cash_H4")
+            cache_key = f"{symbol}_{context_tf}"
             
-            df_context = self._get_historical_data(
-                symbol, context_tf, context_start, end_date, None
-            )
+            # Clear cache if strategy changed (different indicator calculations)
+            if BacktestEngine._cache_strategy_name != strategy_name:
+                BacktestEngine._context_cache.clear()
+                BacktestEngine._cache_strategy_name = strategy_name
+                logger.info(f"Context cache reset for new strategy: {strategy_name}")
             
-            if not df_context.empty:
-                context_method = getattr(strategy, strategy_config.context_indicator_method, None)
-                if context_method:
-                    df_context = context_method(df_context)
-                logger.info(f"Context Data: {len(df_context)} bars")
-                
-                # Validate data after indicator calculation
-                if has_validator:
-                    is_valid, report = MT5DataValidator.validate_for_strategy(df, df_context, symbol)
-                    if not is_valid:
-                        logger.error(f"Data validation failed for {symbol}: {report}")
+            # Check cache first
+            if cache_key in BacktestEngine._context_cache:
+                df_context = BacktestEngine._context_cache[cache_key]
+                logger.info(f"Context Cache HIT: {cache_key} ({len(df_context)} bars)")
             else:
-                logger.error(f"Failed to fetch context data for {strategy_name}!")
+                # FULL CONVERGENCE: Fetch ALL available context data for EMA convergence
+                context_start = datetime(2010, 1, 1)  # Request from far past
+                logger.info(f"Context Cache MISS: Fetching full history for {cache_key}...")
+                
+                df_context = self._get_historical_data(
+                    symbol, context_tf, context_start, end_date, None
+                )
+                
+                if not df_context.empty:
+                    logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
+                    context_method = getattr(strategy, strategy_config.context_indicator_method, None)
+                    if context_method:
+                        df_context = context_method(df_context)
+                    
+                    # Store in cache
+                    BacktestEngine._context_cache[cache_key] = df_context
+                    logger.info(f"Cached context for {cache_key}")
+                else:
+                    logger.error(f"Failed to fetch context data for {strategy_name}!")
+            
+            # Validate data after indicator calculation
+            if not df_context.empty and has_validator:
+                is_valid, report = MT5DataValidator.validate_for_strategy(df, df_context, symbol)
+                if not is_valid:
+                    logger.error(f"Data validation failed for {symbol}: {report}")
         
         # Service management
         from services.smart_money_service import SmartMoneyService
@@ -506,6 +555,36 @@ class BacktestEngine:
                             equity_curve.append((current_time, equity))
                     except Exception as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
+                        continue
+                
+                # PROTOCOL-BASED STRATEGY (BacktestStrategy)
+                elif hasattr(strategy, 'check_entry'):
+                    try:
+                        # Protocol: check_entry(df_entry, [df_context], idx, symbol)
+                        signal = strategy.check_entry(
+                            df_entry=df,
+                            idx=i,
+                            symbol=symbol
+                        )
+                        
+                        if signal:
+                            signals_generated += 1
+                            signals_accepted += 1
+                            
+                            open_trade = Trade(
+                                symbol=symbol,
+                                action=signal.action,
+                                entry_time=current_time,
+                                entry_price=signal.entry_price,
+                                exit_time=None,
+                                exit_price=None,
+                                volume=validate_volume(signal.volume or volume),
+                                stop_loss=signal.stop_loss,
+                                take_profit=signal.take_profit
+                            )
+                            equity_curve.append((current_time, equity))
+                    except Exception as e:
+                        logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
                         continue
                 
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)

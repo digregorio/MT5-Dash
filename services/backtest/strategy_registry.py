@@ -75,6 +75,15 @@ STRATEGY_REGISTRY: Dict[str, StrategyConfig] = {
         entry_df_name='df_entry',
         context_df_name='df_context',
     ),
+    'BTCLiquidationRaidStrategy': StrategyConfig(
+        strategy_type='single',  # No external context - computes 4H internally from M15
+        context_timeframe=None,
+        context_lookback=timedelta(days=0),
+        context_indicator_method=None,  # No external context indicators
+        entry_indicator_method=None,    # Uses prepare_data() protocol instead
+        entry_df_name='df_entry',
+        context_df_name=None,
+    ),
 }
 
 

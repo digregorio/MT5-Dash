@@ -40,6 +40,11 @@ class TradeAutomation:
         self.take_profit_triggered = False
         self.take_profit_last_profit = None
         self.seek_zero_triggered = False
+        
+        # Zero Seeker Trigger state
+        self.seek_zero_trigger_enabled = False
+        self.seek_zero_trigger_value = 0.0
+        self.seek_zero_trigger_fired = False
 
         
         # Thread safety lock for concurrent access from background service
@@ -60,6 +65,10 @@ class TradeAutomation:
         self.take_profit_percentage = automation.get('take_profit_percentage', None)  # % of account
         
         self.seek_zero_enabled = automation.get('seek_zero_enabled', False)
+        
+        # Zero Seeker Trigger settings
+        self.seek_zero_trigger_enabled = automation.get('seek_zero_trigger_enabled', False)
+        self.seek_zero_trigger_value = automation.get('seek_zero_trigger_value', 0.0)
     
     def save_settings(self):
         """Save automation settings using ConfigManager"""
@@ -72,6 +81,8 @@ class TradeAutomation:
             take_profit_value=self.take_profit_value,
             take_profit_percentage=self.take_profit_percentage,
             seek_zero_enabled=self.seek_zero_enabled,
+            seek_zero_trigger_enabled=self.seek_zero_trigger_enabled,
+            seek_zero_trigger_value=self.seek_zero_trigger_value,
         )
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
@@ -102,6 +113,18 @@ class TradeAutomation:
     def set_seek_zero(self, enabled: bool):
         """Set Seek Zero Protection enabled state"""
         self.seek_zero_enabled = enabled
+        self.save_settings()
+
+    def set_seek_zero_trigger(self, enabled: bool, value: float = 0.0):
+        """Configure automatic trigger for Zero Seeker
+        
+        Args:
+            enabled: Enable/disable the trigger
+            value: Profit threshold to activate Zero Seeker (positive or negative)
+        """
+        self.seek_zero_trigger_enabled = enabled
+        self.seek_zero_trigger_value = value
+        self.seek_zero_trigger_fired = False
         self.save_settings()
     
     def check_stop_loss(self, account_equity: float, current_profit: float) -> Dict[str, Any]:
@@ -509,6 +532,51 @@ class TradeAutomation:
             
             # Disable Seek Zero after triggering (one-shot)
             self.set_seek_zero(False)
+            
+        return result
+
+    def check_seek_zero_trigger(self, current_profit: float) -> Dict[str, Any]:
+        """Check if Zero Seeker should be automatically activated
+        
+        Logic:
+        - If trigger_value > 0: Activate when profit >= trigger_value
+        - If trigger_value < 0: Activate when profit <= trigger_value
+        - If trigger_value = 0: Disabled (use toggle instead)
+        """
+        # Thread safety provided by atomicity of variable access or we can add lock if needed,
+        # but here we just read values. Setting seek_zero uses lock internally or is atomic enough.
+        # Let's use lock to be safe for read/write consistency.
+        with self._lock:
+            if not self.seek_zero_trigger_enabled or self.seek_zero_trigger_fired:
+                return {'activated': False}
+            
+            # If Seek Zero is already enabled, we don't need to trigger it again
+            if self.seek_zero_enabled:
+                return {'activated': False}
+            
+            threshold = self.seek_zero_trigger_value
+            should_activate = False
+            
+            if threshold > 0:
+                # Positive trigger: activate when profit reaches target (or higher)
+                should_activate = current_profit >= threshold
+            elif threshold < 0:
+                # Negative trigger: activate when loss reaches threshold (or lower/more negative)
+                should_activate = current_profit <= threshold
+            
+            result = {
+                'activated': should_activate,
+                'trigger_value': threshold,
+                'profit': current_profit
+            }
+            
+            if should_activate:
+                self.seek_zero_trigger_fired = True
+        
+        # Perform action outside lock to avoid potential deadlocks if set_seek_zero acquires lock
+        if should_activate:
+            self.set_seek_zero(True)
+            logger.info(f"Zero Seeker auto-activated: profit {current_profit} hit trigger {threshold}")
             
         return result
 

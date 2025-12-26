@@ -96,15 +96,32 @@ def _render_config_section():
         strategy_display_names = list(strategies.values())
         
         selected_strat_idx = 0
-        current_strat_name = st.session_state.get("bt_strategy_name", "IVRStrategy")
+        # Default to SMC Liquidity Raids strategy
+        current_strat_name = st.session_state.get("bt_strategy_name", "SMCLiquidityRaidsStrategy")
         if current_strat_name in strategy_names:
             selected_strat_idx = strategy_names.index(current_strat_name)
+        
+        def on_strategy_change():
+            """Auto-select appropriate mode when strategy changes"""
+            new_strat = st.session_state.bt_strategy_display
+            strat_name = [k for k, v in strategies.items() if v == new_strat][0]
+            
+            # Auto-select matching mode for strategy
+            mode_map = {
+                "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)",
+                "IVRStrategy": "Standard (H4/M15)",
+                "IVRScalpStrategy": "Scalping (M15/M1)",
+                "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)"
+            }
+            if strat_name in mode_map:
+                st.session_state.bt_strategy_mode = mode_map[strat_name]
             
         selected_strat_display = st.selectbox(
             "Select Strategy",
             strategy_display_names,
             index=selected_strat_idx,
-            key="bt_strategy_display"
+            key="bt_strategy_display",
+            on_change=on_strategy_change
         )
         
         # Reverse lookup name
@@ -134,16 +151,17 @@ def _render_config_section():
                 if hasattr(mode_config, 'entry_timeframe') and mode_config.entry_timeframe in tf_map_rev:
                     st.session_state.bt_tf = tf_map_rev[mode_config.entry_timeframe]
         
-        current_mode = st.session_state.get("bt_strategy_mode", "Standard (H4/M15)")
-        if current_mode not in mode_names:
-            current_mode = mode_names[0] if mode_names else ""
-            
-        mode_idx = mode_names.index(current_mode) if current_mode in mode_names else 0
+        # Initialize session state for mode if not set (prevents conflict warning)
+        if "bt_strategy_mode" not in st.session_state:
+            st.session_state.bt_strategy_mode = "SMC Liquidity Raids (4H/M15)"
+        
+        # Validate current mode exists in available modes
+        if st.session_state.bt_strategy_mode not in mode_names:
+            st.session_state.bt_strategy_mode = mode_names[0]
         
         strategy_mode = st.selectbox(
             "Strategy Mode",
             mode_names,
-            index=mode_idx,
             key="bt_strategy_mode",
             on_change=on_mode_change,
             help="Select the configuration mode for this strategy."
@@ -317,6 +335,18 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             swing_label = "M15 Swing Length (MSS)"
             rsi_label = "M15 RSI Length (Unused)"
             ema_label = "4H EMA Length"
+        elif "BTC Liquidation" in strategy_mode:
+            # BTC CRYPTO DEFAULTS
+            default_swing = 5
+            default_rsi = 14
+            default_ema = 200           # EMA 200 for BTC macro trend
+            default_warmup = 10000      # Critical: 200 H4 × 16 × 3 for convergence
+            default_rr = 3.0
+            default_atr_sl = 1.5
+            default_atr_tp = 3.0
+            swing_label = "Rolling Swing Window"
+            rsi_label = "RSI (Unused)"
+            ema_label = "4H EMA Period"
         else:
             # STANDARD DEFAULTS (and fallback)
             default_swing = 20
@@ -347,16 +377,23 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
     with st.container(border=True):
         st.subheader("🎯 Take Profit / Stop Loss")
         
+        # Check if strategy supports ATR-based SL
+        atr_supported = not ("SMC Liquidity" in strategy_mode or "BTC Liquidation" in strategy_mode)
+        
         c1, c2 = st.columns(2)
         with c1:
             sl_tp_mode = st.selectbox(
                 "SL/TP Mode",
                 ["Fixed R:R", "ATR-based"],
-                index=1,
+                index=1 if atr_supported else 0,
                 key="bt_sl_tp_mode",
                 help="Fixed R:R uses structure-based SL. ATR-based uses volatility-scaled levels."
             )
             strat_params['sl_tp_mode'] = sl_tp_mode
+            
+            # Warning if ATR selected but not supported
+            if sl_tp_mode == "ATR-based" and not atr_supported:
+                st.warning("⚠️ **Esta estratégia usa SL fixo (estrutura)**. Os multiplicadores ATR serão ignorados.")
         
         with c2:
             if sl_tp_mode == "Fixed R:R":
@@ -367,20 +404,24 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             else:  # ATR-based
                 strat_params['atr_sl_mult'] = st.number_input(
                     "ATR SL Multiplier", 0.5, 5.0, default_atr_sl, 0.1,
-                    help="SL = Entry ± (ATR × this multiplier)"
+                    help="SL = Entry ± (ATR × this multiplier)",
+                    disabled=not atr_supported
                 )
                 strat_params['atr_tp_mult'] = st.number_input(
                     "ATR TP Multiplier", 0.5, 10.0, default_atr_tp, 0.5,
-                    help="TP = Entry ± (ATR × this multiplier)"
+                    help="TP = Entry ± (ATR × this multiplier)",
+                    disabled=not atr_supported
                 )
     
     # Advanced Settings (collapsed)
     with st.expander("⚙️ Advanced Settings", expanded=False):
         c1, c2 = st.columns(2)
         with c1:
+            # Dynamic warmup max based on strategy
+            warmup_max = 15000 if "BTC Liquidation" in strategy_mode else 2000
             strat_params['warmup_bars'] = st.number_input(
-                "Warmup Bars", 50, 2000, default_warmup, 50,
-                help="Bars to skip before trading (indicator stabilization)"
+                "Warmup Bars", 50, warmup_max, default_warmup, 50,
+                help="Bars to skip before trading (indicator stabilization). BTC uses 10000 for EMA 200 convergence."
             )
             volume = st.number_input(
                 "Lot Size", 0.01, 100.0, 0.10, 0.01, 
@@ -388,9 +429,21 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
                 help="Volume per trade. If below MT5 minimum (e.g., 0.1 for indices), it will be auto-adjusted."
             )
         with c2:
+            # BTC-specific: Expansion Mode
+            if "BTC Liquidation" in strategy_mode:
+                expansion_mode = st.radio(
+                    "Expansion Threshold Mode",
+                    ["ATR", "Fixed"],
+                    index=0,
+                    key="bt_expansion_mode",
+                    help="**ATR**: 0.5 × Daily ATR (adapts to volatility). **Fixed**: Static 0.5% threshold."
+                )
+                strat_params['expansion_mode'] = expansion_mode
+            
             # Diagnostics
             if st.button("🔍 Check Data", key="bt_check"):
                 _run_diagnostics(symbol, tf_label, start_date, end_date)
+
     
     st.divider()
     

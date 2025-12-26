@@ -95,9 +95,30 @@ SMC_LIQUIDITY_MODE = ModeConfig(
     is_scalping=False
 )
 
+# BTC Liquidation Raid Mode (Crypto-specific)
+# Warmup: 200 H4 bars × 16 M15/H4 × 3 (convergence) = 9600 ≈ 10000
+BTC_LIQUIDATION_RAID_MODE = ModeConfig(
+    name="BTC Liquidation Raids (Crypto)",
+    context_timeframe=mt5.TIMEFRAME_H4,
+    context_tf_label="H4",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=5,           # Fast local structure (5-bar rolling)
+    rsi_length=14,            # Not used
+    ema_length=200,           # 4H EMA 200 for macro trend
+    warmup_bars=10000,        # Critical: 200 H4 × 16 × 3 for EMA convergence
+    risk_reward_ratio=3.0,
+    sl_tp_mode="Fixed R:R",
+    atr_sl_mult=1.5,
+    atr_tp_mult=3.0,
+    description="BTC Liquidation Raids: PDH/PDL sweeps with ATR-based expansion filter (24/7 crypto markets).",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
     "Scalping (M15/M1)": SCALPING_IVR_MODE,
-    "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE
+    "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE,
+    "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE
 }
 

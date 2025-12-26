@@ -347,6 +347,9 @@ class ProfitBackgroundService:
             # 5. Check SL/TP triggers (CRITICAL - runs regardless of UI)
             self._check_sltp_triggers(equity, current_profit)
             
+            # 5.5. Check Zero Seeker Trigger (before seek zero applies)
+            self._check_seek_zero_trigger(current_profit)
+            
             # 6. Check price alerts (throttled)
             self._check_price_alerts_safe()
 
@@ -742,6 +745,28 @@ class ProfitBackgroundService:
             
         except Exception as e:
             logger.error(f"Error checking positions closed: {e}")
+
+    def _check_seek_zero_trigger(self, current_profit: float) -> None:
+        """Check if Zero Seeker should be auto-activated by trigger."""
+        try:
+            if not self._trade_automation:
+                return
+            
+            result = self._trade_automation.check_seek_zero_trigger(current_profit)
+            
+            if result.get('activated'):
+                logger.info(f"Zero Seeker trigger activated at profit={current_profit}")
+                
+                # Send notification
+                if self._alert_service:
+                    self._alert_service.add_alert(
+                        alert_type='profit_threshold',
+                        message=f"Zero Seeker ativado automaticamente! Profit atingiu ${result.get('trigger_value', 0):.2f}",
+                        data={'action': 'seek_zero_trigger', 'profit': current_profit}
+                    )
+        except Exception as e:
+            # Prevent loop crash
+            logger.error(f"Error checking seek zero trigger: {e}")
 
 
 # Convenience function for getting the singleton instance
