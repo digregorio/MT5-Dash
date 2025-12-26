@@ -721,11 +721,11 @@ class ProfitBackgroundService:
             logger.error(f"Error in auto-reset check: {e}")
 
     def _check_positions_closed(self) -> None:
-        """Check if all positions were closed and auto-disable TP/SL.
+        """Check if all positions were closed and auto-disable automation.
         
         When the number of open positions goes from >0 to 0, this automatically
-        disables Take Profit and Stop Loss to prevent stale automation settings
-        from triggering on the next trading session.
+        disables Take Profit, Stop Loss, and Zero Seeker to prevent stale 
+        automation settings from triggering on the next trading session.
         """
         try:
             # Get current position count
@@ -738,23 +738,33 @@ class ProfitBackgroundService:
             
             # Detect transition from having positions to zero positions
             if self._last_position_count > 0 and current_position_count == 0:
-                # All positions closed - disable TP/SL automation
+                # All positions closed - disable all automation
                 logger.info(
                     f"All positions closed ({self._last_position_count} -> 0). "
-                    "Auto-disabling Take Profit and Stop Loss."
+                    "Auto-disabling Take Profit, Stop Loss, and Zero Seeker."
                 )
                 
                 if self._trade_automation:
-                    # Disable only TP and SL, not all automation
+                    # Disable TP and SL
                     self._trade_automation.set_take_profit(enabled=False)
                     self._trade_automation.set_stop_loss(enabled=False)
+                    
+                    # Disable Zero Seeker and reset its trigger
+                    self._trade_automation.set_seek_zero(enabled=False)
+                    self._trade_automation.set_seek_zero_trigger(enabled=False, value=0.0)
+                    
+                    # Also reset the internal states
+                    self._trade_automation.seek_zero_triggered = False
+                    self._trade_automation.seek_zero_trigger_fired = False
+                    if hasattr(self._trade_automation, 'seek_zero_side'):
+                        self._trade_automation.seek_zero_side = None
                     
                     # Add alert to notify user
                     if self._alert_service:
                         self._alert_service.add_alert(
                             alert_type='system_action',
-                            message="Take Profit e Stop Loss desabilitados automaticamente (0 operações abertas).",
-                            data={'action': 'auto_disable_tpsl', 'reason': 'positions_closed'}
+                            message="Automação desabilitada (TP, SL, Zero Seeker) - 0 operações abertas.",
+                            data={'action': 'auto_disable_all', 'reason': 'positions_closed'}
                         )
             
             # Update last known position count
