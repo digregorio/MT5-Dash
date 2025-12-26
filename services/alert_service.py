@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 class AlertService:
     """Manages alerts and notifications across multiple channels"""
     
+    # Global sound throttle settings
+    SOUND_THROTTLE_SECONDS = 1.0  # Minimum time between consecutive sounds
+    
     def __init__(self, data_storage: Optional[DataStorage] = None):
         """Initialize AlertService
         
@@ -46,6 +49,9 @@ class AlertService:
         self.last_position_count = 0
         self.triggered_financial_alerts = set()  # Track which alerts have been triggered
         self.last_all_positions_closed_alert = None  # Track last time all positions were closed alert
+        
+        # Sound throttle state - prevents rapid consecutive sound alerts
+        self._last_sound_time: float = 0.0
         
         # Load alerts configuration and settings from persistent storage
         self.load_config()
@@ -137,9 +143,20 @@ class AlertService:
     
     def send_sound_alert(self, frequency: int = 1000, duration: int = 500, 
                         alert_type: str = "default") -> bool:
-        """Send sound alert with configurable frequency and duration"""
+        """Send sound alert with configurable frequency and duration.
+        
+        Includes global throttling to prevent rapid consecutive sounds which
+        can cause system slowdown. Sounds are limited to one per SOUND_THROTTLE_SECONDS.
+        """
         if not self.enable_sound:
             logger.debug("Sound alerts are disabled")
+            return False
+        
+        # Global sound throttle - prevent rapid consecutive sounds
+        current_time = time.time()
+        time_since_last = current_time - self._last_sound_time
+        if time_since_last < self.SOUND_THROTTLE_SECONDS:
+            logger.debug(f"Sound throttled: {time_since_last:.2f}s since last sound (min: {self.SOUND_THROTTLE_SECONDS}s)")
             return False
         
         # Get sound settings from config if available
@@ -156,6 +173,9 @@ class AlertService:
             # Use custom frequency and duration if provided
             frequency = sound_config.get('frequency', frequency)
             duration = sound_config.get('duration', duration)
+        
+        # Update last sound time BEFORE playing to prevent race conditions
+        self._last_sound_time = current_time
         
         try:
             import winsound

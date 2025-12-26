@@ -491,11 +491,10 @@ class ProfitBackgroundService:
         except Exception as e:
             logger.error(f"Error checking take profit: {e}", exc_info=True)
         
-        # Also check ProfitManager's take profit (for backward compatibility)
-        try:
-            self._profit_manager.check_take_profit()
-        except Exception as e:
-            logger.error(f"Error in profit_manager.check_take_profit: {e}", exc_info=True)
+        # NOTE: ProfitManager.check_take_profit() was removed here.
+        # It had its own take_profit_target that could become stale/out-of-sync,
+        # causing positions to close at old TP values. TradeAutomation is the 
+        # single source of truth for TP/SL automation.
             
         # Check Seek Zero Protection (New Feature)
         try:
