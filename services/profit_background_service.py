@@ -165,6 +165,9 @@ class ProfitBackgroundService:
         self._auto_reset_primed: bool = False
         self._auto_reset_threshold: float = 60.0  # Seconds at zero to prime reset
         
+        # Position tracking for auto-disable TP/SL
+        self._last_position_count: int = 0
+        
         # Register cleanup on app exit
         atexit.register(self._cleanup)
         
@@ -355,6 +358,9 @@ class ProfitBackgroundService:
             
             # 9. Check for Auto-Reset (New Trade Session)
             self._check_auto_reset(current_profit)
+            
+            # 10. Check if positions went to 0 - auto-disable TP/SL
+            self._check_positions_closed()
             
         except Exception as e:
             self._circuit_breaker.record_failure()
@@ -694,6 +700,48 @@ class ProfitBackgroundService:
         except Exception as e:
             logger.error(f"Error in auto-reset check: {e}")
 
+    def _check_positions_closed(self) -> None:
+        """Check if all positions were closed and auto-disable TP/SL.
+        
+        When the number of open positions goes from >0 to 0, this automatically
+        disables Take Profit and Stop Loss to prevent stale automation settings
+        from triggering on the next trading session.
+        """
+        try:
+            # Get current position count
+            positions_df = self._mt5_service.get_positions()
+            
+            if positions_df is None or positions_df.empty:
+                current_position_count = 0
+            else:
+                current_position_count = len(positions_df)
+            
+            # Detect transition from having positions to zero positions
+            if self._last_position_count > 0 and current_position_count == 0:
+                # All positions closed - disable TP/SL automation
+                logger.info(
+                    f"All positions closed ({self._last_position_count} -> 0). "
+                    "Auto-disabling Take Profit and Stop Loss."
+                )
+                
+                if self._trade_automation:
+                    # Disable only TP and SL, not all automation
+                    self._trade_automation.set_take_profit(enabled=False)
+                    self._trade_automation.set_stop_loss(enabled=False)
+                    
+                    # Add alert to notify user
+                    if self._alert_service:
+                        self._alert_service.add_alert(
+                            alert_type='system_action',
+                            message="Take Profit e Stop Loss desabilitados automaticamente (0 operações abertas).",
+                            data={'action': 'auto_disable_tpsl', 'reason': 'positions_closed'}
+                        )
+            
+            # Update last known position count
+            self._last_position_count = current_position_count
+            
+        except Exception as e:
+            logger.error(f"Error checking positions closed: {e}")
 
 
 # Convenience function for getting the singleton instance
