@@ -7,6 +7,22 @@ from datetime import datetime, timedelta
 
 from .models import Trade, BacktestResult
 from .metrics import calculate_metrics, create_empty_result
+from .profit import calculate_trade_profit
+from .strategy_registry import get_strategy_config, is_registered_strategy
+
+# Optional imports - may not be available in all environments
+try:
+    from utils.mt5_data_validator import MT5DataValidator, alert_zero_trades
+    HAS_DATA_VALIDATOR = True
+except ImportError:
+    HAS_DATA_VALIDATOR = False
+
+# Strategy imports (used for isinstance checks)
+from services.smart_money_automation.strategy import StandardSMCStrategy
+from services.smart_money_automation.models import TradingSignal
+from services.smart_money_automation.strategy_ivr import IVRStrategy
+from services.smart_money_automation import SmartMoneyAutomation
+from services.smart_money_service import SmartMoneyService
 
 logger = logging.getLogger(__name__)
 
@@ -146,14 +162,8 @@ class BacktestEngine:
         
         # Pre-calculate indicators using Strategy Registry (MTF & Performance Optimization)
         # Avoids O(N^2) indicator calculation inside the loop
-        from .strategy_registry import get_strategy_config, is_registered_strategy
-        
-        # Import data validator for defensive instrumentation
-        try:
-            from utils.mt5_data_validator import MT5DataValidator, alert_zero_trades
-            has_validator = True
-        except ImportError:
-            has_validator = False
+        # Note: Imports moved to module top for performance
+        has_validator = HAS_DATA_VALIDATOR
         
         # Context data for MTF strategies (unified via registry)
         df_context = None
@@ -386,8 +396,7 @@ class BacktestEngine:
                 exit_price = None
                 
                 # Use StandardSMCStrategy exit logic if available
-                from services.smart_money_automation.strategy import StandardSMCStrategy
-                from services.smart_money_automation.models import TradingSignal
+                # Strategy imports moved to module top for performance
                 
                 if isinstance(strategy, StandardSMCStrategy):
                     try:
@@ -443,7 +452,7 @@ class BacktestEngine:
                     
                     
                     # Proper profit calculation
-                    from .profit import calculate_trade_profit
+                    # Profit calculation import moved to module top
                     profit = calculate_trade_profit(
                         trade=open_trade,
                         exit_price=exit_price,
@@ -481,8 +490,7 @@ class BacktestEngine:
             # Entry Logic
             if open_trade is None:
                 # Check if strategy is StandardSMCStrategy (new architecture)
-                from services.smart_money_automation.strategy import StandardSMCStrategy
-                from services.smart_money_automation.strategy_ivr import IVRStrategy
+                # Strategy imports moved to module top for performance
                 
                 if isinstance(strategy, StandardSMCStrategy):
                     # Use new SMCState-based strategy
@@ -668,7 +676,7 @@ class BacktestEngine:
                 
                 # LEGACY AUTOMATION ENTRY
                 else: 
-                    from services.smart_money_automation import SmartMoneyAutomation
+                    # SmartMoneyAutomation imported at module top
                     automation = SmartMoneyAutomation(self.smart_money_service, None, None)
                     automation.min_confluence_score = min_confluence_score or 60
                     automation.default_volume = volume
@@ -714,8 +722,7 @@ class BacktestEngine:
             else:
                 price_diff = open_trade.entry_price - last_price
             
-            # Proper profit calculation
-            from .profit import calculate_trade_profit
+            # Proper profit calculation (calculate_trade_profit imported at module top)
             profit = calculate_trade_profit(
                 trade=open_trade,
                 exit_price=last_price,
@@ -740,13 +747,12 @@ class BacktestEngine:
         
         # Alert if zero trades (defensive instrumentation)
         if result.total_trades == 0 and "FAKE_DATA" not in symbol:
-            try:
-                from utils.mt5_data_validator import alert_zero_trades
+            if HAS_DATA_VALIDATOR:
                 tf_name = {mt5.TIMEFRAME_M5: 'M5', mt5.TIMEFRAME_M15: 'M15', 
                           mt5.TIMEFRAME_H1: 'H1', mt5.TIMEFRAME_H4: 'H4'}.get(timeframe, str(timeframe))
                 strategy_name = type(strategy).__name__ if strategy else 'Legacy'
                 alert_zero_trades(symbol, tf_name, len(df), strategy_name)
-            except ImportError:
+            else:
                 logger.warning(f"Zero trades generated for {symbol} - consider running diagnostic")
         
         return result

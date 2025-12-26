@@ -81,13 +81,27 @@ class SignalsService:
     def compute_status(self, signal: Dict[str, Any], price_data: Optional[Dict] = None) -> SignalStatus:
         """Compute status of a signal.
         
+        Signal Lifecycle:
+        1. ACTIVE: Signal is open, current price is between SL and TP
+        2. COMPLETED: Price hit SL or TP - signal is permanently closed
+        
+        IMMUTABILITY GUARANTEE:
+        Once a signal is marked as 'completed' and persisted to storage,
+        it will NEVER be recalculated. This prevents completed signals
+        from appearing as 'active' if price temporarily moves away from SL/TP.
+        
         Args:
             signal: The signal data
             price_data: Optional pre-fetched price data to avoid DB/API calls
+            
+        Returns:
+            SignalStatus with current state
         """
-        # If signal is already persistently completed, return that status
+        # IMMUTABILITY: If signal is already persistently completed, return frozen status
+        # This is critical - completed signals must NEVER be recalculated
         stored_status = signal.get('status')
         if stored_status == 'completed':
+            logger.debug(f"Signal {signal.get('id')} is frozen as completed")
             return SignalStatus(
                 status='completed',
                 current_price=safe_float(signal.get('exit_price', 0)) or safe_float(signal.get('entry_price', 0)),
@@ -254,7 +268,7 @@ class SignalsService:
                     s.update(updates)
                 except Exception as e:
                     # Log but continue
-                    print(f"Error persisting completion: {e}")
+                    logger.error(f"Error persisting signal completion: {e}")
             
             status_by_key[key] = st_obj
             if st_obj.status == "active":
