@@ -637,16 +637,20 @@ def _display_batch_results():
     else:
         df_sorted = df.reset_index(drop=True)
     
-    st.dataframe(
-        df_sorted.style.format({
-            'Win Rate': '{:.1f}%',
-            'Profit Factor': '{:.2f}',
-            'Net Profit': '${:.2f}',
-            'Drawdown %': '{:.1f}%',
-            'Sharpe': '{:.2f}'
-        }, na_rep="-"),
-        use_container_width=True
-    )
+    # Pre-format numeric columns to avoid React rendering issues with Styler
+    df_display = df_sorted.copy()
+    if 'Win Rate' in df_display.columns:
+        df_display['Win Rate'] = df_display['Win Rate'].apply(lambda x: f"{x:.1f}%" if pd.notna(x) else "-")
+    if 'Profit Factor' in df_display.columns:
+        df_display['Profit Factor'] = df_display['Profit Factor'].apply(lambda x: f"{x:.2f}" if pd.notna(x) else "-")
+    if 'Net Profit' in df_display.columns:
+        df_display['Net Profit'] = df_display['Net Profit'].apply(lambda x: f"${x:.2f}" if pd.notna(x) else "-")
+    if 'Drawdown %' in df_display.columns:
+        df_display['Drawdown %'] = df_display['Drawdown %'].apply(lambda x: f"{x:.1f}%" if pd.notna(x) else "-")
+    if 'Sharpe' in df_display.columns:
+        df_display['Sharpe'] = df_display['Sharpe'].apply(lambda x: f"{x:.2f}" if pd.notna(x) else "-")
+    
+    st.dataframe(df_display, use_container_width=True)
     
     # CSV Download (also sorted by Win Rate)
     csv = df_sorted.to_csv(index=False).encode('utf-8')
