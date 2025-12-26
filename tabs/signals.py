@@ -233,10 +233,14 @@ def _render_signal_card(signal: Dict, status_by_key: Dict):
         # Confluences
         confluences = signal.get('confluences', [])
         if confluences:
-            st.markdown("**Confluences:** " + ", ".join(confluences))
+            # Ensure all items are strings (prevents React error #185)
+            confluences_str = [str(c) for c in confluences if c]
+            if confluences_str:
+                st.markdown("**Confluences:** " + ", ".join(confluences_str))
         
         # Reasoning
         reasoning = signal.get('reasoning', '')
         if reasoning:
-            st.markdown(f"**Reasoning:** {reasoning}")
+            # Ensure reasoning is a string (prevents React error #185)
+            st.markdown(f"**Reasoning:** {str(reasoning)}")
 

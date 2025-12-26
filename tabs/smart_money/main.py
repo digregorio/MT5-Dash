@@ -231,7 +231,8 @@ def _display_signal(signal):
             st.rerun()
     
     if signal.reasoning:
-        st.info(f"**Reasoning:** {signal.reasoning}")
+        # Ensure reasoning is a string (prevents React error #185)
+        st.info(f"**Reasoning:** {str(signal.reasoning)}")
     
     # Action buttons
     c1, c2 = st.columns(2)
@@ -272,7 +273,8 @@ def _render_analysis_section(sm_data):
     st.header("Analysis")
     
     swing = sm_data.get('swing_structure', {})
-    trend = swing.get('trend', 'NEUTRAL')
+    # Ensure trend is a string (prevents React error #185)
+    trend = str(swing.get('trend', 'NEUTRAL'))
     structures = len(swing.get('structures', []))
     order_blocks = len(sm_data.get('swing_order_blocks', []))
     
@@ -280,3 +282,4 @@ def _render_analysis_section(sm_data):
     c1.metric("Market Trend", trend)
     c2.metric("Structures Detected", structures)
     c3.metric("Order Blocks", order_blocks)
+
