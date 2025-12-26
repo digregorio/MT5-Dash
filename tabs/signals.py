@@ -49,10 +49,6 @@ def render_signals_tab():
         st.metric("Total", total)
     
     st.divider()
-    
-    # Use fragment for auto-refreshing signal content
-    _render_signals_content_fragment()
-    
     # Clear signals button (outside fragment - only updates on user action)
     st.divider()
     col1, col2 = st.columns([4, 1])
@@ -61,49 +57,73 @@ def render_signals_tab():
             st.session_state.data_storage.clear_smart_money_signals()
             st.success("All signals cleared!")
             st.rerun()
-
-
-@st.fragment(run_every=2)
-def _render_signals_content_fragment():
-    """Fragment for auto-refreshing signal content every 2 seconds.
     
-    This provides flicker-free updates without full page reruns.
-    The SignalsService internally caches data for 1 second.
-    """
-    # Get signals service (initialized in app.py for persistence)
-    signals_service = st.session_state.signals_service
-    
-    try:
-        vm = signals_service.build_view_model(limit=100)
-    except Exception as e:
-        logger.error(f"Error in signals fragment: {e}")
-        st.error(f"Error loading signals: {e}")
-        return
-    
-    active_signals = vm.get('active', [])
-    completed_signals = vm.get('completed', [])
-    status_by_key = vm.get('status_by_key', {})
-    
-    # Tabs for Active vs Completed + Diagnostics
+    # Tabs outside the fragment - prevents diagnostics from auto-refreshing
     tab_active, tab_completed, tab_all, tab_diagnostics = st.tabs([
-        f"🟢 Active ({len(active_signals)})",
-        f"✅ Completed ({len(completed_signals)})",
-        f"📋 All Signals",
+        "🟢 Active",
+        "✅ Completed",
+        "📋 All Signals",
         "🔍 Diagnostics"
     ])
     
     with tab_active:
-        _render_signals_list(active_signals, status_by_key, "active")
+        # Fragment ONLY for active signals - auto-refreshes
+        _render_active_signals_fragment()
     
     with tab_completed:
-        _render_signals_list(completed_signals, status_by_key, "completed")
+        # No auto-refresh needed for completed
+        _render_completed_signals_static()
     
     with tab_all:
-        all_signals = active_signals + completed_signals
-        _render_signals_list(all_signals, status_by_key, "all")
+        _render_all_signals_static()
     
     with tab_diagnostics:
+        # Completely static - no fragment, no auto-refresh
         _render_diagnostics_panel()
+
+
+@st.fragment(run_every=3)
+def _render_active_signals_fragment():
+    """Fragment for auto-refreshing ONLY active signals."""
+    signals_service = st.session_state.signals_service
+    try:
+        vm = signals_service.build_view_model(limit=100)
+    except Exception as e:
+        st.error(f"Error: {e}")
+        return
+    
+    active_signals = vm.get('active', [])
+    status_by_key = vm.get('status_by_key', {})
+    _render_signals_list(active_signals, status_by_key, "active")
+
+
+def _render_completed_signals_static():
+    """Static render of completed signals (no auto-refresh)."""
+    signals_service = st.session_state.signals_service
+    try:
+        vm = signals_service.build_view_model(limit=100)
+    except Exception as e:
+        st.error(f"Error: {e}")
+        return
+    
+    completed_signals = vm.get('completed', [])
+    status_by_key = vm.get('status_by_key', {})
+    _render_signals_list(completed_signals, status_by_key, "completed")
+
+
+def _render_all_signals_static():
+    """Static render of all signals (no auto-refresh)."""
+    signals_service = st.session_state.signals_service
+    try:
+        vm = signals_service.build_view_model(limit=100)
+    except Exception as e:
+        st.error(f"Error: {e}")
+        return
+    
+    active = vm.get('active', [])
+    completed = vm.get('completed', [])
+    status_by_key = vm.get('status_by_key', {})
+    _render_signals_list(active + completed, status_by_key, "all")
 
 
 def _render_signals_list(signals: List[Dict], status_by_key: Dict, list_type: str):
@@ -250,51 +270,17 @@ def _render_signal_card(signal: Dict, status_by_key: Dict):
 
 
 def _render_diagnostics_panel():
-    """Render the diagnostics panel for analyzing why signals aren't generating."""
+    """Render the diagnostics panel using toggle buttons for strategy selection."""
     st.markdown("### 🔍 Signal Diagnostics")
-    st.caption("Analyze why symbols are or aren't generating signals for each strategy")
+    st.caption("Toggle strategies to analyze why symbols are or aren't generating signals")
     
-    # Strategy selector
-    col1, col2, col3 = st.columns([2, 1, 1])
-    
-    # Get available strategies from registry
-    try:
-        from services.backtest.strategy_registry import STRATEGY_REGISTRY
-        # Create friendly names mapping
-        strategy_names = {
-            'IVRStrategy': 'IVR',
-            'IVRScalpStrategy': 'IVR Scalping',
-            'SMCLiquidityRaidsStrategy': 'SMC Liquidity Raids',
-            'BTCLiquidationRaidStrategy': 'BTC Liquidation Raid',
-        }
-        available_strategies = list(STRATEGY_REGISTRY.keys())
-        display_names = [strategy_names.get(s, s) for s in available_strategies]
-    except Exception:
-        available_strategies = ['IVRStrategy']
-        display_names = ['IVR']
-    
-    with col1:
-        display_name = st.selectbox(
-            "Strategy",
-            options=display_names,
-            index=0,
-            key="diagnostics_strategy",
-            help="Select strategy to diagnose"
-        )
-        # Map back to class name
-        strategy_idx = display_names.index(display_name)
-        strategy = available_strategies[strategy_idx]
-    
-    with col2:
-        if st.button("🔄 Refresh", key="diagnostics_refresh", use_container_width=True):
-            # Clear cache and force refresh
-            if 'signal_diagnostics_service' in st.session_state:
-                st.session_state.signal_diagnostics_service.clear_cache()
-            st.rerun()
-    
-    with col3:
-        # Show last update time
-        st.caption(f"Cache: 30s")
+    # Strategy definitions - STATIC to avoid any dynamic state issues
+    STRATEGIES = [
+        ('IVR', 'IVRStrategy', '📊'),
+        ('IVR Scalping', 'IVRScalpStrategy', '⚡'),
+        ('SMC Liquidity', 'SMCLiquidityRaidsStrategy', '🏦'),
+        ('BTC Liquidation', 'BTCLiquidationRaidStrategy', '₿'),
+    ]
     
     # Initialize diagnostics service if needed
     if 'signal_diagnostics_service' not in st.session_state:
@@ -310,93 +296,76 @@ def _render_diagnostics_panel():
     
     diag_service = st.session_state.signal_diagnostics_service
     
-    # Get diagnostics
-    try:
-        results = diag_service.diagnose_watchlist(strategy_name=strategy)
-    except Exception as e:
-        logger.error(f"Error running diagnostics: {e}")
-        st.error(f"Error running diagnostics: {e}")
-        return
-    
-    if not results:
-        st.info("No symbols in watchlist. Add symbols to the watchlist first.")
-        return
-    
-    # Summary metrics
-    signal_count = sum(1 for r in results if r.status == "SIGNAL")
-    filtered_count = sum(1 for r in results if r.status == "FILTERED")
-    error_count = sum(1 for r in results if r.status == "ERROR")
-    no_data_count = sum(1 for r in results if r.status == "NO_DATA")
-    
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("🟢 Signal", signal_count)
-    with col2:
-        st.metric("🔴 Filtered", filtered_count)
-    with col3:
-        st.metric("⚪ No Data", no_data_count)
-    with col4:
-        st.metric("❌ Error", error_count)
+    # Refresh button
+    if st.button("🔄 Refresh All", key="diag_refresh_all"):
+        diag_service.clear_cache()
+        st.rerun()
     
     st.divider()
     
-    # Filter stage breakdown
-    if filtered_count > 0:
-        st.markdown("#### Filter Stage Breakdown")
-        filter_stages = {}
-        for r in results:
-            if r.status == "FILTERED" and r.filter_stage:
-                filter_stages[r.filter_stage] = filter_stages.get(r.filter_stage, 0) + 1
-        
-        if filter_stages:
-            # Sort by count descending
-            sorted_stages = sorted(filter_stages.items(), key=lambda x: x[1], reverse=True)
-            for stage, count in sorted_stages:
-                pct = (count / filtered_count) * 100
-                st.progress(pct / 100, text=f"**{stage}**: {count} ({pct:.0f}%)")
+    # Render each strategy as a toggleable section
+    for display_name, class_name, icon in STRATEGIES:
+        _render_strategy_diagnostics(diag_service, display_name, class_name, icon)
+
+
+def _render_strategy_diagnostics(diag_service, display_name: str, class_name: str, icon: str):
+    """Render diagnostics for a single strategy as an expander."""
     
-    st.divider()
-    
-    # Detailed results
-    st.markdown("#### Symbol Details")
-    
-    for result in results:
-        # Status icon
-        if result.status == "SIGNAL":
-            icon = "🟢"
-            color = "green"
-        elif result.status == "FILTERED":
-            icon = "🔴"
-            color = "red"
-        elif result.status == "NO_DATA":
-            icon = "⚪"
-            color = "gray"
-        else:  # ERROR
-            icon = "❌"
-            color = "orange"
+    # Use expander for each strategy - no state issues with expanders
+    with st.expander(f"{icon} **{display_name}** Strategy", expanded=False):
         
-        # Expander title
-        filter_info = f" | {result.filter_stage}" if result.filter_stage else ""
-        title = f"{icon} **{result.symbol}**{filter_info}"
+        # Get diagnostics for this strategy
+        try:
+            results = diag_service.diagnose_watchlist(strategy_name=class_name)
+        except Exception as e:
+            st.error(f"Error: {e}")
+            return
         
-        with st.expander(title, expanded=(result.status == "SIGNAL")):
-            # Reason
-            if result.filter_reason:
-                st.markdown(f"**Reason:** {result.filter_reason}")
-            if result.error_message:
-                st.error(f"Error: {result.error_message}")
+        if not results:
+            st.info("No symbols in watchlist.")
+            return
+        
+        # Summary metrics in a row
+        signal_count = sum(1 for r in results if r.status == "SIGNAL")
+        filtered_count = sum(1 for r in results if r.status == "FILTERED")
+        error_count = sum(1 for r in results if r.status == "ERROR")
+        no_data_count = sum(1 for r in results if r.status == "NO_DATA")
+        
+        cols = st.columns(4)
+        cols[0].metric("🟢 Signal", signal_count)
+        cols[1].metric("🔴 Filtered", filtered_count)
+        cols[2].metric("⚪ No Data", no_data_count)
+        cols[3].metric("❌ Error", error_count)
+        
+        # Filter breakdown
+        if filtered_count > 0:
+            st.markdown("**Filter Breakdown:**")
+            filter_stages = {}
+            for r in results:
+                if r.status == "FILTERED" and r.filter_stage:
+                    filter_stages[r.filter_stage] = filter_stages.get(r.filter_stage, 0) + 1
             
-            # Context values in columns
-            if result.context_values:
-                cols = st.columns(3)
-                items = list(result.context_values.items())
-                for i, (key, value) in enumerate(items):
-                    col_idx = i % 3
-                    with cols[col_idx]:
-                        # Format value nicely
-                        if isinstance(value, float):
-                            st.text(f"{key}: {value:.5f}")
-                        elif isinstance(value, bool):
-                            st.text(f"{key}: {'✓' if value else '✗'}")
-                        else:
-                            st.text(f"{key}: {value}")
+            if filter_stages:
+                sorted_stages = sorted(filter_stages.items(), key=lambda x: x[1], reverse=True)
+                for stage, count in sorted_stages:
+                    pct = (count / filtered_count) * 100
+                    st.progress(pct / 100, text=f"{stage}: {count} ({pct:.0f}%)")
+        
+        # Symbol list
+        st.markdown("**Symbol Details:**")
+        for result in results:
+            status_icon = {
+                "SIGNAL": "🟢",
+                "FILTERED": "🔴",
+                "NO_DATA": "⚪",
+                "ERROR": "❌"
+            }.get(result.status, "⚪")
+            
+            filter_info = f" [{result.filter_stage}]" if result.filter_stage else ""
+            
+            # Simple text display without nested widgets
+            reason = result.filter_reason or result.error_message or ""
+            st.markdown(f"{status_icon} **{result.symbol}**{filter_info}")
+            if reason:
+                st.caption(f"   → {reason}")
+

@@ -70,40 +70,33 @@ def _render_sidebar(service):
         st.divider()
         st.subheader("🔔 Signals & Execution")
         
-        # Multi-strategy selection for signal generation
-        from services.backtest.strategy_registry import STRATEGY_REGISTRY
-        strategy_display_names = {
-            'IVRStrategy': 'IVR',
-            'IVRScalpStrategy': 'IVR Scalping',
-            'SMCLiquidityRaidsStrategy': 'SMC Liquidity Raids',
-            'BTCLiquidationRaidStrategy': 'BTC Liquidation Raid',
-        }
-        all_strategies = list(STRATEGY_REGISTRY.keys())
-        display_to_class = {v: k for k, v in strategy_display_names.items()}
+        # Initialize strategy selection in session_state ONLY ONCE
+        # After that, the widget manages its own state
+        if 'strat_ivr_init' not in st.session_state:
+            current_config = service.data_storage.load_smart_money_config()
+            active = current_config.get('active_strategies_for_signals', ['IVRStrategy'])
+            st.session_state.strat_ivr = 'IVRStrategy' in active
+            st.session_state.strat_smc = 'SMCLiquidityRaidsStrategy' in active
+            st.session_state.strat_ivr_init = True  # Mark as initialized
         
-        # Load current active strategies from config
-        current_config = service.data_storage.load_smart_money_config()
-        active_strategies = current_config.get('active_strategies_for_signals', ['IVRStrategy'])
+        st.caption("Active Strategies for Signals:")
+        col1, col2 = st.columns(2)
+        with col1:
+            # NO value parameter - uses session_state directly
+            st.checkbox("IVR", key="strat_ivr")
+        with col2:
+            st.checkbox("SMC Liquidity", key="strat_smc")
         
-        # Map to display names, filtering only valid ones
-        all_display_options = list(strategy_display_names.values())
-        active_display = [strategy_display_names.get(s, s) for s in active_strategies if s in strategy_display_names]
+        # Build list from session_state
+        selected_strategies = []
+        if st.session_state.get('strat_ivr', True):
+            selected_strategies.append('IVRStrategy')
+        if st.session_state.get('strat_smc', False):
+            selected_strategies.append('SMCLiquidityRaidsStrategy')
         
-        # Ensure default values exist in options (prevent Streamlit index error)
-        valid_defaults = [d for d in active_display if d in all_display_options]
-        if not valid_defaults:
-            valid_defaults = ['IVR']  # Fallback to IVR if no valid defaults
-        
-        selected_display = st.multiselect(
-            "Active Strategies for Signals",
-            options=all_display_options,
-            default=valid_defaults,
-            key="sm_active_strategies",
-            help="Select which strategies will generate trading signals"
-        )
-        
-        # Convert display names back to class names
-        selected_strategies = [display_to_class.get(d, d) for d in selected_display]
+        # Ensure at least one strategy
+        if not selected_strategies:
+            selected_strategies = ['IVRStrategy']
         
         alerts = st.checkbox("Enable Signal Alerts", ui_config.signal_alerts_enabled, key="sm_alerts")
         auto_exec = st.checkbox("Auto Execute Trades", ui_config.auto_execution_enabled, key="sm_auto_exec",

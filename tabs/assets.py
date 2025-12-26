@@ -22,14 +22,8 @@ def render_assets_tab():
     # Watchlist Management
     _render_watchlist_management(service)
     
-    # Two-column layout
-    col_left, col_right = st.columns([2, 3])
-    
-    with col_left:
-        _render_price_alerts_section(service)
-    
-    with col_right:
-        _render_realtime_prices_fragment()
+    # Price Alerts
+    _render_price_alerts_section(service)
 
 
 def _render_watchlist_management(service):
@@ -67,19 +61,31 @@ def _render_watchlist_management(service):
                 else:
                     st.warning(result.message)
         
-        # Current watchlist
+        # Current watchlist - use container to isolate dynamic widgets
         watchlist, _ = service.get_watchlist_validated()
         if watchlist:
             st.write("**Current Watchlist:**")
+            
+            # Store removal action in session state to avoid rerun issues
+            if 'symbol_to_remove' not in st.session_state:
+                st.session_state.symbol_to_remove = None
+            
             cols_per_row = 5
             for i in range(0, len(watchlist), cols_per_row):
                 cols = st.columns(cols_per_row)
                 for j, symbol in enumerate(watchlist[i:i + cols_per_row]):
                     with cols[j]:
-                        if st.button(f"❌ {symbol}", key=f"asset_rm_{symbol}", use_container_width=True):
-                            service.remove_from_watchlist(symbol)
-                            st.success(f"Removed {symbol}!")
-                            st.rerun()
+                        # Use index-based key instead of symbol to prevent widget count issues
+                        widget_idx = i + j
+                        if st.button(f"❌ {symbol}", key=f"asset_rm_{widget_idx}", use_container_width=True):
+                            st.session_state.symbol_to_remove = symbol
+            
+            # Process removal after widget rendering
+            if st.session_state.symbol_to_remove:
+                service.remove_from_watchlist(st.session_state.symbol_to_remove)
+                st.success(f"Removed {st.session_state.symbol_to_remove}!")
+                st.session_state.symbol_to_remove = None
+                st.rerun()
         else:
             st.info("No symbols in watchlist. Add symbols above to start monitoring.")
 
@@ -156,99 +162,3 @@ def _render_alert_row(service, alert):
             service.reset_price_alert(alert_id)
             st.success("Alert reset!")
             st.rerun()
-
-
-@st.fragment(run_every=2)
-def _render_realtime_prices_fragment():
-    """Fragment for real-time prices - auto-refreshes every 2 seconds"""
-    service = st.session_state.assets_tab_service
-    watchlist, _ = service.get_watchlist_validated()
-    
-    if not watchlist:
-        st.info("Add symbols to watchlist to view prices")
-        return
-    
-    st.subheader("💹 Real-time Prices")
-    
-    price_data = _build_price_data(watchlist)
-    
-    if not price_data:
-        st.info("No price data available.")
-        return
-    
-    # Build and display dataframe
-    df = pd.DataFrame(price_data)
-    display_df = _format_price_df(df)
-    
-    # Apply styling
-    styled_df = display_df.style.map(_color_change, subset=['Change %'])
-    st.dataframe(styled_df, use_container_width=True, hide_index=True)
-
-
-def _build_price_data(watchlist):
-    """Build price data list for watchlist symbols"""
-    asset_service = st.session_state.asset_service
-    price_alert_service = st.session_state.price_alert_service
-    
-    price_data = []
-    for symbol in watchlist:
-        try:
-            data = asset_service.get_current_price(symbol)
-            if not data:
-                continue
-            
-            bid = data.get('bid', 0)
-            ask = data.get('ask', 0)
-            last = data.get('last', bid)
-            spread = ask - bid
-            spread_pips = spread * 10000 if spread > 0 else 0
-            
-            # Track price change
-            prev_key = f"prev_price_{symbol}"
-            prev_price = st.session_state.get(prev_key, last)
-            change_pct = ((last - prev_price) / prev_price * 100) if prev_price > 0 else 0
-            st.session_state[prev_key] = last
-            
-            # Check price alerts
-            if last > 0:
-                price_alert_service.check_price_alerts(symbol, last)
-            
-            # Format time
-            time_val = data.get('time')
-            time_str = time_val.strftime('%H:%M:%S') if isinstance(time_val, datetime) else 'N/A'
-            
-            price_data.append({
-                'Symbol': symbol,
-                'Bid': bid,
-                'Ask': ask,
-                'Last': last,
-                'Spread': spread,
-                'Spread (pips)': f"{spread_pips:.1f}",
-                'Change %': change_pct,
-                'Time': time_str
-            })
-        except Exception as e:
-            logger.error(f"Error getting price for {symbol}: {e}")
-    
-    return price_data
-
-
-def _format_price_df(df):
-    """Format price dataframe for display"""
-    display_df = df.copy()
-    for col in ['Bid', 'Ask', 'Last', 'Spread']:
-        if col in display_df.columns:
-            display_df[col] = display_df[col].apply(lambda x: f"{x:.5f}" if isinstance(x, (int, float)) else x)
-    display_df['Change %'] = display_df['Change %'].apply(lambda x: f"{x:+.2f}%" if isinstance(x, (int, float)) else x)
-    return display_df
-
-
-def _color_change(val):
-    """Color code for change percentage"""
-    if not isinstance(val, str) or '%' not in val:
-        return ''
-    try:
-        num = float(val.replace('%', '').replace('+', ''))
-        return 'color: green' if num > 0 else ('color: red' if num < 0 else '')
-    except ValueError:
-        return ''
