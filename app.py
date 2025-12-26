@@ -208,14 +208,16 @@ def initialize_services():
         config_manager = ConfigManager(data_storage, 'alerts')
         st.session_state.stop_loss_target = config_manager.get('automation', 'stop_loss_value', default=0.0)
     
-    # Initialize Background Profit Service (daemon thread for SL/TP)
+    # Initialize Background Profit Service (daemon thread for SL/TP + Signal Scanning)
     # This service runs continuously regardless of which tab is active
     _initialize_background_service(
         mt5_service=mt5_service,
         profit_manager=profit_manager,
         trade_automation=st.session_state.trade_automation,
         alert_service=alert_service,
-        history_service=st.session_state.history_service
+        history_service=st.session_state.history_service,
+        smart_money_automation=st.session_state.smart_money_automation,
+        smart_money_service=smart_money_service
     )
 
 
@@ -224,12 +226,15 @@ def _initialize_background_service(
     profit_manager,
     trade_automation,
     alert_service,
-    history_service
+    history_service,
+    smart_money_automation,
+    smart_money_service
 ):
     """Initialize and start the background profit monitoring service.
     
     The background service ensures SL/TP checks run continuously,
     regardless of UI state (tab visibility, browser minimized, etc.)
+    Also runs real-time Smart Money signal scanning every 30 seconds.
     """
     # Get singleton instances
     state_store = get_state_store()
@@ -245,7 +250,9 @@ def _initialize_background_service(
         data_storage=st.session_state.data_storage,
         history_service=history_service,
         state_store=state_store,
-        metrics_service=metrics_service
+        metrics_service=metrics_service,
+        smart_money_automation=smart_money_automation,
+        smart_money_service=smart_money_service
     )
     
     # Store reference in session state

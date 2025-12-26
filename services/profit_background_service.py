@@ -86,7 +86,9 @@ class ProfitBackgroundService:
         check_interval: float = 0.5,
         price_alert_service: Any = None,
         data_storage: Any = None,
-        history_service: Any = None
+        history_service: Any = None,
+        smart_money_automation: Any = None,
+        smart_money_service: Any = None
     ):
         """Initialize the background service.
         
@@ -103,6 +105,8 @@ class ProfitBackgroundService:
             price_alert_service: PriceAlertService instance
             data_storage: DataStorage instance
             history_service: HistoryService instance (for TP detection)
+            smart_money_automation: SmartMoneyAutomation instance for signal generation
+            smart_money_service: SmartMoneyService instance for fetching analysis data
         """
         # Skip re-initialization if already done
         if self._initialized and self._thread is not None:
@@ -121,6 +125,10 @@ class ProfitBackgroundService:
                 self._data_storage = data_storage
             if history_service is not None:
                 self._history_service = history_service
+            if smart_money_automation is not None:
+                self._smart_money_automation = smart_money_automation
+            if smart_money_service is not None:
+                self._smart_money_service = smart_money_service
             return
         
         # Core services (injected)
@@ -131,6 +139,8 @@ class ProfitBackgroundService:
         self._price_alert_service = price_alert_service
         self._data_storage = data_storage
         self._history_service = history_service
+        self._smart_money_automation = smart_money_automation
+        self._smart_money_service = smart_money_service
         
         # Infrastructure services (use singletons if not provided)
         self._event_manager = event_manager or EventManager()
@@ -167,6 +177,10 @@ class ProfitBackgroundService:
         
         # Position tracking for auto-disable TP/SL
         self._last_position_count: int = 0
+        
+        # Signal scanning state
+        self._last_signal_scan_time: float = 0.0
+        self._signal_scan_interval: float = 30.0  # Seconds between signal scans
         
         # Register cleanup on app exit
         atexit.register(self._cleanup)
@@ -364,6 +378,9 @@ class ProfitBackgroundService:
             
             # 10. Check if positions went to 0 - auto-disable TP/SL
             self._check_positions_closed()
+            
+            # 11. Run Smart Money signal scanning (throttled ~30s)
+            self._run_signal_scan_safe()
             
         except Exception as e:
             self._circuit_breaker.record_failure()
@@ -767,6 +784,94 @@ class ProfitBackgroundService:
         except Exception as e:
             # Prevent loop crash
             logger.error(f"Error checking seek zero trigger: {e}")
+
+    def _run_signal_scan_safe(self) -> None:
+        """Run Smart Money signal scanning for watchlist symbols.
+        
+        This method is throttled to run every ~30 seconds to avoid:
+        - Excessive MT5 data requests
+        - CPU/memory overhead from indicator calculations
+        - Alert spam from rapid signal generation
+        
+        For each symbol in watchlist, it:
+        1. Fetches Smart Money data via smart_money_service
+        2. Generates signals via smart_money_automation
+        3. Signals are automatically persisted and alerted by SmartMoneyAutomation
+        """
+        try:
+            now = time.time()
+            
+            # Throttle: only scan every signal_scan_interval seconds
+            if now - self._last_signal_scan_time < self._signal_scan_interval:
+                return
+            
+            self._last_signal_scan_time = now
+            
+            # Check dependencies
+            if not self._smart_money_automation or not self._smart_money_service:
+                return
+            
+            if not self._data_storage:
+                return
+            
+            # Load watchlist
+            watchlist = self._data_storage.load_watchlist()
+            if not watchlist:
+                return
+            
+            # Load Smart Money config for timeframe settings
+            sm_config = self._data_storage.load_smart_money_config()
+            signal_alerts_enabled = bool(sm_config.get('signal_alerts_enabled', True))
+            
+            if not signal_alerts_enabled:
+                logger.debug("Signal alerts disabled in config, skipping scan")
+                return
+            
+            # Get configured timeframe
+            tf_label = sm_config.get('default_timeframe', 'H1')
+            candles = int(sm_config.get('default_candles_count', 1000))
+            
+            # Map timeframe label to MT5 constant
+            from utils.constants import TIMEFRAME_MAP
+            timeframe = TIMEFRAME_MAP.get(tf_label)
+            
+            if timeframe is None:
+                logger.warning(f"Invalid timeframe label: {tf_label}")
+                return
+            
+            logger.info(f"Signal scan starting for {len(watchlist)} symbols on {tf_label}")
+            signals_found = 0
+            
+            # Scan each symbol
+            for symbol in watchlist:
+                try:
+                    # Fetch Smart Money data
+                    sm_data = self._smart_money_service.get_all_data(
+                        symbol, timeframe, count=candles
+                    )
+                    
+                    if not sm_data:
+                        continue
+                    
+                    # Generate signal (handles dedupe, persistence, and alerting internally)
+                    signal = self._smart_money_automation.generate_signal(
+                        symbol, timeframe, sm_data, data_storage=self._data_storage
+                    )
+                    
+                    if signal and not signal.alerted:
+                        # Signal was not a duplicate and was alerted
+                        signals_found += 1
+                        
+                except Exception as e:
+                    logger.debug(f"Error scanning {symbol}: {e}")
+            
+            if signals_found > 0:
+                logger.info(f"Signal scan complete: {signals_found} new signals generated")
+            else:
+                logger.debug(f"Signal scan complete: no new signals")
+                
+        except Exception as e:
+            logger.error(f"Error in signal scan: {e}")
 
 
 # Convenience function for getting the singleton instance

@@ -13,6 +13,7 @@ from config import (
     EMAIL_TO,
 )
 from services.data_storage import DataStorage
+from utils.formatters import format_currency
 
 # Sound Constants
 SOUND_DEFAULT = "default"
