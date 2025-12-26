@@ -325,6 +325,11 @@ def render_sidebar():
     
     # Take Profit & Stop Loss Settings
     with st.sidebar.expander("💰 Take Profit & Stop Loss", expanded=False):
+        # Get current profit for validation
+        from services.state_store import get_state_store
+        state_store = get_state_store()
+        current_profit = state_store.get_profit_data().current_profit
+        
         st.write("**Take Profit (TP)**")
         st.caption("Auto-close when profit >= Target. Can be negative (recovery).")
         
@@ -347,19 +352,6 @@ def render_sidebar():
                 value=st.session_state.trade_automation.take_profit_enabled,
                 key="sidebar_tp_enabled"
             )
-            
-        if (take_profit_target != st.session_state.trade_automation.take_profit_value or 
-            tp_enabled != st.session_state.trade_automation.take_profit_enabled):
-            
-            # Update TradeAutomation (Primary)
-            st.session_state.trade_automation.set_take_profit(tp_enabled, value=take_profit_target)
-            
-            # Update ProfitManager (Legacy/Sync)
-            st.session_state.profit_manager.set_take_profit_target(take_profit_target if tp_enabled else None)
-            st.session_state.profit_manager.enable_auto_close(tp_enabled)
-            
-            # Update session state var
-            st.session_state.take_profit_target = take_profit_target
             
         st.divider()
         
@@ -385,15 +377,54 @@ def render_sidebar():
                 value=st.session_state.trade_automation.stop_loss_enabled,
                 key="sidebar_sl_enabled"
             )
+        
+        # Validate new settings before applying
+        validation = st.session_state.trade_automation.validate_sl_tp_settings(
+            sl_value=stop_loss_target,
+            tp_value=take_profit_target,
+            current_profit=current_profit,
+            sl_enabled=sl_enabled,
+            tp_enabled=tp_enabled
+        )
+        
+        # Show validation warnings/errors
+        for warning in validation.get('warnings', []):
+            st.error(f"⛔ {warning['message']}")
+        
+        # Determine what changed
+        tp_value_changed = take_profit_target != st.session_state.trade_automation.take_profit_value
+        tp_enabled_changed = tp_enabled != st.session_state.trade_automation.take_profit_enabled
+        sl_value_changed = stop_loss_target != st.session_state.trade_automation.stop_loss_value
+        sl_enabled_changed = sl_enabled != st.session_state.trade_automation.stop_loss_enabled
+        
+        # Only apply changes if validation passes for enabling actions
+        if tp_value_changed or tp_enabled_changed:
+            # Check if trying to enable an invalid TP
+            tp_has_error = any(w['field'] == 'take_profit' for w in validation.get('warnings', []))
             
-        if (stop_loss_target != st.session_state.trade_automation.stop_loss_value or 
-            sl_enabled != st.session_state.trade_automation.stop_loss_enabled):
+            if tp_enabled_changed and tp_enabled and tp_has_error:
+                # Revert the enable attempt
+                st.warning("⚠️ Take Profit não foi ativado devido à validação.")
+            else:
+                # Safe to apply - either disabling, changing value, or valid enable
+                st.session_state.trade_automation.set_take_profit(tp_enabled, value=take_profit_target)
+                st.session_state.take_profit_target = take_profit_target
+                if tp_enabled_changed:
+                    st.rerun()
+        
+        if sl_value_changed or sl_enabled_changed:
+            # Check if trying to enable an invalid SL 
+            sl_has_error = any(w['field'] == 'stop_loss' for w in validation.get('warnings', []))
             
-            # Update TradeAutomation
-            st.session_state.trade_automation.set_stop_loss(sl_enabled, value=stop_loss_target)
-            
-            # Update session state var
-            st.session_state.stop_loss_target = stop_loss_target
+            if sl_enabled_changed and sl_enabled and sl_has_error:
+                # Revert the enable attempt
+                st.warning("⚠️ Stop Loss não foi ativado devido à validação.")
+            else:
+                # Safe to apply - either disabling, changing value, or valid enable
+                st.session_state.trade_automation.set_stop_loss(sl_enabled, value=stop_loss_target)
+                st.session_state.stop_loss_target = stop_loss_target
+                if sl_enabled_changed:
+                    st.rerun()
     
     st.sidebar.divider()
     

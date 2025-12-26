@@ -158,7 +158,6 @@ class ProfitBackgroundService:
         self._last_check_time = 0.0
         self._check_count = 0
         self._last_mt5_connected = False
-        self._last_mt5_connected = False
         self._last_alert_check_time = 0.0
         
         # New Alert State

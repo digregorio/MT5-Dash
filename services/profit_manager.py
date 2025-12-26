@@ -43,44 +43,12 @@ class ProfitManager:
         self.profit_history: list = saved_data.get('profit_history', [])
         self.equity_history: list = saved_data.get('equity_history', [])
         
-        # Load take profit settings from alerts config (for backward compatibility)
-        # Note: Take profit is now managed by TradeAutomation, but we keep this for the old UI
-        automation = self.config_manager.get_section('automation')
-        # Load take profit target if exists (can be value or percentage)
-        if automation.get('take_profit_value'):
-            self.take_profit_target = automation.get('take_profit_value')
-        elif automation.get('take_profit_percentage'):
-            # If percentage, we don't set a fixed value here - it's handled by TradeAutomation
-            self.take_profit_target = None
-        self.auto_close_enabled = automation.get('take_profit_enabled', False)
+        # NOTE: Take profit automation was moved to TradeAutomation.
+        # ProfitManager now only handles profit tracking (max/min/history).
     
     def get_global_profit(self) -> float:
         """Get current global profit value"""
         return self.mt5_service.get_global_profit()
-    
-    def set_take_profit_target(self, target: float):
-        """Set take profit target value and save to persistent storage"""
-        if target is None or target <= 0:
-            # Clear take profit if target is 0 or None
-            self.take_profit_target = None
-            self.config_manager.set('automation', 'take_profit_value', value=None)
-            logger.info("Take profit target cleared")
-        else:
-            self.take_profit_target = target
-            # Save to persistent storage using ConfigManager
-            self.config_manager.update(
-                'automation',
-                take_profit_value=target,
-                take_profit_percentage=None  # Clear percentage when using value
-            )
-            logger.info(f"Take profit target set to {target}")
-    
-    def enable_auto_close(self, enabled: bool = True):
-        """Enable/disable automatic position closing on target and save to persistent storage"""
-        self.auto_close_enabled = enabled
-        # Save to persistent storage using ConfigManager
-        self.config_manager.set('automation', 'take_profit_enabled', value=enabled)
-        logger.info(f"Auto close {'enabled' if enabled else 'disabled'}")
     
     def update_profit_tracking(self, on_new_max: Optional[Callable] = None, 
                                on_new_min: Optional[Callable] = None) -> Dict[str, bool]:
@@ -169,47 +137,6 @@ class ProfitManager:
         except Exception as e:
             logger.error(f"Error saving profit tracking: {e}")
     
-    def check_take_profit(self, on_target_reached: Optional[Callable] = None) -> Dict[str, Any]:
-        """
-        Check if take profit target is reached and execute auto-close if enabled
-        
-        Args:
-            on_target_reached: Optional callback function to execute when target is reached
-        
-        Returns:
-            Dictionary with check results
-        """
-        if self.take_profit_target is None:
-            return {'target_set': False, 'reached': False}
-        
-        current_profit = self.get_global_profit()
-        # Update tracking (without callbacks here to avoid duplicate alerts)
-        # The main tracking with callbacks is done in the main loop
-        self.update_profit_tracking()
-        
-        reached = current_profit >= self.take_profit_target
-        
-        result = {
-            'target_set': True,
-            'target': self.take_profit_target,
-            'current_profit': current_profit,
-            'reached': reached,
-            'auto_close_enabled': self.auto_close_enabled,
-        }
-        
-        if reached and self.auto_close_enabled:
-            logger.info(f"Take profit target reached ({current_profit} >= {self.take_profit_target}). Closing all positions...")
-            close_result = self.mt5_service.close_all_positions()
-            result['close_action'] = close_result
-            
-            if on_target_reached:
-                try:
-                    on_target_reached(current_profit, self.take_profit_target)
-                except Exception as e:
-                    logger.error(f"Error in target reached callback: {e}")
-        
-        return result
-    
     def get_profit_statistics(self) -> Dict[str, Any]:
         """Get profit statistics (thread-safe)"""
         current_profit = self.get_global_profit()
@@ -223,16 +150,11 @@ class ProfitManager:
             
             max_profit = self.max_profit if self.max_profit is not None else current_profit
             min_profit = self.min_profit if self.min_profit is not None else current_profit
-            target = self.take_profit_target
-            auto_close = self.auto_close_enabled
         
         return {
             'current_profit': current_profit,
             'max_profit': max_profit,
             'min_profit': min_profit,
-            'target': target,
-            'target_reached': current_profit >= target if target else False,
-            'auto_close_enabled': auto_close,
         }
     
     def get_profit_by_asset(self) -> Dict[str, float]:

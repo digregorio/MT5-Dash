@@ -107,7 +107,6 @@ class TradeAutomation:
         elif percentage is not None:
             self.take_profit_percentage = percentage
             self.take_profit_value = None
-            self.take_profit_value = None
         self.save_settings()
 
     def set_seek_zero(self, enabled: bool):
@@ -126,6 +125,53 @@ class TradeAutomation:
         self.seek_zero_trigger_value = value
         self.seek_zero_trigger_fired = False
         self.save_settings()
+
+    def validate_sl_tp_settings(
+        self, 
+        sl_value: float, 
+        tp_value: float, 
+        current_profit: float,
+        sl_enabled: bool = False,
+        tp_enabled: bool = False
+    ) -> Dict[str, Any]:
+        """Validate SL/TP settings against current profit to prevent accidental closures.
+        
+        Rules:
+        - Positive SL (Stop in Profit): Only valid if current_profit > sl_value
+        - Negative TP (Recovery): Only valid if current_profit < tp_value
+        
+        Args:
+            sl_value: Stop Loss value (positive = protect profit, negative = limit loss)
+            tp_value: Take Profit value (positive = take profit, negative = recovery)
+            current_profit: Current account profit
+            sl_enabled: Whether SL is being enabled
+            tp_enabled: Whether TP is being enabled
+            
+        Returns:
+            Dict with 'valid' bool and 'warnings' list
+        """
+        warnings = []
+        
+        # Validate Stop Loss
+        if sl_enabled and sl_value > 0 and current_profit <= sl_value:
+            warnings.append({
+                'field': 'stop_loss',
+                'message': f'Stop Loss positivo (${sl_value:.2f}) não pode ser ativado quando profit (${current_profit:.2f}) já está abaixo ou igual ao valor. Isso fecharia as operações imediatamente.',
+                'severity': 'error'
+            })
+        
+        # Validate Take Profit 
+        if tp_enabled and tp_value < 0 and current_profit >= tp_value:
+            warnings.append({
+                'field': 'take_profit',
+                'message': f'Take Profit negativo (${tp_value:.2f}) não pode ser ativado quando profit (${current_profit:.2f}) já está acima ou igual ao valor. Isso fecharia as operações imediatamente.',
+                'severity': 'error'
+            })
+        
+        return {
+            'valid': len(warnings) == 0,
+            'warnings': warnings
+        }
     
     def check_stop_loss(self, account_equity: float, current_profit: float) -> Dict[str, Any]:
         """Check if stop loss should trigger (thread-safe)

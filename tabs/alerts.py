@@ -256,11 +256,10 @@ def _render_take_profit_settings(automation):
         key="alert_tp_enabled"
     )
     
-    profit_manager = st.session_state.profit_manager
     trade_automation = st.session_state.trade_automation
     
     if st.session_state.take_profit_target > 0:
-        profit_manager.set_take_profit_target(st.session_state.take_profit_target)
+        # TradeAutomation is the single source of truth for TP
         trade_automation.set_take_profit(enabled=tp_enabled, value=st.session_state.take_profit_target)
     else:
         trade_automation.set_take_profit(enabled=False, value=0.0)
