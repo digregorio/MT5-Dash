@@ -69,6 +69,42 @@ def _render_sidebar(service):
         # Alerts & Execution
         st.divider()
         st.subheader("🔔 Signals & Execution")
+        
+        # Multi-strategy selection for signal generation
+        from services.backtest.strategy_registry import STRATEGY_REGISTRY
+        strategy_display_names = {
+            'IVRStrategy': 'IVR',
+            'IVRScalpStrategy': 'IVR Scalping',
+            'SMCLiquidityRaidsStrategy': 'SMC Liquidity Raids',
+            'BTCLiquidationRaidStrategy': 'BTC Liquidation Raid',
+        }
+        all_strategies = list(STRATEGY_REGISTRY.keys())
+        display_to_class = {v: k for k, v in strategy_display_names.items()}
+        
+        # Load current active strategies from config
+        current_config = service.data_storage.load_smart_money_config()
+        active_strategies = current_config.get('active_strategies_for_signals', ['IVRStrategy'])
+        
+        # Map to display names, filtering only valid ones
+        all_display_options = list(strategy_display_names.values())
+        active_display = [strategy_display_names.get(s, s) for s in active_strategies if s in strategy_display_names]
+        
+        # Ensure default values exist in options (prevent Streamlit index error)
+        valid_defaults = [d for d in active_display if d in all_display_options]
+        if not valid_defaults:
+            valid_defaults = ['IVR']  # Fallback to IVR if no valid defaults
+        
+        selected_display = st.multiselect(
+            "Active Strategies for Signals",
+            options=all_display_options,
+            default=valid_defaults,
+            key="sm_active_strategies",
+            help="Select which strategies will generate trading signals"
+        )
+        
+        # Convert display names back to class names
+        selected_strategies = [display_to_class.get(d, d) for d in selected_display]
+        
         alerts = st.checkbox("Enable Signal Alerts", ui_config.signal_alerts_enabled, key="sm_alerts")
         auto_exec = st.checkbox("Auto Execute Trades", ui_config.auto_execution_enabled, key="sm_auto_exec",
                                help="⚠️ Automatically execute signals")
@@ -105,7 +141,8 @@ def _render_sidebar(service):
             'min_confluence_score': 0,  # IVR doesn't use this
             'default_volume': volume,
             'signal_alerts_enabled': alerts,
-            'strategy_mode': strategy_mode
+            'strategy_mode': strategy_mode,
+            'active_strategies_for_signals': selected_strategies,  # Multi-strategy signal generation
         }
         service.save_config(new_config)
         

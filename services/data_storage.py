@@ -409,7 +409,9 @@ class DataStorage:
             'show_structure': True, 'show_order_blocks': True, 'show_fair_value_gaps': True, 'show_premium_discount': True,
             'auto_execution_enabled': False, 'min_confluence_score': 60, 'default_volume': 0.01,
             'signal_alerts_enabled': True, 'day_trading_enabled': False, 'atr_period': 14,
-            'sl_atr_multiplier': 1.5, 'tp_atr_multiplier': 3.0
+            'sl_atr_multiplier': 1.5, 'tp_atr_multiplier': 3.0,
+            # Multi-strategy signal generation: list of active strategy class names
+            'active_strategies_for_signals': ['IVRStrategy'],  # Default to IVR only
         }
         return self._load_json(SMART_MONEY_CONFIG_FILE, default)
     

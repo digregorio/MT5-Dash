@@ -855,10 +855,21 @@ class ProfitBackgroundService:
             logger.info(f"Signal scan: {len(watchlist)} symbols on {tf_label}, {candles} bars (strategy needs {strategy_bars})")
             signals_found = 0
             
-            # Scan each symbol
+            # Get list of active strategies for signal generation
+            active_strategies = sm_config.get('active_strategies_for_signals', ['IVRStrategy'])
+            
+            # Strategy mode mapping
+            strategy_to_mode = {
+                'IVRStrategy': 'IVR',
+                'IVRScalpStrategy': 'IVR',  # Uses IVR adapter
+                'SMCLiquidityRaidsStrategy': 'SMC',
+                'BTCLiquidationRaidStrategy': 'SMC',  # Uses SMC adapter
+            }
+            
+            # Scan each symbol with each active strategy
             for symbol in watchlist:
                 try:
-                    # Fetch Smart Money data
+                    # Fetch Smart Money data (once per symbol)
                     sm_data = self._smart_money_service.get_all_data(
                         symbol, timeframe, count=candles
                     )
@@ -866,14 +877,27 @@ class ProfitBackgroundService:
                     if not sm_data:
                         continue
                     
-                    # Generate signal (handles dedupe, persistence, and alerting internally)
-                    signal = self._smart_money_automation.generate_signal(
-                        symbol, timeframe, sm_data, data_storage=self._data_storage
-                    )
-                    
-                    if signal and not signal.alerted:
-                        # Signal was not a duplicate and was alerted
-                        signals_found += 1
+                    # Try each active strategy
+                    for strategy_name in active_strategies:
+                        mode = strategy_to_mode.get(strategy_name, 'IVR')
+                        original_mode = self._smart_money_automation.strategy_mode
+                        
+                        try:
+                            # Temporarily switch strategy mode
+                            self._smart_money_automation.strategy_mode = mode
+                            
+                            # Generate signal
+                            signal = self._smart_money_automation.generate_signal(
+                                symbol, timeframe, sm_data, data_storage=self._data_storage
+                            )
+                            
+                            if signal and not signal.alerted:
+                                signals_found += 1
+                                logger.debug(f"Signal from {strategy_name}: {signal.action} {symbol}")
+                                
+                        finally:
+                            # Restore original mode
+                            self._smart_money_automation.strategy_mode = original_mode
                         
                 except Exception as e:
                     logger.debug(f"Error scanning {symbol}: {e}")
