@@ -1,0 +1,277 @@
+"""Trade Safety Service - Critical daemon for SL/TP and Trade Protection.
+
+This service isolates SAFETY-CRITICAL logic from UI and Alerting concerns.
+It must remain lightweight and fail-safe to ensure positions are closed
+according to user parameters (Stop Loss, Take Profit, Zero Seeker).
+"""
+
+from __future__ import annotations
+
+import atexit
+import logging
+import threading
+import time
+from typing import Any, Dict, Optional
+
+from services.circuit_breaker import CircuitBreaker, get_mt5_circuit_breaker
+from services.events import (
+    EventManager,
+    MT5ErrorEvent,
+    MT5ReconnectedEvent,
+    SLTPTriggeredEvent,
+)
+from services.metrics import MetricsService, get_metrics_service
+from services.state_store import StateStore, get_state_store
+
+logger = logging.getLogger(__name__)
+
+
+class TradeSafetyService:
+    """Daemon thread for CRITICAL trade safety execution (SL/TP/Zero Seeker).
+    
+    This service runs on a dedicated thread to ensure that safety checks
+    are not delayed by non-critical operations (like alerts, scanning, or UI updates).
+    """
+    
+    _instance: Optional['TradeSafetyService'] = None
+    _instance_lock = threading.Lock()
+    
+    def __new__(cls, *args, **kwargs) -> 'TradeSafetyService':
+        """Singleton pattern."""
+        with cls._instance_lock:
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+                cls._instance._initialized = False
+            return cls._instance
+    
+    def __init__(
+        self,
+        mt5_service: Any = None,
+        trade_automation: Any = None,
+        event_manager: Optional[EventManager] = None,
+        state_store: Optional[StateStore] = None,
+        circuit_breaker: Optional[CircuitBreaker] = None,
+        metrics_service: Optional[MetricsService] = None,
+        check_interval: float = 0.5,
+        alert_service: Any = None  # Needed for fallback notifications if safety fails
+    ):
+        """Initialize TradeSafetyService.
+        
+        Args:
+            mt5_service: MT5Service for getting equity/profit and closing positions
+            trade_automation: TradeAutomation for checking logic
+            event_manager: For publishing critical events
+            check_interval: Frequency of safety checks (default 0.5s)
+            alert_service: For URGENT failure notifications (e.g. Close Failed)
+        """
+        if self._initialized and self._thread is not None:
+            if mt5_service: self._mt5_service = mt5_service
+            if trade_automation: self._trade_automation = trade_automation
+            if alert_service: self._alert_service = alert_service
+            return
+            
+        self._mt5_service = mt5_service
+        self._trade_automation = trade_automation
+        self._alert_service = alert_service
+        
+        self._event_manager = event_manager or EventManager()
+        self._state_store = state_store or get_state_store()
+        self._circuit_breaker = circuit_breaker or get_mt5_circuit_breaker()
+        self._metrics = metrics_service or get_metrics_service()
+        
+        # Threading
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._check_interval = check_interval
+        
+        # State
+        self._running = False
+        self._last_check_time = 0.0
+        self._check_count = 0
+        self._last_mt5_connected = False
+        self._last_position_count = 0
+        
+        atexit.register(self._cleanup)
+        self._initialized = True
+        logger.info("TradeSafetyService initialized (CRITICAL)")
+        
+    @property
+    def is_running(self) -> bool:
+        return self._running and self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> bool:
+        if self.is_running: return False
+        
+        if not self._mt5_service or not self._trade_automation:
+            logger.error("TradeSafetyService: Missing dependencies (MT5 or Automation)")
+            return False
+            
+        self._stop_event.clear()
+        self._running = True
+        
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            name="TradeSafetyService",
+            daemon=True
+        )
+        self._thread.start()
+        logger.info(f"TradeSafetyService started (interval: {self._check_interval}s)")
+        return True
+
+    def stop(self, timeout: float = 2.0) -> bool:
+        if not self.is_running: return True
+        self._stop_event.set()
+        self._running = False
+        if self._thread:
+            self._thread.join(timeout=timeout)
+        logger.info("TradeSafetyService stopped")
+        return True
+        
+    def _cleanup(self):
+        self.stop(timeout=1.0)
+        
+    def _run_loop(self):
+        logger.info("TradeSafetyService monitoring loop running")
+        while not self._stop_event.is_set():
+            try:
+                self._execute_safety_cycle()
+            except Exception as e:
+                logger.critical(f"CRITICAL ERROR in TradeSafetyService: {e}", exc_info=True)
+                self._metrics.record_error(f"TradeSafety: {e}")
+            self._stop_event.wait(self._check_interval)
+            
+    def _execute_safety_cycle(self):
+        self._check_count += 1
+        
+        # 1. Connectivity Check
+        mt5_connected = getattr(self._mt5_service, 'connected', False)
+        
+        if mt5_connected and not self._last_mt5_connected:
+            self._event_manager.publish(MT5ReconnectedEvent(timestamp=time.time()))
+            self._circuit_breaker.reset()
+        self._last_mt5_connected = mt5_connected
+        
+        if not mt5_connected:
+            return
+
+        if not self._circuit_breaker.is_available():
+            return
+            
+        try:
+            # 2. Get Data (Profit & Equity)
+            # We fetch minimal data needed for safety
+            current_profit = self._mt5_service.get_global_profit()
+            
+            # Need equity for SL/TP % based checks
+            account_info = self._mt5_service.get_account_info()
+            equity = account_info.get('equity', 0) if account_info else 0
+            
+            self._circuit_breaker.record_success()
+            
+            # 3. CRITICAL: Check SL/TP Triggers
+            self._check_sltp_triggers(equity, current_profit)
+            
+            # 4. Check Seek Zero Automatic Trigger (Activation)
+            self._check_seek_zero_trigger(current_profit)
+            
+            # 5. Check if positions closed (Auto-disable Safety)
+            self._check_positions_closed()
+            
+        except Exception as e:
+            self._circuit_breaker.record_failure()
+            self._event_manager.publish(MT5ErrorEvent(
+                operation="safety_check_cycle",
+                error_message=str(e),
+                timestamp=time.time()
+            ))
+            logger.error(f"Safety Cycle Failed: {e}")
+
+    def _check_sltp_triggers(self, equity: float, current_profit: float) -> None:
+        """Check Stop Loss, Take Profit, and Zero Seeker execution."""
+        # Stop Loss
+        try:
+            sl_result = self._trade_automation.check_stop_loss(equity, current_profit)
+            if sl_result.get('triggered'):
+                logger.warning(f"STOP LOSS EXECUTED: profit={current_profit}")
+                self._state_store.update_automation_state(stop_loss_triggered=True)
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='stop_loss',
+                    current_profit=current_profit,
+                    threshold=sl_result.get('threshold', 0),
+                    result=sl_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking Stop Loss: {e}")
+
+        # Take Profit
+        try:
+            tp_result = self._trade_automation.check_take_profit(equity, current_profit)
+            if tp_result.get('triggered'):
+                logger.info(f"TAKE PROFIT EXECUTED: profit={current_profit}")
+                self._state_store.update_automation_state(take_profit_triggered=True)
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='take_profit',
+                    current_profit=current_profit,
+                    threshold=tp_result.get('threshold', 0),
+                    result=tp_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking Take Profit: {e}")
+            
+        # Zero Seeker Protection
+        try:
+            sz_result = self._trade_automation.check_seek_zero(equity, current_profit)
+            if sz_result.get('triggered'):
+                logger.info(f"SEEK ZERO EXECUTED: profit={current_profit}")
+                self._state_store.update_automation_state(seek_zero_triggered=True)
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='seek_zero',
+                    current_profit=current_profit,
+                    threshold=sz_result.get('threshold', 0),
+                    result=sz_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+             logger.error(f"Error checking Zero Seeker: {e}")
+
+    def _check_seek_zero_trigger(self, current_profit: float) -> None:
+        """Check if Zero Seeker should be auto-activated."""
+        try:
+            result = self._trade_automation.check_seek_zero_trigger(current_profit)
+            # If activated, notifications are handled inside trade_automation currently.
+            # Ideally, trade_automation should return 'activated' and we notify here?
+            # Existing code has `alert_service` in `trade_automation`. That's fine for now.
+        except Exception as e:
+            logger.error(f"Error checking Zero Seeker Trigger: {e}")
+
+    def _check_positions_closed(self) -> None:
+        """Auto-disable automation when all positions are closed."""
+        try:
+            positions_df = self._mt5_service.get_positions()
+            current_count = len(positions_df) if positions_df is not None else 0
+            
+            if self._last_position_count > 0 and current_count == 0:
+                logger.info("All positions closed. Auto-disabling safety automation.")
+                
+                # Disable all
+                self._trade_automation.set_take_profit(enabled=False)
+                self._trade_automation.set_stop_loss(enabled=False)
+                self._trade_automation.set_seek_zero(enabled=False)
+                self._trade_automation.set_seek_zero_trigger_negative(enabled=False)
+                self._trade_automation.set_seek_zero_trigger_positive(enabled=False)
+                
+                # Clean state
+                self._trade_automation.reset_seek_zero_triggers()
+                
+                if self._alert_service:
+                    self._alert_service.add_alert(
+                        alert_type='system_action',
+                        message="Safety Disabled - No Open Positions",
+                        data={'action': 'auto_disable_all'}
+                    )
+                    
+            self._last_position_count = current_count
+        except Exception as e:
+            logger.error(f"Error checking positions closed: {e}")

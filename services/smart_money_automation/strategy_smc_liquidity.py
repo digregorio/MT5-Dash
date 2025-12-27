@@ -33,6 +33,7 @@ import MetaTrader5 as mt5
 
 from core.protocols import BacktestStrategy, Signal
 from core.modes import ModeConfig
+from services.smart_money_automation.models import DiagnosticResult
 
 logger = logging.getLogger(__name__)
 
@@ -861,6 +862,187 @@ class SMCLiquidityRaidsStrategy:
             return signal
             
         return None
+        
+    def diagnose_entry(self, 
+                     df_entry: pd.DataFrame = None, 
+                     idx: int = -1,
+                     **kwargs) -> DiagnosticResult:
+        """Diagnose Entry Signal with detailed feedback.
+        
+        NOTE: SMC Strategy is STATEFUL (tracks trends and active sweeps).
+        This method rebuilds state by replaying logic over a window if run on fresh instance.
+        """
+        if df_entry is None:
+            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing")
+            
+        if idx == -1:
+            idx = len(df_entry) - 1
+            
+        if idx < self.config.warmup_bars:
+             return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})")
+
+        bar = df_entry.iloc[idx]
+        ts = pd.to_datetime(bar['time'])
+        
+        # --- STATE REPLAY ---
+        # We need to rebuild state (unclosed sweeps, trend direction)
+        # Replay last 200 bars to be safe.
+        replay_start = max(self.config.warmup_bars, idx - 200)
+        
+        for i in range(replay_start, idx + 1):
+             # Run update logic manually to replicate check_entry side effects
+             curr_bar = df_entry.iloc[i]
+             
+             # 1. Update Swing Trend
+             self._update_swing_trend(df_entry, i)
+             
+             # 2. Update Sweep State
+             # Need Context Bias for this. 
+             if 'ctx_bias' in curr_bar.index:
+                 bias = curr_bar['ctx_bias']
+                 is_asia = curr_bar.get('is_asia', False)
+                 asia_high = curr_bar.get('asia_high', np.nan)
+                 asia_low = curr_bar.get('asia_low', np.nan)
+                 
+                 # Check/Update Sweep
+                 if i == idx: break # Don't process current bar in replay loop
+                 
+                 sweep_long_valid = curr_bar.get('sweep_long_valid', False)
+                 sweep_short_valid = curr_bar.get('sweep_short_valid', False)
+                 sweep_long_simple = (bias == 1) and (not is_asia) and (curr_bar['low'] < asia_low)
+                 sweep_short_simple = (bias == -1) and (not is_asia) and (curr_bar['high'] > asia_high)
+                 
+                 sw_long = sweep_long_valid or sweep_long_simple
+                 sw_short = sweep_short_valid or sweep_short_simple
+                 
+                 if sw_long: 
+                     self._sweep_long_active = True
+                     self._sweep_start_idx = i
+                 if sw_short: 
+                     self._sweep_short_active = True
+                     self._sweep_start_idx = i
+             
+        
+        # --- DETAILED DIAGNOSIS AT idx ---
+        
+        # 1. Macro Bias
+        macro_bias = bar.get('ctx_bias', np.nan)
+        context_values = {
+            "time": ts.strftime("%Y-%m-%d %H:%M"),
+            "macro_bias": "BULLISH" if macro_bias == 1 else ("BEARISH" if macro_bias == -1 else "NEUTRAL"),
+            "trend_strength": bar.get('ctx_trend_strength', 1),
+            "close": bar['close']
+        }
+        
+        if pd.isna(macro_bias):
+             return DiagnosticResult(False, "Macro Bias", "No 4H Context Bias available", details=context_values)
+
+        # 2. Trend Strength
+        if bar.get('ctx_trend_strength', 1) == 0:
+             return DiagnosticResult(False, "Trend Strength", "Weak 4H Trend (EMA Slope < 0.2%)", details=context_values)
+             
+        # 3. ChoCH Cooldown (Skipped for diagnostics)
+        
+        # 5. Killzone
+        in_killzone = bar.get('in_killzone', False)
+        context_values['in_killzone'] = in_killzone
+        context_values['hour_ny'] = bar.get('ny_hour', 'Unknown')
+        
+        if not in_killzone:
+             return DiagnosticResult(False, "Killzone", "Outside NY Killzone (08:00-16:00)", details=context_values)
+             
+        # 6. Asia Levels
+        asia_high = bar.get('asia_high', np.nan)
+        asia_low = bar.get('asia_low', np.nan)
+        context_values['asia_high'] = asia_high
+        context_values['asia_low'] = asia_low
+        
+        if pd.isna(asia_high):
+             return DiagnosticResult(False, "Asia Levels", "Asia Levels not established (Waiting for 00:00 NY)", details=context_values)
+             
+        # 7. Sweep Detection
+        sweep_long_valid = bar.get('sweep_long_valid', False)
+        sweep_short_valid = bar.get('sweep_short_valid', False)
+        is_asia = bar.get('is_asia', False)
+        
+        sweep_long_simple = (macro_bias == 1) and (not is_asia) and (bar['low'] < asia_low)
+        sweep_short_simple = (macro_bias == -1) and (not is_asia) and (bar['high'] > asia_high)
+        
+        new_sweep_long = sweep_long_valid or sweep_long_simple
+        new_sweep_short = sweep_short_valid or sweep_short_simple
+        
+        active_long = self._sweep_long_active or new_sweep_long
+        active_short = self._sweep_short_active or new_sweep_short
+        
+        context_values['sweep_active_long'] = active_long
+        context_values['sweep_active_short'] = active_short
+        context_values['new_sweep_long'] = new_sweep_long
+        context_values['new_sweep_short'] = new_sweep_short
+        
+        if not active_long and not active_short:
+             return DiagnosticResult(False, "Liquidity Sweep", f"No active sweep of Asia {'Low' if macro_bias==1 else 'High'}", details=context_values)
+             
+        if (macro_bias == 1 and not active_long):
+             return DiagnosticResult(False, "Liquidity Sweep", "Bullish Bias but no Asia Low sweep active", details=context_values)
+             
+        if (macro_bias == -1 and not active_short):
+             return DiagnosticResult(False, "Liquidity Sweep", "Bearish Bias but no Asia High sweep active", details=context_values)
+
+        # 8. MSS Trigger
+        swing_high = bar.get('swing_high', np.nan)
+        swing_low = bar.get('swing_low', np.nan)
+        internal_high = bar.get('internal_high', np.nan)
+        internal_low = bar.get('internal_low', np.nan)
+        current_close = bar['close']
+        
+        context_values['swing_high'] = swing_high
+        context_values['swing_low'] = swing_low
+        context_values['internal_high'] = internal_high
+        context_values['internal_low'] = internal_low
+        
+        triggered = False
+        trigger_reason = ""
+        
+        if active_long:
+            if not pd.isna(swing_high) and current_close > swing_high:
+                triggered = True
+                trigger_reason = "Swing High Break"
+            elif not pd.isna(internal_high) and current_close > internal_high:
+                 triggered = True
+                 trigger_reason = "Internal High Break"
+            else:
+                 if pd.isna(swing_high): msg = "No Swing High defined"
+                 else: msg = f"Close {current_close:.5f} <= Swing High {swing_high:.5f}"
+                 return DiagnosticResult(False, "Market Structure Shift", msg, details=context_values)
+                 
+        if active_short:
+            if not pd.isna(swing_low) and current_close < swing_low:
+                triggered = True
+                trigger_reason = "Swing Low Break"
+            elif not pd.isna(internal_low) and current_close < internal_low:
+                 triggered = True
+                 trigger_reason = "Internal Low Break"
+            else:
+                 if pd.isna(swing_low): msg = "No Swing Low defined"
+                 else: msg = f"Close {current_close:.5f} >= Swing Low {swing_low:.5f}"
+                 return DiagnosticResult(False, "Market Structure Shift", msg, details=context_values)
+
+        # 9. FVG Confirmation (Simplified check for diagnosis)
+        if self._use_fvg_confirmation:
+            action = "BUY" if active_long else "SELL"
+            fvg_current = bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+            fvg_prev = False
+            if idx > 0:
+                prev_bar = df_entry.iloc[idx - 1]
+                fvg_prev = prev_bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+            
+            context_values['fvg_current'] = fvg_current
+            context_values['fvg_prev'] = fvg_prev
+            
+            if not (fvg_current or fvg_prev):
+                 return DiagnosticResult(False, "FVG Confirmation", "No Fair Value Gap found", details=context_values)
+                 
+        return DiagnosticResult(True, "Signal Generation", f"All systems go: {trigger_reason}", details=context_values)
 
     def reset(self):
         """Reset internal state between backtests."""

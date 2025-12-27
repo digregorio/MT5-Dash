@@ -22,7 +22,8 @@ from services.price_alert_service import PriceAlertService
 from services.smart_money_service import SmartMoneyService
 from services.smart_money_visualizer import SmartMoneyVisualizer
 from services.config_manager import ConfigManager
-from services.profit_background_service import ProfitBackgroundService, get_profit_background_service
+from services.trade_safety_service import TradeSafetyService
+from services.notification_service import NotificationService
 from services.state_store import get_state_store
 from services.metrics import get_metrics_service
 from services.alerts_tab_service import AlertsTabService
@@ -250,9 +251,8 @@ def initialize_services():
         config_manager = ConfigManager(data_storage, 'alerts')
         st.session_state.stop_loss_target = config_manager.get('automation', 'stop_loss_value', default=0.0)
     
-    # Initialize Background Profit Service (daemon thread for SL/TP + Signal Scanning)
-    # This service runs continuously regardless of which tab is active
-    _initialize_background_service(
+    # Initialize Background Services (Safety + Notification)
+    _initialize_background_services(
         mt5_service=mt5_service,
         profit_manager=profit_manager,
         trade_automation=st.session_state.trade_automation,
@@ -264,7 +264,7 @@ def initialize_services():
     )
 
 
-def _initialize_background_service(
+def _initialize_background_services(
     mt5_service,
     profit_manager,
     trade_automation,
@@ -274,40 +274,42 @@ def _initialize_background_service(
     smart_money_service,
     indicator_scanner=None
 ):
-    """Initialize and start the background profit monitoring service.
+    """Initialize and start background monitoring services.
     
-    The background service ensures SL/TP checks run continuously,
-    regardless of UI state (tab visibility, browser minimized, etc.)
-    Also runs real-time Smart Money signal scanning every 30 seconds.
+    SPLIT ARCHITECTURE:
+    1. TradeSafetyService: CRITICAL. Handles SL/TP and Zero Seeker.
+    2. NotificationService: NON-CRITICAL. Handles alerts, scanning, UI updates.
     """
-    # Get singleton instances
-    state_store = get_state_store()
-    metrics_service = get_metrics_service()
     
-    # Initialize the background service with all dependencies
-    background_service = ProfitBackgroundService(
-        mt5_service=mt5_service,
-        profit_manager=profit_manager,
-        trade_automation=trade_automation,
-        alert_service=alert_service,
-        price_alert_service=st.session_state.price_alert_service,
-        data_storage=st.session_state.data_storage,
-        history_service=history_service,
-        state_store=state_store,
-        metrics_service=metrics_service,
-        smart_money_automation=smart_money_automation,
-        smart_money_service=smart_money_service,
-        indicator_scanner=indicator_scanner
-    )
-    
-    # Store reference in session state
-    if 'profit_background_service' not in st.session_state:
-        st.session_state.profit_background_service = background_service
-    
-    # Start the service if not already running
-    if not background_service.is_running:
-        background_service.start()
-        logger.info("Background profit service started")
+    # 1. Start Critical Safety Service
+    if 'trade_safety_service' not in st.session_state:
+        safety_service = TradeSafetyService(
+            mt5_service=mt5_service,
+            trade_automation=trade_automation,
+            alert_service=alert_service
+        )
+        st.session_state.trade_safety_service = safety_service
+        if not safety_service.is_running:
+            safety_service.start()
+            logger.info("TradeSafetyService started")
+            
+    # 2. Start Notification Service
+    if 'notification_service' not in st.session_state:
+        notif_service = NotificationService(
+            mt5_service=mt5_service,
+            profit_manager=profit_manager,
+            alert_service=alert_service,
+            price_alert_service=st.session_state.price_alert_service,
+            data_storage=st.session_state.data_storage,
+            history_service=history_service,
+            smart_money_automation=smart_money_automation,
+            smart_money_service=smart_money_service,
+            indicator_scanner=indicator_scanner
+        )
+        st.session_state.notification_service = notif_service
+        if not notif_service.is_running:
+            notif_service.start()
+            logger.info("NotificationService started")
 
 
 def render_sidebar():

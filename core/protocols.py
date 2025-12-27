@@ -3,6 +3,7 @@ from typing import Protocol, Optional, Dict, List, Any
 from datetime import datetime
 from dataclasses import dataclass
 import pandas as pd
+from services.smart_money_automation.models import DiagnosticResult
 
 @dataclass
 class Signal:

@@ -25,6 +25,7 @@ import MetaTrader5 as mt5
 
 from core.modes import ModeConfig, STANDARD_IVR_MODE, SCALPING_IVR_MODE
 from core.protocols import BacktestStrategy, Signal
+from services.smart_money_automation.models import DiagnosticResult
 
 logger = logging.getLogger(__name__)
 
@@ -367,6 +368,172 @@ class IVRStrategy:
             )
             
         return None
+        return None
+
+    def diagnose_entry(self, 
+                     df_m15: pd.DataFrame = None, 
+                     df_h4: pd.DataFrame = None, 
+                     symbol: str = "",
+                     idx: int = -1,
+                     df_entry: pd.DataFrame = None, 
+                     df_context: pd.DataFrame = None,
+                     df_m1: pd.DataFrame = None) -> DiagnosticResult:
+        """Diagnose Entry Signal with detailed feedback"""
+        
+        # Normalize inputs
+        entry_df = df_entry if df_entry is not None else (df_m1 if df_m1 is not None else df_m15)
+        context_df = df_context if df_context is not None else (df_m15 if df_m1 is not None else df_h4)
+        
+        if entry_df is None or idx >= len(entry_df):
+            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing or index out of bounds")
+            
+        if idx == -1: idx = len(entry_df) - 1
+        
+        # Warmup check
+        if idx < self.config.warmup_bars:
+            return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})")
+            
+        bar_entry = entry_df.iloc[idx]
+        ts_entry = pd.to_datetime(bar_entry['time'])
+        
+        # --- 1. GET CONTEXT ---
+        if context_df is None or context_df.empty:
+            return DiagnosticResult(False, "Context Data", "Context DataFrame missing or empty")
+            
+        # Find latest context bar before entry time
+        ctx_candidates = context_df[context_df['time'] < ts_entry]
+        if ctx_candidates.empty:
+            return DiagnosticResult(False, "Context Sync", f"No context data found prior to {ts_entry}")
+            
+        bar_ctx = ctx_candidates.iloc[-1]
+        
+        ctx_trend = bar_ctx['trend']
+        ctx_equil = bar_ctx['equilibrium']
+        ctx_trend_strength = bar_ctx.get('trend_strength', 1)
+        
+        current_price = bar_entry['close']
+        
+        # --- NEW: Trend Strength Filter (reject weak/choppy trends) ---
+        if ctx_trend_strength == 0:
+            return DiagnosticResult(False, "Trend Strength", "Weak context trend (EMA Slope < 0.2%)")
+        
+        # --- NEW: Volatility Minimum Filter ---
+        if not bar_entry.get('sufficient_volatility', True):
+            return DiagnosticResult(False, "Volatility", f"Volatility too low (ATR % {bar_entry.get('atr_pct', 0):.4f} < 0.15%)")
+        
+        # --- NEW: Volume Confirmation Filter ---
+        if not bar_entry.get('volume_confirmed', True):
+            return DiagnosticResult(False, "Volume Confirmation", "Volume below average (No institutional interest)")
+        
+        is_discount = current_price < ctx_equil
+        is_premium = current_price > ctx_equil
+        
+        # --- 2. CHECK BIAS ---
+        long_bias = (ctx_trend == 1) and is_discount
+        short_bias = (ctx_trend == -1) and is_premium
+        
+        bias_details = {
+            'context_trend': 'BULLISH' if ctx_trend == 1 else 'BEARISH',
+            'zone': 'DISCOUNT' if is_discount else ('PREMIUM' if is_premium else 'EQUILIBRIUM'),
+            'price': current_price,
+            'equilibrium': ctx_equil
+        }
+        
+        if not long_bias and not short_bias:
+            reason = ""
+            if ctx_trend == 1 and not is_discount: reason = "Bullish trend but price in Premium (Wait for Pullback)"
+            elif ctx_trend == -1 and not is_premium: reason = "Bearish trend but price in Discount (Wait for Pullback)"
+            elif ctx_trend == 0: reason = "Trend Undetermined"
+            else: reason = "No clear bias"
+            
+            return DiagnosticResult(False, "Bias / Context", reason, details=bias_details)
+            
+        # --- 3. ENTRY TRIGGERS ---
+        rsi = bar_entry['rsi']
+        ema = bar_entry['ema']
+        
+        rsi_lookback = 15 # Hardcoded lookback window
+        
+        details = bias_details.copy()
+        details.update({
+            'rsi': rsi,
+            'ema': ema,
+            'ema_aligned': False,
+            'rsi_condition': False,
+            'structure_break': False
+        })
+
+        if long_bias:
+            prev_local_high = entry_df.iloc[idx-1]['local_high']
+            struct_break_now = current_price > prev_local_high
+            details['local_high'] = prev_local_high
+            
+            if not struct_break_now:
+                return DiagnosticResult(False, "Structure Break", f"Price ({current_price}) did not break local high ({prev_local_high})", details=details)
+            
+            details['structure_break'] = True
+            
+            ema_aligned = current_price > ema
+            ema_slope_ok = bar_entry.get('ema_slope_bullish', True)
+            obv_ok = bar_entry.get('obv_bullish', True)
+            
+            details['ema_aligned'] = ema_aligned
+            
+            if not ema_aligned:
+                 return DiagnosticResult(False, "EMA Alignment", f"Price ({current_price}) below EMA ({ema})", details=details)
+            
+            if not ema_slope_ok:
+                 return DiagnosticResult(False, "EMA Slope", "EMA slope is not bullish", details=details)
+
+            if not obv_ok:
+                 return DiagnosticResult(False, "OBV Confirmation", "OBV divergence (Volume not supporting move)", details=details)
+
+            lookback_start = max(0, idx - rsi_lookback)
+            rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
+            was_oversold = (rsi_window < self.config.rsi_oversold).any()
+            details['rsi_min_in_window'] = float(rsi_window.min())
+            
+            if not was_oversold:
+                return DiagnosticResult(False, "RSI Condition", f"RSI did not dip below {self.config.rsi_oversold} in last {rsi_lookback} bars (Min: {details['rsi_min_in_window']:.2f})", details=details)
+                
+            return DiagnosticResult(True, "Entry Trigger", "All Conditions Met (Buy)", details=details)
+
+        elif short_bias:
+            prev_local_low = entry_df.iloc[idx-1]['local_low']
+            struct_break_now = current_price < prev_local_low
+            details['local_low'] = prev_local_low
+            
+            if not struct_break_now:
+                 return DiagnosticResult(False, "Structure Break", f"Price ({current_price}) did not break local low ({prev_local_low})", details=details)
+            
+            details['structure_break'] = True
+
+            ema_aligned = current_price < ema
+            ema_slope_ok = bar_entry.get('ema_slope_bearish', True)
+            obv_ok = bar_entry.get('obv_bearish', True)
+            
+            details['ema_aligned'] = ema_aligned
+
+            if not ema_aligned:
+                return DiagnosticResult(False, "EMA Alignment", f"Price ({current_price}) above EMA ({ema})", details=details)
+            
+            if not ema_slope_ok:
+                 return DiagnosticResult(False, "EMA Slope", "EMA slope is not bearish", details=details)
+
+            if not obv_ok:
+                 return DiagnosticResult(False, "OBV Confirmation", "OBV divergence (Volume not supporting move)", details=details)
+
+            lookback_start = max(0, idx - rsi_lookback)
+            rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
+            was_overbought = (rsi_window > self.config.rsi_overbought).any()
+            details['rsi_max_in_window'] = float(rsi_window.max())
+            
+            if not was_overbought:
+                return DiagnosticResult(False, "RSI Condition", f"RSI did not go above {self.config.rsi_overbought} in last {rsi_lookback} bars (Max: {details['rsi_max_in_window']:.2f})", details=details)
+                
+            return DiagnosticResult(True, "Entry Trigger", "All Conditions Met (Sell)", details=details)
+            
+        return DiagnosticResult(False, "Unknown", "Fallthrough error")
 
     def _calculate_sl_tp(self, df, idx, price, action, anchor_price, atr):
         """Calculate SL/TP based on configured mode"""

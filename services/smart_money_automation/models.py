@@ -1,6 +1,6 @@
 """Smart Money Automation - Data Models"""
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Dict, Any, Union
 from datetime import datetime
 
 @dataclass
@@ -24,3 +24,15 @@ class TradingSignal:
     entry_method: str = "current_price"  # Method used: "order_block", "fvg", "current_price"
     stop_loss_method: str = "default"  # Method used: "structure", "order_block", "fvg", "combined", "default"
     alerted: bool = False  # Whether signal has been alerted
+
+@dataclass
+class DiagnosticResult:
+    """Result of a strategy diagnostic check"""
+    success: bool
+    stage: str          # e.g., "Trend Filter"
+    message: str        # e.g., "Price below EMA 200"
+    details: Dict[str, Any] = None
+    
+    def __post_init__(self):
+        if self.details is None:
+            self.details = {}

@@ -211,14 +211,13 @@ class SignalDiagnosticsService:
         is_scalping: bool = False
     ) -> DiagnosticResult:
         """Diagnose IVR strategy filters."""
-        from services.smart_money_automation.strategy_ivr import IVRStrategy, IVRLiveAdapter
+        from services.smart_money_automation.strategy_ivr import IVRStrategy
         from core.modes import STANDARD_IVR_MODE, SCALPING_IVR_MODE
-        import MetaTrader5 as mt5
         
         # Use correct mode based on strategy type
         mode_config = SCALPING_IVR_MODE if is_scalping else STANDARD_IVR_MODE
         strategy_label = "IVR_SCALP" if is_scalping else "IVR"
-        ctx_tf_label = mode_config.context_tf_label  # M15 for scalp, H4 for standard
+        ctx_tf_label = mode_config.context_tf_label 
         
         context_values = {
             "entry_bars": len(df),
@@ -238,8 +237,8 @@ class SignalDiagnosticsService:
                 filter_reason=f"Need {min_bars} bars, have {len(df)}",
                 context_values=context_values
             )
-        
-        # Create strategy with correct config
+            
+        # Create strategy
         strategy = IVRStrategy(config=mode_config)
         
         # Calculate entry indicators
@@ -254,8 +253,8 @@ class SignalDiagnosticsService:
                 error_message=f"Indicator calculation failed: {e}",
                 context_values=context_values
             )
-        
-        # Fetch context data
+            
+        # Fetch context data (reuse existing service logic)
         try:
             ctx_tf = strategy.config.context_timeframe
             ctx_data = self.smart_money_service.get_all_data(symbol, ctx_tf, count=100)
@@ -270,7 +269,7 @@ class SignalDiagnosticsService:
                 )
             df_context = ctx_data['data']
         except Exception as e:
-            return DiagnosticResult(
+             return DiagnosticResult(
                 symbol=symbol,
                 strategy=strategy_label,
                 status="ERROR",
@@ -278,11 +277,10 @@ class SignalDiagnosticsService:
                 error_message=f"Context fetch failed: {e}",
                 context_values=context_values
             )
-        
+            
         # Check context bars
         if len(df_context) < 20:
-            context_values["context_bars"] = len(df_context)
-            return DiagnosticResult(
+             return DiagnosticResult(
                 symbol=symbol,
                 strategy=strategy_label,
                 status="FILTERED",
@@ -290,7 +288,7 @@ class SignalDiagnosticsService:
                 filter_reason=f"Need 20 context bars, have {len(df_context)}",
                 context_values=context_values
             )
-        
+
         # Calculate context indicators
         try:
             df_context = strategy.calculate_context_indicators(df_context)
@@ -303,226 +301,48 @@ class SignalDiagnosticsService:
                 error_message=f"Context indicator calculation failed: {e}",
                 context_values=context_values
             )
-        
-        # Get latest values
-        idx = len(df_entry) - 1
-        bar_entry = df_entry.iloc[idx]
-        ts_entry = pd.to_datetime(bar_entry['time'])
-        
-        # Find matching context bar
-        ctx_candidates = df_context[df_context['time'] < ts_entry]
-        if ctx_candidates.empty:
-            return DiagnosticResult(
+
+        # Diagnose
+        try:
+            diag = strategy.diagnose_entry(
+                df_entry=df_entry,
+                df_context=df_context,
                 symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="context_alignment",
-                filter_reason="No context bar before entry time",
-                context_values=context_values
+                idx=-1
             )
-        
-        bar_ctx = ctx_candidates.iloc[-1]
-        
-        # Extract values for diagnosis
-        ctx_trend = bar_ctx.get('trend', 0)
-        ctx_equil = bar_ctx.get('equilibrium', 0)
-        ctx_trend_strength = bar_ctx.get('trend_strength', 1)
-        current_price = bar_entry['close']
-        rsi = bar_entry.get('rsi', 50)
-        ema = bar_entry.get('ema', current_price)
-        
-        context_values.update({
-            "ctx_trend": "BULLISH" if ctx_trend == 1 else ("BEARISH" if ctx_trend == -1 else "NEUTRAL"),
-            "ctx_trend_strength": ctx_trend_strength,
-            "ctx_equilibrium": round(ctx_equil, 5) if ctx_equil else None,
-            "current_price": round(current_price, 5),
-            "rsi": round(rsi, 2) if rsi else None,
-            "ema": round(ema, 5) if ema else None,
-            "price_vs_equilibrium": "DISCOUNT" if current_price < ctx_equil else "PREMIUM",
-            "sufficient_volatility": bar_entry.get('sufficient_volatility', True),
-            "volume_confirmed": bar_entry.get('volume_confirmed', True),
-            "ema_slope_bullish": bar_entry.get('ema_slope_bullish', None),
-            "ema_slope_bearish": bar_entry.get('ema_slope_bearish', None),
-        })
-        
-        # Check filters in order
-        
-        # Filter: Trend Strength
-        if ctx_trend_strength == 0:
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="trend_strength",
-                filter_reason=f"{ctx_tf_label} trend is weak/choppy (EMA slope < 0.2%)",
-                context_values=context_values
-            )
-        
-        # Filter: Volatility
-        if not bar_entry.get('sufficient_volatility', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="volatility",
-                filter_reason="ATR < 0.15% of price (lateral market)",
-                context_values=context_values
-            )
-        
-        # Filter: Volume
-        if not bar_entry.get('volume_confirmed', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="volume",
-                filter_reason="Volume below 20-period average",
-                context_values=context_values
-            )
-        
-        # Filter: Bias Alignment
-        is_discount = current_price < ctx_equil
-        is_premium = current_price > ctx_equil
-        long_bias = (ctx_trend == 1) and is_discount
-        short_bias = (ctx_trend == -1) and is_premium
-        
-        if not long_bias and not short_bias:
-            if ctx_trend == 1:
-                reason = f"Bullish trend but price in PREMIUM zone (above {ctx_equil:.5f})"
-            elif ctx_trend == -1:
-                reason = f"Bearish trend but price in DISCOUNT zone (below {ctx_equil:.5f})"
-            else:
-                reason = "No clear trend direction"
             
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="bias_alignment",
-                filter_reason=reason,
-                context_values=context_values
-            )
-        
-        # Filter: Structure Break
-        prev_local_high = df_entry.iloc[idx-1].get('local_high', 0) if idx > 0 else 0
-        prev_local_low = df_entry.iloc[idx-1].get('local_low', float('inf')) if idx > 0 else float('inf')
-        
-        if long_bias:
-            struct_break = current_price > prev_local_high
-            if not struct_break:
-                context_values["prev_local_high"] = round(prev_local_high, 5)
+            # Merge details into context_values
+            if diag.details:
+                context_values.update(diag.details)
+                
+            if diag.success:
                 return DiagnosticResult(
                     symbol=symbol,
                     strategy=strategy_label,
-                    status="FILTERED",
-                    filter_stage="structure_break",
-                    filter_reason=f"Price ({current_price:.5f}) hasn't broken local high ({prev_local_high:.5f})",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
                     context_values=context_values
                 )
-        else:  # short_bias
-            struct_break = current_price < prev_local_low
-            if not struct_break:
-                context_values["prev_local_low"] = round(prev_local_low, 5)
-                return DiagnosticResult(
+            else:
+                 return DiagnosticResult(
                     symbol=symbol,
                     strategy=strategy_label,
                     status="FILTERED",
-                    filter_stage="structure_break",
-                    filter_reason=f"Price ({current_price:.5f}) hasn't broken local low ({prev_local_low:.5f})",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
                     context_values=context_values
                 )
-        
-        # Filter: EMA Alignment
-        ema_aligned = (current_price > ema) if long_bias else (current_price < ema)
-        if not ema_aligned:
-            return DiagnosticResult(
+                
+        except Exception as e:
+             return DiagnosticResult(
                 symbol=symbol,
                 strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="ema_alignment",
-                filter_reason=f"Price not aligned with EMA ({ema:.5f})",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy run failed: {e}",
                 context_values=context_values
             )
-        
-        # Filter: EMA Slope
-        if long_bias and not bar_entry.get('ema_slope_bullish', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="ema_slope",
-                filter_reason="EMA slope is not bullish (EMA pointing down)",
-                context_values=context_values
-            )
-        if short_bias and not bar_entry.get('ema_slope_bearish', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="ema_slope",
-                filter_reason="EMA slope is not bearish (EMA pointing up)",
-                context_values=context_values
-            )
-        
-        # Filter: RSI Memory
-        rsi_lookback = 15
-        lookback_start = max(0, idx - rsi_lookback)
-        rsi_window = df_entry['rsi'].iloc[lookback_start:idx+1]
-        
-        if long_bias:
-            was_oversold = (rsi_window < 30).any()
-            if not was_oversold:
-                context_values["rsi_min_15bars"] = round(rsi_window.min(), 2) if not rsi_window.empty else None
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy=strategy_label,
-                    status="FILTERED",
-                    filter_stage="rsi_memory",
-                    filter_reason=f"RSI hasn't touched oversold (<30) in last 15 bars. Min: {rsi_window.min():.2f}",
-                    context_values=context_values
-                )
-        else:  # short_bias
-            was_overbought = (rsi_window > 70).any()
-            if not was_overbought:
-                context_values["rsi_max_15bars"] = round(rsi_window.max(), 2) if not rsi_window.empty else None
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy=strategy_label,
-                    status="FILTERED",
-                    filter_stage="rsi_memory",
-                    filter_reason=f"RSI hasn't touched overbought (>70) in last 15 bars. Max: {rsi_window.max():.2f}",
-                    context_values=context_values
-                )
-        
-        # Filter: OBV Confirmation
-        if long_bias and not bar_entry.get('obv_bullish', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="obv",
-                filter_reason="OBV is bearish (below EMA20)",
-                context_values=context_values
-            )
-        if short_bias and not bar_entry.get('obv_bearish', True):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy=strategy_label,
-                status="FILTERED",
-                filter_stage="obv",
-                filter_reason="OBV is bullish (above EMA20)",
-                context_values=context_values
-            )
-        
-        # All filters passed - signal would be generated!
-        return DiagnosticResult(
-            symbol=symbol,
-            strategy=strategy_label,
-            status="SIGNAL",
-            filter_stage=None,
-            filter_reason=f"{'BUY' if long_bias else 'SELL'} signal conditions met",
-            context_values=context_values
-        )
     
     def _diagnose_smc_liquidity(
         self, 
@@ -530,21 +350,8 @@ class SignalDiagnosticsService:
         timeframe: int, 
         df: pd.DataFrame
     ) -> DiagnosticResult:
-        """Diagnose SMC Liquidity Raids strategy filters.
-        
-        Checks the full filter chain:
-        1. Warmup bars
-        2. Macro bias from 4H context
-        3. Trend strength (weak=skip)
-        4. ChoCH cooldown
-        5. Daily trade limit
-        6. Killzone (08:00-16:00 NY)
-        7. Asia levels exist
-        8. Sweep detection
-        9. MSS/Structure break trigger
-        """
+        """Diagnose SMC Liquidity Raids strategy filters."""
         from services.smart_money_automation.strategy_smc_liquidity import SMCLiquidityRaidsStrategy, SMC_LIQUIDITY_CONFIG
-        import numpy as np
         
         warmup_required = 1700
         context_values = {
@@ -563,106 +370,49 @@ class SignalDiagnosticsService:
                 filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
                 context_values=context_values
             )
-        
-        # Create strategy instance to calculate indicators
+            
+        # Create strategy instance
         try:
             strategy = SMCLiquidityRaidsStrategy(config=SMC_LIQUIDITY_CONFIG)
-            df_entry = strategy.calculate_entry_indicators(df.copy())
+            
+            # Use prepare_data to handle context merging automatically
+            # Note: prepare_data signature is (df_entry, df_context=None)
+            # The strategy generates context internally if not provided, assuming we have enough data?
+            # Actually SMC prepare_data expects df_context optional. If None, it tries to build from entry? 
+            # Looking at code: check_entry calculates context per bar if not merged. 
+            # But prepare_data calculates and merges!
+            # Let's trust prepare_data to do the heavy lifting if we pass the full DF as entry.
+            # Wait, df passed here is usually M15 data. 
+            # Does get_all_data return just entry?
+            # Yes, SignalDiagnosticsService fetches 'candles' amount of data.
+            
+            df_entry, _ = strategy.prepare_data(df.copy())
+            
         except Exception as e:
             return DiagnosticResult(
                 symbol=symbol,
                 strategy="SMC_LIQUIDITY",
                 status="ERROR",
-                filter_stage="entry_indicators",
+                filter_stage="indicators",
                 error_message=f"Indicator calculation failed: {e}",
                 context_values=context_values
             )
-        
-        # Get latest bar (after warmup)
-        idx = len(df_entry) - 1
-        bar = df_entry.iloc[idx]
-        ts = pd.to_datetime(bar['time'])
-        
-        # Update context values with available data
-        context_values.update({
-            "current_time": ts.strftime("%Y-%m-%d %H:%M"),
-            "in_killzone": bar.get('in_killzone', False),
-            "is_asia": bar.get('is_asia', False),
-            "asia_high": round(bar.get('asia_high', 0), 5) if not pd.isna(bar.get('asia_high')) else None,
-            "asia_low": round(bar.get('asia_low', 0), 5) if not pd.isna(bar.get('asia_low')) else None,
-        })
-        
-        # Check 6: Killzone (must be in 08:00-16:00 NY to trade)
-        in_killzone = bar.get('in_killzone', False)
-        if not in_killzone:
-            # Get hour info for context
-            hour = ts.hour
-            context_values["current_hour_utc"] = hour
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="SMC_LIQUIDITY",
-                status="FILTERED",
-                filter_stage="killzone",
-                filter_reason=f"Not in killzone (08:00-16:00 NY). Current UTC hour: {hour}",
-                context_values=context_values
-            )
-        
-        # Check 7: Asia levels exist
-        asia_high = bar.get('asia_high', np.nan)
-        asia_low = bar.get('asia_low', np.nan)
-        if pd.isna(asia_high) or pd.isna(asia_low):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="SMC_LIQUIDITY",
-                status="FILTERED",
-                filter_stage="asia_levels",
-                filter_reason="Asia High/Low not yet established (waiting for 00:00 NY)",
-                context_values=context_values
-            )
-        
-        # Check 8: Sweep detection
-        is_asia = bar.get('is_asia', False)
-        current_low = bar['low']
-        current_high = bar['high']
-        
-        # Get macro bias (need context data)
-        macro_bias = bar.get('ctx_bias', 0)
-        context_values["macro_bias"] = "BULLISH" if macro_bias == 1 else ("BEARISH" if macro_bias == -1 else "NEUTRAL")
-        
-        if macro_bias == 0 or pd.isna(macro_bias):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="SMC_LIQUIDITY",
-                status="FILTERED",
-                filter_stage="macro_bias",
-                filter_reason="No macro bias from 4H context (need bullish or bearish trend)",
-                context_values=context_values
-            )
-        
-        # Check for sweep
-        sweep_long_valid = bar.get('sweep_long_valid', False)
-        sweep_short_valid = bar.get('sweep_short_valid', False)
-        
-        # Simple sweep as fallback
-        sweep_long = (macro_bias == 1) and (not is_asia) and (current_low < asia_low)
-        sweep_short = (macro_bias == -1) and (not is_asia) and (current_high > asia_high)
-        
-        context_values.update({
-            "sweep_long": sweep_long or sweep_long_valid,
-            "sweep_short": sweep_short or sweep_short_valid,
-            "current_low": round(current_low, 5),
-            "current_high": round(current_high, 5),
-        })
-        
-        has_sweep = sweep_long or sweep_long_valid or sweep_short or sweep_short_valid
-        if not has_sweep:
-            if macro_bias == 1:
-                return DiagnosticResult(
+            
+        # Run Diagnosis using Strategy Logic
+        try:
+            # diagnose_entry handles state replay
+            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            
+            if diag.details:
+                context_values.update(diag.details)
+                
+            if diag.success:
+                 return DiagnosticResult(
                     symbol=symbol,
                     strategy="SMC_LIQUIDITY",
-                    status="FILTERED",
-                    filter_stage="sweep",
-                    filter_reason=f"No Asia Low sweep (bullish bias). Low {current_low:.5f} vs Asia Low {asia_low:.5f}",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
                     context_values=context_values
                 )
             else:
@@ -670,73 +420,20 @@ class SignalDiagnosticsService:
                     symbol=symbol,
                     strategy="SMC_LIQUIDITY",
                     status="FILTERED",
-                    filter_stage="sweep",
-                    filter_reason=f"No Asia High sweep (bearish bias). High {current_high:.5f} vs Asia High {asia_high:.5f}",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
                     context_values=context_values
                 )
-        
-        # Check 9: MSS trigger (structure break)
-        swing_high = bar.get('swing_high', np.nan)
-        swing_low = bar.get('swing_low', np.nan)
-        current_close = bar['close']
-        
-        context_values.update({
-            "swing_high": round(swing_high, 5) if not pd.isna(swing_high) else None,
-            "swing_low": round(swing_low, 5) if not pd.isna(swing_low) else None,
-            "current_close": round(current_close, 5),
-        })
-        
-        if sweep_long or sweep_long_valid:
-            # Need close above swing high for BUY
-            if pd.isna(swing_high):
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="SMC_LIQUIDITY",
-                    status="FILTERED",
-                    filter_stage="mss_trigger",
-                    filter_reason="No swing high detected for MSS (Market Structure Shift)",
-                    context_values=context_values
-                )
-            if current_close <= swing_high:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="SMC_LIQUIDITY",
-                    status="FILTERED",
-                    filter_stage="mss_trigger",
-                    filter_reason=f"Close {current_close:.5f} hasn't broken swing high {swing_high:.5f}",
-                    context_values=context_values
-                )
-        else:
-            # Need close below swing low for SELL
-            if pd.isna(swing_low):
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="SMC_LIQUIDITY",
-                    status="FILTERED",
-                    filter_stage="mss_trigger",
-                    filter_reason="No swing low detected for MSS (Market Structure Shift)",
-                    context_values=context_values
-                )
-            if current_close >= swing_low:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="SMC_LIQUIDITY",
-                    status="FILTERED",
-                    filter_stage="mss_trigger",
-                    filter_reason=f"Close {current_close:.5f} hasn't broken swing low {swing_low:.5f}",
-                    context_values=context_values
-                )
-        
-        # All filters passed!
-        action = "BUY" if (sweep_long or sweep_long_valid) else "SELL"
-        return DiagnosticResult(
-            symbol=symbol,
-            strategy="SMC_LIQUIDITY",
-            status="SIGNAL",
-            filter_stage=None,
-            filter_reason=f"{action} signal conditions met - Asia sweep + MSS trigger",
-            context_values=context_values
-        )
+                
+        except Exception as e:
+             return DiagnosticResult(
+                symbol=symbol,
+                strategy="SMC_LIQUIDITY",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy run failed: {e}",
+                context_values=context_values
+            )
     
     def _diagnose_btc_liquidation(
         self, 
