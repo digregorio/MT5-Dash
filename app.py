@@ -191,6 +191,8 @@ def initialize_services():
     
     # Indicator Scanner (for divergence, pattern alerts)
     if 'indicator_scanner' not in st.session_state:
+        import MetaTrader5 as mt5
+        
         indicator_scanner = IndicatorScanner(
             data_storage=data_storage,
             asset_service=asset_service,
@@ -198,13 +200,33 @@ def initialize_services():
             mt5_service=mt5_service
         )
         
-        # Register default indicators
-        divergence_indicator = DivergenceIndicator(DivergenceConfig(
+        # Register Divergence Indicators for multiple timeframes (M15, H1, H4)
+        divergence_m15 = DivergenceIndicator(DivergenceConfig(
             oscillator='rsi',
             oscillator_length=14,
-            zigzag_length=13
+            zigzag_length=13,
+            timeframe=mt5.TIMEFRAME_M15,
+            timeframe_label='M15'
         ))
-        indicator_scanner.register(divergence_indicator)
+        indicator_scanner.register(divergence_m15)
+        
+        divergence_h1 = DivergenceIndicator(DivergenceConfig(
+            oscillator='rsi',
+            oscillator_length=14,
+            zigzag_length=13,
+            timeframe=mt5.TIMEFRAME_H1,
+            timeframe_label='H1'
+        ))
+        indicator_scanner.register(divergence_h1)
+        
+        divergence_h4 = DivergenceIndicator(DivergenceConfig(
+            oscillator='rsi',
+            oscillator_length=14,
+            zigzag_length=13,
+            timeframe=mt5.TIMEFRAME_H4,
+            timeframe_label='H4'
+        ))
+        indicator_scanner.register(divergence_h4)
         
         st.session_state.indicator_scanner = indicator_scanner
     

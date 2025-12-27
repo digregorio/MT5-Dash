@@ -71,6 +71,10 @@ class DivergenceConfig:
     oscillator: str = "rsi"          # rsi, cci, cmo, mfi, roc, stoch, wpr
     oscillator_length: int = 14
     
+    # Timeframe settings
+    timeframe: int = None            # MT5 timeframe constant (e.g., mt5.TIMEFRAME_H1)
+    timeframe_label: str = "H1"      # Human-readable label for the timeframe
+    
     # Zigzag settings
     zigzag_length: int = 13          # Pivot detection lookback
     
@@ -86,6 +90,11 @@ class DivergenceConfig:
     
     # Validation
     validate_no_break: bool = True   # Validate price doesn't break divergence line
+    
+    def __post_init__(self):
+        """Set default timeframe if not provided."""
+        if self.timeframe is None:
+            self.timeframe = mt5.TIMEFRAME_H1
 
 
 class DivergenceIndicator:
@@ -112,7 +121,7 @@ class DivergenceIndicator:
         
     @property
     def name(self) -> str:
-        return f"Divergence ({self.config.oscillator.upper()})"
+        return f"Divergence {self.config.timeframe_label} ({self.config.oscillator.upper()})"
     
     @property
     def description(self) -> str:

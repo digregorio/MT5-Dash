@@ -168,11 +168,19 @@ class IndicatorScanner:
             IndicatorAlert if triggered and not duplicate, None otherwise
         """
         try:
-            # Determine timeframe and bar count
-            if config:
+            # Determine timeframe - check indicator's own config first
+            timeframe = None
+            
+            # Check if indicator has its own timeframe config (e.g., DivergenceIndicator)
+            if hasattr(indicator, 'config') and hasattr(indicator.config, 'timeframe'):
+                timeframe = indicator.config.timeframe
+            
+            # Fall back to registry config
+            if timeframe is None and config:
                 timeframe = config.default_timeframe
-            else:
-                # Fallback to H1
+            
+            # Final fallback to H1
+            if timeframe is None:
                 import MetaTrader5 as mt5
                 timeframe = mt5.TIMEFRAME_H1
             
