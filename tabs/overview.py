@@ -116,12 +116,17 @@ def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
         return None
 
 
-def display_account_metrics(account_info):
-    """Display account metrics in columns"""
+@st.fragment(run_every=2)
+def display_account_metrics():
+    """Display account metrics in columns - auto-refreshes every 2s"""
+    # Fetch account info internally for fragment independence
+    account_info = None
+    if 'mt5_service' in st.session_state and st.session_state.mt5_service.connected:
+        account_info = st.session_state.mt5_service.get_account_info()
+
     if not account_info:
         error_msg = st.session_state.get('mt5_error', 'Unknown error')
         st.error(f"Unable to retrieve account information. Error: {error_msg}")
-        st.info("💡 **Tips:**\n- Make sure MetaTrader 5 is running\n- Ensure you're logged into your MT5 account\n- Check the connection status in the sidebar")
         return
     
     currency = account_info.get('currency', 'USD')
@@ -202,7 +207,7 @@ def render_overview_tab(account_info):
     """
     # Account Metrics Section
     st.header("📊 Account Overview")
-    display_account_metrics(account_info)
+    display_account_metrics()
     
     st.divider()
     

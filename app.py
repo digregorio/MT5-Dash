@@ -312,21 +312,22 @@ def _initialize_background_services(
             logger.info("NotificationService started")
 
 
+@st.fragment
 def render_sidebar():
     """Render the sidebar with settings and quick actions"""
-    st.sidebar.header("⚙️ Settings")
+    st.header("⚙️ Settings")
     
     # Connection status
     if st.session_state.mt5_service.connected:
-        st.sidebar.success("✓ Connected to MT5")
+        st.success("✓ Connected to MT5")
     else:
-        st.sidebar.error("✗ Not connected to MT5")
+        st.error("✗ Not connected to MT5")
         if 'mt5_error' in st.session_state and st.session_state.mt5_error:
-            st.sidebar.warning(f"Error: {st.session_state.mt5_error}")
+            st.warning(f"Error: {st.session_state.mt5_error}")
         
-        st.sidebar.info("**Troubleshooting:**\n1. Ensure MT5 terminal is running\n2. Log into your MT5 account\n3. Check MT5 path in config if needed")
+        st.info("**Troubleshooting:**\n1. Ensure MT5 terminal is running\n2. Log into your MT5 account\n3. Check MT5 path in config if needed")
         
-        if st.sidebar.button("🔄 Retry Connection", type="primary"):
+        if st.button("🔄 Retry Connection", type="primary"):
             success, error_msg = st.session_state.mt5_service.initialize(
                 path=MT5_PATH if MT5_PATH else "",
                 login=MT5_LOGIN,
@@ -335,16 +336,16 @@ def render_sidebar():
             )
             if success:
                 st.session_state.mt5_error = None
-                st.sidebar.success("Connection successful!")
+                st.success("Connection successful!")
                 st.rerun()
             else:
                 st.session_state.mt5_error = error_msg
-                st.sidebar.error(f"Connection failed: {error_msg}")
+                st.error(f"Connection failed: {error_msg}")
     
-    st.sidebar.divider()
+    st.divider()
     
     # Quick Actions
-    with st.sidebar.expander("🔄 Quick Actions", expanded=False):
+    with st.expander("🔄 Quick Actions", expanded=False):
         # Auto-refresh settings for Profit Management
         auto_refresh_enabled = st.checkbox(
             "🔄 Auto Refresh",
@@ -368,10 +369,10 @@ def render_sidebar():
         if st.button("🔄 Manual Refresh", use_container_width=True):
             st.rerun()
     
-    st.sidebar.divider()
+    st.divider()
     
     # Take Profit & Stop Loss Settings
-    with st.sidebar.expander("💰 Take Profit & Stop Loss", expanded=False):
+    with st.expander("💰 Take Profit & Stop Loss", expanded=False):
         # Get current profit for validation
         from services.state_store import get_state_store
         state_store = get_state_store()
@@ -473,10 +474,10 @@ def render_sidebar():
                 if sl_enabled_changed:
                     st.rerun()
     
-    st.sidebar.divider()
+    st.divider()
     
     # Alert Settings
-    with st.sidebar.expander("🔔 Alert Settings", expanded=False):
+    with st.expander("🔔 Alert Settings", expanded=False):
         # Desktop Notifications
         desktop_enabled = st.checkbox(
             "Enable Desktop Notifications",
@@ -541,7 +542,8 @@ def main():
     initialize_services()
     
     # Render sidebar
-    render_sidebar()
+    with st.sidebar:
+        render_sidebar()
     
     # Get account info
     account_info = None
