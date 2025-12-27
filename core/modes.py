@@ -115,10 +115,31 @@ BTC_LIQUIDATION_RAID_MODE = ModeConfig(
     is_scalping=False
 )
 
+# LMV Protocol Mode (Hybrid Mean-Reversion + Trend-Following)
+# Uses 4H EMA 200 for macro bias (calculated internally from M15 data)
+LMV_PROTOCOL_MODE = ModeConfig(
+    name="LMV Protocol (4H/M15)",
+    context_timeframe=mt5.TIMEFRAME_H4,  # Internal resampling
+    context_tf_label="4H",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=10,           # 10-bar swing for SL
+    rsi_length=14,             # RSI divergence detection
+    ema_length=200,            # 4H EMA 200 for macro trend
+    warmup_bars=2000,          # EMA 200 convergence
+    risk_reward_ratio=3.0,
+    sl_tp_mode="ATR-based",
+    atr_sl_mult=1.5,
+    atr_tp_mult=3.0,
+    description="LMV Protocol: PDL/PDH raids + RSI divergence entry + AVWAP exit (hybrid mean-reversion/trend-following).",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
     "Scalping (M15/M1)": SCALPING_IVR_MODE,
     "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE,
-    "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE
+    "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE,
+    "LMV Protocol (4H/M15)": LMV_PROTOCOL_MODE
 }
 

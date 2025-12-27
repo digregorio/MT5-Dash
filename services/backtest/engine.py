@@ -474,8 +474,29 @@ class BacktestEngine:
                         # Fallback to basic exit check
                         exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 else:
-                    # Standard exit check
-                    exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                    # Protocol-based strategy exit check (e.g., LMVProtocolStrategy)
+                    # Check if strategy has custom check_exit() method
+                    if hasattr(strategy, 'check_exit') and callable(getattr(strategy, 'check_exit', None)):
+                        try:
+                            exit_reason = strategy.check_exit(
+                                trade=open_trade,
+                                df_entry=df,
+                                idx=i,
+                                current_bar=current_candle.to_dict()
+                            )
+                            if exit_reason:
+                                if exit_reason == "SL":
+                                    exit_price = open_trade.stop_loss
+                                elif exit_reason == "TP":
+                                    exit_price = open_trade.take_profit
+                                else:
+                                    exit_price = current_price
+                        except Exception as e:
+                            logger.error(f"Protocol strategy exit check error: {e}", exc_info=True)
+                            exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                    else:
+                        # Standard exit check (SL/TP only)
+                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 
                 if exit_reason:
                     open_trade.exit_time = current_time

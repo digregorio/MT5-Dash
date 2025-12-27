@@ -127,6 +127,8 @@ class SignalDiagnosticsService:
             # BTC Liquidation: EMA 200 4H (converges in ~600 H4 bars = 2000 M15)
             # Note: modes.py says 10000, but strategy file optimized to 2000
             'BTCLiquidationRaidStrategy': 2000,
+            # LMV Protocol: EMA 200 4H + RSI 14 + Daily ATR = 2000 bars
+            'LMVProtocolStrategy': 2000,
         }
         warmup = strategy_warmup.get(strategy_name, 500)
         
@@ -183,13 +185,15 @@ class SignalDiagnosticsService:
         
         # Delegate to strategy-specific diagnosis based on class name
         if strategy_name in ('IVR', 'IVRStrategy'):
-            return self._diagnose_ivr(symbol, timeframe, df)
+            return self._diagnose_ivr(symbol, timeframe, df, is_scalping=False)
         elif strategy_name in ('IVRScalpStrategy', 'IVR Scalping'):
-            return self._diagnose_ivr(symbol, timeframe, df)  # Same logic, different config
+            return self._diagnose_ivr(symbol, timeframe, df, is_scalping=True)
         elif strategy_name in ('SMC_LIQUIDITY', 'SMCLiquidityRaidsStrategy', 'SMC Liquidity Raids'):
             return self._diagnose_smc_liquidity(symbol, timeframe, df)
         elif strategy_name in ('BTCLiquidationRaidStrategy', 'BTC Liquidation Raid'):
             return self._diagnose_btc_liquidation(symbol, timeframe, df)
+        elif strategy_name in ('LMVProtocolStrategy', 'LMV Protocol'):
+            return self._diagnose_lmv_protocol(symbol, timeframe, df)
         else:
             return DiagnosticResult(
                 symbol=symbol,
@@ -203,31 +207,40 @@ class SignalDiagnosticsService:
         self, 
         symbol: str, 
         timeframe: int, 
-        df: pd.DataFrame
+        df: pd.DataFrame,
+        is_scalping: bool = False
     ) -> DiagnosticResult:
         """Diagnose IVR strategy filters."""
         from services.smart_money_automation.strategy_ivr import IVRStrategy, IVRLiveAdapter
-        from core.modes import STANDARD_IVR_MODE
+        from core.modes import STANDARD_IVR_MODE, SCALPING_IVR_MODE
         import MetaTrader5 as mt5
+        
+        # Use correct mode based on strategy type
+        mode_config = SCALPING_IVR_MODE if is_scalping else STANDARD_IVR_MODE
+        strategy_label = "IVR_SCALP" if is_scalping else "IVR"
+        ctx_tf_label = mode_config.context_tf_label  # M15 for scalp, H4 for standard
         
         context_values = {
             "entry_bars": len(df),
             "timeframe": timeframe,
+            "mode": mode_config.name,
+            "context_tf": ctx_tf_label,
         }
         
         # Check 1: Minimum bars
-        if len(df) < 50:
+        min_bars = mode_config.warmup_bars // 10  # Rough estimate
+        if len(df) < min_bars:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="minimum_bars",
-                filter_reason=f"Need 50 bars, have {len(df)}",
+                filter_reason=f"Need {min_bars} bars, have {len(df)}",
                 context_values=context_values
             )
         
-        # Create strategy
-        strategy = IVRStrategy(config=STANDARD_IVR_MODE)
+        # Create strategy with correct config
+        strategy = IVRStrategy(config=mode_config)
         
         # Calculate entry indicators
         try:
@@ -235,7 +248,7 @@ class SignalDiagnosticsService:
         except Exception as e:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="ERROR",
                 filter_stage="entry_indicators",
                 error_message=f"Indicator calculation failed: {e}",
@@ -249,17 +262,17 @@ class SignalDiagnosticsService:
             if not ctx_data or 'data' not in ctx_data:
                 return DiagnosticResult(
                     symbol=symbol,
-                    strategy="IVR",
+                    strategy=strategy_label,
                     status="FILTERED",
                     filter_stage="context_data",
-                    filter_reason="No context (H4) data available",
+                    filter_reason=f"No context ({ctx_tf_label}) data available",
                     context_values=context_values
                 )
             df_context = ctx_data['data']
         except Exception as e:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="ERROR",
                 filter_stage="context_fetch",
                 error_message=f"Context fetch failed: {e}",
@@ -271,7 +284,7 @@ class SignalDiagnosticsService:
             context_values["context_bars"] = len(df_context)
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="context_bars",
                 filter_reason=f"Need 20 context bars, have {len(df_context)}",
@@ -284,7 +297,7 @@ class SignalDiagnosticsService:
         except Exception as e:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="ERROR",
                 filter_stage="context_indicators",
                 error_message=f"Context indicator calculation failed: {e}",
@@ -301,7 +314,7 @@ class SignalDiagnosticsService:
         if ctx_candidates.empty:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="context_alignment",
                 filter_reason="No context bar before entry time",
@@ -338,10 +351,10 @@ class SignalDiagnosticsService:
         if ctx_trend_strength == 0:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="trend_strength",
-                filter_reason="4H trend is weak/choppy (EMA slope < 0.2%)",
+                filter_reason=f"{ctx_tf_label} trend is weak/choppy (EMA slope < 0.2%)",
                 context_values=context_values
             )
         
@@ -349,7 +362,7 @@ class SignalDiagnosticsService:
         if not bar_entry.get('sufficient_volatility', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="volatility",
                 filter_reason="ATR < 0.15% of price (lateral market)",
@@ -360,7 +373,7 @@ class SignalDiagnosticsService:
         if not bar_entry.get('volume_confirmed', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="volume",
                 filter_reason="Volume below 20-period average",
@@ -383,7 +396,7 @@ class SignalDiagnosticsService:
             
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="bias_alignment",
                 filter_reason=reason,
@@ -400,7 +413,7 @@ class SignalDiagnosticsService:
                 context_values["prev_local_high"] = round(prev_local_high, 5)
                 return DiagnosticResult(
                     symbol=symbol,
-                    strategy="IVR",
+                    strategy=strategy_label,
                     status="FILTERED",
                     filter_stage="structure_break",
                     filter_reason=f"Price ({current_price:.5f}) hasn't broken local high ({prev_local_high:.5f})",
@@ -412,7 +425,7 @@ class SignalDiagnosticsService:
                 context_values["prev_local_low"] = round(prev_local_low, 5)
                 return DiagnosticResult(
                     symbol=symbol,
-                    strategy="IVR",
+                    strategy=strategy_label,
                     status="FILTERED",
                     filter_stage="structure_break",
                     filter_reason=f"Price ({current_price:.5f}) hasn't broken local low ({prev_local_low:.5f})",
@@ -424,7 +437,7 @@ class SignalDiagnosticsService:
         if not ema_aligned:
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="ema_alignment",
                 filter_reason=f"Price not aligned with EMA ({ema:.5f})",
@@ -435,7 +448,7 @@ class SignalDiagnosticsService:
         if long_bias and not bar_entry.get('ema_slope_bullish', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="ema_slope",
                 filter_reason="EMA slope is not bullish (EMA pointing down)",
@@ -444,7 +457,7 @@ class SignalDiagnosticsService:
         if short_bias and not bar_entry.get('ema_slope_bearish', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="ema_slope",
                 filter_reason="EMA slope is not bearish (EMA pointing up)",
@@ -462,7 +475,7 @@ class SignalDiagnosticsService:
                 context_values["rsi_min_15bars"] = round(rsi_window.min(), 2) if not rsi_window.empty else None
                 return DiagnosticResult(
                     symbol=symbol,
-                    strategy="IVR",
+                    strategy=strategy_label,
                     status="FILTERED",
                     filter_stage="rsi_memory",
                     filter_reason=f"RSI hasn't touched oversold (<30) in last 15 bars. Min: {rsi_window.min():.2f}",
@@ -474,7 +487,7 @@ class SignalDiagnosticsService:
                 context_values["rsi_max_15bars"] = round(rsi_window.max(), 2) if not rsi_window.empty else None
                 return DiagnosticResult(
                     symbol=symbol,
-                    strategy="IVR",
+                    strategy=strategy_label,
                     status="FILTERED",
                     filter_stage="rsi_memory",
                     filter_reason=f"RSI hasn't touched overbought (>70) in last 15 bars. Max: {rsi_window.max():.2f}",
@@ -485,7 +498,7 @@ class SignalDiagnosticsService:
         if long_bias and not bar_entry.get('obv_bullish', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="obv",
                 filter_reason="OBV is bearish (below EMA20)",
@@ -494,7 +507,7 @@ class SignalDiagnosticsService:
         if short_bias and not bar_entry.get('obv_bearish', True):
             return DiagnosticResult(
                 symbol=symbol,
-                strategy="IVR",
+                strategy=strategy_label,
                 status="FILTERED",
                 filter_stage="obv",
                 filter_reason="OBV is bullish (above EMA20)",
@@ -504,7 +517,7 @@ class SignalDiagnosticsService:
         # All filters passed - signal would be generated!
         return DiagnosticResult(
             symbol=symbol,
-            strategy="IVR",
+            strategy=strategy_label,
             status="SIGNAL",
             filter_stage=None,
             filter_reason=f"{'BUY' if long_bias else 'SELL'} signal conditions met",
@@ -981,6 +994,307 @@ class SignalDiagnosticsService:
             status="SIGNAL",
             filter_stage=None,
             filter_reason=f"{action} signal conditions met - PDH/PDL raid + reclaim + swing break + FVG",
+            context_values=context_values
+        )
+    
+    def _diagnose_lmv_protocol(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        df: pd.DataFrame
+    ) -> DiagnosticResult:
+        """Diagnose LMV Protocol (Liquidity-Momentum-Value) strategy filters.
+        
+        Checks the full filter chain:
+        1. Warmup bars (2000)
+        2. Macro bias (4H EMA 200 filter)
+        3. PDH/PDL levels exist
+        4. Expansion filter (0.3 × Daily ATR)
+        5. RSI Divergence trigger
+        6. Reclaim validation (price inside range)
+        """
+        from services.smart_money_automation.strategy_lmv_protocol import (
+            calculate_lmv_indicators, WARMUP_BARS_M15, ATR_EXPANSION_MULTIPLIER,
+            RSI_OVERSOLD, RSI_OVERBOUGHT
+        )
+        import numpy as np
+        
+        warmup_required = WARMUP_BARS_M15  # 2000
+        context_values = {
+            "entry_bars": len(df),
+            "warmup_required": warmup_required,
+            "bars_after_warmup": max(0, len(df) - warmup_required),
+        }
+        
+        # Check 1: Warmup
+        if len(df) < warmup_required:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="FILTERED",
+                filter_stage="warmup",
+                filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        # Calculate strategy indicators
+        try:
+            # Rename 'time' to 'timestamp' if needed
+            df_calc = df.copy()
+            if 'time' in df_calc.columns and 'timestamp' not in df_calc.columns:
+                df_calc = df_calc.rename(columns={'time': 'timestamp'})
+            
+            signals_df = calculate_lmv_indicators(df_calc)
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="ERROR",
+                filter_stage="indicators",
+                error_message=f"Indicator calculation failed: {e}",
+                context_values=context_values
+            )
+        
+        # Get latest bar (after warmup)
+        idx = len(signals_df) - 1
+        bar = signals_df.iloc[idx]
+        
+        # Update context values with calculated indicators
+        macro_bias_val = bar.get('macro_bias', 0)
+        context_values.update({
+            "current_time": str(bar.get('timestamp', '')),
+            "current_close": round(bar.get('close', 0), 5),
+            "macro_bias": "BULLISH" if macro_bias_val == 1 else ("BEARISH" if macro_bias_val == -1 else "NEUTRAL"),
+            "ema_200_4h": round(bar.get('ema_200_4h', 0), 5) if not pd.isna(bar.get('ema_200_4h')) else None,
+        })
+        
+        # Check 2: Macro bias (4H EMA 200)
+        if macro_bias_val == 0 or pd.isna(macro_bias_val):
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="FILTERED",
+                filter_stage="macro_bias",
+                filter_reason="No macro bias from 4H EMA 200 (waiting for EMA convergence)",
+                context_values=context_values
+            )
+        
+        # Check 3: PDH/PDL levels
+        pdh = bar.get('pdh', np.nan)
+        pdl = bar.get('pdl', np.nan)
+        context_values.update({
+            "pdh": round(pdh, 5) if not pd.isna(pdh) else None,
+            "pdl": round(pdl, 5) if not pd.isna(pdl) else None,
+        })
+        
+        if pd.isna(pdh) or pd.isna(pdl):
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="FILTERED",
+                filter_stage="pdh_pdl_levels",
+                filter_reason="PDH/PDL levels not yet established (need previous day's data)",
+                context_values=context_values
+            )
+        
+        # Check 4: Expansion filter and raid detection
+        daily_atr = bar.get('daily_atr', np.nan)
+        expansion_threshold = bar.get('expansion_threshold', np.nan)
+        valid_long_raid = bar.get('valid_long_raid', False)
+        valid_short_raid = bar.get('valid_short_raid', False)
+        
+        context_values.update({
+            "daily_atr": round(daily_atr, 5) if not pd.isna(daily_atr) else None,
+            "expansion_threshold": round(expansion_threshold, 5) if not pd.isna(expansion_threshold) else None,
+            "valid_long_raid": bool(valid_long_raid),
+            "valid_short_raid": bool(valid_short_raid),
+            "current_low": round(bar.get('low', 0), 5),
+            "current_high": round(bar.get('high', 0), 5),
+        })
+        
+        # Check for raids in recent history (shift(1) is used in strategy)
+        # Look at last 10 bars for any valid raid
+        raid_lookback = min(10, idx)
+        recent_long_raids = signals_df['valid_long_raid'].iloc[max(0, idx-raid_lookback):idx].any()
+        recent_short_raids = signals_df['valid_short_raid'].iloc[max(0, idx-raid_lookback):idx].any()
+        
+        context_values.update({
+            "recent_long_raid_10bars": bool(recent_long_raids),
+            "recent_short_raid_10bars": bool(recent_short_raids),
+        })
+        
+        has_recent_raid = recent_long_raids or recent_short_raids
+        
+        if not has_recent_raid:
+            if macro_bias_val == 1:
+                # Looking for longs - need PDL raid
+                current_low = bar['low']
+                target = pdl - (ATR_EXPANSION_MULTIPLIER * daily_atr) if not pd.isna(daily_atr) else pdl * 0.997
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="liquidity_raid",
+                    filter_reason=f"No PDL raid (bullish bias). Low {current_low:.5f} hasn't broken {target:.5f} (PDL - 0.3×ATR)",
+                    context_values=context_values
+                )
+            else:
+                # Looking for shorts - need PDH raid
+                current_high = bar['high']
+                target = pdh + (ATR_EXPANSION_MULTIPLIER * daily_atr) if not pd.isna(daily_atr) else pdh * 1.003
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="liquidity_raid",
+                    filter_reason=f"No PDH raid (bearish bias). High {current_high:.5f} hasn't broken {target:.5f} (PDH + 0.3×ATR)",
+                    context_values=context_values
+                )
+        
+        # Check 5: RSI Divergence
+        rsi = bar.get('rsi', 50)
+        bullish_div = bar.get('bullish_divergence', False)
+        bearish_div = bar.get('bearish_divergence', False)
+        
+        # Look for divergence in recent bars
+        div_lookback = min(5, idx)
+        recent_bullish_div = signals_df['bullish_divergence'].iloc[max(0, idx-div_lookback):idx+1].any()
+        recent_bearish_div = signals_df['bearish_divergence'].iloc[max(0, idx-div_lookback):idx+1].any()
+        
+        # RSI extremes in recent window
+        rsi_window = signals_df['rsi'].iloc[max(0, idx-25):idx+1]
+        rsi_min = rsi_window.min() if not rsi_window.empty else 50
+        rsi_max = rsi_window.max() if not rsi_window.empty else 50
+        
+        context_values.update({
+            "rsi": round(rsi, 2) if not pd.isna(rsi) else None,
+            "rsi_min_25bars": round(rsi_min, 2),
+            "rsi_max_25bars": round(rsi_max, 2),
+            "bullish_divergence": bool(bullish_div),
+            "bearish_divergence": bool(bearish_div),
+            "recent_bullish_div_5bars": bool(recent_bullish_div),
+            "recent_bearish_div_5bars": bool(recent_bearish_div),
+        })
+        
+        if macro_bias_val == 1 and not recent_bullish_div:
+            if rsi_min >= RSI_OVERSOLD:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="rsi_divergence",
+                    filter_reason=f"No bullish RSI divergence. RSI hasn't been oversold (<{RSI_OVERSOLD}) in 25 bars. Min RSI: {rsi_min:.1f}",
+                    context_values=context_values
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="rsi_divergence",
+                    filter_reason="No bullish RSI divergence (Price LL + RSI HL not detected)",
+                    context_values=context_values
+                )
+        
+        if macro_bias_val == -1 and not recent_bearish_div:
+            if rsi_max <= RSI_OVERBOUGHT:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="rsi_divergence",
+                    filter_reason=f"No bearish RSI divergence. RSI hasn't been overbought (>{RSI_OVERBOUGHT}) in 25 bars. Max RSI: {rsi_max:.1f}",
+                    context_values=context_values
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="rsi_divergence",
+                    filter_reason="No bearish RSI divergence (Price HH + RSI LH not detected)",
+                    context_values=context_values
+                )
+        
+        # Check 6: Reclaim validation
+        reclaim_pdl = bar.get('reclaim_pdl', False)
+        reclaim_pdh = bar.get('reclaim_pdh', False)
+        current_close = bar['close']
+        
+        context_values.update({
+            "reclaim_pdl": bool(reclaim_pdl),
+            "reclaim_pdh": bool(reclaim_pdh),
+        })
+        
+        if macro_bias_val == 1 and not reclaim_pdl:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="FILTERED",
+                filter_stage="reclaim",
+                filter_reason=f"Price hasn't reclaimed PDL. Close {current_close:.5f} is still below PDL {pdl:.5f}",
+                context_values=context_values
+            )
+        
+        if macro_bias_val == -1 and not reclaim_pdh:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="FILTERED",
+                filter_stage="reclaim",
+                filter_reason=f"Price hasn't reclaimed PDH. Close {current_close:.5f} is still above PDH {pdh:.5f}",
+                context_values=context_values
+            )
+        
+        # Check if a signal is actually generated on this bar or recently
+        long_trigger = bar.get('long_trigger', False)
+        short_trigger = bar.get('short_trigger', False)
+        signal_val = bar.get('signal', 0)
+        
+        context_values.update({
+            "long_trigger": bool(long_trigger),
+            "short_trigger": bool(short_trigger),
+            "signal": int(signal_val) if not pd.isna(signal_val) else 0,
+        })
+        
+        if signal_val == 0:
+            # Check for recent signals (last 5 bars)
+            recent_signals = signals_df['signal'].iloc[max(0, idx-5):idx+1]
+            had_recent_signal = (recent_signals != 0).any()
+            
+            if had_recent_signal:
+                last_signal = recent_signals[recent_signals != 0].iloc[-1]
+                action = "BUY" if last_signal == 1 else "SELL"
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=f"{action} signal detected in last 5 bars (conditions recently met)",
+                    context_values=context_values
+                )
+            else:
+                # Close but no signal - filters passed but signal logic didn't trigger
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage="signal_timing",
+                    filter_reason="All filters passed but no signal yet (waiting for precise trigger alignment)",
+                    context_values=context_values
+                )
+        
+        # All filters passed and signal generated!
+        action = "BUY" if signal_val == 1 else "SELL"
+        raid_type = "PDL_RAID" if action == "BUY" else "PDH_RAID"
+        div_type = "bullish RSI divergence" if action == "BUY" else "bearish RSI divergence"
+        
+        return DiagnosticResult(
+            symbol=symbol,
+            strategy="LMV_PROTOCOL",
+            status="SIGNAL",
+            filter_stage=None,
+            filter_reason=f"{action} signal: {raid_type} + {div_type} + reclaim confirmed",
             context_values=context_values
         )
     

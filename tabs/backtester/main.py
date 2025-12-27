@@ -126,7 +126,8 @@ def _render_config_section():
                         "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)",
                         "IVRStrategy": "Standard (H4/M15)",
                         "IVRScalpStrategy": "Scalping (M15/M1)",
-                        "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)"
+                        "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)",
+                        "LMVProtocolStrategy": "LMV Protocol (4H/M15)"
                     }
                     if strat_name in mode_map:
                         st.session_state.bt_strategy_mode = mode_map[strat_name]
@@ -339,6 +340,18 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             swing_label = "M15 Swing Length (MSS)"
             rsi_label = "M15 RSI Length (Unused)"
             ema_label = "4H EMA Length"
+        elif "LMV Protocol" in strategy_mode:
+            # LMV PROTOCOL DEFAULTS
+            default_swing = 10
+            default_rsi = 14
+            default_ema = 200           # EMA 200 for macro trend
+            default_warmup = 2000       # EMA 200 convergence
+            default_rr = 3.0
+            default_atr_sl = 1.5
+            default_atr_tp = 3.0
+            swing_label = "Swing Window (SL)"
+            rsi_label = "RSI Period (Divergence)"
+            ema_label = "4H EMA Period"
         elif "BTC Liquidation" in strategy_mode:
             # BTC CRYPTO DEFAULTS
             default_swing = 5
@@ -586,13 +599,37 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
     )
 
     
-    progress = st.progress(0)
-    status = st.empty()
+    # Progress UI elements
+    progress_bar = st.progress(0)
+    status_container = st.container()
+    
+    # Running totals for live display
+    running_totals = {
+        'processed': 0,
+        'success': 0,
+        'no_trades': 0,
+        'errors': 0,
+        'total_profit': 0.0,
+        'total_trades': 0
+    }
     results = []
     
     for i, sym in enumerate(real_symbols):
-        progress.progress((i) / len(real_symbols))
-        status.text(f"Testing {sym} ({i+1}/{len(real_symbols)})...")
+        progress_bar.progress((i) / len(real_symbols))
+        
+        # Show detailed status with running totals
+        with status_container:
+            st.empty()  # Clear previous
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                st.metric("Processing", f"{i+1}/{len(real_symbols)}")
+            with col2:
+                st.metric("Current", sym)
+            with col3:
+                st.metric("Trades Found", running_totals['total_trades'])
+            with col4:
+                profit_color = "normal" if running_totals['total_profit'] >= 0 else "inverse"
+                st.metric("Running Profit", f"${running_totals['total_profit']:.2f}", delta_color=profit_color)
         
         try:
             # Run backtest for this symbol
@@ -610,8 +647,12 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
                     result_status = "📊 No Data"
                 else:
                     result_status = "⚠️ No Trades"
+                    running_totals['no_trades'] += 1
             else:
                 result_status = "✅ Success"
+                running_totals['success'] += 1
+                running_totals['total_trades'] += res.total_trades
+                running_totals['total_profit'] += res.total_profit
             
             # Extract key metrics
             results.append({
@@ -628,6 +669,7 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
         except Exception as e:
             error_msg = str(e).lower()
             logger.error(f"Batch test failed for {sym}: {e}")
+            running_totals['errors'] += 1
             
             # Determine specific error type
             if "no data" in error_msg or "no rates" in error_msg or "empty" in error_msg:
@@ -650,9 +692,23 @@ def _execute_batch_backtest(tf_label, start_date, end_date, volume, strat_params
                 'Sharpe': 0.0,
                 'Error Details': str(e)[:50]  # Truncate for display
             })
+        
+        running_totals['processed'] += 1
             
-    progress.progress(1.0)
-    status.text("Batch processing complete!")
+    progress_bar.progress(1.0)
+    
+    # Final status
+    with status_container:
+        st.empty()
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("✅ Completed", f"{len(real_symbols)}/{len(real_symbols)}")
+        with col2:
+            st.metric("Success", str(running_totals['success']))
+        with col3:
+            st.metric("Total Trades", running_totals['total_trades'])
+        with col4:
+            st.metric("Total Profit", f"${running_totals['total_profit']:.2f}")
     
     # Store results
     st.session_state.last_batch_result = pd.DataFrame(results)

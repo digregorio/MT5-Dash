@@ -274,12 +274,16 @@ def _render_diagnostics_panel():
     st.markdown("### 🔍 Signal Diagnostics")
     st.caption("Toggle strategies to analyze why symbols are or aren't generating signals")
     
-    # Strategy definitions - STATIC to avoid any dynamic state issues
+    # Get all strategy metadata from central registry
+    from services.strategy_factory import StrategyFactory
+    available_strategies = StrategyFactory.get_available_strategies()
+    icons = StrategyFactory.get_icons()
+    short_names = StrategyFactory.get_short_names()
+    
+    # Build STRATEGIES list dynamically from central registry
     STRATEGIES = [
-        ('IVR', 'IVRStrategy', '📊'),
-        ('IVR Scalping', 'IVRScalpStrategy', '⚡'),
-        ('SMC Liquidity', 'SMCLiquidityRaidsStrategy', '🏦'),
-        ('BTC Liquidation', 'BTCLiquidationRaidStrategy', '₿'),
+        (short_names.get(class_name, display_name), class_name, icons.get(class_name, '📈'))
+        for class_name, display_name in available_strategies.items()
     ]
     
     # Initialize diagnostics service if needed

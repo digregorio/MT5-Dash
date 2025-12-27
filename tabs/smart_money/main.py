@@ -11,6 +11,7 @@ import logging
 import MetaTrader5 as mt5
 
 from utils.constants import COMMON_TIMEFRAMES
+from services.strategy_factory import StrategyFactory
 
 logger = logging.getLogger(__name__)
 
@@ -49,37 +50,37 @@ def _render_sidebar(service):
         
         ui_config = service.load_ui_config()
         
-        # Initialize ALL strategy selection in session_state ONLY ONCE
+        # Get strategies dynamically from the central registry
+        available_strategies = StrategyFactory.get_available_strategies()
+        ui_map = StrategyFactory.get_ui_map()  # (short_name, session_key) for each strategy
+        
+        # Initialize strategy selection in session_state ONLY ONCE
         if 'strat_init_v2' not in st.session_state:
             current_config = service.data_storage.load_smart_money_config()
-            active = current_config.get('active_strategies_for_signals', ['IVRStrategy'])
-            st.session_state.strat_ivr = 'IVRStrategy' in active
-            st.session_state.strat_smc = 'SMCLiquidityRaidsStrategy' in active
-            st.session_state.strat_ivr_scalp = 'IVRScalpStrategy' in active
-            st.session_state.strat_btc = 'BTCLiquidationRaidStrategy' in active
+            # Default: ALL strategies enabled
+            all_strategies = list(available_strategies.keys())
+            active = current_config.get('active_strategies_for_signals', all_strategies)
+            for class_name in available_strategies.keys():
+                _, key = ui_map[class_name]
+                st.session_state[key] = class_name in active
             st.session_state.strat_init_v2 = True
         
         st.caption("Active Strategies for Signals:")
         
-        # 4 strategies in 2 rows
+        # Render checkboxes dynamically in 2 columns
+        strategy_items = list(available_strategies.keys())
         col1, col2 = st.columns(2)
-        with col1:
-            st.checkbox("IVR", key="strat_ivr")
-            st.checkbox("IVR Scalp", key="strat_ivr_scalp")
-        with col2:
-            st.checkbox("SMC Liquidity", key="strat_smc")
-            st.checkbox("BTC Liquidation", key="strat_btc")
+        for i, class_name in enumerate(strategy_items):
+            display_name, key = ui_map[class_name]
+            with col1 if i % 2 == 0 else col2:
+                st.checkbox(display_name, key=key)
         
-        # Build list from session_state
+        # Build list from session_state dynamically
         selected_strategies = []
-        if st.session_state.get('strat_ivr', True):
-            selected_strategies.append('IVRStrategy')
-        if st.session_state.get('strat_smc', False):
-            selected_strategies.append('SMCLiquidityRaidsStrategy')
-        if st.session_state.get('strat_ivr_scalp', False):
-            selected_strategies.append('IVRScalpStrategy')
-        if st.session_state.get('strat_btc', False):
-            selected_strategies.append('BTCLiquidationRaidStrategy')
+        for class_name in available_strategies.keys():
+            _, key = ui_map[class_name]
+            if st.session_state.get(key, False):
+                selected_strategies.append(class_name)
         
         # Ensure at least one strategy
         if not selected_strategies:

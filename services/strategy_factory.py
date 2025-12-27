@@ -1,20 +1,94 @@
 """Strategy Factory Service"""
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 from core.modes import AVAILABLE_MODES, ModeConfig
 from services.smart_money_automation.strategy_ivr import IVRStrategy
+
+
+@dataclass
+class StrategyMeta:
+    """
+    Centralized metadata for a trading strategy.
+    
+    ADD NEW STRATEGIES HERE - This is the ONLY place you need to update!
+    The UI (sidebar checkboxes, diagnostics panel) will automatically pick up new strategies.
+    """
+    class_name: str       # e.g., "IVRStrategy"
+    display_name: str     # e.g., "Institutional Value Reversal (IVR)"
+    short_name: str       # e.g., "IVR" (for sidebar checkbox)
+    icon: str             # e.g., "📊" (for diagnostics panel)
+    session_key: str      # e.g., "strat_ivr" (for session state)
+
+
+# =============================================================================
+# STRATEGY REGISTRY - Add new strategies here!
+# =============================================================================
+STRATEGY_REGISTRY: List[StrategyMeta] = [
+    StrategyMeta(
+        class_name="IVRStrategy",
+        display_name="Institutional Value Reversal (IVR)",
+        short_name="IVR",
+        icon="📊",
+        session_key="strat_ivr"
+    ),
+    StrategyMeta(
+        class_name="IVRScalpStrategy",
+        display_name="IVR Scalping (M15/M1)",
+        short_name="IVR Scalp",
+        icon="⚡",
+        session_key="strat_ivr_scalp"
+    ),
+    StrategyMeta(
+        class_name="SMCLiquidityRaidsStrategy",
+        display_name="SMC Liquidity Raids (4H/M15)",
+        short_name="SMC Liquidity",
+        icon="🏦",
+        session_key="strat_smc"
+    ),
+    StrategyMeta(
+        class_name="BTCLiquidationRaidStrategy",
+        display_name="BTC Liquidation Raids (Crypto)",
+        short_name="BTC Liquidation",
+        icon="₿",
+        session_key="strat_btc"
+    ),
+    StrategyMeta(
+        class_name="LMVProtocolStrategy",
+        display_name="LMV Protocol (Liquidity-Momentum-Value)",
+        short_name="LMV Protocol",
+        icon="🔺",
+        session_key="strat_lmv"
+    ),
+]
+
 
 class StrategyFactory:
     """Factory for creating strategy instances with proper configuration"""
     
     @staticmethod
+    def get_registry() -> List[StrategyMeta]:
+        """Get the full strategy registry with all metadata."""
+        return STRATEGY_REGISTRY
+    
+    @staticmethod
     def get_available_strategies() -> Dict[str, str]:
         """Get list of available strategies (name -> display name)"""
-        return {
-            "IVRStrategy": "Institutional Value Reversal (IVR)",
-            "IVRScalpStrategy": "IVR Scalping (M15/M1)",
-            "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)",
-            "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)"
-        }
+        return {s.class_name: s.display_name for s in STRATEGY_REGISTRY}
+    
+    @staticmethod
+    def get_ui_map() -> Dict[str, tuple]:
+        """Get mapping for sidebar UI: class_name -> (short_name, session_key)"""
+        return {s.class_name: (s.short_name, s.session_key) for s in STRATEGY_REGISTRY}
+    
+    @staticmethod
+    def get_icons() -> Dict[str, str]:
+        """Get icon mapping: class_name -> icon"""
+        return {s.class_name: s.icon for s in STRATEGY_REGISTRY}
+    
+    @staticmethod
+    def get_short_names() -> Dict[str, str]:
+        """Get short name mapping: class_name -> short_name"""
+        return {s.class_name: s.short_name for s in STRATEGY_REGISTRY}
 
     @staticmethod
     def create_strategy(strategy_name: str, mode_name: str = None, **overrides) -> Any:
