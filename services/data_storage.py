@@ -183,6 +183,72 @@ class DataStorage:
             logger.error(f"Error during transaction on {filepath}: {e}")
             raise e
 
+    # --- Generic Atomic Helpers ---
+    def _atomic_list_append(self, filepath: Path, item: Any, limit: Optional[int] = None, 
+                          default: Optional[List] = None):
+        """Atomically append item to a list in a JSON file"""
+        def update(data):
+            if not isinstance(data, list): data = []
+            data.append(item)
+            if limit and len(data) > limit:
+                data = data[-limit:]
+            return data
+        return self._update_json_transaction(filepath, update, default=default or [])
+
+    def _atomic_list_remove(self, filepath: Path, predicate_func, default: Optional[List] = None):
+        """Atomically remove items from a list matching a predicate"""
+        def update(data):
+            if not isinstance(data, list): return []
+            return [x for x in data if not predicate_func(x)]
+        return self._update_json_transaction(filepath, update, default=default or [])
+
+    def _atomic_dict_update(self, filepath: Path, updates: Dict, default: Optional[Dict] = None):
+        """Atomically update a dictionary JSON file"""
+        def update(data):
+            if not isinstance(data, dict): data = {}
+            data.update(updates)
+            return data
+        return self._update_json_transaction(filepath, update, default=default or {})
+
+    def _atomic_dict_list_append(self, filepath: Path, list_key: str, item: Any, default: Optional[Dict] = None):
+        """Atomically append to a list nested inside a dictionary"""
+        def update(data):
+            if not isinstance(data, dict): data = {}
+            if list_key not in data: data[list_key] = []
+            data[list_key].append(item)
+            return data
+        return self._update_json_transaction(filepath, update, default=default or {})
+
+    def _atomic_dict_list_remove(self, filepath: Path, list_key: str, id_key: str, id_value: Any, default: Optional[Dict] = None):
+        """Atomically remove from a list nested inside a dictionary"""
+        def update(data):
+            if not isinstance(data, dict) or list_key not in data: return data
+            data[list_key] = [x for x in data[list_key] if x.get(id_key) != id_value]
+            return data
+        return self._update_json_transaction(filepath, update, default=default or {})
+    
+    def _atomic_dict_list_update_item(self, filepath: Path, list_key: str, id_key: str, id_value: Any, updates: Dict, default: Optional[Dict] = None):
+        """Atomically update an item in a list nested inside a dictionary"""
+        def update(data):
+            if not isinstance(data, dict) or list_key not in data: return data
+            for item in data[list_key]:
+                if item.get(id_key) == id_value:
+                    item.update(updates)
+                    break
+            return data
+        return self._update_json_transaction(filepath, update, default=default or {})
+
+    def _atomic_list_update_item(self, filepath: Path, id_key: str, id_value: Any, updates: Dict, default: Optional[List] = None):
+        """Atomically update an item in a top-level list"""
+        def update(data):
+            if not isinstance(data, list): return []
+            for item in data:
+                if item.get(id_key) == id_value:
+                    item.update(updates)
+                    break
+            return data
+        return self._update_json_transaction(filepath, update, default=default or [])
+
     # Trading History Management
     def save_trade_snapshot(self, account_info: Dict, positions: List[Dict], profit: float):
         """Save a snapshot of current trading state"""
@@ -194,13 +260,7 @@ class DataStorage:
             'equity': account_info.get('equity', 0),
         }
         
-        def update(history):
-            history.append(snapshot)
-            if len(history) > 10000:
-                return history[-10000:]
-            return history
-            
-        self._update_json_transaction(HISTORY_FILE, update, default=[])
+        return self._atomic_list_append(HISTORY_FILE, snapshot, limit=10000, default=[])
         return snapshot
     
     def get_trade_history(self, 
@@ -269,30 +329,14 @@ class DataStorage:
             'created_at': datetime.now().isoformat(),
         }
         
-        def update(config):
-            if 'financial_alerts' not in config: config['financial_alerts'] = []
-            config['financial_alerts'].append(alert)
-            return config
-            
-        self._update_json_transaction(ALERTS_FILE, update, default={})
+        self._atomic_dict_list_append(ALERTS_FILE, 'financial_alerts', alert, default={})
         return alert_id
     
     def remove_financial_alert(self, alert_id: str):
-        def update(config):
-            if 'financial_alerts' in config:
-                config['financial_alerts'] = [a for a in config['financial_alerts'] if a.get('id') != alert_id]
-            return config
-        self._update_json_transaction(ALERTS_FILE, update, default={})
+        self._atomic_dict_list_remove(ALERTS_FILE, 'financial_alerts', 'id', alert_id, default={})
     
     def update_financial_alert(self, alert_id: str, updates: Dict):
-        def update(config):
-            if 'financial_alerts' in config:
-                for alert in config['financial_alerts']:
-                    if alert.get('id') == alert_id:
-                        alert.update(updates)
-                        break
-            return config
-        self._update_json_transaction(ALERTS_FILE, update, default={})
+        self._atomic_dict_list_update_item(ALERTS_FILE, 'financial_alerts', 'id', alert_id, updates, default={})
     
     def disable_all_financial_alerts(self):
         def update(config):
@@ -302,10 +346,7 @@ class DataStorage:
         self._update_json_transaction(ALERTS_FILE, update, default={})
     
     def clear_all_financial_alerts(self):
-        def update(config):
-            config['financial_alerts'] = []
-            return config
-        self._update_json_transaction(ALERTS_FILE, update, default={})
+        self._atomic_dict_update(ALERTS_FILE, {'financial_alerts': []}, default={})
     
     # Profit Tracking
     def save_profit_tracking(self, max_profit, min_profit, profit_history, equity_history):
@@ -362,9 +403,7 @@ class DataStorage:
         self._update_json_transaction(WATCHLIST_FILE, update, default=[])
     
     def remove_from_watchlist(self, symbol: str):
-        def update(watchlist):
-            return [s for s in watchlist if s.upper() != symbol.upper()]
-        self._update_json_transaction(WATCHLIST_FILE, update, default=[])
+        self._atomic_list_remove(WATCHLIST_FILE, lambda s: s.upper() == symbol.upper(), default=[])
     
     # Price Alerts
     def save_price_alerts(self, alerts: List[Dict]):
@@ -375,25 +414,14 @@ class DataStorage:
     
     def add_price_alert(self, alert: Dict) -> str:
         if 'id' not in alert: alert['id'] = f"price_{datetime.now().timestamp()}"
-        def update(alerts):
-            alerts.append(alert)
-            return alerts
-        self._update_json_transaction(PRICE_ALERTS_FILE, update, default=[])
+        self._atomic_list_append(PRICE_ALERTS_FILE, alert, default=[])
         return alert['id']
     
     def remove_price_alert(self, alert_id: str):
-        def update(alerts):
-            return [a for a in alerts if a.get('id') != alert_id]
-        self._update_json_transaction(PRICE_ALERTS_FILE, update, default=[])
+        self._atomic_list_remove(PRICE_ALERTS_FILE, lambda a: a.get('id') == alert_id, default=[])
     
     def update_price_alert(self, alert_id: str, updates: Dict):
-        def update(alerts):
-            for alert in alerts:
-                if alert.get('id') == alert_id:
-                    alert.update(updates)
-                    break
-            return alerts
-        self._update_json_transaction(PRICE_ALERTS_FILE, update, default=[])
+        self._atomic_list_update_item(PRICE_ALERTS_FILE, 'id', alert_id, updates, default=[])
     
     # Smart Money Config
     def save_smart_money_config(self, config: Dict):
@@ -417,21 +445,11 @@ class DataStorage:
     
     # Smart Money Signals
     def save_smart_money_signal(self, signal: Dict):
-        def update(signals):
-            signals.append(signal)
-            if len(signals) > 500: signals = signals[-500:]
-            return signals
-        self._update_json_transaction(SMART_MONEY_SIGNALS_FILE, update, default=[])
+        self._atomic_list_append(SMART_MONEY_SIGNALS_FILE, signal, limit=500, default=[])
     
     def update_smart_money_signal(self, signal_id: str, updates: Dict):
         """Update a specific Smart Money signal"""
-        def update(signals):
-            for signal in signals:
-                if signal.get('id') == signal_id:
-                    signal.update(updates)
-                    break
-            return signals
-        self._update_json_transaction(SMART_MONEY_SIGNALS_FILE, update, default=[])
+        self._atomic_list_update_item(SMART_MONEY_SIGNALS_FILE, 'id', signal_id, updates, default=[])
 
     def get_smart_money_signals(self, limit: int = 50, symbol: Optional[str] = None, action: Optional[str] = None) -> List[Dict]:
         signals = self._load_json(SMART_MONEY_SIGNALS_FILE, [])
@@ -450,19 +468,12 @@ class DataStorage:
     def archive_smart_money_signal(self, signal: Dict):
         # Transaction 1: Add to archive
         signal['archived_at'] = datetime.now().isoformat()
-        def update_archive(archived):
-            archived.append(signal)
-            if len(archived) > 500: archived = archived[-500:]
-            return archived
-        self._update_json_transaction(self.ARCHIVED_SIGNALS_FILE, update_archive, default=[])
+        self._atomic_list_append(self.ARCHIVED_SIGNALS_FILE, signal, limit=500, default=[])
         
         # Transaction 2: Remove from active
-        # This is not fully atomic across files but good enough
         signal_id = signal.get('id')
         if signal_id:
-            def update_active(active):
-                return [s for s in active if s.get('id') != signal_id]
-            self._update_json_transaction(SMART_MONEY_SIGNALS_FILE, update_active, default=[])
+            self._atomic_list_remove(SMART_MONEY_SIGNALS_FILE, lambda s: s.get('id') == signal_id, default=[])
             
     def get_archived_smart_money_signals(self, limit: int = 200, symbol: Optional[str] = None) -> List[Dict]:
         archived = self._load_json(self.ARCHIVED_SIGNALS_FILE, [])
@@ -478,13 +489,7 @@ class DataStorage:
         results['saved_at'] = datetime.now().isoformat()
         optimization_file = DATA_DIR / "optimization_results.json"
         
-        def update(existing):
-            if not isinstance(existing, list): existing = []
-            existing.append(results)
-            if len(existing) > 50: existing = existing[-50:]
-            return existing
-            
-        self._update_json_transaction(optimization_file, update, default=[])
+        self._atomic_list_append(optimization_file, results, limit=50, default=[])
         
     def load_optimization_results(self) -> list:
         optimization_file = DATA_DIR / "optimization_results.json"
