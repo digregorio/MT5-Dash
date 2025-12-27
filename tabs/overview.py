@@ -357,53 +357,94 @@ def _render_profit_management_section(account_info):
         seek_zero_enabled = st.toggle(
             "🎯 Seek Zero",
             value=st.session_state.trade_automation.seek_zero_enabled,
-            help="Automatically close all positions when profit recovers to 0 (from negative) or drops to 0 (from positive)."
+            help="Fecha todas as posições quando profit atingir o alvo de $1 (recuperação total ou proteção de capital)."
         )
     
     with col_sz_status:
         if seek_zero_enabled:
-            st.info("✅ **Protection Active** - Will close all positions at 0.00 net profit")
+            st.info("✅ **Proteção Ativa** - Alvo: Recuperar para **$1.00** ou proteger em **$1.00**")
         else:
-            st.caption("⚪ Inactive")
+            st.caption("⚪ Inativo")
             
     if seek_zero_enabled != st.session_state.trade_automation.seek_zero_enabled:
         st.session_state.trade_automation.set_seek_zero(seek_zero_enabled)
         st.rerun()
 
-    # Trigger Configuration (New Feature)
-    with st.expander("⚡ Ativar Zero Seeker automaticamente (Trigger)", expanded=False):
-        st.caption("Auto-ativa o *Seek Zero* quando o profit atinge um valor específico.")
-        col_trigger_enable, col_trigger_value = st.columns([1, 2])
+    # Dual Trigger Configuration (New Feature)
+    with st.expander("⚡ Triggers Automáticos do Zero Seeker", expanded=False):
+        st.caption("Configure gatilhos para ativar o Zero Seeker automaticamente quando o profit atingir valores específicos.")
         
-        with col_trigger_enable:
-            trigger_enabled = st.checkbox(
-                "Habilitar Trigger",
-                value=st.session_state.trade_automation.seek_zero_trigger_enabled,
-                help="Ativa automaticamente a função Seek Zero quando o profit atingir o valor definido."
+        automation = st.session_state.trade_automation
+        
+        # Negative Trigger (Recovery Mode)
+        st.markdown("##### 📉 Trigger Negativo (Recuperação)")
+        col_neg_enable, col_neg_value = st.columns([1, 2])
+        
+        with col_neg_enable:
+            neg_trigger_enabled = st.checkbox(
+                "Habilitar",
+                value=automation.seek_zero_trigger_negative_enabled,
+                key="neg_trigger_enable",
+                help="Ativa Zero Seeker quando o profit cair para o valor definido."
             )
         
-        with col_trigger_value:
-            trigger_value = st.number_input(
-                "Ativar quando Profit atingir ($):",
-                value=float(st.session_state.trade_automation.seek_zero_trigger_value),
+        with col_neg_value:
+            neg_trigger_value = st.number_input(
+                "Ativar quando Profit cair para ($):",
+                value=float(automation.seek_zero_trigger_negative_value),
+                max_value=0.0,
                 step=10.0,
-                help="Positivo: ativa ao alcançar lucro. Negativo: ativa ao alcançar perda (recuperação).",
-                disabled=not trigger_enabled
+                help="Valor negativo. Ex: -50 ativa quando profit <= -$50",
+                disabled=not neg_trigger_enabled,
+                key="neg_trigger_value"
             )
         
-        # Visual feedback on what will happen
-        if trigger_enabled:
-            if trigger_value > 0:
-                st.success(f"📈 Se o profit subir para **+${trigger_value:.2f}**, o **Seek Zero** será ativado.")
-            elif trigger_value < 0:
-                st.warning(f"📉 Se o profit cair para **-${abs(trigger_value):.2f}**, o **Seek Zero** será ativado.")
-            else:
-                st.info("⚠️ Defina um valor diferente de 0.00 para usar o trigger.")
+        if neg_trigger_enabled and neg_trigger_value < 0:
+            st.info(f"📉 Se o profit **cair** para **${neg_trigger_value:.2f}**, o Zero Seeker será ativado em modo **Recuperação** (fecha no 0 ao subir).")
+        
+        st.divider()
+        
+        # Positive Trigger (Protection Mode)
+        st.markdown("##### 📈 Trigger Positivo (Proteção)")
+        col_pos_enable, col_pos_value = st.columns([1, 2])
+        
+        with col_pos_enable:
+            pos_trigger_enabled = st.checkbox(
+                "Habilitar",
+                value=automation.seek_zero_trigger_positive_enabled,
+                key="pos_trigger_enable",
+                help="Ativa Zero Seeker quando o profit subir para o valor definido."
+            )
+        
+        with col_pos_value:
+            pos_trigger_value = st.number_input(
+                "Ativar quando Profit subir para ($):",
+                value=float(automation.seek_zero_trigger_positive_value),
+                min_value=0.0,
+                step=10.0,
+                help="Valor positivo. Ex: 50 ativa quando profit >= $50",
+                disabled=not pos_trigger_enabled,
+                key="pos_trigger_value"
+            )
+        
+        if pos_trigger_enabled and pos_trigger_value > 0:
+            st.success(f"📈 Se o profit **subir** para **+${pos_trigger_value:.2f}**, o Zero Seeker será ativado em modo **Proteção** (fecha no 0 se cair).")
+        
+        # Info about dual triggers
+        if neg_trigger_enabled and pos_trigger_enabled:
+            st.warning("⚡ **Ambos os triggers estão ativos!** O primeiro a ser atingido ativará o Zero Seeker.")
         
         # Save settings if changed
-        if (trigger_enabled != st.session_state.trade_automation.seek_zero_trigger_enabled or 
-            trigger_value != st.session_state.trade_automation.seek_zero_trigger_value):
-            st.session_state.trade_automation.set_seek_zero_trigger(trigger_enabled, trigger_value)
+        neg_changed = (neg_trigger_enabled != automation.seek_zero_trigger_negative_enabled or 
+                       neg_trigger_value != automation.seek_zero_trigger_negative_value)
+        pos_changed = (pos_trigger_enabled != automation.seek_zero_trigger_positive_enabled or 
+                       pos_trigger_value != automation.seek_zero_trigger_positive_value)
+        
+        if neg_changed:
+            automation.set_seek_zero_trigger_negative(neg_trigger_enabled, neg_trigger_value)
+        if pos_changed:
+            automation.set_seek_zero_trigger_positive(pos_trigger_enabled, pos_trigger_value)
+        if neg_changed or pos_changed:
             st.rerun()
 
     st.divider()

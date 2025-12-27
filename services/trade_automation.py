@@ -41,7 +41,18 @@ class TradeAutomation:
         self.take_profit_last_profit = None
         self.seek_zero_triggered = False
         
-        # Zero Seeker Trigger state
+        # Zero Seeker Dual Trigger state (positive AND negative can be active simultaneously)
+        # Negative Trigger: Activates Zero Seeker when profit drops to threshold (recovery mode)
+        self.seek_zero_trigger_negative_enabled = False
+        self.seek_zero_trigger_negative_value = 0.0  # e.g., -50
+        self.seek_zero_trigger_negative_fired = False
+        
+        # Positive Trigger: Activates Zero Seeker when profit rises to threshold (protection mode)
+        self.seek_zero_trigger_positive_enabled = False
+        self.seek_zero_trigger_positive_value = 0.0  # e.g., +50
+        self.seek_zero_trigger_positive_fired = False
+        
+        # Legacy properties for backward compatibility (mapped to negative trigger)
         self.seek_zero_trigger_enabled = False
         self.seek_zero_trigger_value = 0.0
         self.seek_zero_trigger_fired = False
@@ -66,9 +77,21 @@ class TradeAutomation:
         
         self.seek_zero_enabled = automation.get('seek_zero_enabled', False)
         
-        # Zero Seeker Trigger settings
-        self.seek_zero_trigger_enabled = automation.get('seek_zero_trigger_enabled', False)
-        self.seek_zero_trigger_value = automation.get('seek_zero_trigger_value', 0.0)
+        # Zero Seeker Dual Trigger settings
+        self.seek_zero_trigger_negative_enabled = automation.get('seek_zero_trigger_negative_enabled', False)
+        self.seek_zero_trigger_negative_value = automation.get('seek_zero_trigger_negative_value', 0.0)
+        self.seek_zero_trigger_positive_enabled = automation.get('seek_zero_trigger_positive_enabled', False)
+        self.seek_zero_trigger_positive_value = automation.get('seek_zero_trigger_positive_value', 0.0)
+        
+        # Legacy compatibility: Map old single trigger to negative
+        if automation.get('seek_zero_trigger_enabled', False) and not self.seek_zero_trigger_negative_enabled:
+            old_value = automation.get('seek_zero_trigger_value', 0.0)
+            if old_value < 0:
+                self.seek_zero_trigger_negative_enabled = True
+                self.seek_zero_trigger_negative_value = old_value
+            elif old_value > 0:
+                self.seek_zero_trigger_positive_enabled = True
+                self.seek_zero_trigger_positive_value = old_value
     
     def save_settings(self):
         """Save automation settings using ConfigManager"""
@@ -81,8 +104,10 @@ class TradeAutomation:
             take_profit_value=self.take_profit_value,
             take_profit_percentage=self.take_profit_percentage,
             seek_zero_enabled=self.seek_zero_enabled,
-            seek_zero_trigger_enabled=self.seek_zero_trigger_enabled,
-            seek_zero_trigger_value=self.seek_zero_trigger_value,
+            seek_zero_trigger_negative_enabled=self.seek_zero_trigger_negative_enabled,
+            seek_zero_trigger_negative_value=self.seek_zero_trigger_negative_value,
+            seek_zero_trigger_positive_enabled=self.seek_zero_trigger_positive_enabled,
+            seek_zero_trigger_positive_value=self.seek_zero_trigger_positive_value,
         )
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
@@ -114,17 +139,60 @@ class TradeAutomation:
         self.seek_zero_enabled = enabled
         self.save_settings()
 
-    def set_seek_zero_trigger(self, enabled: bool, value: float = 0.0):
-        """Configure automatic trigger for Zero Seeker
+    def set_seek_zero_trigger_negative(self, enabled: bool, value: float = 0.0):
+        """Configure negative trigger for Zero Seeker (Recovery mode)
+        
+        Activates Zero Seeker when profit drops to or below the threshold.
+        Example: value=-50 means activate when profit <= -50
         
         Args:
-            enabled: Enable/disable the trigger
-            value: Profit threshold to activate Zero Seeker (positive or negative)
+            enabled: Enable/disable the negative trigger
+            value: Threshold (should be negative or 0)
         """
+        self.seek_zero_trigger_negative_enabled = enabled
+        self.seek_zero_trigger_negative_value = min(value, 0) if value != 0 else value
+        self.seek_zero_trigger_negative_fired = False
+        self.save_settings()
+    
+    def set_seek_zero_trigger_positive(self, enabled: bool, value: float = 0.0):
+        """Configure positive trigger for Zero Seeker (Protection mode)
+        
+        Activates Zero Seeker when profit rises to or above the threshold.
+        Example: value=50 means activate when profit >= 50
+        
+        Args:
+            enabled: Enable/disable the positive trigger
+            value: Threshold (should be positive or 0)
+        """
+        self.seek_zero_trigger_positive_enabled = enabled
+        self.seek_zero_trigger_positive_value = max(value, 0) if value != 0 else value
+        self.seek_zero_trigger_positive_fired = False
+        self.save_settings()
+    
+    def reset_seek_zero_triggers(self):
+        """Reset all Zero Seeker trigger fired states"""
+        self.seek_zero_trigger_negative_fired = False
+        self.seek_zero_trigger_positive_fired = False
+        self.seek_zero_trigger_fired = False
+    
+    def set_seek_zero_trigger(self, enabled: bool, value: float = 0.0):
+        """LEGACY: Configure automatic trigger for Zero Seeker
+        
+        This method is kept for backward compatibility.
+        Prefer using set_seek_zero_trigger_negative or set_seek_zero_trigger_positive.
+        """
+        # Map to appropriate trigger based on value sign
+        if value < 0:
+            self.set_seek_zero_trigger_negative(enabled, value)
+        elif value > 0:
+            self.set_seek_zero_trigger_positive(enabled, value)
+        else:
+            # Value is 0, disable both (legacy behavior)
+            self.seek_zero_trigger_negative_enabled = False
+            self.seek_zero_trigger_positive_enabled = False
         self.seek_zero_trigger_enabled = enabled
         self.seek_zero_trigger_value = value
         self.seek_zero_trigger_fired = False
-        self.save_settings()
 
     def validate_sl_tp_settings(
         self, 
@@ -532,16 +600,21 @@ class TradeAutomation:
                 logger.info(f"Seek Zero initialized in {self.seek_zero_side} mode (Profit: {current_profit})")
             
             # Check triggers based on established side
+            # SLIPPAGE TOLERANCE: Use $1 instead of exact 0 to account for market slippage
+            SLIPPAGE_TOLERANCE = 1.0  # Close when within $1 of breakeven
+            
             if self.seek_zero_side == 'positive':
-                # Protection Mode: Trigger if drops to 0 or below
-                if current_profit <= 0:
+                # Protection Mode: Started positive, exit when profit drops to $1
+                # Trigger if profit <= $1 (protects capital + small buffer)
+                if current_profit <= SLIPPAGE_TOLERANCE:
                     should_trigger = True
-                    threshold = 0.0
-            else: # negative
-                # Recovery Mode: Trigger if recovers to 0 or above
-                if current_profit >= 0:
-                    should_trigger = True
-                    threshold = 0.0
+                    threshold = SLIPPAGE_TOLERANCE
+            else:  # negative
+                # Recovery Mode: Started negative, exit when profit recovers ABOVE 0 to $1
+                # Trigger if profit >= $1 (ensures full recovery + small buffer)
+                if current_profit >= SLIPPAGE_TOLERANCE:
+                     should_trigger = True
+                     threshold = SLIPPAGE_TOLERANCE
             
             triggered = should_trigger and not self.seek_zero_triggered
             
@@ -584,45 +657,68 @@ class TradeAutomation:
     def check_seek_zero_trigger(self, current_profit: float) -> Dict[str, Any]:
         """Check if Zero Seeker should be automatically activated
         
-        Logic:
-        - If trigger_value > 0: Activate when profit >= trigger_value
-        - If trigger_value < 0: Activate when profit <= trigger_value
-        - If trigger_value = 0: Disabled (use toggle instead)
+        Supports DUAL triggers (both can be active simultaneously):
+        - Negative trigger: Activates when profit <= threshold (recovery mode)
+        - Positive trigger: Activates when profit >= threshold (protection mode)
+        
+        Returns:
+            Dict with 'activated' bool, 'trigger_type' ('negative'/'positive'/None),
+            'trigger_value', and 'profit'
         """
-        # Thread safety provided by atomicity of variable access or we can add lock if needed,
-        # but here we just read values. Setting seek_zero uses lock internally or is atomic enough.
-        # Let's use lock to be safe for read/write consistency.
         with self._lock:
-            if not self.seek_zero_trigger_enabled or self.seek_zero_trigger_fired:
-                return {'activated': False}
-            
             # If Seek Zero is already enabled, we don't need to trigger it again
             if self.seek_zero_enabled:
-                return {'activated': False}
+                return {'activated': False, 'trigger_type': None}
             
-            threshold = self.seek_zero_trigger_value
-            should_activate = False
+            activated = False
+            trigger_type = None
+            trigger_value = None
             
-            if threshold > 0:
-                # Positive trigger: activate when profit reaches target (or higher)
-                should_activate = current_profit >= threshold
-            elif threshold < 0:
-                # Negative trigger: activate when loss reaches threshold (or lower/more negative)
-                should_activate = current_profit <= threshold
+            # Check NEGATIVE trigger (Recovery mode)
+            if (self.seek_zero_trigger_negative_enabled 
+                and not self.seek_zero_trigger_negative_fired
+                and self.seek_zero_trigger_negative_value < 0):
+                
+                if current_profit <= self.seek_zero_trigger_negative_value:
+                    activated = True
+                    trigger_type = 'negative'
+                    trigger_value = self.seek_zero_trigger_negative_value
+                    self.seek_zero_trigger_negative_fired = True
+                    # Set the seek_zero_side to 'negative' for recovery mode
+                    self.seek_zero_side = 'negative'
+            
+            # Check POSITIVE trigger (Protection mode) - only if negative didn't fire
+            if (not activated
+                and self.seek_zero_trigger_positive_enabled 
+                and not self.seek_zero_trigger_positive_fired
+                and self.seek_zero_trigger_positive_value > 0):
+                
+                if current_profit >= self.seek_zero_trigger_positive_value:
+                    activated = True
+                    trigger_type = 'positive'
+                    trigger_value = self.seek_zero_trigger_positive_value
+                    self.seek_zero_trigger_positive_fired = True
+                    # Set the seek_zero_side to 'positive' for protection mode
+                    self.seek_zero_side = 'positive'
             
             result = {
-                'activated': should_activate,
-                'trigger_value': threshold,
+                'activated': activated,
+                'trigger_type': trigger_type,
+                'trigger_value': trigger_value,
                 'profit': current_profit
             }
-            
-            if should_activate:
-                self.seek_zero_trigger_fired = True
         
-        # Perform action outside lock to avoid potential deadlocks if set_seek_zero acquires lock
-        if should_activate:
+        # Perform action outside lock to avoid potential deadlocks
+        if activated:
             self.set_seek_zero(True)
-            logger.info(f"Zero Seeker auto-activated: profit {current_profit} hit trigger {threshold}")
+            mode = "Recovery" if trigger_type == 'negative' else "Protection"
+            logger.info(f"Zero Seeker auto-activated ({mode} mode): profit {current_profit:.2f} hit {trigger_type} trigger {trigger_value:.2f}")
+            
+            # Send notification about trigger activation
+            self.alert_service.send_desktop_notification(
+                f"Zero Seeker Ativado ({mode})",
+                f"Profit {current_profit:.2f} atingiu trigger {trigger_value:.2f}. Objetivo: fechar no 0."
+            )
             
         return result
 
