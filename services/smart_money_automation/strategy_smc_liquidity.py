@@ -157,15 +157,7 @@ class SMCLiquidityRaidsStrategy:
         self._sweep_short_active = False
         self._sweep_start_idx = 0
         
-        # Trend tracking for BOS/ChoCH classification
-        self._swing_trend = 0  # 1=Bullish, -1=Bearish, 0=Unknown
-        self._internal_trend = 0
-        
-        # Last swing levels for trend determination
-        self._last_swing_high = np.nan
-        self._last_swing_low = np.nan
-        self._prev_swing_high = np.nan
-        self._prev_swing_low = np.nan
+
         
         # --- PROTECTIVE FILTERS STATE ---
         
@@ -296,57 +288,48 @@ class SMCLiquidityRaidsStrategy:
         df['swing_high_4h'] = df['high'].shift(1).rolling(window=swing_size, min_periods=swing_size).max()
         df['swing_low_4h'] = df['low'].shift(1).rolling(window=swing_size, min_periods=swing_size).min()
         
-        # --- 3. Track 4H Trend using Higher Highs / Lower Lows ---
-        # Initialize trend column
-        df['trend_4h'] = 0
+        # --- 3. Track 4H Trend using Vectorized Operations ---
+        # Initialize trend columns
         
-        # Higher High = Bullish continuation
-        # Lower Low = Bearish continuation
-        # Close > Swing High when trend was bearish = ChoCH UP
-        # Close < Swing Low when trend was bullish = ChoCH DOWN
+        # Identify raw breaks (potential trend changes)
+        # Shift(1) for swings because we compare Close[i] vs Swing[i] (which is RollingMax of prev bars)
+        swing_high = df['swing_high_4h']
+        swing_low = df['swing_low_4h']
+        close = df['close']
         
-        trend = 0
-        trends = []
-        choch_signals = []
-        choch_times = []  # Track timestamps of ChoCH events
+        # Potential signals
+        # Break above Swing High -> Bullish (1)
+        bullish_break = (close > swing_high)
+        # Break below Swing Low -> Bearish (-1)
+        bearish_break = (close < swing_low)
         
-        for i in range(len(df)):
-            swing_high = df['swing_high_4h'].iloc[i]
-            swing_low = df['swing_low_4h'].iloc[i]
-            close = df['close'].iloc[i]
-            high = df['high'].iloc[i]
-            low = df['low'].iloc[i]
-            bar_time = df['time'].iloc[i] if 'time' in df.columns else None
-            choch = 0
-            choch_time = None
-            
-            if pd.notna(swing_high) and pd.notna(swing_low):
-                # Check for ChoCH (break against current trend)
-                if trend != 1 and close > swing_high:
-                    # Was not bullish, now breaks above swing high = ChoCH UP
-                    choch = 1
-                    choch_time = bar_time
-                    trend = 1
-                elif trend != -1 and close < swing_low:
-                    # Was not bearish, now breaks below swing low = ChoCH DOWN
-                    choch = -1
-                    choch_time = bar_time
-                    trend = -1
-                # Also check for BOS (break with trend) to maintain trend
-                elif trend == 1 and high > swing_high:
-                    # Already bullish, higher high confirms
-                    trend = 1
-                elif trend == -1 and low < swing_low:
-                    # Already bearish, lower low confirms
-                    trend = -1
-            
-            trends.append(trend)
-            choch_signals.append(choch)
-            choch_times.append(choch_time if choch_time is not None else pd.NaT)
+        # Create a signal series: 1 for Bull, -1 for Bear, NaN otherwise
+        # Priority: If both break (rare expansion), usually Close location determines, 
+        # but let's assume Bullish priority if Close > High, Bearish if Close < Low.
+        raw_trend_signal = pd.Series(np.nan, index=df.index)
+        raw_trend_signal[bullish_break] = 1
+        raw_trend_signal[bearish_break] = -1
         
-        df['trend_4h'] = trends
-        df['choch_signal'] = choch_signals  # 1=ChoCH UP, -1=ChoCH DOWN, 0=None
-        df['choch_time'] = pd.Series(choch_times, index=df.index)  # Timestamp of ChoCH events
+        # Forward fill to propagate trend state
+        # valid_trend 1 means we are currently in a Bullish High/Low sequence
+        df['trend_4h'] = raw_trend_signal.ffill().fillna(0).astype(int)
+        
+        # Detect ChoCH (Change of Character)
+        # ChoCH happens when trend FLIPS (e.g. -1 to 1)
+        prev_trend = df['trend_4h'].shift(1).fillna(0).astype(int)
+        
+        # ChoCH Up: Trend 1, Prev != 1
+        choch_up = (df['trend_4h'] == 1) & (prev_trend != 1)
+        # ChoCH Down: Trend -1, Prev != -1
+        choch_down = (df['trend_4h'] == -1) & (prev_trend != -1)
+        
+        df['choch_signal'] = 0
+        df.loc[choch_up, 'choch_signal'] = 1
+        df.loc[choch_down, 'choch_signal'] = -1
+        
+        # ChoCH Time
+        df['choch_time'] = pd.NaT
+        df.loc[choch_up | choch_down, 'choch_time'] = df['time']
         
         # --- 4. Trend Strength Filter ---
         # Calculate EMA slope (% change over 10 periods)
@@ -473,6 +456,53 @@ class SMCLiquidityRaidsStrategy:
         internal_size = self.INTERNAL_SIZE
         df['internal_high'] = df['high'].shift(internal_size).rolling(window=internal_size, min_periods=internal_size).max()
         df['internal_low'] = df['low'].shift(internal_size).rolling(window=internal_size, min_periods=internal_size).min()
+
+        # --- 4c. Structure Breaks and Classification ---
+        # Identify raw breaks (potential trend changes)
+        # Shift(1) for swings because we compare Close[i] vs Swing[i] (which is RollingMax of prev bars)
+        
+        # Swing Structure Breaks
+        s_bull_break = (df['close'] > df['swing_high'])
+        s_bear_break = (df['close'] < df['swing_low'])
+        
+        # Internal Structure Breaks
+        i_bull_break = (df['close'] > df['internal_high'])
+        i_bear_break = (df['close'] < df['internal_low'])
+
+        # Track Trend State (Swing)
+        raw_trend_swing_signal = pd.Series(np.nan, index=df.index)
+        raw_trend_swing_signal[s_bull_break] = 1
+        raw_trend_swing_signal[s_bear_break] = -1
+        df['trend_swing'] = raw_trend_swing_signal.ffill().fillna(0).astype(int)
+
+        # Track Trend State (Internal)
+        raw_trend_internal_signal = pd.Series(np.nan, index=df.index)
+        raw_trend_internal_signal[i_bull_break] = 1
+        raw_trend_internal_signal[i_bear_break] = -1
+        df['trend_internal'] = raw_trend_internal_signal.ffill().fillna(0).astype(int)
+
+        # --- C. Classify Breaks (BOS vs CHOCH) ---
+        # Swing
+        prev_trend_s = df['trend_swing'].shift(1).fillna(0)
+        # Bullish Break:
+        # If prev was 1 -> BOS (Continuation)
+        # If prev != 1 -> CHOCH (Reversal)
+        df['class_swing_bull'] = np.where(s_bull_break & (prev_trend_s == 1), "BOS", 
+                                 np.where(s_bull_break, "CHOCH", ""))
+        
+        # Bearish Break:
+        # If prev was -1 -> BOS
+        # If prev != -1 -> CHOCH
+        df['class_swing_bear'] = np.where(s_bear_break & (prev_trend_s == -1), "BOS",
+                                 np.where(s_bear_break, "CHOCH", ""))
+
+        # Internal
+        prev_trend_i = df['trend_internal'].shift(1).fillna(0)
+        df['class_internal_bull'] = np.where(i_bull_break & (prev_trend_i == 1), "BOS", 
+                                    np.where(i_bull_break, "CHOCH", ""))
+        
+        df['class_internal_bear'] = np.where(i_bear_break & (prev_trend_i == -1), "BOS",
+                                    np.where(i_bear_break, "CHOCH", ""))
         
         # --- 5. ATR for FVG filtering and SL ---
         high_low = df['high'] - df['low']
@@ -527,78 +557,7 @@ class SMCLiquidityRaidsStrategy:
         
         return df
 
-    def _classify_structure_break(self, direction: str, use_internal: bool = False) -> str:
-        """Classify a structure break as BOS or ChoCH.
-        
-        Following LuxAlgo logic:
-        - BOS (Break of Structure): Break in trend direction (continuation)
-        - ChoCH (Change of Character): Break against trend (reversal)
-        
-        Args:
-            direction: "LONG" or "SHORT"
-            use_internal: If True, use internal trend; else use swing trend
-            
-        Returns:
-            "BOS" or "CHOCH"
-        """
-        trend = self._internal_trend if use_internal else self._swing_trend
-        
-        if direction == "LONG":
-            # Breaking above swing high
-            if trend == 1:  # Already bullish
-                return "BOS"
-            else:  # Was bearish or unknown
-                return "CHOCH"
-        else:  # SHORT
-            # Breaking below swing low
-            if trend == -1:  # Already bearish
-                return "BOS"
-            else:  # Was bullish or unknown
-                return "CHOCH"
 
-    def _update_swing_trend(self, df: pd.DataFrame, idx: int):
-        """Update swing trend based on current bar.
-        
-        LuxAlgo logic:
-        - Higher high = Bullish leg start
-        - Lower low = Bearish leg start
-        
-        Args:
-            df: DataFrame with indicators
-            idx: Current bar index
-        """
-        if idx < self.SWING_SIZE * 2:
-            return
-            
-        bar = df.iloc[idx]
-        swing_high = bar.get('swing_high', np.nan)
-        swing_low = bar.get('swing_low', np.nan)
-        
-        if pd.isna(swing_high) or pd.isna(swing_low):
-            return
-        
-        # Check for new swing points
-        if not pd.isna(self._last_swing_high):
-            if swing_high > self._last_swing_high:
-                # Higher high - bullish
-                self._swing_trend = 1
-                self._prev_swing_high = self._last_swing_high
-            elif swing_high < self._last_swing_high:
-                # Lower high (potential reversal)
-                pass  # Don't change trend yet, wait for LL confirmation
-                
-        if not pd.isna(self._last_swing_low):
-            if swing_low < self._last_swing_low:
-                # Lower low - bearish
-                self._swing_trend = -1
-                self._prev_swing_low = self._last_swing_low
-            elif swing_low > self._last_swing_low:
-                # Higher low (potential reversal)
-                pass  # Don't change trend yet, wait for HH confirmation
-        
-        # Update last swing levels
-        self._last_swing_high = swing_high
-        self._last_swing_low = swing_low
 
     def check_entry(self, 
                     df_entry: pd.DataFrame = None,
@@ -638,7 +597,9 @@ class SMCLiquidityRaidsStrategy:
         ts = pd.to_datetime(bar['time'])
         
         # Update swing trend tracking
-        self._update_swing_trend(df_entry, idx)
+        
+        # NOTE: State tracking is now vectorized in calculate_structural_signals
+
         
         # --- 1. GET MACRO BIAS FROM 4H ---
         # OPTIMIZED: Use pre-merged context data if available (from prepare_data)
@@ -741,46 +702,41 @@ class SMCLiquidityRaidsStrategy:
         if not in_killzone:
             return None
 
-        # Try SWING structure first (major), then INTERNAL (minor)
-        swing_high = bar.get('swing_high', np.nan)
-        swing_low = bar.get('swing_low', np.nan)
-        internal_high = bar.get('internal_high', np.nan)
-        internal_low = bar.get('internal_low', np.nan)
-        
+        # --- 5. MSS TRIGGER (Vectorized Lookup) ---
+        # Entry allowed only in Killzone
+        if not in_killzone:
+            return None
+
         action = None
         trigger_type = None
         structure_type = None
-        stop_loss = 0.0
-        take_profit = 0.0
+        
+        # Read pre-calculated flags
+        break_swing_bull = bar.get('class_swing_bull', "")
+        break_swing_bear = bar.get('class_swing_bear', "")
+        break_internal_bull = bar.get('class_internal_bull', "")
+        break_internal_bear = bar.get('class_internal_bear', "")
         
         # Check SWING level first (higher probability)
         if self._sweep_long_active:
-            if not pd.isna(swing_high) and current_close > swing_high:
+            if break_swing_bull:
                 action = "BUY"
                 structure_type = "SWING"
-                break_class = self._classify_structure_break("LONG", use_internal=False)
-                trigger_type = f"{break_class}_LONG"
-                self._swing_trend = 1  # Update trend after bullish break
-            elif not pd.isna(internal_high) and current_close > internal_high:
+                trigger_type = f"{break_swing_bull}_LONG"
+            elif break_internal_bull:
                 action = "BUY"
                 structure_type = "INTERNAL"
-                break_class = self._classify_structure_break("LONG", use_internal=True)
-                trigger_type = f"{break_class}_LONG"
-                self._internal_trend = 1
+                trigger_type = f"{break_internal_bull}_LONG"
                 
         if self._sweep_short_active and action is None:
-            if not pd.isna(swing_low) and current_close < swing_low:
+            if break_swing_bear:
                 action = "SELL"
                 structure_type = "SWING"
-                break_class = self._classify_structure_break("SHORT", use_internal=False)
-                trigger_type = f"{break_class}_SHORT"
-                self._swing_trend = -1  # Update trend after bearish break
-            elif not pd.isna(internal_low) and current_close < internal_low:
+                trigger_type = f"{break_swing_bear}_SHORT"
+            elif break_internal_bear:
                 action = "SELL"
                 structure_type = "INTERNAL"
-                break_class = self._classify_structure_break("SHORT", use_internal=True)
-                trigger_type = f"{break_class}_SHORT"
-                self._internal_trend = -1
+                trigger_type = f"{break_internal_bear}_SHORT"
         
         if action:
             # --- FVG CONFIRMATION FILTER ---
@@ -894,7 +850,7 @@ class SMCLiquidityRaidsStrategy:
              curr_bar = df_entry.iloc[i]
              
              # 1. Update Swing Trend
-             self._update_swing_trend(df_entry, i)
+
              
              # 2. Update Sweep State
              # Need Context Bias for this. 
@@ -1049,12 +1005,7 @@ class SMCLiquidityRaidsStrategy:
         self._sweep_long_active = False
         self._sweep_short_active = False
         self._sweep_start_idx = 0
-        self._swing_trend = 0
-        self._internal_trend = 0
-        self._last_swing_high = np.nan
-        self._last_swing_low = np.nan
-        self._prev_swing_high = np.nan
-        self._prev_swing_low = np.nan
+
         
         # Reset protective filter state
         self._last_choch_time = None
