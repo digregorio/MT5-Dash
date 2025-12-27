@@ -350,18 +350,41 @@ class DataStorage:
     
     # Profit Tracking
     def save_profit_tracking(self, max_profit, min_profit, profit_history, equity_history):
-        # This one is a full overwrite usually, but let's use transaction just in case
-        data = {
+        """Save profit tracking with Throttled Write (Async flush pattern)"""
+        # Lazy init cache
+        if not hasattr(self, '_profit_flush_last_time'):
+            self._profit_flush_last_time = 0.0
+            self._profit_cache = {}
+            
+        # Update cache
+        current_data = {
             'max_profit': max_profit,
             'min_profit': min_profit,
             'profit_history': profit_history[-1000:],
             'equity_history': equity_history[-1000:],
             'last_updated': datetime.now().isoformat(),
         }
-        # Since we are replacing the whole state passed in, we can use save_json
-        # But wait, profit_history passed in might differ from disk if background service updated it?
-        # Ideally we should merging? For now, we assume the caller has authoritative state.
-        self._save_json(PROFIT_TRACKING_FILE, data)
+        self._profit_cache = current_data
+        
+        # Throttle writes to every 5.0 seconds to reduce I/O lock contention
+        FLUSH_INTERVAL = 5.0
+        now = time.time()
+        
+        if now - self._profit_flush_last_time > FLUSH_INTERVAL:
+            try:
+                self._save_json(PROFIT_TRACKING_FILE, current_data)
+                self._profit_flush_last_time = now
+            except Exception as e:
+                logger.error(f"Error flushing profit tracking: {e}")
+    
+    def flush_all(self):
+        """Force flush all cached data to disk (call on shutdown)"""
+        if hasattr(self, '_profit_cache') and self._profit_cache:
+            try:
+                self._save_json(PROFIT_TRACKING_FILE, self._profit_cache)
+                logger.info("Flushed profit tracking cache to disk")
+            except Exception as e:
+                logger.error(f"Error flushing profit cache: {e}")
     
     def load_profit_tracking(self) -> Dict:
         default = {'max_profit': None, 'min_profit': None, 'profit_history': [], 'equity_history': []}
