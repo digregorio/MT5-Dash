@@ -31,6 +31,7 @@ from services.smart_money_tab_service import SmartMoneyTabService
 from services.positions_service import PositionsService
 from services.signal_archive_service import SignalArchiveService
 from services.signals_service import SignalsService
+from services.indicators import IndicatorScanner, DivergenceIndicator, DivergenceConfig
 from utils.theme import inject_custom_css
 from utils.session_state import init_session_state, init_session_state_value, get_or_default
 
@@ -188,6 +189,25 @@ def initialize_services():
             signal_archive_service=st.session_state.signal_archive_service
         )
     
+    # Indicator Scanner (for divergence, pattern alerts)
+    if 'indicator_scanner' not in st.session_state:
+        indicator_scanner = IndicatorScanner(
+            data_storage=data_storage,
+            asset_service=asset_service,
+            alert_service=alert_service,
+            mt5_service=mt5_service
+        )
+        
+        # Register default indicators
+        divergence_indicator = DivergenceIndicator(DivergenceConfig(
+            oscillator='rsi',
+            oscillator_length=14,
+            zigzag_length=13
+        ))
+        indicator_scanner.register(divergence_indicator)
+        
+        st.session_state.indicator_scanner = indicator_scanner
+    
     # Initialize UI state variables with defaults
     init_session_state_value('selected_positions', [])
     init_session_state_value('position_type_filter', "All")
@@ -217,7 +237,8 @@ def initialize_services():
         alert_service=alert_service,
         history_service=st.session_state.history_service,
         smart_money_automation=st.session_state.smart_money_automation,
-        smart_money_service=smart_money_service
+        smart_money_service=smart_money_service,
+        indicator_scanner=st.session_state.get('indicator_scanner')
     )
 
 
@@ -228,7 +249,8 @@ def _initialize_background_service(
     alert_service,
     history_service,
     smart_money_automation,
-    smart_money_service
+    smart_money_service,
+    indicator_scanner=None
 ):
     """Initialize and start the background profit monitoring service.
     
@@ -252,7 +274,8 @@ def _initialize_background_service(
         state_store=state_store,
         metrics_service=metrics_service,
         smart_money_automation=smart_money_automation,
-        smart_money_service=smart_money_service
+        smart_money_service=smart_money_service,
+        indicator_scanner=indicator_scanner
     )
     
     # Store reference in session state

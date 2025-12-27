@@ -6,6 +6,7 @@ without duplicating loops inside tab render functions.
 Current responsibilities:
 - Check watchlist price alerts
 - Run throttled Smart Money watchlist signal scan (for alerting)
+- Run registered indicator scans (divergence, patterns, etc.)
 
 This service is designed to be stored in Streamlit session state.
 """
@@ -14,7 +15,11 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import Optional, TYPE_CHECKING
 from utils.constants import TIMEFRAME_MAP
+
+if TYPE_CHECKING:
+    from services.indicators.indicator_scanner import IndicatorScanner
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +37,7 @@ class RealtimeScanner:
         smart_money_automation,
         mt5_service,
         default_sm_interval_s: float = 30.0,
+        indicator_scanner: Optional["IndicatorScanner"] = None,
     ):
         self.data_storage = data_storage
         self.asset_service = asset_service
@@ -42,6 +48,9 @@ class RealtimeScanner:
 
         self.default_sm_interval_s = float(default_sm_interval_s)
         self._last_sm_scan_ts: float = 0.0
+        
+        # Indicator scanner for divergence, patterns, etc.
+        self.indicator_scanner = indicator_scanner
 
     def run_watchlist_tasks(self) -> None:
         """Run all watchlist-driven background tasks."""
@@ -54,6 +63,7 @@ class RealtimeScanner:
 
         self._check_price_alerts_for_watchlist(watchlist)
         self._run_smart_money_watchlist_scan(watchlist)
+        self._run_indicator_scan(watchlist)
 
     def _check_price_alerts_for_watchlist(self, watchlist: list[str]) -> None:
         for symbol in watchlist:
@@ -105,3 +115,21 @@ class RealtimeScanner:
                 )
             except Exception as e:
                 logger.exception("Error running Smart Money scan for %s: %s", symbol, e)
+
+    def _run_indicator_scan(self, watchlist: list[str]) -> None:
+        """
+        Run registered indicator scans for watchlist symbols.
+        
+        This delegates to IndicatorScanner which handles:
+        - Per-indicator throttling
+        - Alert deduplication
+        - Notification triggering
+        """
+        if self.indicator_scanner is None:
+            return
+        
+        try:
+            self.indicator_scanner.scan_all(watchlist)
+        except Exception as e:
+            logger.debug("Error running indicator scan: %s", e)
+

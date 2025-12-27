@@ -88,7 +88,8 @@ class ProfitBackgroundService:
         data_storage: Any = None,
         history_service: Any = None,
         smart_money_automation: Any = None,
-        smart_money_service: Any = None
+        smart_money_service: Any = None,
+        indicator_scanner: Any = None
     ):
         """Initialize the background service.
         
@@ -129,6 +130,8 @@ class ProfitBackgroundService:
                 self._smart_money_automation = smart_money_automation
             if smart_money_service is not None:
                 self._smart_money_service = smart_money_service
+            if indicator_scanner is not None:
+                self._indicator_scanner = indicator_scanner
             return
         
         # Core services (injected)
@@ -141,6 +144,7 @@ class ProfitBackgroundService:
         self._history_service = history_service
         self._smart_money_automation = smart_money_automation
         self._smart_money_service = smart_money_service
+        self._indicator_scanner = indicator_scanner
         
         # Infrastructure services (use singletons if not provided)
         self._event_manager = event_manager or EventManager()
@@ -180,6 +184,10 @@ class ProfitBackgroundService:
         # Signal scanning state
         self._last_signal_scan_time: float = 0.0
         self._signal_scan_interval: float = 30.0  # Seconds between signal scans
+        
+        # Indicator scanning state
+        self._last_indicator_scan_time: float = 0.0
+        self._indicator_scan_interval: float = 60.0  # Seconds between indicator scans
         
         # Register cleanup on app exit
         atexit.register(self._cleanup)
@@ -380,6 +388,9 @@ class ProfitBackgroundService:
             
             # 11. Run Smart Money signal scanning (throttled ~30s)
             self._run_signal_scan_safe()
+            
+            # 12. Run Indicator scanning (throttled ~60s)
+            self._run_indicator_scan_safe()
             
         except Exception as e:
             self._circuit_breaker.record_failure()
@@ -910,6 +921,51 @@ class ProfitBackgroundService:
         except Exception as e:
             logger.error(f"Error in signal scan: {e}")
 
+    def _run_indicator_scan_safe(self) -> None:
+        """Run indicator scans for watchlist symbols (divergence, patterns, etc.).
+        
+        This method is throttled to run every ~60 seconds to avoid:
+        - Excessive MT5 data requests
+        - CPU overhead from indicator calculations
+        - Alert spam from rapid detection
+        
+        For each symbol in watchlist, it:
+        1. Delegates to IndicatorScanner.scan_all()
+        2. IndicatorScanner handles throttling per indicator
+        3. Alerts are automatically triggered and persisted
+        """
+        try:
+            now = time.time()
+            
+            # Throttle: only scan every indicator_scan_interval seconds
+            if now - self._last_indicator_scan_time < self._indicator_scan_interval:
+                return
+            
+            self._last_indicator_scan_time = now
+            
+            # Check dependencies
+            if not self._indicator_scanner:
+                return
+            
+            if not self._data_storage:
+                return
+            
+            # Load watchlist
+            watchlist = self._data_storage.load_watchlist()
+            if not watchlist:
+                return
+            
+            # Run indicator scans via IndicatorScanner
+            # IndicatorScanner handles per-indicator throttling internally
+            alerts = self._indicator_scanner.scan_all(watchlist)
+            
+            if alerts:
+                logger.info(f"Indicator scan complete: {len(alerts)} alerts triggered")
+            else:
+                logger.debug("Indicator scan complete: no alerts")
+                
+        except Exception as e:
+            logger.error(f"Error in indicator scan: {e}")
 
 # Convenience function for getting the singleton instance
 def get_profit_background_service() -> ProfitBackgroundService:

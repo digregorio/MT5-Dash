@@ -82,96 +82,100 @@ def render_backtester_tab():
 
 
 def _render_config_section():
-    """Render configuration section and return params"""
+    """Render configuration section with clickable strategy/mode cards"""
     
-    # Strategy Selection
+    from services.strategy_factory import StrategyFactory
+    
+    # Get available strategies and modes
+    strategies = StrategyFactory.get_available_strategies()
+    strategy_names = list(strategies.keys())
+    strategy_display_names = list(strategies.values())
+    modes = StrategyFactory.get_available_modes()
+    mode_names = list(modes.keys())
+    
+    # Initialize session state with defaults
+    if "bt_strategy_name" not in st.session_state:
+        st.session_state.bt_strategy_name = "SMCLiquidityRaidsStrategy"
+    if "bt_strategy_mode" not in st.session_state:
+        st.session_state.bt_strategy_mode = "SMC Liquidity Raids (4H/M15)"
+    
     with st.container(border=True):
         st.subheader("🎮 Strategy Selection")
         
-        from services.strategy_factory import StrategyFactory
+        # --- STRATEGY CARDS (Clickable Boxes) ---
+        st.caption("Select Strategy")
+        cols = st.columns(len(strategy_names))
         
-        # 1. Strategy Type Selector
-        strategies = StrategyFactory.get_available_strategies()
-        strategy_names = list(strategies.keys())
-        strategy_display_names = list(strategies.values())
+        for i, (strat_name, display_name) in enumerate(zip(strategy_names, strategy_display_names)):
+            with cols[i]:
+                is_selected = st.session_state.bt_strategy_name == strat_name
+                
+                # Short display name for card
+                short_name = display_name.split("(")[0].strip()
+                
+                # Styled button as card
+                if st.button(
+                    f"{'✓ ' if is_selected else ''}{short_name}",
+                    key=f"strat_btn_{strat_name}",
+                    use_container_width=True,
+                    type="primary" if is_selected else "secondary"
+                ):
+                    st.session_state.bt_strategy_name = strat_name
+                    # Auto-select matching mode
+                    mode_map = {
+                        "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)",
+                        "IVRStrategy": "Standard (H4/M15)",
+                        "IVRScalpStrategy": "Scalping (M15/M1)",
+                        "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)"
+                    }
+                    if strat_name in mode_map:
+                        st.session_state.bt_strategy_mode = mode_map[strat_name]
+                    st.rerun()
         
-        selected_strat_idx = 0
-        # Default to SMC Liquidity Raids strategy
-        current_strat_name = st.session_state.get("bt_strategy_name", "SMCLiquidityRaidsStrategy")
-        if current_strat_name in strategy_names:
-            selected_strat_idx = strategy_names.index(current_strat_name)
+        st.divider()
         
-        def on_strategy_change():
-            """Auto-select appropriate mode when strategy changes"""
-            new_strat = st.session_state.bt_strategy_display
-            strat_name = [k for k, v in strategies.items() if v == new_strat][0]
-            
-            # Auto-select matching mode for strategy
-            mode_map = {
-                "SMCLiquidityRaidsStrategy": "SMC Liquidity Raids (4H/M15)",
-                "IVRStrategy": "Standard (H4/M15)",
-                "IVRScalpStrategy": "Scalping (M15/M1)",
-                "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)"
-            }
-            if strat_name in mode_map:
-                st.session_state.bt_strategy_mode = mode_map[strat_name]
-            
-        selected_strat_display = st.selectbox(
-            "Select Strategy",
-            strategy_display_names,
-            index=selected_strat_idx,
-            key="bt_strategy_display",
-            on_change=on_strategy_change
-        )
+        # --- MODE CARDS (Clickable Boxes) ---
+        st.caption("Strategy Mode")
         
-        # Reverse lookup name
-        strategy_name = [k for k, v in strategies.items() if v == selected_strat_display][0]
-        st.session_state.bt_strategy_name = strategy_name
+        # Filter modes relevant to selected strategy (optional enhancement)
+        mode_cols = st.columns(min(len(mode_names), 4))  # Max 4 per row
         
-        # 2. Mode Selector (Dynamic)
-        modes = StrategyFactory.get_available_modes()
-        mode_names = list(modes.keys())
+        for i, mode_name in enumerate(mode_names):
+            col_idx = i % 4
+            with mode_cols[col_idx] if col_idx < len(mode_cols) else mode_cols[0]:
+                is_selected = st.session_state.bt_strategy_mode == mode_name
+                
+                # Extract short label from mode name
+                short_mode = mode_name.replace("(4H/M15)", "").replace("(M15/M1)", "").replace("(Crypto)", "").strip()
+                
+                if st.button(
+                    f"{'✓ ' if is_selected else ''}{short_mode}",
+                    key=f"mode_btn_{i}",
+                    use_container_width=True,
+                    type="primary" if is_selected else "secondary"
+                ):
+                    st.session_state.bt_strategy_mode = mode_name
+                    # Auto-set timeframe from mode config
+                    if mode_name in modes:
+                        mode_config = modes[mode_name]
+                        tf_map_rev = {
+                            mt5.TIMEFRAME_M1: "M1",
+                            mt5.TIMEFRAME_M15: "M15", 
+                            mt5.TIMEFRAME_H1: "H1",
+                            mt5.TIMEFRAME_H4: "H4"
+                        }
+                        if hasattr(mode_config, 'entry_timeframe') and mode_config.entry_timeframe in tf_map_rev:
+                            st.session_state.bt_tf = tf_map_rev[mode_config.entry_timeframe]
+                    st.rerun()
         
-        # Filter modes if relevant to strategy? 
-        # Currently all modes are for IVR, but generic design allows filtering later.
-        
-        def on_mode_change():
-            mode_name = st.session_state.bt_strategy_mode
-            if mode_name in modes:
-                mode_config = modes[mode_name]
-                # Auto-set timeframe from mode config
-                # Map generic TF names to UI labels if possible, or just used stored value
-                # Using simple mapping for now
-                tf_map_rev = {
-                    mt5.TIMEFRAME_M1: "M1",
-                    mt5.TIMEFRAME_M15: "M15", 
-                    mt5.TIMEFRAME_H1: "H1",
-                    mt5.TIMEFRAME_H4: "H4"
-                }
-                if hasattr(mode_config, 'entry_timeframe') and mode_config.entry_timeframe in tf_map_rev:
-                    st.session_state.bt_tf = tf_map_rev[mode_config.entry_timeframe]
-        
-        # Initialize session state for mode if not set (prevents conflict warning)
-        if "bt_strategy_mode" not in st.session_state:
-            st.session_state.bt_strategy_mode = "SMC Liquidity Raids (4H/M15)"
-        
-        # Validate current mode exists in available modes
-        if st.session_state.bt_strategy_mode not in mode_names:
-            st.session_state.bt_strategy_mode = mode_names[0]
-        
-        strategy_mode = st.selectbox(
-            "Strategy Mode",
-            mode_names,
-            key="bt_strategy_mode",
-            on_change=on_mode_change,
-            help="Select the configuration mode for this strategy."
-        )
-        
-        # Display Mode Info
+        # Display selected mode description
+        strategy_mode = st.session_state.bt_strategy_mode
         if strategy_mode in modes:
             desc = modes[strategy_mode].description
             st.info(f"📋 **{strategy_mode}**: {desc}")
-        
+    
+    strategy_name = st.session_state.bt_strategy_name
+    
     return strategy_name, strategy_mode
     
     # Data Configuration
