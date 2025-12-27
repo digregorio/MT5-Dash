@@ -1,7 +1,9 @@
-"""Smart Money tab - IVR Strategy Analysis
+"""Smart Money tab - Strategy Analysis
 
-Simplified interface focused on IVR (Institutional Value Reversal) strategy.
-Uses M15 timeframe for entry signals with H4 context.
+Refactored layout:
+- Chart toolbar at top (Symbol, Timeframe, Strategy, Chart Options)
+- Signals & Execution in sidebar with 4 strategies
+- Chart and analysis in main content area
 """
 import streamlit as st
 import pandas as pd
@@ -25,67 +27,48 @@ def render_smart_money_tab():
     """Render Smart Money Analysis tab"""
     service = st.session_state.smart_money_tab_service
     
-    # Sidebar configuration
-    config, ui_settings = _render_sidebar(service)
-    if config is None:
+    # Get watchlist first
+    watchlist = service.get_watchlist()
+    if not watchlist:
+        st.warning("Add symbols to watchlist first (Assets tab)")
         return
     
-    # Main chart area
-    _render_main_content(service, config, ui_settings)
+    # Sidebar: Signals & Execution only
+    config = _render_sidebar(service)
+    
+    # Main content: Chart toolbar + Chart
+    ui_settings = _render_chart_toolbar(service, watchlist)
+    if ui_settings:
+        _render_main_content(service, config, ui_settings)
 
 
 def _render_sidebar(service):
-    """Render simplified sidebar controls"""
+    """Render sidebar with Signals & Execution controls only"""
     with st.sidebar:
-        st.header("📊 IVR Signal Monitor")
-        
-        # Symbol selection
-        watchlist = service.get_watchlist()
-        if not watchlist:
-            st.warning("Add symbols to watchlist first (Assets tab)")
-            return None, None
+        st.header("🔔 Signals & Execution")
         
         ui_config = service.load_ui_config()
         
-        # Core Settings
-        selected_symbol = st.selectbox("Symbol", watchlist, key="sm_symbol")
-        
-        # Default to M15 for IVR
-        m15_index = COMMON_TIMEFRAMES.index("M15") if "M15" in COMMON_TIMEFRAMES else 1
-        default_idx = COMMON_TIMEFRAMES.index(ui_config.default_timeframe) if ui_config.default_timeframe in COMMON_TIMEFRAMES else m15_index
-        selected_tf = st.selectbox("Timeframe", COMMON_TIMEFRAMES, index=default_idx, key="sm_tf")
-        
-        # Strategy selector
-        st.divider()
-        strategy_options = ["IVR (Institutional Value Reversal)", "SMC (Smart Money Concepts)"]
-        strategy_idx = 0 if ui_config.strategy_mode == "IVR" else 1
-        strategy_choice = st.selectbox("Strategy", strategy_options, index=strategy_idx, key="sm_strategy")
-        strategy_mode = "IVR" if "IVR" in strategy_choice else "SMC"
-        
-        # Timeframe warning for IVR
-        if strategy_mode == "IVR" and selected_tf != "M15":
-            st.warning("⚠️ IVR requires M15. H4 context is fetched automatically.")
-        
-        # Alerts & Execution
-        st.divider()
-        st.subheader("🔔 Signals & Execution")
-        
-        # Initialize strategy selection in session_state ONLY ONCE
-        # After that, the widget manages its own state
-        if 'strat_ivr_init' not in st.session_state:
+        # Initialize ALL strategy selection in session_state ONLY ONCE
+        if 'strat_init_v2' not in st.session_state:
             current_config = service.data_storage.load_smart_money_config()
             active = current_config.get('active_strategies_for_signals', ['IVRStrategy'])
             st.session_state.strat_ivr = 'IVRStrategy' in active
             st.session_state.strat_smc = 'SMCLiquidityRaidsStrategy' in active
-            st.session_state.strat_ivr_init = True  # Mark as initialized
+            st.session_state.strat_ivr_scalp = 'IVRScalpStrategy' in active
+            st.session_state.strat_btc = 'BTCLiquidationRaidStrategy' in active
+            st.session_state.strat_init_v2 = True
         
         st.caption("Active Strategies for Signals:")
+        
+        # 4 strategies in 2 rows
         col1, col2 = st.columns(2)
         with col1:
-            # NO value parameter - uses session_state directly
             st.checkbox("IVR", key="strat_ivr")
+            st.checkbox("IVR Scalp", key="strat_ivr_scalp")
         with col2:
             st.checkbox("SMC Liquidity", key="strat_smc")
+            st.checkbox("BTC Liquidation", key="strat_btc")
         
         # Build list from session_state
         selected_strategies = []
@@ -93,10 +76,16 @@ def _render_sidebar(service):
             selected_strategies.append('IVRStrategy')
         if st.session_state.get('strat_smc', False):
             selected_strategies.append('SMCLiquidityRaidsStrategy')
+        if st.session_state.get('strat_ivr_scalp', False):
+            selected_strategies.append('IVRScalpStrategy')
+        if st.session_state.get('strat_btc', False):
+            selected_strategies.append('BTCLiquidationRaidStrategy')
         
         # Ensure at least one strategy
         if not selected_strategies:
             selected_strategies = ['IVRStrategy']
+        
+        st.divider()
         
         alerts = st.checkbox("Enable Signal Alerts", ui_config.signal_alerts_enabled, key="sm_alerts")
         auto_exec = st.checkbox("Auto Execute Trades", ui_config.auto_execution_enabled, key="sm_auto_exec",
@@ -107,66 +96,105 @@ def _render_sidebar(service):
         else:
             volume = ui_config.default_volume
         
-        # Chart Options (collapsed)
+        # Save config to disk for persistence
+        config = {
+            'auto_execution_enabled': auto_exec,
+            'default_volume': volume,
+            'signal_alerts_enabled': alerts,
+            'active_strategies_for_signals': selected_strategies,
+        }
+        service.save_config(config)  # Persist to disk
+        
+        # Update automation service
+        automation = st.session_state.smart_money_automation
+        automation.auto_execution_enabled = auto_exec
+        automation.signal_alerts_enabled = alerts
+        
+        # Recent signals
         st.divider()
-        with st.expander("📈 Chart Options", expanded=False):
+        st.subheader("Recent Signals")
+        _render_recent_signals(service)
+        
+        return config
+
+
+def _render_chart_toolbar(service, watchlist):
+    """Render chart toolbar with Symbol, Timeframe, Strategy, and Chart Options"""
+    ui_config = service.load_ui_config()
+    
+    # Chart Toolbar - all controls in one row
+    st.markdown("### 📊 Smart Money Analysis")
+    
+    col1, col2, col3, col4 = st.columns([2, 1, 2, 2])
+    
+    with col1:
+        selected_symbol = st.selectbox("Symbol", watchlist, key="sm_symbol", label_visibility="collapsed")
+    
+    with col2:
+        m15_index = COMMON_TIMEFRAMES.index("M15") if "M15" in COMMON_TIMEFRAMES else 1
+        default_idx = COMMON_TIMEFRAMES.index(ui_config.default_timeframe) if ui_config.default_timeframe in COMMON_TIMEFRAMES else m15_index
+        selected_tf = st.selectbox("TF", COMMON_TIMEFRAMES, index=default_idx, key="sm_tf", label_visibility="collapsed")
+    
+    with col3:
+        strategy_options = ["IVR (Institutional Value Reversal)", "SMC (Smart Money Concepts)"]
+        strategy_idx = 0 if ui_config.strategy_mode == "IVR" else 1
+        strategy_choice = st.selectbox("Strategy", strategy_options, index=strategy_idx, key="sm_strategy", label_visibility="collapsed")
+        strategy_mode = "IVR" if "IVR" in strategy_choice else "SMC"
+    
+    with col4:
+        with st.popover("⚙️ Chart Options"):
             candles = st.slider("Candles", 200, 3000, ui_config.default_candles_count, 100, key="sm_candles")
             show_structure = st.checkbox("Structure Lines", ui_config.show_structure, key="sm_structure")
             show_ob = st.checkbox("Order Blocks", ui_config.show_order_blocks, key="sm_ob")
             show_fvg = st.checkbox("Fair Value Gaps", ui_config.show_fair_value_gaps, key="sm_fvg")
             show_zones = st.checkbox("Premium/Discount Zones", ui_config.show_premium_discount, key="sm_zones")
-        
-        # Default candles if not in expander
-        if 'sm_candles' not in st.session_state:
-            candles = ui_config.default_candles_count
-        else:
-            candles = st.session_state.sm_candles
-        
-        # Build and save config (simplified - removed legacy fields)
-        new_config = {
-            'default_timeframe': selected_tf,
-            'default_candles_count': candles,
-            'show_structure': show_structure,
-            'show_order_blocks': show_ob,
-            'show_fair_value_gaps': show_fvg,
-            'show_premium_discount': show_zones,
-            'auto_execution_enabled': auto_exec,
-            'min_confluence_score': 0,  # IVR doesn't use this
-            'default_volume': volume,
-            'signal_alerts_enabled': alerts,
-            'strategy_mode': strategy_mode,
-            'active_strategies_for_signals': selected_strategies,  # Multi-strategy signal generation
-        }
-        service.save_config(new_config)
-        
-        # Update automation service
-        automation = st.session_state.smart_money_automation
-        automation.auto_execution_enabled = auto_exec
-        automation.min_confluence_score = 0  # IVR uses 0
-        automation.signal_alerts_enabled = alerts
-        automation.strategy_mode = strategy_mode
-        
-        # Recent signals
-        st.divider()
-        st.subheader("Recent Signals")
-        _render_recent_signals(service, selected_symbol)
-        
-        ui_settings = {
-            'symbol': selected_symbol,
-            'timeframe': TF_MAP.get(selected_tf, mt5.TIMEFRAME_M15),
-            'tf_label': selected_tf,
-            'candles': candles,
-            'show_structure': show_structure,
-            'show_ob': show_ob,
-            'show_fvg': show_fvg,
-            'show_zones': show_zones
-        }
-        
-        return new_config, ui_settings
+    
+    # Get candles value
+    candles = st.session_state.get('sm_candles', ui_config.default_candles_count)
+    show_structure = st.session_state.get('sm_structure', ui_config.show_structure)
+    show_ob = st.session_state.get('sm_ob', ui_config.show_order_blocks)
+    show_fvg = st.session_state.get('sm_fvg', ui_config.show_fair_value_gaps)
+    show_zones = st.session_state.get('sm_zones', ui_config.show_premium_discount)
+    
+    # Timeframe warning for IVR
+    if strategy_mode == "IVR" and selected_tf != "M15":
+        st.warning("⚠️ IVR requires M15. H4 context is fetched automatically.")
+    
+    # Save updated config
+    new_config = {
+        'default_timeframe': selected_tf,
+        'default_candles_count': candles,
+        'show_structure': show_structure,
+        'show_order_blocks': show_ob,
+        'show_fair_value_gaps': show_fvg,
+        'show_premium_discount': show_zones,
+        'strategy_mode': strategy_mode,
+        'min_confluence_score': 0,
+    }
+    service.save_config(new_config)
+    
+    # Update automation
+    st.session_state.smart_money_automation.strategy_mode = strategy_mode
+    
+    return {
+        'symbol': selected_symbol,
+        'timeframe': TF_MAP.get(selected_tf, mt5.TIMEFRAME_M15),
+        'tf_label': selected_tf,
+        'candles': candles,
+        'show_structure': show_structure,
+        'show_ob': show_ob,
+        'show_fvg': show_fvg,
+        'show_zones': show_zones
+    }
 
 
-def _render_recent_signals(service, symbol):
-    """Render recent signals in sidebar - IVR focused"""
+def _render_recent_signals(service):
+    """Render recent signals in sidebar"""
+    symbol = st.session_state.get('sm_symbol', None)
+    if not symbol:
+        st.caption("Select a symbol")
+        return
+        
     signals = service.list_historical_signals(symbol=symbol, limit=5)
     if signals:
         for s in signals[:5]:
@@ -261,7 +289,6 @@ def _display_signal(signal):
             st.rerun()
     
     if signal.reasoning:
-        # Ensure reasoning is a string (prevents React error #185)
         st.info(f"**Reasoning:** {str(signal.reasoning)}")
     
     # Action buttons
@@ -303,7 +330,6 @@ def _render_analysis_section(sm_data):
     st.header("Analysis")
     
     swing = sm_data.get('swing_structure', {})
-    # Ensure trend is a string (prevents React error #185)
     trend = str(swing.get('trend', 'NEUTRAL'))
     structures = len(swing.get('structures', []))
     order_blocks = len(sm_data.get('swing_order_blocks', []))
@@ -312,4 +338,3 @@ def _render_analysis_section(sm_data):
     c1.metric("Market Trend", trend)
     c2.metric("Structures Detected", structures)
     c3.metric("Order Blocks", order_blocks)
-

@@ -484,12 +484,7 @@ def render_sidebar():
             else:
                 st.warning("Sound alert failed.")
     
-    # Watchlist Quick Access
-    watchlist = st.session_state.data_storage.load_watchlist()
-    if watchlist:
-        with st.sidebar.expander("📋 Watchlist Quick Access", expanded=False):
-            for symbol in watchlist[:5]:  # Show last 5
-                st.text(symbol)
+
 
 
 def main():
