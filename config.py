@@ -31,4 +31,8 @@ EMAIL_TO = os.getenv("EMAIL_TO", "")
 DEFAULT_TAKE_PROFIT_TARGET = float(os.getenv("DEFAULT_TAKE_PROFIT_TARGET", "0.0"))
 AUTO_CLOSE_ON_TARGET = os.getenv("AUTO_CLOSE_ON_TARGET", "false").lower() == "true"
 
-
+# Indicator Cache Configuration
+# Path to store persistent indicator cache files (JSON format)
+DATA_DIR = Path(__file__).parent / "data"
+INDICATOR_CACHE_DIR = Path(os.getenv("INDICATOR_CACHE_DIR", str(DATA_DIR / "indicator_cache")))
+INDICATOR_CACHE_ENABLED = os.getenv("INDICATOR_CACHE_ENABLED", "true").lower() == "true"

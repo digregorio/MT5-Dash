@@ -483,11 +483,28 @@ class IVRLiveAdapter:
         
         strategy = self.get_or_create_strategy(symbol, timeframe)
         
-        df_entry = strategy.calculate_entry_indicators(df_entry)
+        # Use persistent indicator cache for incremental updates (10-50x faster)
+        try:
+            from services.indicator_cache_service import get_indicator_cache
+            cache = get_indicator_cache()
+            cache_key = cache.get_cache_key(symbol, timeframe, "IVR", "entry")
+            df_entry = cache.update_incremental(
+                cache_key, df_entry, 
+                strategy.calculate_entry_indicators,
+                strategy
+            )
+        except ImportError:
+            # Fallback to full calculation if cache not available
+            df_entry = strategy.calculate_entry_indicators(df_entry)
+        except Exception as e:
+            logger.debug(f"Cache error, using full calc: {e}")
+            df_entry = strategy.calculate_entry_indicators(df_entry)
+        
         df_context = self._get_context_data(symbol, strategy.config)
         
         if df_context is None or len(df_context) < 20: return None
         
+        # Context indicators are already cached via _get_context_data 900s TTL
         df_context = strategy.calculate_context_indicators(df_context)
         
         return strategy.check_entry(
