@@ -242,9 +242,21 @@ def _render_signal_card(signal: Dict, status_by_key: Dict, context: str = "defau
         h_col1, h_col2 = st.columns([0.85, 0.15])
         
         with h_col1:
+            # Strategy Info
+            strategy_name = signal.get('strategy_name', signal.get('strategy', 'Smart Money'))
+            strat_emoji = "🤖"
+            if "IVR" in strategy_name: strat_emoji = "⚡"
+            elif "SMC" in strategy_name: strat_emoji = "🏦"
+            elif "Liquid" in strategy_name: strat_emoji = "💧"
+            elif "Breakout" in strategy_name: strat_emoji = "💥"
+            elif "MeanRev" in strategy_name: strat_emoji = "📉"
+            elif "Zero" in strategy_name: strat_emoji = "0️⃣"
+            elif "Smart Money" in strategy_name: strat_emoji = "🧠"
+
             # Render the dynamic summary here (looks like the old expander title)
             st.markdown(
                 f"**{action_emoji} {symbol}** {action} @ {entry_price:.5f} &nbsp;|&nbsp; "
+                f"**{strat_emoji} {strategy_name}** &nbsp;|&nbsp; "
                 f"**{pnl_emoji} {pnl_pct:+.2f}%** &nbsp;|&nbsp; "
                 f"{status_badge}{confirmed_badge}"
             )

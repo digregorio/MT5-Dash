@@ -274,6 +274,7 @@ class NotificationService:
         is_pos = current_profit > 0
         if is_pos != self._is_profit_positive:
             direction = "up" if is_pos else "down"
+
             if self._alert_service:
                 self._alert_service.alert_profit_cross_zero(current_profit, direction)
             self._is_profit_positive = is_pos
