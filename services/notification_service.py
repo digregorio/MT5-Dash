@@ -94,7 +94,7 @@ class NotificationService:
         
         self._is_profit_positive = False
         self._last_profit_cross_0_time = 0.0
-        self._profit_cross_cooldown = 10.0
+        self._profit_cross_cooldown = 60.0 # 1 minute cooldown to prevent spam on fluctuation
         
         self._zero_profit_start_time = None
         self._auto_reset_primed = False

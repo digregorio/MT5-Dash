@@ -58,6 +58,10 @@ class AlertService:
         # Sound throttle state - prevents rapid consecutive sound alerts
         self._last_sound_time: float = 0.0
         
+        # Max/Min Profit Alert Throttling (5s cooldown)
+        self._last_max_profit_alert_time: float = 0.0
+        self._last_min_profit_alert_time: float = 0.0
+        
         # ntfy throttle for max/min profit alerts (avoid spam)
         self._last_ntfy_max_profit_time: float = 0.0
         self._last_ntfy_min_profit_time: float = 0.0
@@ -503,6 +507,11 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
     
     def alert_new_max_profit(self, current_profit: float, previous_max: float):
         """Alert when new maximum profit is reached"""
+        # Global throttle: 5s cooldown
+        if time.time() - self._last_max_profit_alert_time < 5.0:
+            return
+        self._last_max_profit_alert_time = time.time()
+        
         title = "🎉 New Maximum Profit!"
         message = f"New record! Profit: {current_profit:.2f} (Previous max: {previous_max:.2f})"
         
@@ -529,6 +538,11 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
     
     def alert_new_min_profit(self, current_profit: float, previous_min: float):
         """Alert when new minimum profit (maximum loss) is reached"""
+        # Global throttle: 5s cooldown
+        if time.time() - self._last_min_profit_alert_time < 5.0:
+            return
+        self._last_min_profit_alert_time = time.time()
+        
         title = "⚠️ New Minimum Profit (Max Loss)"
         message = f"New record loss! Profit: {current_profit:.2f} (Previous min: {previous_min:.2f})"
         
