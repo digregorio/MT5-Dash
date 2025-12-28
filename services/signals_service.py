@@ -10,11 +10,14 @@ Designed to be stored in `st.session_state` and reused across refreshes.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Tuple, Optional
 import time
 from utils.converters import parse_timestamp, safe_float
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class SignalStatus:
@@ -158,10 +161,14 @@ class SignalsService:
         raw = self.list_signals(limit=limit)
         deduped = self._dedupe(raw)
 
-        # 1. Collect all symbols needed
-        symbols_needed = set(s.get("symbol") for s in deduped if s.get("symbol"))
+        # 1. Collect all symbols needed (Only for ACTIVE signals)
+        # Optimization: Don't fetch prices for completed signals
+        symbols_needed = set()
+        for s in deduped:
+            if s.get("symbol") and s.get("status") != 'completed':
+                symbols_needed.add(s.get("symbol"))
         
-        # 2. Batch fetch prices
+        # 2. Batch fetch prices ONLY for active symbols
         # This is the single biggest optimization: ONE call instead of N calls
         prices_map = self.asset_service.get_batch_prices(list(symbols_needed))
 

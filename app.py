@@ -292,8 +292,24 @@ def _initialize_background_services(
         if not safety_service.is_running:
             safety_service.start()
             logger.info("TradeSafetyService started")
+    
+    # 2. Create RealtimeScanner for multi-strategy signal generation
+    if 'realtime_scanner' not in st.session_state:
+        from services.realtime_scanner import RealtimeScanner
+        realtime_scanner = RealtimeScanner(
+            data_storage=st.session_state.data_storage,
+            asset_service=st.session_state.asset_service,
+            price_alert_service=st.session_state.price_alert_service,
+            smart_money_service=smart_money_service,
+            smart_money_automation=smart_money_automation,
+            mt5_service=mt5_service,
+            default_sm_interval_s=60.0,  # 60s multi-strategy scan
+            indicator_scanner=indicator_scanner
+        )
+        st.session_state.realtime_scanner = realtime_scanner
+        logger.info("RealtimeScanner initialized for multi-strategy scanning")
             
-    # 2. Start Notification Service
+    # 3. Start Notification Service (with RealtimeScanner)
     if 'notification_service' not in st.session_state:
         notif_service = NotificationService(
             mt5_service=mt5_service,
@@ -304,12 +320,13 @@ def _initialize_background_services(
             history_service=history_service,
             smart_money_automation=smart_money_automation,
             smart_money_service=smart_money_service,
-            indicator_scanner=indicator_scanner
+            indicator_scanner=indicator_scanner,
+            realtime_scanner=st.session_state.get('realtime_scanner')  # Pass scanner
         )
         st.session_state.notification_service = notif_service
         if not notif_service.is_running:
             notif_service.start()
-            logger.info("NotificationService started")
+            logger.info("NotificationService started with multi-strategy scanner")
 
 
 @st.fragment

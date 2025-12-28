@@ -148,7 +148,7 @@ def _render_signals_list(signals: List[Dict], status_by_key: Dict, list_type: st
     
     # Render signals
     for signal in page_signals:
-        _render_signal_card(signal, status_by_key)
+        _render_signal_card(signal, status_by_key, context=list_type)
     
     # Pagination controls
     if total_pages > 1:
@@ -169,13 +169,13 @@ def _render_signals_list(signals: List[Dict], status_by_key: Dict, list_type: st
                 st.rerun()
 
 
-def _render_signal_card(signal: Dict, status_by_key: Dict):
+def _render_signal_card(signal: Dict, status_by_key: Dict, context: str = "default"):
     """Render a single signal as an expandable card."""
     symbol = signal.get('symbol', 'Unknown')
     action = signal.get('action', 'Unknown')
-    entry_price = signal.get('entry_price', 0)
-    stop_loss = signal.get('stop_loss', 0)
-    take_profit = signal.get('take_profit', 0)
+    entry_price = signal.get('entry_price') or 0
+    stop_loss = signal.get('stop_loss') or 0
+    take_profit = signal.get('take_profit') or 0
     timestamp = signal.get('timestamp', '')
     confluence_score = signal.get('confluence_score', 0)
     logic_type = signal.get('logic_type', 'legacy_confluence')
@@ -228,45 +228,79 @@ def _render_signal_card(signal: Dict, status_by_key: Dict):
     else:
         status_badge = "❓ Unknown"
     
-    # Create expander title
-    title = f"{action_emoji} **{symbol}** {action} @ {entry_price:.5f} | {pnl_emoji} {pnl_pct:+.2f}% | {status_badge}{confirmed_badge}"
+    # Create stable card with persistent expansion state
+    # We use st.container + st.checkbox because st.expander auto-collapses 
+    # when its title (label) changes due to price/PnL updates.
     
-    with st.expander(title, expanded=False):
-        col1, col2, col3 = st.columns(3)
+    # Generate stable key for this signal (namespaced by context)
+    signal_id = signal.get('id') or f"{symbol}_{action}_{entry_price}_{timestamp}"
+    expand_key = f"expand_{context}_{signal_id}"
+    
+    # Card Container
+    with st.container(border=True):
+        # Header Row: Dynamic Summary + Toggle
+        h_col1, h_col2 = st.columns([0.85, 0.15])
         
-        with col1:
-            st.markdown("**Entry Details**")
-            st.text(f"Entry: {entry_price:.5f}")
-            st.text(f"Current: {current_price:.5f}")
-            st.text(f"P&L: {pnl_pct:+.2f}%")
+        with h_col1:
+            # Render the dynamic summary here (looks like the old expander title)
+            st.markdown(
+                f"**{action_emoji} {symbol}** {action} @ {entry_price:.5f} &nbsp;|&nbsp; "
+                f"**{pnl_emoji} {pnl_pct:+.2f}%** &nbsp;|&nbsp; "
+                f"{status_badge}{confirmed_badge}"
+            )
+            
+        with h_col2:
+            # Checkbox acts as the persistent toggle
+            show_details = st.checkbox("Details", key=expand_key)
+            
+        if show_details:
+            st.divider()
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.markdown("**Entry Details**")
+                st.text(f"Entry: {entry_price:.5f}")
+                st.text(f"Current: {current_price:.5f}")
+                st.text(f"P&L: {pnl_pct:+.2f}%")
         
-        with col2:
-            st.markdown("**Risk Management**")
-            st.text(f"Stop Loss: {stop_loss:.5f}")
-            st.text(f"Take Profit: {take_profit:.5f}")
-            if entry_price > 0 and stop_loss > 0:
-                sl_dist = abs(entry_price - stop_loss) / entry_price * 100
-                st.text(f"SL Distance: {sl_dist:.2f}%")
+            with col2:
+                st.markdown("**Risk Management**")
+                
+                # Stop Loss Display
+                if stop_loss > 0:
+                    st.text(f"Stop Loss: {stop_loss:.5f}")
+                else:
+                    st.text("Stop Loss: None")
+                    
+                # Take Profit Display
+                if take_profit > 0:
+                    st.text(f"Take Profit: {take_profit:.5f}")
+                else:
+                    st.text("Take Profit: Trailing 🌊")
+                    
+                if entry_price > 0 and stop_loss > 0:
+                    sl_dist = abs(entry_price - stop_loss) / entry_price * 100
+                    st.text(f"SL Distance: {sl_dist:.2f}%")
+            
+            with col3:
+                st.markdown("**Signal Info**")
+                st.text(f"Score: {confluence_score}/100")
+                st.text(f"Logic: {logic_type}")
+                st.text(f"Time: {timestamp[:19] if len(timestamp) > 19 else timestamp}")
         
-        with col3:
-            st.markdown("**Signal Info**")
-            st.text(f"Score: {confluence_score}/100")
-            st.text(f"Logic: {logic_type}")
-            st.text(f"Time: {timestamp[:19] if len(timestamp) > 19 else timestamp}")
-        
-        # Confluences
-        confluences = signal.get('confluences', [])
-        if confluences:
-            # Ensure all items are strings (prevents React error #185)
-            confluences_str = [str(c) for c in confluences if c]
-            if confluences_str:
-                st.markdown("**Confluences:** " + ", ".join(confluences_str))
-        
-        # Reasoning
-        reasoning = signal.get('reasoning', '')
-        if reasoning:
-            # Ensure reasoning is a string (prevents React error #185)
-            st.markdown(f"**Reasoning:** {str(reasoning)}")
+            # Confluences
+            confluences = signal.get('confluences', [])
+            if confluences:
+                # Ensure all items are strings (prevents React error #185)
+                confluences_str = [str(c) for c in confluences if c]
+                if confluences_str:
+                    st.markdown("**Confluences:** " + ", ".join(confluences_str))
+            
+            # Reasoning
+            reasoning = signal.get('reasoning', '')
+            if reasoning:
+                # Ensure reasoning is a string (prevents React error #185)
+                st.markdown(f"**Reasoning:** {str(reasoning)}")
 
 
 def _render_diagnostics_panel():

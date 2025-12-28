@@ -5,8 +5,14 @@ without duplicating loops inside tab render functions.
 
 Current responsibilities:
 - Check watchlist price alerts
-- Run throttled Smart Money watchlist signal scan (for alerting)
+- Run MULTI-STRATEGY signal scan with killzone filtering
 - Run registered indicator scans (divergence, patterns, etc.)
+
+Architecture (v2 - Multi-Strategy):
+- Iterates through ALL registered strategies (not just IVR/SMC)
+- Uses StrategyFactory to instantiate each strategy
+- Applies killzone filter: signals outside active hours are discarded
+- Default scan interval: 60 seconds (configurable)
 
 This service is designed to be stored in Streamlit session state.
 """
@@ -15,13 +21,18 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Optional, TYPE_CHECKING
+from datetime import datetime
+from typing import Optional, Dict, Any, TYPE_CHECKING
+
 from utils.constants import TIMEFRAME_MAP
 
 if TYPE_CHECKING:
     from services.indicators.indicator_scanner import IndicatorScanner
 
 logger = logging.getLogger(__name__)
+
+# Default multi-strategy scan interval (60s for performance)
+DEFAULT_MULTI_STRATEGY_INTERVAL_S = 60.0
 
 
 class RealtimeScanner:
@@ -36,7 +47,7 @@ class RealtimeScanner:
         smart_money_service,
         smart_money_automation,
         mt5_service,
-        default_sm_interval_s: float = 30.0,
+        default_sm_interval_s: float = DEFAULT_MULTI_STRATEGY_INTERVAL_S,
         indicator_scanner: Optional["IndicatorScanner"] = None,
     ):
         self.data_storage = data_storage
@@ -48,6 +59,9 @@ class RealtimeScanner:
 
         self.default_sm_interval_s = float(default_sm_interval_s)
         self._last_sm_scan_ts: float = 0.0
+        
+        # Track last scan time per strategy for diagnostics
+        self._strategy_scan_times: Dict[str, float] = {}
         
         # Indicator scanner for divergence, patterns, etc.
         self.indicator_scanner = indicator_scanner
@@ -62,7 +76,7 @@ class RealtimeScanner:
             return
 
         self._check_price_alerts_for_watchlist(watchlist)
-        self._run_smart_money_watchlist_scan(watchlist)
+        self._run_multi_strategy_scan(watchlist)
         self._run_indicator_scan(watchlist)
 
     def _check_price_alerts_for_watchlist(self, watchlist: list[str]) -> None:
@@ -82,8 +96,20 @@ class RealtimeScanner:
             except Exception as e:
                 logger.debug("Error checking price alerts for %s: %s", symbol, e)
 
-    def _run_smart_money_watchlist_scan(self, watchlist: list[str]) -> None:
-        # Allow overriding scan interval via stored config (optional key).
+    def _run_multi_strategy_scan(self, watchlist: list[str]) -> None:
+        """
+        Run ALL registered strategies against the watchlist.
+        
+        Architecture:
+        1. Check scan interval (default 60s)
+        2. Get all strategies from StrategyFactory
+        3. For each symbol × strategy combination:
+           - Fetch OHLCV data (cached by smart_money_service)
+           - Call strategy.check_entry()
+           - If signal generated, check killzone filter
+           - If active in killzone, persist and alert
+           - If outside killzone, discard with log
+        """
         sm_config = self.data_storage.load_smart_money_config()
         sm_interval_s = float(sm_config.get("watchlist_scan_interval_s", self.default_sm_interval_s))
 
@@ -100,21 +126,232 @@ class RealtimeScanner:
         if not signal_alerts_enabled or timeframe is None:
             return
 
+        # Import here to avoid circular imports
+        from services.strategy_factory import StrategyFactory
+        from services.schedule_config import is_strategy_active, get_current_ny_hour
+        
+        # Get current NY hour once for the entire scan
+        ny_hour = get_current_ny_hour()
+        
+        # Get all registered strategies
+        all_strategies = StrategyFactory.get_available_strategies()
+        
+        signals_generated = 0
+        signals_discarded = 0
+        
         for symbol in watchlist:
             try:
+                # Fetch data ONCE per symbol (shared across strategies)
                 sm_data = self.smart_money_service.get_all_data(
                     symbol, timeframe, count=candles
                 )
                 if not sm_data:
                     continue
-
-                # SmartMoneyAutomation now handles BOTH Legacy and SMC Flow logic internally.
-                # It also handles de-dupe, alerting, and persistence for both.
-                self.smart_money_automation.generate_signal(
-                    symbol, timeframe, sm_data, data_storage=self.data_storage
-                )
+                
+                df = sm_data.get('data')
+                if df is None or (hasattr(df, 'empty') and df.empty):
+                    continue
+                
+                # Run each strategy on this symbol
+                for strategy_name in all_strategies.keys():
+                    try:
+                        signal = self._run_strategy_for_symbol(
+                            strategy_name=strategy_name,
+                            symbol=symbol,
+                            timeframe=timeframe,
+                            df=df,
+                            ny_hour=ny_hour
+                        )
+                        
+                        if signal:
+                            # Check killzone filter
+                            if is_strategy_active(strategy_name, ny_hour):
+                                # ACTIVE: Persist and alert
+                                self._persist_and_alert_signal(signal, strategy_name)
+                                signals_generated += 1
+                            else:
+                                # INACTIVE: Discard with log
+                                logger.debug(
+                                    "Signal discarded (outside killzone): %s %s %s @ NY hour %d",
+                                    strategy_name, signal.get('action', '?'), symbol, ny_hour
+                                )
+                                signals_discarded += 1
+                                
+                    except Exception as e:
+                        logger.debug("Error running %s for %s: %s", strategy_name, symbol, e)
+                        
             except Exception as e:
-                logger.exception("Error running Smart Money scan for %s: %s", symbol, e)
+                logger.exception("Error in multi-strategy scan for %s: %s", symbol, e)
+        
+        # Log scan summary
+        if signals_generated > 0 or signals_discarded > 0:
+            logger.info(
+                "Multi-strategy scan complete: %d signals generated, %d discarded (killzone filter)",
+                signals_generated, signals_discarded
+            )
+
+    def _run_strategy_for_symbol(
+        self,
+        strategy_name: str,
+        symbol: str,
+        timeframe: int,
+        df: Any,
+        ny_hour: int
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Run a single strategy check_entry for a symbol.
+        
+        Returns signal dict if entry conditions met, None otherwise.
+        """
+        from services.strategy_factory import StrategyFactory
+        
+        # Create strategy instance
+        strategy = StrategyFactory.create_strategy(strategy_name)
+        if strategy is None:
+            return None
+        
+        # CRITICAL: Make a copy to avoid mutation issues across strategies
+        df_copy = df.copy()
+        
+        # Prepare data with indicators
+        if hasattr(strategy, 'prepare_data'):
+            try:
+                df_prepared = strategy.prepare_data(df_copy)
+                if isinstance(df_prepared, tuple):
+                    df_prepared = df_prepared[0]  # Some return (entry_df, context_df)
+            except Exception as e:
+                logger.debug("prepare_data failed for %s on %s: %s", strategy_name, symbol, e)
+                df_prepared = df_copy
+        else:
+            df_prepared = df_copy
+        
+        # Check entry
+        signal = None
+        if hasattr(strategy, 'check_entry'):
+            try:
+                signal = strategy.check_entry(
+                    df_entry=df_prepared,
+                    symbol=symbol,
+                    idx=-1
+                )
+            except TypeError as te:
+                # Some strategies have different signatures
+                try:
+                    signal = strategy.check_entry(df_prepared, symbol=symbol)
+                except Exception as e2:
+                    logger.debug("check_entry fallback failed for %s: %s", strategy_name, e2)
+            except Exception as e:
+                logger.debug("check_entry failed for %s on %s: %s", strategy_name, symbol, e)
+        
+        if signal is None:
+            return None
+        
+        # DEBUG: Log when signal is found
+        logger.debug(
+            "Signal detected: %s %s %s (entry: %.5f)",
+            strategy_name, getattr(signal, 'action', '?'), symbol, 
+            getattr(signal, 'entry_price', 0)
+        )
+        
+        # Convert signal object to dict
+        if hasattr(signal, '__dict__'):
+            signal_dict = {
+                'symbol': getattr(signal, 'symbol', symbol),
+                'action': getattr(signal, 'action', 'UNKNOWN'),
+                'entry_price': getattr(signal, 'entry_price', 0),
+                'stop_loss': getattr(signal, 'stop_loss', 0),
+                'take_profit': getattr(signal, 'take_profit', 0),
+                'timeframe': timeframe,
+                'confluence_score': getattr(signal, 'confluence_score', 70),
+                'confluences': getattr(signal, 'confluences', []),
+                'reasoning': getattr(signal, 'reasoning', ''),
+                'timestamp': datetime.now().isoformat(),
+                'strategy_name': strategy_name,
+                'logic_type': strategy_name  # For UI display
+            }
+            return signal_dict
+        
+        return None
+
+    def _persist_and_alert_signal(self, signal_dict: Dict[str, Any], strategy_name: str) -> None:
+        """Persist signal to storage and send alert.
+        
+        DEDUPLICATION: Checks if an active signal already exists for the same
+        (symbol, action, strategy) combination. If so, skips persistence to
+        prevent duplicate signals and repeated alerts.
+        """
+        try:
+            symbol = signal_dict['symbol']
+            action = signal_dict['action']
+            
+            # DEDUPLICATION CHECK: Look for existing signals with same key
+            existing_signals = self.data_storage.get_smart_money_signals(limit=50)
+            
+            for existing in existing_signals:
+                # Match (Symbol + Action + Strategy)
+                if (existing.get('symbol') == symbol and 
+                    existing.get('action') == action and
+                    existing.get('strategy_name') == strategy_name):
+                    
+                    status = existing.get('status')
+                    
+                    # 1. If ACTIVE -> Skip (Duplicate)
+                    if status == 'active':
+                        logger.debug(
+                            "Duplicate ACTIVE signal skipped: %s %s %s",
+                            strategy_name, action, symbol
+                        )
+                        return
+
+                    # 2. If COMPLETED -> Check recency (Re-entry block)
+                    if status == 'completed':
+                        # Prefer completed_at for re-entry calculation, fallback to creation timestamp
+                        ts_str = existing.get('completed_at') or existing.get('timestamp', '')
+                        try:
+                            ts = datetime.fromisoformat(ts_str) if ts_str else datetime.min
+                            # Block if completed/created < 60 mins ago
+                            if (datetime.now() - ts).total_seconds() < 3600:
+                                logger.debug(
+                                    "Duplicate COMPLETED signal skipped (Cooldown): %s %s %s",
+                                    strategy_name, action, symbol
+                                )
+                                return
+                        except Exception:
+                            pass
+            
+            # Generate unique ID (without timestamp to enable deduplication lookup)
+            signal_id = f"{symbol}_{action}_{signal_dict['entry_price']:.5f}_{strategy_name}"
+            signal_dict['id'] = signal_id
+            signal_dict['status'] = 'active'  # Mark as active
+            
+            # Persist
+            self.data_storage.save_smart_money_signal(signal_dict)
+            
+            # Alert via smart_money_automation (handles deduplication)
+            if self.smart_money_automation.signal_alerts_enabled:
+                from services.smart_money_automation.models import TradingSignal
+                
+                ts = TradingSignal(
+                    symbol=signal_dict['symbol'],
+                    action=signal_dict['action'],
+                    entry_price=signal_dict['entry_price'],
+                    stop_loss=signal_dict['stop_loss'],
+                    take_profit=signal_dict['take_profit'],
+                    timeframe=signal_dict['timeframe'],
+                    confluence_score=signal_dict['confluence_score'],
+                    confluences=signal_dict.get('confluences', []),
+                    reasoning=f"[{strategy_name}] {signal_dict.get('reasoning', '')}",
+                    timestamp=datetime.now()
+                )
+                self.smart_money_automation.alert_new_signal(ts)
+                
+            logger.info(
+                "NEW Signal persisted: %s %s %s @ %.5f",
+                strategy_name, signal_dict['action'], signal_dict['symbol'], signal_dict['entry_price']
+            )
+            
+        except Exception as e:
+            logger.error("Error persisting signal: %s", e)
 
     def _run_indicator_scan(self, watchlist: list[str]) -> None:
         """

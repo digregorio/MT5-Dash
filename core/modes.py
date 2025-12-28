@@ -175,6 +175,26 @@ MEAN_REVERSION_MODE = ModeConfig(
     is_scalping=False
 )
 
+# Volatility Breakout Mode (Kinetic Expansion Protocol)
+# Momentum strategy that exploits compression-expansion cycles
+VOLATILITY_BREAKOUT_MODE = ModeConfig(
+    name="Volatility Breakout (H1)",
+    context_timeframe=mt5.TIMEFRAME_H1,
+    context_tf_label="H1",
+    entry_timeframe=mt5.TIMEFRAME_H1,
+    entry_tf_label="H1",
+    swing_length=20,            # BB/KC period
+    rsi_length=12,              # Momentum period
+    ema_length=20,              # KC EMA
+    warmup_bars=100,            # BB + KC warmup
+    risk_reward_ratio=2.0,      # Trend-following R:R
+    sl_tp_mode="Chandelier",    # ATR trailing
+    atr_sl_mult=3.0,            # Chandelier multiplier
+    atr_tp_mult=0,              # No fixed TP (trailing)
+    description="Volatility Breakout: TTM Squeeze + Momentum Breakout with Chandelier Exit.",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
     "Scalping (M15/M1)": SCALPING_IVR_MODE,
@@ -182,6 +202,7 @@ AVAILABLE_MODES = {
     "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE,
     "LMV Protocol (4H/M15)": LMV_PROTOCOL_MODE,
     "ORB Institutional (4H/M15)": ORB_INSTITUTIONAL_MODE,
-    "Mean Reversion (M15)": MEAN_REVERSION_MODE
+    "Mean Reversion (M15)": MEAN_REVERSION_MODE,
+    "Volatility Breakout (H1)": VOLATILITY_BREAKOUT_MODE
 }
 

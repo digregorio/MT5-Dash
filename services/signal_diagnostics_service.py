@@ -133,6 +133,8 @@ class SignalDiagnosticsService:
             'ORBInstitutionalStrategy': 500,
             # Mean Reversion: ADX 14 + BB 20 + RSI 2 = 100 bars
             'MeanReversionStrategy': 100,
+            # Volatility Breakout: BB 20 + KC 20 + Momentum 12 = 100 bars
+            'VolatilityBreakoutStrategy': 100,
         }
         warmup = strategy_warmup.get(strategy_name, 500)
         
@@ -202,6 +204,8 @@ class SignalDiagnosticsService:
             return self._diagnose_lmv_protocol(symbol, timeframe, df)
         elif strategy_name in ('MeanReversionStrategy', 'Mean Reversion', 'Mean Rev', 'Rubber Band'):
             return self._diagnose_mean_reversion(symbol, timeframe, df)
+        elif strategy_name in ('VolatilityBreakoutStrategy', 'Volatility Breakout', 'Vol Break', 'Squeeze'):
+            return self._diagnose_volatility_breakout(symbol, timeframe, df)
         else:
             return DiagnosticResult(
                 symbol=symbol,
@@ -608,6 +612,90 @@ class SignalDiagnosticsService:
             return DiagnosticResult(
                 symbol=symbol,
                 strategy="MEAN_REVERSION",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
+                context_values=context_values
+            )
+    
+    def _diagnose_volatility_breakout(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        df: pd.DataFrame
+    ) -> DiagnosticResult:
+        """Diagnose Volatility Breakout (Kinetic Expansion) strategy filters.
+        
+        Uses the VolatilityBreakoutStrategy's diagnose_entry method for:
+        - TTM Squeeze detection (BB inside KC)
+        - Momentum direction filter
+        - Breakout confirmation
+        """
+        from services.smart_money_automation.strategy_volatility_breakout import (
+            VolatilityBreakoutStrategy, VOLATILITY_BREAKOUT_CONFIG
+        )
+        
+        warmup_required = 100
+        context_values = {
+            "entry_bars": len(df),
+            "warmup_required": warmup_required,
+            "strategy_type": "Volatility Breakout (Momentum)",
+        }
+        
+        # Check warmup
+        if len(df) < warmup_required:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="VOLATILITY_BREAKOUT",
+                status="FILTERED",
+                filter_stage="warmup",
+                filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        # Create strategy and run diagnosis
+        try:
+            strategy = VolatilityBreakoutStrategy(config=VOLATILITY_BREAKOUT_CONFIG)
+            df_entry, _ = strategy.prepare_data(df.copy())
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="VOLATILITY_BREAKOUT",
+                status="ERROR",
+                filter_stage="indicators",
+                error_message=f"Indicator calculation failed: {e}",
+                context_values=context_values
+            )
+        
+        # Use strategy's diagnose_entry
+        try:
+            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            
+            if diag.details:
+                context_values.update(diag.details)
+            
+            if diag.success:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="VOLATILITY_BREAKOUT",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="VOLATILITY_BREAKOUT",
+                    status="FILTERED",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="VOLATILITY_BREAKOUT",
                 status="ERROR",
                 filter_stage="strategy_diagnosis",
                 error_message=f"Strategy diagnosis failed: {e}",

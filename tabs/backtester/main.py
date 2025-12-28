@@ -129,7 +129,8 @@ def _render_config_section():
                         "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)",
                         "LMVProtocolStrategy": "LMV Protocol (4H/M15)",
                         "ORBInstitutionalStrategy": "ORB Institutional (4H/M15)",
-                        "MeanReversionStrategy": "Mean Reversion (M15)"
+                        "MeanReversionStrategy": "Mean Reversion (M15)",
+                        "VolatilityBreakoutStrategy": "Volatility Breakout (H1)"
                     }
                     if strat_name in mode_map:
                         st.session_state.bt_strategy_mode = mode_map[strat_name]
@@ -390,6 +391,18 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             swing_label = "Bollinger Period"
             rsi_label = "RSI(2) Period"
             ema_label = "SMA Exit Target"
+        elif "Volatility Breakout" in strategy_mode or "Squeeze" in strategy_mode:
+            # VOLATILITY BREAKOUT DEFAULTS
+            default_swing = 20          # BB/KC period
+            default_rsi = 12            # Momentum period
+            default_ema = 20            # Keltner EMA
+            default_warmup = 100        # BB + KC warmup
+            default_rr = 2.0            # Trend-following R:R
+            default_atr_sl = 3.0        # Chandelier multiplier
+            default_atr_tp = 0          # No fixed TP (trailing)
+            swing_label = "BB/KC Period"
+            rsi_label = "Momentum Period"
+            ema_label = "Keltner EMA"
         else:
             # STANDARD DEFAULTS (and fallback)
             default_swing = 20

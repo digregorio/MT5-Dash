@@ -438,6 +438,53 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
             'message': message,
             'timestamp': self._get_timestamp(),
         })
+
+    def alert_negative_margin(self, free_margin: float):
+        """Alert when Free Margin is negative (CRITICAL)"""
+        # Logic moved to check_negative_margin to handle state transitions and cooldowns
+        
+        title = "🚨 CRITICAL: NEGATIVE MARGIN"
+        message = f"Free Margin is NEGATIVE: {format_currency(free_margin)}! Stop Out risk imminent."
+        
+        self.send_desktop_notification(title, message)
+        self.send_sound_alert(3000, 1000, alert_type='margin_warning')
+        self.send_email_alert(title, message)
+        
+        # High priority mobile alert
+        ntfy_msg = f"📉 MARGEM NEGATIVA!\n💣 Free Margin: {format_currency(free_margin)}"
+        self.send_ntfy_notification("🚨 MARGIN CALL WARNING", ntfy_msg, priority="urgent", tags=["skull", "warning"])
+        
+        self._add_to_history({
+            'type': 'negative_margin',
+            'title': title,
+            'message': message,
+            'timestamp': self._get_timestamp(),
+        })
+        self.last_negative_margin_alert = time.time()
+
+    def check_negative_margin(self, free_margin: float) -> bool:
+        """Check if free margin is negative with state transition logic"""
+        is_negative = free_margin < 0
+        
+        # Initialize state if missing
+        if not hasattr(self, 'is_margin_negative'):
+            self.is_margin_negative = False
+            
+        # Transition: Positive -> Negative
+        if is_negative and not self.is_margin_negative:
+            # Check cooldown (60 seconds)
+            last_alert = getattr(self, 'last_negative_margin_alert', 0)
+            if time.time() - last_alert >= 60.0:
+                self.alert_negative_margin(free_margin)
+            
+            self.is_margin_negative = True
+            return True
+            
+        # Transition: Negative -> Positive
+        elif not is_negative and self.is_margin_negative:
+            self.is_margin_negative = False
+            
+        return False
     
     def alert_new_position(self, ticket: int, symbol: str, position_type: str, volume: float):
         """Alert when a new position is opened"""

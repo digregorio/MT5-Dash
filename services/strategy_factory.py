@@ -73,6 +73,13 @@ STRATEGY_REGISTRY: List[StrategyMeta] = [
         icon="🔄",
         session_key="strat_mr"
     ),
+    StrategyMeta(
+        class_name="VolatilityBreakoutStrategy",
+        display_name="Volatility Breakout (Squeeze)",
+        short_name="Vol Break",
+        icon="💥",
+        session_key="strat_vb"
+    ),
 ]
 
 
@@ -118,6 +125,17 @@ class StrategyFactory:
             Strategy instance
         """
         
+        # LMV Protocol Strategy (Liquidity-Momentum-Value)
+        if "LMVProtocol" in strategy_name or "LMV" in strategy_name:
+            from services.smart_money_automation.strategy_lmv_protocol import LMVProtocolStrategy
+            from core.modes import LMV_PROTOCOL_MODE
+            
+            config = LMV_PROTOCOL_MODE
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            return LMVProtocolStrategy(config, **overrides)
+        
         # BTC Liquidation Raid Strategy (Crypto)
         if "BTCLiquidation" in strategy_name:
             from services.smart_money_automation.strategy_btc_liquidation_raid import BTCLiquidationRaidStrategy
@@ -152,6 +170,17 @@ class StrategyFactory:
                 config = AVAILABLE_MODES[mode_name]
             
             return MeanReversionStrategy(config, **overrides)
+        
+        # Volatility Breakout Strategy (Kinetic Expansion Protocol)
+        if "VolatilityBreakout" in strategy_name or "Vol Break" in strategy_name:
+            from services.smart_money_automation.strategy_volatility_breakout import VolatilityBreakoutStrategy
+            from core.modes import VOLATILITY_BREAKOUT_MODE
+            
+            config = VOLATILITY_BREAKOUT_MODE
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            return VolatilityBreakoutStrategy(config, **overrides)
         
         # SMC Liquidity Raids Strategy
         if "SMCLiquidity" in strategy_name:

@@ -52,6 +52,7 @@ class NotificationService:
         smart_money_automation: Any = None,
         smart_money_service: Any = None,
         indicator_scanner: Any = None,
+        realtime_scanner: Any = None,  # NEW: Multi-strategy scanner
         event_manager: Optional[EventManager] = None,
         state_store: Optional[StateStore] = None,
         check_interval: float = 1.0  # Can be slower than Safety Service
@@ -73,6 +74,7 @@ class NotificationService:
         self._smart_money_automation = smart_money_automation
         self._smart_money_service = smart_money_service
         self._indicator_scanner = indicator_scanner
+        self._realtime_scanner = realtime_scanner  # Multi-strategy scanner
         
         self._event_manager = event_manager or EventManager()
         self._state_store = state_store or get_state_store()
@@ -99,7 +101,7 @@ class NotificationService:
         self._auto_reset_threshold = 60.0
         
         self._last_signal_scan_time = 0.0
-        self._signal_scan_interval = 30.0
+        self._signal_scan_interval = 60.0  # 60s for multi-strategy scan
         
         self._last_indicator_scan_time = 0.0
         self._indicator_scan_interval = 60.0
@@ -179,6 +181,10 @@ class NotificationService:
                     leverage=account_info.get('leverage'),
                     server=account_info.get('server')
                 )
+                
+                # Critical Safety Check: Negative Margin
+                if self._alert_service:
+                    self._alert_service.check_negative_margin(account_info.get('free_margin', 0.0))
                 
             # 3. Check Price Alerts (Throttled 2s)
             self._check_price_alerts_safe()
@@ -283,9 +289,13 @@ class NotificationService:
             from datetime import datetime, timedelta
             end = datetime.now()
             start = end - timedelta(minutes=5)
-            deals = self._history_service.get_deals_history(start, end)
+            end = datetime.now()
+            start = end - timedelta(minutes=5)
+            # Fix: get_deals returns DataFrame, convert to records for iteration
+            deals_df = self._history_service.get_deals(date_from=start, date_to=end)
             
-            if not deals: return
+            if deals_df.empty: return
+            deals = deals_df.to_dict('records')
             
             for deal in deals:
                 ticket = deal.get('ticket')
@@ -336,18 +346,34 @@ class NotificationService:
             self._zero_profit_start_time = None
 
     def _run_signal_scan_safe(self):
-        if not self._smart_money_automation: return
-        if time.time() - self._last_signal_scan_time < self._signal_scan_interval: return
+        """Run multi-strategy signal scan using RealtimeScanner."""
+        if time.time() - self._last_signal_scan_time < self._signal_scan_interval:
+            return
         
-        try:
-            threading.Thread(
-                target=self._smart_money_automation.scan_active_symbols,
-                name="SignalScanner",
-                daemon=True
-            ).start()
-            self._last_signal_scan_time = time.time()
-        except Exception as e:
-            logger.error(f"Signal scan failed: {e}")
+        # Use RealtimeScanner for ALL strategies (preferred)
+        if self._realtime_scanner:
+            try:
+                threading.Thread(
+                    target=self._realtime_scanner.run_watchlist_tasks,
+                    name="MultiStrategyScanner",
+                    daemon=True
+                ).start()
+                self._last_signal_scan_time = time.time()
+                return
+            except Exception as e:
+                logger.error(f"Multi-strategy scan failed: {e}")
+        
+        # Fallback to legacy SmartMoneyAutomation (only IVR/SMC)
+        if self._smart_money_automation:
+            try:
+                threading.Thread(
+                    target=self._smart_money_automation.scan_active_symbols,
+                    name="SignalScanner",
+                    daemon=True
+                ).start()
+                self._last_signal_scan_time = time.time()
+            except Exception as e:
+                logger.error(f"Legacy signal scan failed: {e}")
 
     def _run_indicator_scan_safe(self):
         if not self._indicator_scanner: return
