@@ -52,6 +52,12 @@ class TradeAutomation:
         self.seek_zero_trigger_positive_value = 0.0  # e.g., +50
         self.seek_zero_trigger_positive_fired = False
         
+        # Equity Seeker state
+        self.equity_seeker_enabled = False
+        self.equity_seeker_target = 0.0
+        self.equity_seeker_triggered = False
+        self.equity_seeker_side = None # 'above' (protect) or 'below' (target)
+        
         # Legacy properties for backward compatibility (mapped to negative trigger)
         self.seek_zero_trigger_enabled = False
         self.seek_zero_trigger_value = 0.0
@@ -83,6 +89,10 @@ class TradeAutomation:
         self.seek_zero_trigger_positive_enabled = automation.get('seek_zero_trigger_positive_enabled', False)
         self.seek_zero_trigger_positive_value = automation.get('seek_zero_trigger_positive_value', 0.0)
         
+        # Equity Seeker settings
+        self.equity_seeker_enabled = automation.get('equity_seeker_enabled', False)
+        self.equity_seeker_target = automation.get('equity_seeker_target', 0.0)
+        
         # Legacy compatibility: Map old single trigger to negative
         if automation.get('seek_zero_trigger_enabled', False) and not self.seek_zero_trigger_negative_enabled:
             old_value = automation.get('seek_zero_trigger_value', 0.0)
@@ -108,6 +118,8 @@ class TradeAutomation:
             seek_zero_trigger_negative_value=self.seek_zero_trigger_negative_value,
             seek_zero_trigger_positive_enabled=self.seek_zero_trigger_positive_enabled,
             seek_zero_trigger_positive_value=self.seek_zero_trigger_positive_value,
+            equity_seeker_enabled=self.equity_seeker_enabled,
+            equity_seeker_target=self.equity_seeker_target,
         )
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
@@ -137,6 +149,18 @@ class TradeAutomation:
     def set_seek_zero(self, enabled: bool):
         """Set Seek Zero Protection enabled state"""
         self.seek_zero_enabled = enabled
+        self.save_settings()
+
+    def set_equity_seeker(self, enabled: bool, target: float):
+        """Set Equity Seeker state and target"""
+        self.equity_seeker_enabled = enabled
+        self.equity_seeker_target = target
+        
+        if enabled:
+            # Reset state for new activation - side will be inferred on first check
+            self.equity_seeker_side = None 
+            self.equity_seeker_triggered = False
+        
         self.save_settings()
 
     def set_seek_zero_trigger_negative(self, enabled: bool, value: float = 0.0):
@@ -739,4 +763,67 @@ class TradeAutomation:
                 
         self.save_settings()
         logger.info("All trade automation disabled (all positions closed)")
+
+    def check_equity_seeker(self, current_equity: float) -> Dict[str, Any]:
+        """Check if Equity Seeker should trigger (thread-safe)
+        
+        Closes all positions when equity reaches target.
+        Smartly infers direction:
+        - If engaged when Equity < Target: Triggers when rising >= Target (TP mode)
+        - If engaged when Equity > Target: Triggers when falling <= Target (SL mode)
+        """
+        with self._lock:
+            if not self.equity_seeker_enabled:
+                return {'triggered': False}
+            
+            # Infer direction on first run if not set
+            if self.equity_seeker_side is None:
+                if current_equity < self.equity_seeker_target:
+                    self.equity_seeker_side = 'below' # Target is above (Rising/TP)
+                else:
+                    self.equity_seeker_side = 'above' # Target is below (Falling/SL)
+                logger.info(f"Equity Seeker initialized. Current: {current_equity}, Target: {self.equity_seeker_target}, Mode: {self.equity_seeker_side}")
+
+            triggered = False
+            if self.equity_seeker_side == 'below':
+                # Rising to target
+                if current_equity >= self.equity_seeker_target:
+                    triggered = True
+            else: # above
+                # Falling to target
+                if current_equity <= self.equity_seeker_target:
+                    triggered = True
+            
+            # Only trigger once per activation
+            should_act = triggered and not self.equity_seeker_triggered
+            
+            result = {
+                'triggered': should_act,
+                'target': self.equity_seeker_target,
+                'current': current_equity,
+                'side': self.equity_seeker_side
+            }
+            
+            if should_act:
+                self.equity_seeker_triggered = True
+        
+        # Perform action outside lock
+        if result['triggered']:
+            logger.info(f"Equity Seeker Triggered! Equity {current_equity} hit target {self.equity_seeker_target}")
+            
+            close_result = self.mt5_service.close_all_positions()
+            result['close_result'] = close_result
+            
+            # Alerts
+            mode = "Take Profit" if self.equity_seeker_side == 'below' else "Stop Loss"
+            self.alert_service.send_desktop_notification(
+                f"Equity Seeker Triggered ({mode})",
+                f"Equity reached target ${self.equity_seeker_target:.2f}. Closing all positions."
+            )
+            self.alert_service.send_sound_alert(alert_type="tp_hit" if self.equity_seeker_side == 'below' else "loss_threshold")
+            
+            # Auto-disable after triggering
+            self.set_equity_seeker(False, self.equity_seeker_target)
+            
+        return result
 

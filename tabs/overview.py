@@ -387,6 +387,49 @@ def _render_profit_management_section(account_info):
         st.session_state.trade_automation.set_seek_zero(seek_zero_enabled)
         st.rerun()
 
+    # Equity Seeker (New Feature)
+    st.divider()
+    col_es, col_es_target, col_es_status = st.columns([1, 1, 2])
+    
+    with col_es:
+        equity_seeker_enabled = st.toggle(
+            "💸 Equity Seeker",
+            value=st.session_state.trade_automation.equity_seeker_enabled,
+            help="Fecha todas as posições quando o Equity atingir (ou cruzar) o valor alvo."
+        )
+    
+    with col_es_target:
+        # Dynamic update allowed
+        es_target_value = st.number_input(
+            "Target Equity ($)",
+            value=float(st.session_state.trade_automation.equity_seeker_target),
+            step=100.0,
+            # If enabled, maybe disable edit to prevent accidents? 
+            # Or allow edit to adjust target on the fly. Allowing edit is better.
+            help="Valor de Equity para encerramento global."
+        )
+        
+    with col_es_status:
+        if equity_seeker_enabled:
+             # Show logic inferred
+             side = st.session_state.trade_automation.equity_seeker_side
+             mode = "Aguardando..."
+             if side == 'below':
+                 mode = "Take Profit Global (⬆️)"
+             elif side == 'above':
+                 mode = "Stop Loss Global (⬇️)"
+             
+             st.info(f"✅ **Ativo** - {mode}")
+        else:
+             st.caption("⚪ Inativo")
+
+    # Handle updates logic
+    if (equity_seeker_enabled != st.session_state.trade_automation.equity_seeker_enabled or 
+        es_target_value != st.session_state.trade_automation.equity_seeker_target):
+        
+        st.session_state.trade_automation.set_equity_seeker(equity_seeker_enabled, es_target_value)
+        st.rerun()
+
     # Dual Trigger Configuration (New Feature)
     with st.expander("⚡ Triggers Automáticos do Zero Seeker", expanded=False):
         st.caption("Configure gatilhos para ativar o Zero Seeker automaticamente quando o profit atingir valores específicos.")

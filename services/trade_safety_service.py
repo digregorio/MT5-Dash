@@ -171,10 +171,13 @@ class TradeSafetyService:
             # 3. CRITICAL: Check SL/TP Triggers
             self._check_sltp_triggers(equity, current_profit)
             
-            # 4. Check Seek Zero Automatic Trigger (Activation)
+            # 4. CRITICAL: Check Equity Seeker
+            self._check_equity_seeker(equity)
+            
+            # 5. Check Seek Zero Automatic Trigger (Activation)
             self._check_seek_zero_trigger(current_profit)
             
-            # 5. Check if positions closed (Auto-disable Safety)
+            # 6. Check if positions closed (Auto-disable Safety)
             self._check_positions_closed()
             
         except Exception as e:
@@ -236,6 +239,24 @@ class TradeSafetyService:
         except Exception as e:
              logger.error(f"Error checking Zero Seeker: {e}")
 
+    def _check_equity_seeker(self, equity: float) -> None:
+        """Check Equity Seeker execution."""
+        try:
+            es_result = self._trade_automation.check_equity_seeker(equity)
+            if es_result.get('triggered'):
+                target = es_result.get('target', 0)
+                logger.info(f"EQUITY SEEKER EXECUTED: equity={equity}, target={target}")
+                # Update Store if needed (e.g. triggered state) - already done in automation
+                self._event_manager.publish(SLTPTriggeredEvent(
+                    trigger_type='equity_seeker',
+                    current_profit=0, # Not profit based, but equity
+                    threshold=target,
+                    result=es_result,
+                    timestamp=time.time()
+                ))
+        except Exception as e:
+            logger.error(f"Error checking Equity Seeker: {e}")
+
     def _check_seek_zero_trigger(self, current_profit: float) -> None:
         """Check if Zero Seeker should be auto-activated."""
         try:
@@ -260,7 +281,9 @@ class TradeSafetyService:
                 self._trade_automation.set_stop_loss(enabled=False)
                 self._trade_automation.set_seek_zero(enabled=False)
                 self._trade_automation.set_seek_zero_trigger_negative(enabled=False)
+                self._trade_automation.set_seek_zero_trigger_negative(enabled=False)
                 self._trade_automation.set_seek_zero_trigger_positive(enabled=False)
+                self._trade_automation.set_equity_seeker(enabled=False, target=self._trade_automation.equity_seeker_target)
                 
                 # Clean state
                 self._trade_automation.reset_seek_zero_triggers()
