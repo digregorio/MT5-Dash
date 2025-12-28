@@ -287,6 +287,8 @@ class AlertService:
                                 priority: str = None, tags: list = None) -> bool:
         """Send push notification via ntfy.sh for mobile alerts.
         
+        Runs in a background thread to avoid blocking.
+        
         Args:
             title: Notification title
             message: Notification body
@@ -294,7 +296,7 @@ class AlertService:
             tags: List of emoji tags (e.g., ['money_with_wings', 'chart'])
         
         Returns:
-            True if notification sent successfully
+            True if notification was queued successfully
         """
         if not self.enable_ntfy:
             logger.debug("ntfy.sh notifications are disabled")
@@ -304,34 +306,39 @@ class AlertService:
             logger.warning("ntfy.sh topic not configured (NTFY_TOPIC)")
             return False
         
-        try:
-            import requests
-            
-            url = f"{NTFY_SERVER}/{NTFY_TOPIC}"
-            headers = {
-                "Title": title,
-                "Priority": priority or NTFY_PRIORITY,
-            }
-            
-            # Add emoji tags if provided
-            if tags:
-                headers["Tags"] = ",".join(tags)
-            
-            response = requests.post(url, data=message.encode('utf-8'), headers=headers, timeout=10)
-            
-            if response.status_code == 200:
-                logger.info(f"ntfy.sh notification sent: {title}")
-                return True
-            else:
-                logger.error(f"ntfy.sh error: {response.status_code} - {response.text}")
-                return False
+        # Run in background thread to avoid blocking
+        import threading
+        
+        def _send_notification():
+            try:
+                import subprocess
                 
-        except ImportError:
-            logger.error("requests library not installed. Install with: pip install requests")
-            return False
-        except Exception as e:
-            logger.error(f"Error sending ntfy.sh notification: {e}")
-            return False
+                # Use PowerShell Invoke-RestMethod (works reliably on Windows)
+                url = f"{NTFY_SERVER}/{NTFY_TOPIC}"
+                
+                # Build PowerShell command
+                ps_cmd = f'Invoke-RestMethod -Uri "{url}" -Method Post -Body "{message}" -ContentType "text/plain"'
+                
+                result = subprocess.run(
+                    ["powershell", "-Command", ps_cmd],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    creationflags=subprocess.CREATE_NO_WINDOW
+                )
+                
+                if result.returncode == 0:
+                    logger.info(f"ntfy.sh notification sent: {title}")
+                else:
+                    logger.error(f"ntfy.sh PowerShell error: {result.stderr}")
+                    
+            except Exception as e:
+                logger.error(f"Error sending ntfy.sh notification: {e}")
+        
+        thread = threading.Thread(target=_send_notification, daemon=True)
+        thread.start()
+        logger.info(f"ntfy.sh notification queued: {title}")
+        return True
     def alert_profit_threshold(self, current_profit: float, threshold: float, threshold_type: str = "reached"):
         """Alert when profit threshold is reached"""
         title = "Profit Threshold Alert"
