@@ -347,7 +347,7 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1000, 500)
         self.send_email_alert(title, message)
-        self.send_ntfy_notification(title, message, priority="high", tags=["moneybag", "chart_with_upwards_trend"])
+        self.send_ntfy_notification("💰 Profit Target!", f"🎯 Lucro atingiu ${current_profit:.2f} (Meta: ${threshold:.2f})", priority="high", tags=["moneybag", "chart_with_upwards_trend"])
         
         self._add_to_history({
             'type': 'profit_threshold',
@@ -380,7 +380,8 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1500, 1000, alert_type='all_positions_closed')
         self.send_email_alert(title, message)
-        self.send_ntfy_notification(title, message, priority="high", tags=["white_check_mark", "money_with_wings"])
+        ntfy_msg = f"✅ {total_closed} posicao(oes) fechada(s)\n💵 Lucro total: ${total_profit:.2f}"
+        self.send_ntfy_notification("📊 Posicoes Fechadas", ntfy_msg, priority="high", tags=["white_check_mark", "money_with_wings"])
         
         self._add_to_history({
             'type': 'all_positions_closed',
@@ -400,7 +401,8 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(2000, 1000, alert_type='margin_warning')
         self.send_email_alert(title, message)
-        self.send_ntfy_notification(title, message, priority="urgent", tags=["warning", "rotating_light"])
+        ntfy_msg = f"🚨 ATENCAO!\n📉 Margem em {margin_level:.2f}%"
+        self.send_ntfy_notification("⚠️ Margem Baixa!", ntfy_msg, priority="urgent", tags=["warning", "rotating_light"])
         
         self._add_to_history({
             'type': 'margin_warning',
@@ -438,7 +440,8 @@ class AlertService:
         time_passed = now - self._last_ntfy_max_profit_time
         
         if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
-            self.send_ntfy_notification(title, message, priority="default", tags=["trophy", "chart_with_upwards_trend"])
+            ntfy_msg = f"🏆 Novo recorde!\n💵 Lucro: ${current_profit:.2f}\n📈 Anterior: ${previous_max:.2f}"
+            self.send_ntfy_notification("🎉 Max Profit!", ntfy_msg, priority="default", tags=["trophy", "chart_with_upwards_trend"])
             self._last_ntfy_max_profit_time = now
             self._last_ntfy_max_profit_value = current_profit
         
@@ -463,7 +466,8 @@ class AlertService:
         time_passed = now - self._last_ntfy_min_profit_time
         
         if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
-            self.send_ntfy_notification(title, message, priority="high", tags=["chart_with_downwards_trend", "warning"])
+            ntfy_msg = f"📉 Novo minimo!\n💸 Lucro: ${current_profit:.2f}\n⬇️ Anterior: ${previous_min:.2f}"
+            self.send_ntfy_notification("⚠️ Min Profit!", ntfy_msg, priority="high", tags=["chart_with_downwards_trend", "warning"])
             self._last_ntfy_min_profit_time = now
             self._last_ntfy_min_profit_value = current_profit
         
@@ -496,9 +500,17 @@ class AlertService:
         self.send_sound_alert(alert_type=alert_sound)
         
         # Send mobile notification with appropriate priority and tags
-        ntfy_priority = "high" if direction == "up" else "default"
-        ntfy_tags = ["rocket", "green_circle"] if direction == "up" else ["warning", "red_circle"]
-        self.send_ntfy_notification(title, message, priority=ntfy_priority, tags=ntfy_tags)
+        if direction == "up":
+            ntfy_title = "🚀 Lucro Positivo!"
+            ntfy_msg = f"🟢 Profit voltou ao verde!\n💵 Atual: ${current_profit:.2f}"
+            ntfy_priority = "high"
+            ntfy_tags = ["rocket", "green_circle"]
+        else:
+            ntfy_title = "📉 Lucro Negativo"
+            ntfy_msg = f"🔴 Profit caiu abaixo de zero\n💸 Atual: ${current_profit:.2f}"
+            ntfy_priority = "default"
+            ntfy_tags = ["warning", "red_circle"]
+        self.send_ntfy_notification(ntfy_title, ntfy_msg, priority=ntfy_priority, tags=ntfy_tags)
         
         self._add_to_history({
             'type': alert_type,
@@ -516,7 +528,8 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_TP_HIT)
         self.send_email_alert(title, message)
-        self.send_ntfy_notification(title, message, priority="high", tags=["dart", "moneybag"])
+        ntfy_msg = f"\ud83c\udfaf Take Profit executado!\n\ud83d\udcb9 {symbol}\n\ud83d\udcb5 Lucro: ${profit:.2f}"
+        self.send_ntfy_notification("\ud83c\udf89 TP Hit!", ntfy_msg, priority="high", tags=["dart", "moneybag"])
         
         self._add_to_history({
             'type': 'tp_hit',
