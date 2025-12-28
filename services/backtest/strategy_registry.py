@@ -102,6 +102,15 @@ STRATEGY_REGISTRY: Dict[str, StrategyConfig] = {
         entry_df_name='df_entry',
         context_df_name='df_context',
     ),
+    'MeanReversionStrategy': StrategyConfig(
+        strategy_type='single',  # No external context - single timeframe
+        context_timeframe=None,
+        context_lookback=timedelta(days=0),
+        context_indicator_method=None,
+        entry_indicator_method=None,  # Uses prepare_data() protocol
+        entry_df_name='df_entry',
+        context_df_name=None,
+    ),
 }
 
 

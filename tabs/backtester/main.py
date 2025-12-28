@@ -128,7 +128,8 @@ def _render_config_section():
                         "IVRScalpStrategy": "Scalping (M15/M1)",
                         "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)",
                         "LMVProtocolStrategy": "LMV Protocol (4H/M15)",
-                        "ORBInstitutionalStrategy": "ORB Institutional (4H/M15)"
+                        "ORBInstitutionalStrategy": "ORB Institutional (4H/M15)",
+                        "MeanReversionStrategy": "Mean Reversion (M15)"
                     }
                     if strat_name in mode_map:
                         st.session_state.bt_strategy_mode = mode_map[strat_name]
@@ -377,6 +378,18 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             swing_label = "Rolling Swing Window"
             rsi_label = "RSI (Unused)"
             ema_label = "4H EMA Period"
+        elif "Mean Reversion" in strategy_mode or "Rubber Band" in strategy_mode:
+            # MEAN REVERSION DEFAULTS
+            default_swing = 20          # Bollinger Band period
+            default_rsi = 2             # Connors RSI (ultra-short)
+            default_ema = 20            # SMA for exit target
+            default_warmup = 100        # ADX + BB warmup
+            default_rr = 1.5            # Lower R:R typical for MR
+            default_atr_sl = 3.0        # Emergency stop
+            default_atr_tp = 1.0        # Not used (dynamic exit)
+            swing_label = "Bollinger Period"
+            rsi_label = "RSI(2) Period"
+            ema_label = "SMA Exit Target"
         else:
             # STANDARD DEFAULTS (and fallback)
             default_swing = 20

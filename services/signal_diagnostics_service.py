@@ -131,6 +131,8 @@ class SignalDiagnosticsService:
             'LMVProtocolStrategy': 2000,
             # ORB Institutional: No Asia aggregation, just 4H EMA 50 = 500 bars
             'ORBInstitutionalStrategy': 500,
+            # Mean Reversion: ADX 14 + BB 20 + RSI 2 = 100 bars
+            'MeanReversionStrategy': 100,
         }
         warmup = strategy_warmup.get(strategy_name, 500)
         
@@ -198,6 +200,8 @@ class SignalDiagnosticsService:
             return self._diagnose_btc_liquidation(symbol, timeframe, df)
         elif strategy_name in ('LMVProtocolStrategy', 'LMV Protocol'):
             return self._diagnose_lmv_protocol(symbol, timeframe, df)
+        elif strategy_name in ('MeanReversionStrategy', 'Mean Reversion', 'Mean Rev', 'Rubber Band'):
+            return self._diagnose_mean_reversion(symbol, timeframe, df)
         else:
             return DiagnosticResult(
                 symbol=symbol,
@@ -519,6 +523,91 @@ class SignalDiagnosticsService:
             return DiagnosticResult(
                 symbol=symbol,
                 strategy="ORB_INSTITUTIONAL",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
+                context_values=context_values
+            )
+    
+    def _diagnose_mean_reversion(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        df: pd.DataFrame
+    ) -> DiagnosticResult:
+        """Diagnose Mean Reversion (Rubber Band) strategy filters.
+        
+        Uses the MeanReversionStrategy's diagnose_entry method for:
+        - ADX Regime Filter (< 25 = ranging)
+        - Bollinger Band extremes
+        - RSI(2) trigger
+        - Circuit Breaker status
+        """
+        from services.smart_money_automation.strategy_mean_reversion import (
+            MeanReversionStrategy, MEAN_REVERSION_CONFIG
+        )
+        
+        warmup_required = 100
+        context_values = {
+            "entry_bars": len(df),
+            "warmup_required": warmup_required,
+            "strategy_type": "Mean Reversion (Counter-trend)",
+        }
+        
+        # Check warmup
+        if len(df) < warmup_required:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="MEAN_REVERSION",
+                status="FILTERED",
+                filter_stage="warmup",
+                filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        # Create strategy and run diagnosis
+        try:
+            strategy = MeanReversionStrategy(config=MEAN_REVERSION_CONFIG)
+            df_entry, _ = strategy.prepare_data(df.copy())
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="MEAN_REVERSION",
+                status="ERROR",
+                filter_stage="indicators",
+                error_message=f"Indicator calculation failed: {e}",
+                context_values=context_values
+            )
+        
+        # Use strategy's diagnose_entry
+        try:
+            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            
+            if diag.details:
+                context_values.update(diag.details)
+            
+            if diag.success:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="MEAN_REVERSION",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="MEAN_REVERSION",
+                    status="FILTERED",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="MEAN_REVERSION",
                 status="ERROR",
                 filter_stage="strategy_diagnosis",
                 error_message=f"Strategy diagnosis failed: {e}",

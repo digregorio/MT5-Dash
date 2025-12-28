@@ -66,6 +66,13 @@ STRATEGY_REGISTRY: List[StrategyMeta] = [
         icon="🎯",
         session_key="strat_orb"
     ),
+    StrategyMeta(
+        class_name="MeanReversionStrategy",
+        display_name="Mean Reversion (Rubber Band)",
+        short_name="Mean Rev",
+        icon="🔄",
+        session_key="strat_mr"
+    ),
 ]
 
 
@@ -134,6 +141,17 @@ class StrategyFactory:
                 config = AVAILABLE_MODES[mode_name]
             
             return ORBInstitutionalStrategy(config, **overrides)
+        
+        # Mean Reversion Strategy (Rubber Band Protocol)
+        if "MeanReversion" in strategy_name or "Mean Rev" in strategy_name:
+            from services.smart_money_automation.strategy_mean_reversion import MeanReversionStrategy
+            from core.modes import MEAN_REVERSION_MODE
+            
+            config = MEAN_REVERSION_MODE
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            return MeanReversionStrategy(config, **overrides)
         
         # SMC Liquidity Raids Strategy
         if "SMCLiquidity" in strategy_name:

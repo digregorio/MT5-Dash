@@ -155,12 +155,33 @@ ORB_INSTITUTIONAL_MODE = ModeConfig(
     is_scalping=False
 )
 
+# Mean Reversion Mode (Rubber Band Protocol)
+# Counter-trend strategy for ranging markets
+MEAN_REVERSION_MODE = ModeConfig(
+    name="Mean Reversion (M15)",
+    context_timeframe=mt5.TIMEFRAME_M15,  # Single TF
+    context_tf_label="M15",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=20,            # BB period
+    rsi_length=2,               # Connors RSI
+    ema_length=20,              # SMA for exit target
+    warmup_bars=100,            # ADX + BB warmup
+    risk_reward_ratio=1.5,      # Lower R:R typical for MR
+    sl_tp_mode="Dynamic",       # Exit at SMA touch
+    atr_sl_mult=3.0,            # Emergency stop
+    atr_tp_mult=1.0,            # Not used (dynamic exit)
+    description="Mean Reversion: Bollinger + RSI(2) in ranging markets (ADX < 25).",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
     "Scalping (M15/M1)": SCALPING_IVR_MODE,
     "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE,
     "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE,
     "LMV Protocol (4H/M15)": LMV_PROTOCOL_MODE,
-    "ORB Institutional (4H/M15)": ORB_INSTITUTIONAL_MODE
+    "ORB Institutional (4H/M15)": ORB_INSTITUTIONAL_MODE,
+    "Mean Reversion (M15)": MEAN_REVERSION_MODE
 }
 

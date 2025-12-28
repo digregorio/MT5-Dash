@@ -313,11 +313,39 @@ class AlertService:
             try:
                 import subprocess
                 
-                # Use PowerShell Invoke-RestMethod (works reliably on Windows)
+                # Use PowerShell Invoke-RestMethod with proper headers for ntfy.sh
                 url = f"{NTFY_SERVER}/{NTFY_TOPIC}"
                 
-                # Build PowerShell command
-                ps_cmd = f'Invoke-RestMethod -Uri "{url}" -Method Post -Body "{message}" -ContentType "text/plain"'
+                # Escape special characters for PowerShell
+                # Replace single quotes and backticks for safe embedding
+                safe_title = title.replace("'", "''").replace("`", "``")
+                safe_message = message.replace("'", "''").replace("`", "``").replace('"', '`"')
+                
+                # Build headers dictionary for ntfy.sh
+                # ntfy uses HTTP headers for title, priority, and tags
+                headers_parts = []
+                headers_parts.append(f"'Title' = '{safe_title}'")
+                
+                # Add priority if specified
+                use_priority = priority if priority else NTFY_PRIORITY
+                if use_priority:
+                    headers_parts.append(f"'Priority' = '{use_priority}'")
+                
+                # Add tags if specified (emoji shortcodes)
+                if tags and len(tags) > 0:
+                    tags_str = ",".join(tags)
+                    headers_parts.append(f"'Tags' = '{tags_str}'")
+                
+                headers_dict = "@{" + "; ".join(headers_parts) + "}"
+                
+                # Build PowerShell command with proper UTF-8 encoding
+                # Use -Body with byte array to preserve emoji characters
+                ps_cmd = f'''
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$headers = {headers_dict}
+$body = [System.Text.Encoding]::UTF8.GetBytes("{safe_message}")
+Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -ContentType "text/plain; charset=utf-8"
+'''
                 
                 result = subprocess.run(
                     ["powershell", "-Command", ps_cmd],
