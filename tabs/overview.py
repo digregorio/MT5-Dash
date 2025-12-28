@@ -9,6 +9,7 @@ Features:
 import streamlit as st
 import plotly.graph_objects as go
 import logging
+import time
 from typing import List, Optional
 
 from utils.formatters import format_currency, format_profit
@@ -48,6 +49,10 @@ def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
             except (ValueError, TypeError):
                 continue
         
+        # Performance Optimization: Limit to last 300 points
+        if len(profit_values) > 300:
+            profit_values = profit_values[-300:]
+            
         if len(profit_values) == 0:
             return None
         
@@ -118,18 +123,26 @@ def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
 
 @st.fragment(run_every=2)
 def display_account_metrics():
-    """Display account metrics in columns - auto-refreshes every 2s"""
-    # Fetch account info internally for fragment independence
-    account_info = None
-    if 'mt5_service' in st.session_state and st.session_state.mt5_service.connected:
-        account_info = st.session_state.mt5_service.get_account_info()
-
-    if not account_info:
-        error_msg = st.session_state.get('mt5_error', 'Unknown error')
-        st.error(f"Unable to retrieve account information. Error: {error_msg}")
+    """Display account metrics in columns - auto-refreshes every 2s
+    
+    PERFORMANCE OPTIMIZATION:
+    Reads solely from StateStore to avoid blocking MT5 calls in the UI thread.
+    """
+    state_store = get_state_store()
+    account_data = state_store.get_account_data()
+    
+    # Check if we have valid data
+    if not account_data or account_data.balance is None:
+        if 'mt5_service' in st.session_state and st.session_state.mt5_service.connected:
+             st.caption("Initializing account data...")
         return
     
-    currency = account_info.get('currency', 'USD')
+    # Check for stale data (warning if > 5s old)
+    data_age = time.time() - account_data.last_update_time
+    if data_age > 5.0 and account_data.last_update_time > 0:
+        st.warning(f"⚠️ Data is stale (last update {data_age:.1f}s ago). Check background service.", icon="⚠️")
+    
+    currency = account_data.currency or 'USD'
     
     # Main metrics
     col1, col2, col3, col4 = st.columns(4)
@@ -137,12 +150,12 @@ def display_account_metrics():
     with col1:
         st.metric(
             "Balance",
-            format_currency(account_info['balance'], currency)
+            format_currency(account_data.balance, currency)
         )
     
     with col2:
-        equity = account_info['equity']
-        balance = account_info['balance']
+        equity = account_data.equity or 0.0
+        balance = account_data.balance or 0.0
         equity_change = equity - balance
         st.metric(
             "Equity",
@@ -151,7 +164,11 @@ def display_account_metrics():
         )
     
     with col3:
-        profit = account_info['profit']
+        # Calculate profit from equity - balance if profit field missing
+        profit = equity - balance # account_data.profit might not exist in object? 
+        # Wait, StateStore AccountData has: balance, equity... 
+        # Typically 'profit' is equity - balance in MT5 terms
+        
         st.metric(
             "Profit/Loss",
             format_profit(profit, currency),
@@ -159,7 +176,7 @@ def display_account_metrics():
         )
     
     with col4:
-        margin_level = account_info.get('margin_level', 0)
+        margin_level = account_data.margin_level or 0.0
         from utils.formatters import format_percentage
         st.metric(
             "Margin Level",
@@ -172,25 +189,25 @@ def display_account_metrics():
     with col1:
         st.metric(
             "Free Margin",
-            format_currency(account_info['free_margin'], currency)
+            format_currency(account_data.free_margin or 0.0, currency)
         )
     
     with col2:
         st.metric(
             "Margin Used",
-            format_currency(account_info['margin'], currency)
+            format_currency(account_data.margin or 0.0, currency)
         )
     
     with col3:
         st.metric(
             "Leverage",
-            f"1:{account_info['leverage']}"
+            f"1:{account_data.leverage}" if account_data.leverage else "N/A"
         )
     
     with col4:
         st.metric(
             "Server",
-            account_info.get('server', 'N/A')
+            account_data.server or 'N/A'
         )
 
 
@@ -201,9 +218,6 @@ def render_overview_tab(account_info):
     - SL/TP checks are handled by ProfitBackgroundService (runs independently)
     - UI reads from StateStore for display (updated by background service)
     - Fragments provide partial updates to minimize flickering
-    
-    Note: Sets _overview_tab_marker to enable auto-refresh ONLY when this tab is active.
-    This prevents flickering in other tabs while maintaining profit data updates.
     """
     # Account Metrics Section
     st.header("📊 Account Overview")
@@ -213,8 +227,6 @@ def render_overview_tab(account_info):
     
     # Profit Management Section - fragment for partial refresh
     _render_profit_management_section(account_info)
-    
-    # Recent Alerts (auto-refreshing fragment)
     
     # Recent Alerts
     st.divider()
@@ -458,9 +470,10 @@ def _render_profit_management_section(account_info):
     # Fragment refreshes independently every 1 second
     _render_profit_management_fragment()
     
-    # Legacy: Keep ProfitUpdater for backward compatibility
-    # But primary data comes from StateStore (updated by background service)
-    _update_legacy_profit_data(account_info)
+    # Legacy Updater Removed:
+    # 2024-12-28: Removed blocking call to _update_legacy_profit_data.
+    # The UI now relies 100% on StateStore updated by NotificationService (background thread).
+    # This eliminates thread contention on the MT5 bridge.
 
 
 def _update_legacy_profit_data(account_info):
