@@ -127,7 +127,8 @@ def _render_config_section():
                         "IVRStrategy": "Standard (H4/M15)",
                         "IVRScalpStrategy": "Scalping (M15/M1)",
                         "BTCLiquidationRaidStrategy": "BTC Liquidation Raids (Crypto)",
-                        "LMVProtocolStrategy": "LMV Protocol (4H/M15)"
+                        "LMVProtocolStrategy": "LMV Protocol (4H/M15)",
+                        "ORBInstitutionalStrategy": "ORB Institutional (4H/M15)"
                     }
                     if strat_name in mode_map:
                         st.session_state.bt_strategy_mode = mode_map[strat_name]
@@ -352,6 +353,18 @@ def _render_ivr_settings(symbol, tf_label, start_date, end_date, is_scalping, st
             swing_label = "Swing Window (SL)"
             rsi_label = "RSI Period (Divergence)"
             ema_label = "4H EMA Period"
+        elif "ORB Institutional" in strategy_mode or "ORB" in strategy_mode:
+            # ORB INSTITUTIONAL DEFAULTS
+            default_swing = 5
+            default_rsi = 14
+            default_ema = 50            # 4H EMA for macro bias
+            default_warmup = 500        # No Asia aggregation needed
+            default_rr = 3.0
+            default_atr_sl = 1.5
+            default_atr_tp = 3.0
+            swing_label = "Swing Length (Entry)"
+            rsi_label = "RSI (Unused)"
+            ema_label = "4H EMA Length"
         elif "BTC Liquidation" in strategy_mode:
             # BTC CRYPTO DEFAULTS
             default_swing = 5

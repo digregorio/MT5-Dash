@@ -135,11 +135,32 @@ LMV_PROTOCOL_MODE = ModeConfig(
     is_scalping=False
 )
 
+# ORB Institutional Mode (Opening Range Breakout with Institutional Filters)
+# Uses NY Open Range (09:30-09:45 EST) instead of Asia session
+ORB_INSTITUTIONAL_MODE = ModeConfig(
+    name="ORB Institutional (4H/M15)",
+    context_timeframe=mt5.TIMEFRAME_H4,
+    context_tf_label="H4",
+    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_tf_label="M15",
+    swing_length=5,            # Fast swing for rapid entries
+    rsi_length=14,             # Not used
+    ema_length=50,             # 4H EMA for macro bias
+    warmup_bars=500,           # Reduced: no Asia session aggregation needed
+    risk_reward_ratio=3.0,
+    sl_tp_mode="Fixed R:R",
+    atr_sl_mult=1.5,
+    atr_tp_mult=3.0,
+    description="ORB Institutional: NY Open Range (09:30-09:45) breakout with RVOL + ATR filters.",
+    is_scalping=False
+)
+
 AVAILABLE_MODES = {
     "Standard (H4/M15)": STANDARD_IVR_MODE,
     "Scalping (M15/M1)": SCALPING_IVR_MODE,
     "SMC Liquidity Raids (4H/M15)": SMC_LIQUIDITY_MODE,
     "BTC Liquidation Raids (Crypto)": BTC_LIQUIDATION_RAID_MODE,
-    "LMV Protocol (4H/M15)": LMV_PROTOCOL_MODE
+    "LMV Protocol (4H/M15)": LMV_PROTOCOL_MODE,
+    "ORB Institutional (4H/M15)": ORB_INSTITUTIONAL_MODE
 }
 

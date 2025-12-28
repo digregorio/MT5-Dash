@@ -59,6 +59,13 @@ STRATEGY_REGISTRY: List[StrategyMeta] = [
         icon="🔺",
         session_key="strat_lmv"
     ),
+    StrategyMeta(
+        class_name="ORBInstitutionalStrategy",
+        display_name="ORB Institutional (NY Open Breakout)",
+        short_name="ORB",
+        icon="🎯",
+        session_key="strat_orb"
+    ),
 ]
 
 
@@ -116,6 +123,17 @@ class StrategyFactory:
             # Handle expansion_mode override
             expansion_mode = overrides.pop('expansion_mode', 'ATR')
             return BTCLiquidationRaidStrategy(config, expansion_mode=expansion_mode, **overrides)
+        
+        # ORB Institutional Strategy (NY Open Range Breakout)
+        if "ORB" in strategy_name or "ORBInstitutional" in strategy_name:
+            from services.smart_money_automation.strategy_orb_institutional import ORBInstitutionalStrategy
+            from core.modes import ORB_INSTITUTIONAL_MODE
+            
+            config = ORB_INSTITUTIONAL_MODE
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            return ORBInstitutionalStrategy(config, **overrides)
         
         # SMC Liquidity Raids Strategy
         if "SMCLiquidity" in strategy_name:

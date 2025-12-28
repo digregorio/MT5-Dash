@@ -120,13 +120,14 @@ class SMCLiquidityRaidsStrategy:
     INTERNAL_SIZE = 5        # Minor structure
     
     def __init__(self, config: ModeConfig = None, use_simple_swing: bool = False, 
-                 use_fvg_confirmation: bool = True, **overrides):
+                 use_fvg_confirmation: bool = True, range_mode: str = "ASIA", **overrides):
         """Initialize strategy with configuration.
         
         Args:
             config: ModeConfig object (defaults to SMC_LIQUIDITY_CONFIG)
             use_simple_swing: If True, use 5-bar swing (per spec); False uses 50-bar (LuxAlgo)
             use_fvg_confirmation: If True, require FVG confirmation for entries (recommended)
+            range_mode: "ASIA" (default) uses Asia session H/L, "NY_OPEN" uses ORB (09:30-09:45 EST)
             **overrides: Override any config values
         """
         base_config = config or SMC_LIQUIDITY_CONFIG
@@ -137,6 +138,7 @@ class SMCLiquidityRaidsStrategy:
         # --- STRATEGY CONFIGURATION OPTIONS ---
         self._use_simple_swing = use_simple_swing  # True=5 bars (spec), False=50 bars (LuxAlgo)
         self._use_fvg_confirmation = use_fvg_confirmation  # FVG filter for entries
+        self._range_mode = range_mode  # "ASIA" | "NY_OPEN" (ORB)
         
         # Determine swing size based on configuration
         self.SWING_SIZE = self.SWING_SIZE_SIMPLE if use_simple_swing else self.SWING_SIZE_LUXALGO
@@ -151,6 +153,11 @@ class SMCLiquidityRaidsStrategy:
         self._asia_end = 0      # Midnight NY (next day)
         self._killzone_start = 8   # 8 AM NY
         self._killzone_end = 16    # 4 PM NY
+        
+        # ORB-specific: NY Open is 09:30 EST = first M15 candle of 09:30
+        self._orb_hour = 9
+        self._orb_minute = 30
+        self._orb_killzone_start = 9  # After ORB forms (09:45+)
         
         # State tracking
         self._sweep_long_active = False
@@ -420,6 +427,55 @@ class SMCLiquidityRaidsStrategy:
         df['asia_high'] = df['asia_high'].ffill()
         df['asia_low'] = df['asia_low'].ffill()
         
+        # --- 3b. ORB: NY Open Range Detection (09:30-09:45 EST) ---
+        # ORB mode uses the first M15 candle of NY session (09:30) as the range
+        df['ny_minute'] = df['ny_time'].dt.minute
+        
+        # Detect the ORB candle: 09:30 NY time exactly
+        df['is_orb_candle'] = (df['ny_hour'] == self._orb_hour) & (df['ny_minute'] == self._orb_minute)
+        
+        # Calculate ORB High/Low per trading day
+        df['trading_date'] = df['ny_time'].dt.date
+        orb_levels = df[df['is_orb_candle']].groupby('trading_date').agg(
+            orb_high=('high', 'first'),
+            orb_low=('low', 'first')
+        )
+        
+        # Map back and forward-fill (ORB persists after 09:45)
+        df['orb_high'] = df['trading_date'].map(orb_levels['orb_high'])
+        df['orb_low'] = df['trading_date'].map(orb_levels['orb_low'])
+        df['orb_high'] = df['orb_high'].ffill()
+        df['orb_low'] = df['orb_low'].ffill()
+        
+        # ORB Range Amplitude (for ATR veto)
+        df['orb_range'] = df['orb_high'] - df['orb_low']
+        
+        # ORB Killzone: Only after ORB forms (09:45-16:00 NY)
+        # For ORB mode, we use a tighter killzone starting after the ORB forms
+        df['in_orb_killzone'] = (
+            ((df['ny_hour'] == self._orb_hour) & (df['ny_minute'] > self._orb_minute)) |  # 09:45 same hour
+            ((df['ny_hour'] > self._orb_hour) & (df['ny_hour'] < self._killzone_end))  # 10:00-15:59
+        )
+        
+        # --- 3c. TIME-OF-DAY RVOL (for ORB mode) ---
+        # Volume relative to the same time of day over last 20 occurrences
+        vol_col = 'real_volume' if 'real_volume' in df.columns and df['real_volume'].sum() > 0 else 'tick_volume'
+        if vol_col in df.columns:
+            # Create time-of-day key (hour:minute)
+            df['tod_key'] = df['ny_hour'].astype(str) + ':' + df['ny_minute'].astype(str).str.zfill(2)
+            
+            # Calculate rolling 20-period average per time-of-day slot
+            # Group by tod_key, then calculate SMA within each group
+            df['vol_tod_sma'] = df.groupby('tod_key')[vol_col].transform(
+                lambda x: x.rolling(window=20, min_periods=5).mean()
+            )
+            
+            # RVOL = Current Volume / Time-of-Day Average
+            df['rvol_tod'] = df[vol_col] / df['vol_tod_sma'].replace(0, np.nan)
+            df['rvol_tod'] = df['rvol_tod'].fillna(1.0)
+        else:
+            df['rvol_tod'] = 1.0  # Neutral if no volume data
+        
         # --- 4. DUAL SWING STRUCTURE ---
         # Configurable: use_simple_swing=True → 5 bars (per spec)
         #               use_simple_swing=False → 50 bars (LuxAlgo style)
@@ -555,6 +611,32 @@ class SMCLiquidityRaidsStrategy:
             df['sweep_long_valid'] = df['low'] < df['asia_low'] - ATR_SWEEP_MULT * df['atr']
             df['sweep_short_valid'] = df['high'] > df['asia_high'] + ATR_SWEEP_MULT * df['atr']
         
+        # --- 8. ORB-SPECIFIC FILTERS (for NY_OPEN range_mode) ---
+        # ATR Amplitude Veto: Block signals if ORB range is too wide (exhaustion) or too narrow (noise)
+        ORB_EXHAUSTION_MULT = 1.5  # Range > 1.5×ATR = exhaustion (move already happened)
+        ORB_NOISE_MULT = 0.2       # Range < 0.2×ATR = noise (no direction)
+        ORB_RVOL_THRESHOLD = 1.5   # Minimum Time-of-Day RVOL for entry
+        
+        # Calculate daily ATR for ORB filtering (14-period on daily data mapped to M15)
+        # Use existing M15 ATR as proxy (already calculated)
+        df['orb_exhaustion_veto'] = df['orb_range'] > (ORB_EXHAUSTION_MULT * df['atr'])
+        df['orb_noise_veto'] = df['orb_range'] < (ORB_NOISE_MULT * df['atr'])
+        df['orb_rvol_valid'] = df['rvol_tod'] >= ORB_RVOL_THRESHOLD
+        
+        # ORB Breakout Detection: Close outside ORB range with volume confirmation
+        df['orb_break_long'] = (
+            (df['close'] > df['orb_high']) &
+            (df['orb_rvol_valid']) &
+            (~df['orb_exhaustion_veto']) &
+            (~df['orb_noise_veto'])
+        )
+        df['orb_break_short'] = (
+            (df['close'] < df['orb_low']) &
+            (df['orb_rvol_valid']) &
+            (~df['orb_exhaustion_veto']) &
+            (~df['orb_noise_veto'])
+        )
+        
         return df
 
 
@@ -661,33 +743,58 @@ class SMCLiquidityRaidsStrategy:
             # Already hit daily limit
             return None
         
-        # --- 2. CHECK KILLZONE ---
-        in_killzone = bar.get('in_killzone', False)
+        # --- 2. CHECK KILLZONE (Mode-dependent) ---
+        if self._range_mode == "NY_OPEN":
+            # ORB Mode: Killzone is after ORB forms (09:45-16:00 NY)
+            in_killzone = bar.get('in_orb_killzone', False)
+        else:
+            # Asia Mode: Standard killzone (08:00-16:00 NY)
+            in_killzone = bar.get('in_killzone', False)
             
-        # --- 3. CHECK ASIA LEVELS EXIST ---
-        asia_high = bar.get('asia_high', np.nan)
-        asia_low = bar.get('asia_low', np.nan)
-        if pd.isna(asia_high) or pd.isna(asia_low):
+        # --- 3. CHECK RANGE LEVELS (Mode-dependent) ---
+        if self._range_mode == "NY_OPEN":
+            # ORB Mode: Use ORB High/Low instead of Asia
+            range_high = bar.get('orb_high', np.nan)
+            range_low = bar.get('orb_low', np.nan)
+            
+            # ORB-specific veto checks
+            orb_exhaustion = bar.get('orb_exhaustion_veto', False)
+            orb_noise = bar.get('orb_noise_veto', False)
+            orb_rvol_valid = bar.get('orb_rvol_valid', True)
+            
+            if orb_exhaustion or orb_noise or not orb_rvol_valid:
+                return None  # ORB veto: range too wide/narrow or low RVOL
+        else:
+            # Asia Mode: Use Asia High/Low
+            range_high = bar.get('asia_high', np.nan)
+            range_low = bar.get('asia_low', np.nan)
+            
+        if pd.isna(range_high) or pd.isna(range_low):
             return None
             
-        # --- 4. SWEEP DETECTION (Using Validated Sweeps when available) ---
+        # --- 4. SWEEP/BREAKOUT DETECTION (Mode-dependent) ---
         is_asia = bar.get('is_asia', False)
         current_low = bar['low']
         current_high = bar['high']
         current_close = bar['close']
         
-        # Use validated sweep if available (ATR + Volume confirmed)
-        # Otherwise fallback to simple price crossing
-        sweep_long_valid = bar.get('sweep_long_valid', False)
-        sweep_short_valid = bar.get('sweep_short_valid', False)
-        
-        # Simple sweep as fallback
-        sweep_long_simple = (macro_bias == 1) and (not is_asia) and (current_low < asia_low)
-        sweep_short_simple = (macro_bias == -1) and (not is_asia) and (current_high > asia_high)
-        
-        # Prefer validated sweep, fallback to simple if no volume data
-        sweep_long = sweep_long_valid if pd.notna(sweep_long_valid) else sweep_long_simple
-        sweep_short = sweep_short_valid if pd.notna(sweep_short_valid) else sweep_short_simple
+        if self._range_mode == "NY_OPEN":
+            # ORB Mode: Use pre-calculated ORB break signals
+            sweep_long = bar.get('orb_break_long', False)
+            sweep_short = bar.get('orb_break_short', False)
+        else:
+            # Asia Mode: Use validated sweep if available (ATR + Volume confirmed)
+            # Otherwise fallback to simple price crossing
+            sweep_long_valid = bar.get('sweep_long_valid', False)
+            sweep_short_valid = bar.get('sweep_short_valid', False)
+            
+            # Simple sweep as fallback
+            sweep_long_simple = (macro_bias == 1) and (not is_asia) and (current_low < range_low)
+            sweep_short_simple = (macro_bias == -1) and (not is_asia) and (current_high > range_high)
+            
+            # Prefer validated sweep, fallback to simple if no volume data
+            sweep_long = sweep_long_valid if pd.notna(sweep_long_valid) else sweep_long_simple
+            sweep_short = sweep_short_valid if pd.notna(sweep_short_valid) else sweep_short_simple
         
         # Update sweep state (persists until entry or reset)
         if sweep_long:

@@ -129,6 +129,8 @@ class SignalDiagnosticsService:
             'BTCLiquidationRaidStrategy': 2000,
             # LMV Protocol: EMA 200 4H + RSI 14 + Daily ATR = 2000 bars
             'LMVProtocolStrategy': 2000,
+            # ORB Institutional: No Asia aggregation, just 4H EMA 50 = 500 bars
+            'ORBInstitutionalStrategy': 500,
         }
         warmup = strategy_warmup.get(strategy_name, 500)
         
@@ -190,6 +192,8 @@ class SignalDiagnosticsService:
             return self._diagnose_ivr(symbol, timeframe, df, is_scalping=True)
         elif strategy_name in ('SMC_LIQUIDITY', 'SMCLiquidityRaidsStrategy', 'SMC Liquidity Raids'):
             return self._diagnose_smc_liquidity(symbol, timeframe, df)
+        elif strategy_name in ('ORBInstitutionalStrategy', 'ORB Institutional', 'ORB'):
+            return self._diagnose_orb_institutional(symbol, timeframe, df)
         elif strategy_name in ('BTCLiquidationRaidStrategy', 'BTC Liquidation Raid'):
             return self._diagnose_btc_liquidation(symbol, timeframe, df)
         elif strategy_name in ('LMVProtocolStrategy', 'LMV Protocol'):
@@ -432,6 +436,92 @@ class SignalDiagnosticsService:
                 status="ERROR",
                 filter_stage="strategy_diagnosis",
                 error_message=f"Strategy run failed: {e}",
+                context_values=context_values
+            )
+    
+    def _diagnose_orb_institutional(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        df: pd.DataFrame
+    ) -> DiagnosticResult:
+        """Diagnose ORB Institutional strategy filters.
+        
+        Uses the ORBInstitutionalStrategy's custom diagnose_entry method
+        which provides detailed ORB-specific filter reasons:
+        - ATR Amplitude veto (exhaustion/noise)
+        - Time-of-Day RVOL filter
+        - ORB Killzone (09:45-16:00 NY)
+        - ORB Breakout detection
+        """
+        from services.smart_money_automation.strategy_orb_institutional import (
+            ORBInstitutionalStrategy, ORB_INSTITUTIONAL_CONFIG
+        )
+        
+        warmup_required = 500
+        context_values = {
+            "entry_bars": len(df),
+            "warmup_required": warmup_required,
+            "range_mode": "NY_OPEN (ORB)",
+        }
+        
+        # Check 1: Warmup
+        if len(df) < warmup_required:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="ORB_INSTITUTIONAL",
+                status="FILTERED",
+                filter_stage="warmup",
+                filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        # Create strategy and run diagnosis
+        try:
+            strategy = ORBInstitutionalStrategy(config=ORB_INSTITUTIONAL_CONFIG)
+            df_entry, _ = strategy.prepare_data(df.copy())
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="ORB_INSTITUTIONAL",
+                status="ERROR",
+                filter_stage="indicators",
+                error_message=f"Indicator calculation failed: {e}",
+                context_values=context_values
+            )
+        
+        # Use strategy's custom diagnose_entry
+        try:
+            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            
+            if diag.details:
+                context_values.update(diag.details)
+            
+            if diag.success:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="ORB_INSTITUTIONAL",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="ORB_INSTITUTIONAL",
+                    status="FILTERED",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
+                    context_values=context_values
+                )
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="ORB_INSTITUTIONAL",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
                 context_values=context_values
             )
     

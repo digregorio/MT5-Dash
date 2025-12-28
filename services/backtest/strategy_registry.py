@@ -93,6 +93,15 @@ STRATEGY_REGISTRY: Dict[str, StrategyConfig] = {
         entry_df_name='df_entry',
         context_df_name=None,
     ),
+    'ORBInstitutionalStrategy': StrategyConfig(
+        strategy_type='mtf',
+        context_timeframe=mt5.TIMEFRAME_H4,
+        context_lookback=timedelta(days=10),  # Less lookback needed than SMC
+        context_indicator_method='calculate_context_indicators',
+        entry_indicator_method='calculate_entry_indicators',
+        entry_df_name='df_entry',
+        context_df_name='df_context',
+    ),
 }
 
 
