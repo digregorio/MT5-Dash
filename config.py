@@ -27,6 +27,12 @@ EMAIL_USERNAME = os.getenv("EMAIL_USERNAME", "")
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD", "")
 EMAIL_TO = os.getenv("EMAIL_TO", "")
 
+# ntfy.sh Push Notifications (Mobile)
+NTFY_ENABLED = os.getenv("NTFY_ENABLED", "false").lower() == "true"
+NTFY_SERVER = os.getenv("NTFY_SERVER", "https://ntfy.sh")  # Can self-host
+NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")  # Your unique topic name
+NTFY_PRIORITY = os.getenv("NTFY_PRIORITY", "default")  # min, low, default, high, urgent
+
 # Profit Management
 DEFAULT_TAKE_PROFIT_TARGET = float(os.getenv("DEFAULT_TAKE_PROFIT_TARGET", "0.0"))
 AUTO_CLOSE_ON_TARGET = os.getenv("AUTO_CLOSE_ON_TARGET", "false").lower() == "true"

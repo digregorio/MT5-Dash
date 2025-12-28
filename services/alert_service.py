@@ -11,6 +11,10 @@ from config import (
     EMAIL_USERNAME,
     EMAIL_PASSWORD,
     EMAIL_TO,
+    NTFY_ENABLED,
+    NTFY_SERVER,
+    NTFY_TOPIC,
+    NTFY_PRIORITY,
 )
 from services.data_storage import DataStorage
 from utils.formatters import format_currency
@@ -46,12 +50,21 @@ class AlertService:
         self.enable_desktop = ENABLE_DESKTOP_NOTIFICATIONS
         self.enable_sound = ENABLE_SOUND_ALERTS
         self.enable_email = EMAIL_ENABLED
+        self.enable_ntfy = NTFY_ENABLED
         self.last_position_count = 0
         self.triggered_financial_alerts = set()  # Track which alerts have been triggered
         self.last_all_positions_closed_alert = None  # Track last time all positions were closed alert
         
         # Sound throttle state - prevents rapid consecutive sound alerts
         self._last_sound_time: float = 0.0
+        
+        # ntfy throttle for max/min profit alerts (avoid spam)
+        self._last_ntfy_max_profit_time: float = 0.0
+        self._last_ntfy_min_profit_time: float = 0.0
+        self._last_ntfy_max_profit_value: float = 0.0
+        self._last_ntfy_min_profit_value: float = 0.0
+        self._ntfy_profit_cooldown: float = 60.0  # 1 minute between ntfy alerts
+        self._ntfy_profit_min_change: float = 5.0  # Min $5 change to trigger ntfy
         
         # Load alerts configuration and settings from persistent storage
         self.load_config()
@@ -270,6 +283,55 @@ class AlertService:
             logger.error(f"Error sending email alert: {e}")
             return False
     
+    def send_ntfy_notification(self, title: str, message: str, 
+                                priority: str = None, tags: list = None) -> bool:
+        """Send push notification via ntfy.sh for mobile alerts.
+        
+        Args:
+            title: Notification title
+            message: Notification body
+            priority: Override priority (min, low, default, high, urgent)
+            tags: List of emoji tags (e.g., ['money_with_wings', 'chart'])
+        
+        Returns:
+            True if notification sent successfully
+        """
+        if not self.enable_ntfy:
+            logger.debug("ntfy.sh notifications are disabled")
+            return False
+        
+        if not NTFY_TOPIC:
+            logger.warning("ntfy.sh topic not configured (NTFY_TOPIC)")
+            return False
+        
+        try:
+            import requests
+            
+            url = f"{NTFY_SERVER}/{NTFY_TOPIC}"
+            headers = {
+                "Title": title,
+                "Priority": priority or NTFY_PRIORITY,
+            }
+            
+            # Add emoji tags if provided
+            if tags:
+                headers["Tags"] = ",".join(tags)
+            
+            response = requests.post(url, data=message.encode('utf-8'), headers=headers, timeout=10)
+            
+            if response.status_code == 200:
+                logger.info(f"ntfy.sh notification sent: {title}")
+                return True
+            else:
+                logger.error(f"ntfy.sh error: {response.status_code} - {response.text}")
+                return False
+                
+        except ImportError:
+            logger.error("requests library not installed. Install with: pip install requests")
+            return False
+        except Exception as e:
+            logger.error(f"Error sending ntfy.sh notification: {e}")
+            return False
     def alert_profit_threshold(self, current_profit: float, threshold: float, threshold_type: str = "reached"):
         """Alert when profit threshold is reached"""
         title = "Profit Threshold Alert"
@@ -278,6 +340,7 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1000, 500)
         self.send_email_alert(title, message)
+        self.send_ntfy_notification(title, message, priority="high", tags=["moneybag", "chart_with_upwards_trend"])
         
         self._add_to_history({
             'type': 'profit_threshold',
@@ -310,6 +373,7 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1500, 1000, alert_type='all_positions_closed')
         self.send_email_alert(title, message)
+        self.send_ntfy_notification(title, message, priority="high", tags=["white_check_mark", "money_with_wings"])
         
         self._add_to_history({
             'type': 'all_positions_closed',
@@ -329,6 +393,7 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(2000, 1000, alert_type='margin_warning')
         self.send_email_alert(title, message)
+        self.send_ntfy_notification(title, message, priority="urgent", tags=["warning", "rotating_light"])
         
         self._add_to_history({
             'type': 'margin_warning',
@@ -360,6 +425,16 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_MAX_PROFIT)
         
+        # Throttled ntfy: only send if 5min passed AND profit changed by $25+
+        now = time.time()
+        profit_change = abs(current_profit - self._last_ntfy_max_profit_value)
+        time_passed = now - self._last_ntfy_max_profit_time
+        
+        if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
+            self.send_ntfy_notification(title, message, priority="default", tags=["trophy", "chart_with_upwards_trend"])
+            self._last_ntfy_max_profit_time = now
+            self._last_ntfy_max_profit_value = current_profit
+        
         self._add_to_history({
             'type': 'new_max_profit',
             'title': title,
@@ -374,6 +449,16 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_MIN_PROFIT)
+        
+        # Throttled ntfy: only send if 5min passed AND loss changed by $25+
+        now = time.time()
+        profit_change = abs(current_profit - self._last_ntfy_min_profit_value)
+        time_passed = now - self._last_ntfy_min_profit_time
+        
+        if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
+            self.send_ntfy_notification(title, message, priority="high", tags=["chart_with_downwards_trend", "warning"])
+            self._last_ntfy_min_profit_time = now
+            self._last_ntfy_min_profit_value = current_profit
         
         self._add_to_history({
             'type': 'new_min_profit',
@@ -403,6 +488,11 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=alert_sound)
         
+        # Send mobile notification with appropriate priority and tags
+        ntfy_priority = "high" if direction == "up" else "default"
+        ntfy_tags = ["rocket", "green_circle"] if direction == "up" else ["warning", "red_circle"]
+        self.send_ntfy_notification(title, message, priority=ntfy_priority, tags=ntfy_tags)
+        
         self._add_to_history({
             'type': alert_type,
             'title': title,
@@ -419,6 +509,7 @@ class AlertService:
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_TP_HIT)
         self.send_email_alert(title, message)
+        self.send_ntfy_notification(title, message, priority="high", tags=["dart", "moneybag"])
         
         self._add_to_history({
             'type': 'tp_hit',
