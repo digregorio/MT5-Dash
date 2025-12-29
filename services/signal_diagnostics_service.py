@@ -43,9 +43,10 @@ class SignalDiagnosticsService:
     # Cache settings
     CACHE_TTL_SECONDS = 30.0
     
-    def __init__(self, smart_money_service, data_storage):
+    def __init__(self, smart_money_service, data_storage, asset_service=None):
         self.smart_money_service = smart_money_service
         self.data_storage = data_storage
+        self.asset_service = asset_service
         
         # Cache
         self._cache: Dict[str, DiagnosticResult] = {}
@@ -157,6 +158,17 @@ class SignalDiagnosticsService:
                 strategy=strategy_name,
                 status="ERROR",
                 error_message=f"Invalid timeframe: {tf_label}"
+            )
+        
+        # MARKET HOURS CHECK: Skip if market is closed
+        if self.asset_service and not self.asset_service.is_market_open(symbol):
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy=strategy_name,
+                status="FILTERED",
+                filter_stage="market_closed",
+                filter_reason="Market is currently closed (trade_mode=DISABLED or CLOSEONLY)",
+                context_values={"timeframe": tf_label}
             )
         
         # Fetch data

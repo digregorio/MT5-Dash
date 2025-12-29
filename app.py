@@ -562,12 +562,8 @@ def main():
     with st.sidebar:
         render_sidebar()
     
-    # Get account info
-    account_info = None
-    if st.session_state.mt5_service.connected:
-        account_info = st.session_state.mt5_service.get_account_info()
-    
     # Main tabs
+    # Note: account_info removed - tabs read from StateStore instead (updated by background service)
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
         "📊 Overview",
         "📡 Signals",
@@ -583,13 +579,13 @@ def main():
     
     # Render tabs
     with tab1:
-        render_overview_tab(account_info)
+        render_overview_tab()
     
     with tab2:
         render_signals_tab()
     
     with tab3:
-        render_positions_tab(account_info)
+        render_positions_tab()
     
     with tab4:
         render_assets_tab()

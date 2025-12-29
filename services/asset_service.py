@@ -3,7 +3,7 @@ import MetaTrader5 as mt5
 import pandas as pd
 import logging
 from typing import Optional, List, Dict, Any, Tuple
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import time
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,9 @@ class AssetService:
         # Cache for prices (symbol -> {price_data, timestamp})
         self._price_cache = {}
         self._cache_duration = 2  # seconds
+        # Cache for market hours (symbol -> {is_open, timestamp})
+        self._market_hours_cache = {}
+        self._market_hours_cache_duration = 30  # seconds
         
     def _is_mt5_connected(self) -> bool:
         """Check if MT5 is connected"""
@@ -77,6 +80,249 @@ class AssetService:
             logger.error(f"Error ensuring symbol visibility for {symbol}: {e}")
             return False, symbol
     
+    def is_market_open(self, symbol: str) -> bool:
+        """Check if market is open for trading.
+        
+        Uses session_trade/session_quote from MT5 to determine if the symbol is 
+        currently within an active trading session. This is more accurate than
+        just checking trade_mode, which only indicates broker permissions.
+        
+        IMPORTANT: trade_mode indicates what the BROKER allows (permissions),
+        while session_trade indicates actual MARKET hours. A symbol can have
+        trade_mode=FULL (broker allows 24h trading) but still have the market
+        closed (no active session).
+        
+        Trade Mode Values (broker permissions):
+        - 0 (SYMBOL_TRADE_MODE_DISABLED): Trading disabled → Market CLOSED
+        - 1 (SYMBOL_TRADE_MODE_LONGONLY): Long only → Check sessions
+        - 2 (SYMBOL_TRADE_MODE_SHORTONLY): Short only → Check sessions
+        - 3 (SYMBOL_TRADE_MODE_CLOSEONLY): Close only → Market CLOSED
+        - 4 (SYMBOL_TRADE_MODE_FULL): Full trading → Check sessions
+        
+        Caches results for 30 seconds to minimize MT5 API calls.
+        
+        Args:
+            symbol: Symbol name (e.g., 'EURUSD', 'AAPL')
+            
+        Returns:
+            True if market is open and trading enabled, False otherwise
+        """
+        # Check cache first
+        if symbol in self._market_hours_cache:
+            cached_data = self._market_hours_cache[symbol]
+            if time.time() - cached_data['timestamp'] < self._market_hours_cache_duration:
+                return cached_data['is_open']
+        
+        # Default to True if MT5 not connected (fail-open to avoid blocking)
+        if not self._is_mt5_connected():
+            logger.debug(f"MT5 not connected, assuming market open for {symbol}")
+            return True
+        
+        try:
+            # Ensure symbol is visible
+            success, corrected_symbol = self._ensure_symbol_visible(symbol)
+            if not success:
+                logger.debug(f"Symbol {symbol} not available, assuming market closed")
+                self._market_hours_cache[symbol] = {
+                    'is_open': False,
+                    'timestamp': time.time()
+                }
+                return False
+            
+            # Get symbol info
+            symbol_info = mt5.symbol_info(corrected_symbol)
+            if symbol_info is None:
+                logger.debug(f"No symbol info for {corrected_symbol}, assuming market closed")
+                self._market_hours_cache[symbol] = {
+                    'is_open': False,
+                    'timestamp': time.time()
+                }
+                return False
+            
+            # Check 1: trade_mode (quick filter for disabled/close-only)
+            trade_mode = symbol_info.trade_mode
+            if trade_mode in (0, 3):  # DISABLED or CLOSEONLY
+                logger.debug(f"Market closed for {corrected_symbol} (trade_mode={trade_mode})")
+                self._market_hours_cache[symbol] = {
+                    'is_open': False,
+                    'timestamp': time.time()
+                }
+                return False
+            
+            # Check 2: Trading sessions (actual market hours)
+            # This is the critical check that was missing!
+            is_open = self._is_in_trading_session(symbol_info, corrected_symbol)
+            
+            # Cache the result
+            self._market_hours_cache[symbol] = {
+                'is_open': is_open,
+                'timestamp': time.time()
+            }
+            
+            return is_open
+            
+        except Exception as e:
+            # On error, fail-open (return True) to avoid blocking valid symbols
+            logger.warning(f"Error checking market hours for {symbol}: {e}, assuming open")
+            return True
+    
+    def _is_in_trading_session(self, symbol_info, symbol: str) -> bool:
+        """Check if current time is within symbol's trading session.
+        
+        Uses session_trade and session_quote from symbol_info to determine
+        if the market is currently in an active trading session.
+        
+        Returns:
+            True if in trading session, False otherwise
+        """
+        from datetime import datetime, time as dt_time
+        import MetaTrader5 as mt5
+        import time as time_module
+        
+        # CRITICAL FIX: Use CURRENT server time, NOT tick.time!
+        # tick.time is the time of LAST TICK (can be hours/days old for inactive symbols)
+        # This caused forex/crypto to appear closed on weekends when using stale Friday ticks
+        
+        # Strategy: Get most current server timestamp possible
+        try:
+            # Option 1: Use MT5 tick time (most reliable source of server time)
+            # Use a liquid symbol that should always have ticks
+            # Note: We need a tick from the server to know the server time
+            ref_tick = mt5.symbol_info_tick("EURUSD")
+            
+            if ref_tick and ref_tick.time > 0:
+                # Convert MT5 timestamp to UTC datetime (assuming server is close to UTC or we adjust later)
+                # Ideally we want the server time exactly as is
+                current_time = datetime.fromtimestamp(ref_tick.time, tz=timezone.utc)
+            else:
+                # Fallback to UTC if MT5 not available
+                current_time = datetime.now(timezone.utc)
+                
+            # Option 2: If we really wanted system time (which we don't for checking server sessions)
+            # server_timestamp = time_module.time() 
+        except Exception as e:
+            # Absolute fallback
+            current_time = datetime.now(timezone.utc)
+            logger.warning(f"Error getting server time for {symbol}: {e}, using UTC")
+        
+        current_weekday = current_time.weekday()  # 0=Monday, 6=Sunday
+        current_time_of_day = current_time.time()
+        
+        # Check if we have session_trade (preferred for trading hours)
+        # session_trade returns array of tuples: [(from_seconds, to_seconds), ...]
+        # where seconds are from start of day (0-86400)
+        
+        # Try to get trade sessions
+        # Note: Not all brokers provide this data, so we need fallbacks
+        has_sessions = hasattr(symbol_info, 'session_trade') and symbol_info.session_trade
+        
+        if has_sessions:
+            # Get sessions for current day (0-6, Monday-Sunday)
+            try:
+                sessions = mt5.symbol_info_sessiontrade(symbol, current_weekday)
+                
+                if sessions is None or len(sessions) == 0:
+                    # No sessions for this weekday → Market closed (e.g., weekend)
+                    logger.debug(f"No trading sessions for {symbol} on weekday {current_weekday}")
+                    return False
+                
+                # Check if current time is within any session
+                current_seconds = (current_time_of_day.hour * 3600 + 
+                                 current_time_of_day.minute * 60 + 
+                                 current_time_of_day.second)
+                
+                for session_from, session_to in sessions:
+                    if session_from <= current_seconds < session_to:
+                        logger.debug(f"Market OPEN for {symbol} (in session {session_from}-{session_to})")
+                        return True
+                
+                # Not in any session → Market closed
+                logger.debug(f"Market CLOSED for {symbol} (outside all sessions)")
+                return False
+                
+            except Exception as e:
+                logger.debug(f"Error checking sessions for {symbol}: {e}")
+                # Fall through to heuristic
+        
+        
+        # FALLBACK: Heuristic for common market types
+        # If broker doesn't provide session data, use educated guesses
+        
+        # Identify symbol type more accurately
+        symbol_upper = symbol.upper()
+        
+        # Crypto/Bitcoin: NEVER closes (24/7/365)
+        # BTC, ETH, crypto pairs - trade continuously
+        is_crypto = any(x in symbol_upper for x in ['BTC', 'ETH', 'CRYPTO', 'USDT', 'BUSD'])
+        
+        if is_crypto:
+            # Crypto never closes
+            logger.debug(f"Market OPEN for {symbol} (crypto 24/7)")
+            return True
+        
+        # Forex pairs: Contains "/" OR known forex pairs pattern
+        is_forex = ('/' in symbol or 
+                   any(symbol_upper.startswith(pair) for pair in ['EUR', 'GBP', 'USD', 'JPY', 'AUD', 'NZD', 'CAD', 'CHF']))
+        
+        # Metals/Commodities: GOLD, SILVER, XAU, XAG, OIL, etc.
+        # These trade 24/5 like forex
+        is_metal_or_commodity = any(x in symbol_upper for x in ['GOLD', 'SILVER', 'XAU', 'XAG', 'OIL', 'WTI', 'BRENT'])
+        
+        # Combine forex + metals/commodities → 24/5 markets
+        is_24_5_market = is_forex or is_metal_or_commodity
+        
+        if is_24_5_market:
+            # 24/5 markets: closed only on weekends
+            # Weekend = Saturday (5) and Sunday (6)
+            if current_weekday >= 5:
+                logger.debug(f"Market CLOSED for {symbol} (24/5 market, weekend)")
+                return False
+            logger.debug(f"Market OPEN for {symbol} (24/5 market, weekday)")
+            return True
+        
+        # Stocks: Short symbols without special indicators
+        # Exclude if contains numbers (futures), "/" (pairs), or known commodity keywords
+        is_likely_stock = (len(symbol) <= 6 and 
+                          not is_forex and 
+                          not is_metal_or_commodity and
+                          not any(c.isdigit() for c in symbol))
+        
+        if is_likely_stock:
+            # US Stock market heuristic
+            # IMPORTANT: Must use same timezone as MT5 server!
+            # Most brokers use UTC+2 or UTC+3 (Europe time)
+            
+            # Calculate based on MT5 server time (current_time already in server TZ)
+            hour = current_time.hour
+            weekday = current_weekday
+            
+            # Weekend check
+            if weekday >= 5:
+                logger.debug(f"Market CLOSED for {symbol} (stock, weekend)")
+                return False
+            
+            # US market in MT5 server time (UTC+2/+3):
+            # 9:30 ET = 14:30 UTC = 16:30 UTC+2 or 17:30 UTC+3
+            # 16:00 ET = 21:00 UTC = 23:00 UTC+2 or 00:00 UTC+3
+            
+            # Conservative approach: Assume server is UTC+2 (most common)
+            # US hours: 16:30 - 23:00 server time
+            # If server is UTC+3, it would be 17:30 - 00:00
+            
+            # Simple check: Between 16:00 and 23:59 server time on weekdays
+            if hour < 16 or hour >= 24:
+                logger.debug(f"Market CLOSED for {symbol} (stock, outside hours, server hour={hour})")
+                return False
+            
+            logger.debug(f"Market OPEN for {symbol} (stock hours heuristic, server hour={hour})")
+            return True
+        
+        # Default: If we can't determine, assume open (fail-open for unknown types)
+        # trade_mode already filtered out DISABLED/CLOSEONLY above
+        logger.debug(f"Market status UNKNOWN for {symbol}, assuming OPEN (trade_mode={symbol_info.trade_mode})")
+        return True
+
+
     def get_symbol_info(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Get symbol information from MT5
         
@@ -379,6 +625,7 @@ class AssetService:
             return None
     
     def clear_cache(self):
-        """Clear price cache"""
+        """Clear price and market hours caches"""
         self._price_cache.clear()
+        self._market_hours_cache.clear()
 

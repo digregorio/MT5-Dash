@@ -24,7 +24,7 @@ import numpy as np
 import logging
 from dataclasses import dataclass
 from typing import Optional, Tuple
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 try:
     from zoneinfo import ZoneInfo  # Python 3.9+
 except ImportError:
@@ -385,19 +385,49 @@ class SMCLiquidityRaidsStrategy:
         df = df.copy()
         df['time'] = pd.to_datetime(df['time'])
         
+        
         # --- 1. Convert to NY Time (DST-Aware) ---
-        # MT5 server typically uses broker time (often GMT+2 or GMT+3)
-        # We convert to America/New_York which handles DST automatically
+        # CRITICAL: MT5 server timezone varies by broker!
+        # DO NOT hardcode GMT-2 - detect dynamically
+        
         try:
+            import MetaTrader5 as mt5
+            from zoneinfo import ZoneInfo
+            
+            # Detect MT5 server timezone offset from UTC
+            tick = mt5.symbol_info_tick("EURUSD")
+            if tick and tick.time > 0:
+                # Calculate offset between server time and UTC
+                server_time = datetime.fromtimestamp(tick.time, tz=timezone.utc)
+                # Use timezone-aware UTC for accurate subtraction
+                utc_time = datetime.now(timezone.utc) 
+                
+                # server_time is aware (UTC), utc_time is aware (UTC).
+                # Difference is the offset.
+                offset_seconds = (server_time - utc_time).total_seconds()
+                offset_hours = round(offset_seconds / 3600)
+                
+                # Create timezone with detected offset
+                import pytz
+                mt5_tz = pytz.FixedOffset(offset_hours * 60)  # Convert hours to minutes
+            else:
+                # Fallback: assume UTC+2 (most common)
+                import pytz
+                mt5_tz = pytz.FixedOffset(2 * 60)
+                logger.warning("Could not detect MT5 timezone, assuming UTC+2")
+            
+            # Convert to NY time (handles DST automatically)
             ny_tz = ZoneInfo("America/New_York")
-            # Assume MT5 time is UTC+2 (common for brokers)
-            # First localize to UTC+2, then convert to NY
-            mt5_tz = ZoneInfo("Etc/GMT-2")  # Note: Etc/GMT uses inverted signs
             df['ny_time'] = df['time'].dt.tz_localize(mt5_tz).dt.tz_convert(ny_tz)
-        except Exception:
-            # Fallback to fixed offset if timezone conversion fails
+            
+        except Exception as e:
+            logger.warning(f"Timezone conversion failed: {e}, using fallback")
+            # Fallback to fixed offset (ONLY if detection fails)
+            # Assume MT5 is UTC+2 and NY is UTC-5 (EST) = -7 hours difference
             df['ny_time'] = df['time'] - timedelta(hours=7)
+        
         df['ny_hour'] = df['ny_time'].dt.hour
+
         
         # --- 2. Session Detection ---
         # Asia Session: 18:00 - 00:00 NY (6 PM to midnight)

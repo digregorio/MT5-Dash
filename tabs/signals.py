@@ -7,7 +7,10 @@ Architecture:
 """
 import streamlit as st
 import logging
+from datetime import datetime
 from typing import Dict, List
+from utils.converters import parse_timestamp, safe_float
+
 
 logger = logging.getLogger(__name__)
 
@@ -254,10 +257,26 @@ def _render_signal_card(signal: Dict, status_by_key: Dict, context: str = "defau
             elif "Smart Money" in strategy_name: strat_emoji = "🧠"
 
             # Render the dynamic summary here (looks like the old expander title)
+            # Format timestamp for header (HH:MM)
+            ts_str = ""
+            try:
+                # Parse using utility (handles ISO strings)
+                ts_dt = None
+                if isinstance(timestamp, str):
+                    ts_dt = datetime.fromisoformat(timestamp)
+                elif isinstance(timestamp, datetime):
+                    ts_dt = timestamp
+                
+                if ts_dt:
+                    ts_str = f"&nbsp;|&nbsp; **🕒 {ts_dt.strftime('%H:%M')}**"
+            except Exception:
+                pass
+
+            # Render the dynamic summary here (looks like the old expander title)
             st.markdown(
                 f"**{action_emoji} {symbol}** {action} @ {entry_price:.5f} &nbsp;|&nbsp; "
                 f"**{strat_emoji} {strategy_name}** &nbsp;|&nbsp; "
-                f"**{pnl_emoji} {pnl_pct:+.2f}%** &nbsp;|&nbsp; "
+                f"**{pnl_emoji} {pnl_pct:+.2f}%** {ts_str} &nbsp;|&nbsp; "
                 f"{status_badge}{confirmed_badge}"
             )
             
@@ -338,7 +357,8 @@ def _render_diagnostics_panel():
             from services.signal_diagnostics_service import SignalDiagnosticsService
             st.session_state.signal_diagnostics_service = SignalDiagnosticsService(
                 smart_money_service=st.session_state.smart_money_service,
-                data_storage=st.session_state.data_storage
+                data_storage=st.session_state.data_storage,
+                asset_service=st.session_state.asset_service
             )
         except Exception as e:
             st.error(f"Error initializing diagnostics service: {e}")
@@ -410,6 +430,10 @@ def _render_strategy_diagnostics(diag_service, display_name: str, class_name: st
                 "NO_DATA": "⚪",
                 "ERROR": "❌"
             }.get(result.status, "⚪")
+            
+            # Special icon for market_closed filter
+            if result.filter_stage == "market_closed":
+                status_icon = "🕒"  # Clock emoji for market hours
             
             filter_info = f" [{result.filter_stage}]" if result.filter_stage else ""
             

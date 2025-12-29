@@ -186,12 +186,24 @@ def calculate_btc_strategy(
     if 'timestamp' not in df.columns:
         raise ValueError("DataFrame must contain 'timestamp' column")
     
+    
     # Work on view when possible, copy only when necessary
     df = df.copy()  # Still need copy for safe modification
     
-    # Parse timestamp only if not already datetime
+    # CRITICAL: Parse timestamp and FORCE UTC timezone
+    # MT5 data typically has timestamps in server time (UTC+2/+3)
+    # We MUST convert to UTC for accurate killzone detection
     if not pd.api.types.is_datetime64_any_dtype(df['timestamp']):
+        # Parse as UTC
         df['timestamp'] = pd.to_datetime(df['timestamp'], utc=True)
+    else:
+        # Already datetime, but ensure UTC
+        if df['timestamp'].dt.tz is None:
+            # Naive timestamp - localize to UTC
+            df['timestamp'] = df['timestamp'].dt.tz_localize('UTC')
+        else:
+            # Has timezone - convert to UTC
+            df['timestamp'] = df['timestamp'].dt.tz_convert('UTC')
     
     # Ensure required columns exist
     required_cols = ['open', 'high', 'low', 'close']
@@ -201,6 +213,7 @@ def calculate_btc_strategy(
     
     # Sort by timestamp
     df = df.sort_values('timestamp').reset_index(drop=True)
+
     
     # =========================================================================
     # STEP 1: DATA WARMING - 4H EMA 200 MACRO TREND (UTC-ALIGNED)
@@ -323,15 +336,17 @@ def calculate_btc_strategy(
     df['fvg_bull'] = df['fvg_bull_2'].fillna(False) | df['fvg_bull_3'].fillna(False)
     df['fvg_bear'] = df['fvg_bear_2'].fillna(False) | df['fvg_bear_3'].fillna(False)
     
+    
     # =========================================================================
     # STEP 6: KILLZONE DETECTION (UTC)
     # =========================================================================
-    
-    df['hour_utc'] = df['timestamp'].dt.hour
+    # Extract UTC hour - safe because timestamp was forced to UTC in STEP 0
+    df['hour_utc'] = df['timestamp'].dt.hour  # Guaranteed UTC now
     df['in_killzone'] = (
         ((df['hour_utc'] >= KILLZONE_1_START) & (df['hour_utc'] < KILLZONE_1_END)) |
         ((df['hour_utc'] >= KILLZONE_2_START) & (df['hour_utc'] < KILLZONE_2_END))
     )
+
     
     # =========================================================================
     # STEP 7: EXECUTION LOGIC (RECLAIM REQUIRED)

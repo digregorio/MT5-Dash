@@ -10,11 +10,12 @@ import logging
 
 from utils.formatters import format_currency, format_profit
 from services.positions_service import PositionsFilters
+from services.state_store import get_state_store
 
 logger = logging.getLogger(__name__)
 
 
-def render_positions_tab(account_info):
+def render_positions_tab():
     """Render Positions tab with filters and bulk actions"""
     st.header("📈 Positions")
     
@@ -68,12 +69,12 @@ def render_positions_tab(account_info):
     )
     
     # Render positions fragment (auto-updates)
-    _render_positions_fragment(filters, account_info)
+    _render_positions_fragment(filters)
 
 
-@st.fragment(run_every=2)
-def _render_positions_fragment(filters: PositionsFilters, account_info):
-    """Fragment for positions table - auto-refreshes every 2 seconds"""
+@st.fragment(run_every=5)
+def _render_positions_fragment(filters: PositionsFilters):
+    """Fragment for positions table - auto-refreshes every 5 seconds"""
     service = st.session_state.positions_service
     positions_df = service.get_positions(filters)
     
@@ -81,7 +82,9 @@ def _render_positions_fragment(filters: PositionsFilters, account_info):
         st.info("No open positions")
         return
     
-    currency = account_info.get('currency', 'USD') if account_info else 'USD'
+    # Get currency from StateStore
+    state_store = get_state_store()
+    currency = state_store.get_account_data().currency or 'USD'
     
     # Build display dataframe
     display_df = _format_positions_df(positions_df, currency)

@@ -63,6 +63,11 @@ class RealtimeScanner:
         # Track last scan time per strategy for diagnostics
         self._strategy_scan_times: Dict[str, float] = {}
         
+        # OPTIMIZATION: Track last processed candle time per symbol+timeframe
+        # Key: (symbol, timeframe), Value: datetime of last processed candle
+        # This prevents running strategies when no new candle has closed
+        self._last_candle_processed: Dict[tuple, datetime] = {}
+        
         # Indicator scanner for divergence, patterns, etc.
         self.indicator_scanner = indicator_scanner
 
@@ -78,6 +83,43 @@ class RealtimeScanner:
         self._check_price_alerts_for_watchlist(watchlist)
         self._run_multi_strategy_scan(watchlist)
         self._run_indicator_scan(watchlist)
+    
+    def is_new_candle_closed(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        latest_candle_time: datetime
+    ) -> bool:
+        """Check if a new candle has closed since last scan.
+        
+        OPTIMIZATION: Prevents running strategies multiple times on the same candle.
+        All strategies use idx=-1 (last candle) for entry detection, so there's no
+        point checking for signals until a new candle closes.
+        
+        Example: M15 candle closes at 00:00, 00:15, 00:30, etc.
+        - At 00:01, 00:02... 00:14 → Same candle, skip processing
+        - At 00:15 → New candle, run strategies
+        
+        This reduces CPU/MT5 calls by ~15x for M15, ~60x for H1!
+        
+        Args:
+            symbol: Trading symbol
+            timeframe: MT5 timeframe constant (e.g., mt5.TIMEFRAME_M15)
+            latest_candle_time: Timestamp of latest candle in fetched data
+            
+        Returns:
+            True if new candle closed since last check, False if same candle
+        """
+        cache_key = (symbol, timeframe)
+        last_time = self._last_candle_processed.get(cache_key)
+        
+        # First scan or new candle detected
+        if last_time is None or latest_candle_time > last_time:
+            self._last_candle_processed[cache_key] = latest_candle_time
+            return True
+        
+        # Same candle as last scan
+        return False
 
     def _check_price_alerts_for_watchlist(self, watchlist: list[str]) -> None:
         for symbol in watchlist:
@@ -104,6 +146,7 @@ class RealtimeScanner:
         1. Check scan interval (default 60s)
         2. Get all strategies from StrategyFactory
         3. For each symbol × strategy combination:
+           - CHECK: Is market open? (trade_mode validation)
            - Fetch OHLCV data (cached by smart_money_service)
            - Call strategy.check_entry()
            - If signal generated, check killzone filter
@@ -136,11 +179,21 @@ class RealtimeScanner:
         # Get all registered strategies
         all_strategies = StrategyFactory.get_available_strategies()
         
+        # Performance metrics
         signals_generated = 0
         signals_discarded = 0
+        symbols_skipped_closed = 0
+        symbols_skipped_same_candle = 0  # NEW: Track candle-based optimization
+        symbols_processed = 0
         
         for symbol in watchlist:
             try:
+                # PERFORMANCE OPTIMIZATION: Check if market is open BEFORE fetching data
+                if not self.asset_service.is_market_open(symbol):
+                    logger.debug(f"Market closed for {symbol}, skipping signal generation")
+                    symbols_skipped_closed += 1
+                    continue
+                
                 # Fetch data ONCE per symbol (shared across strategies)
                 sm_data = self.smart_money_service.get_all_data(
                     symbol, timeframe, count=candles
@@ -151,6 +204,21 @@ class RealtimeScanner:
                 df = sm_data.get('data')
                 if df is None or (hasattr(df, 'empty') and df.empty):
                     continue
+                
+                # CANDLE OPTIMIZATION: Check if new candle closed since last scan
+                # All strategies use idx=-1 (last candle), so no point scanning same candle
+                import pandas as pd
+                latest_candle_time = pd.to_datetime(df.iloc[-1]['time'])
+                
+                if not self.is_new_candle_closed(symbol, timeframe, latest_candle_time):
+                    logger.debug(
+                        f"No new candle for {symbol} @ {tf_label} "
+                        f"(last: {latest_candle_time}), skipping strategies"
+                    )
+                    symbols_skipped_same_candle += 1
+                    continue
+                
+                symbols_processed += 1
                 
                 # Run each strategy on this symbol
                 for strategy_name in all_strategies.keys():
@@ -183,12 +251,15 @@ class RealtimeScanner:
             except Exception as e:
                 logger.exception("Error in multi-strategy scan for %s: %s", symbol, e)
         
-        # Log scan summary
-        if signals_generated > 0 or signals_discarded > 0:
+        # Log scan summary with performance metrics
+        if signals_generated > 0 or signals_discarded > 0 or symbols_skipped_closed > 0 or symbols_skipped_same_candle > 0:
             logger.info(
-                "Multi-strategy scan complete: %d signals generated, %d discarded (killzone filter)",
-                signals_generated, signals_discarded
+                "Multi-strategy scan complete: %d signals generated, %d discarded (killzone), "
+                "%d symbols processed, %d skipped (market closed), %d skipped (same candle)",
+                signals_generated, signals_discarded, symbols_processed, 
+                symbols_skipped_closed, symbols_skipped_same_candle
             )
+
 
     def _run_strategy_for_symbol(
         self,

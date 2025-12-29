@@ -115,14 +115,17 @@ class StateStore:
         """Get current profit data snapshot.
         
         Returns an immutable copy safe for use in UI.
+        Note: profit_history and equity_history are returned as TUPLES (immutable)
+        to avoid copying 300+ elements on every read.
         """
         with self._lock:
+            # Return tuples for history - immutable and no copy needed
             return ProfitData(
                 current_profit=self._profit_data.current_profit,
                 max_profit=self._profit_data.max_profit,
                 min_profit=self._profit_data.min_profit,
-                profit_history=list(self._profit_data.profit_history),
-                equity_history=list(self._profit_data.equity_history),
+                profit_history=tuple(self._profit_data.profit_history),  # Immutable tuple
+                equity_history=tuple(self._profit_data.equity_history),  # Immutable tuple
                 last_update_time=self._profit_data.last_update_time,
                 new_max=self._profit_data.new_max,
                 new_min=self._profit_data.new_min

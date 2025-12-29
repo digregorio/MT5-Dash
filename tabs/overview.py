@@ -12,7 +12,7 @@ import logging
 import time
 from typing import List, Optional
 
-from utils.formatters import format_currency, format_profit
+from utils.formatters import format_currency, format_profit, format_percentage
 from utils.constants import ALERT_ICON_MAP, POSITIVE_ALERT_TYPES, NEGATIVE_ALERT_TYPES
 from services.state_store import get_state_store, ProfitData
 from services.metrics import get_metrics_service
@@ -20,11 +20,12 @@ from services.metrics import get_metrics_service
 logger = logging.getLogger(__name__)
 
 
-def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
+@st.cache_data(ttl=3, show_spinner=False)
+def create_profit_chart(profit_history) -> Optional[go.Figure]:
     """Create simple line chart showing profit variation over time
     
     Args:
-        profit_history: List of profit values (floats) representing profit at each update
+        profit_history: List or tuple of profit values (floats) representing profit at each update
         
     Returns:
         Plotly Figure object or None if data is invalid
@@ -32,6 +33,10 @@ def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
     # Validate input
     if not profit_history:
         return None
+    
+    # Convert to list if tuple (from StateStore copy-on-write optimization)
+    if isinstance(profit_history, tuple):
+        profit_history = list(profit_history)
     
     # Ensure it's a list and has values
     if not isinstance(profit_history, list):
@@ -121,7 +126,7 @@ def create_profit_chart(profit_history: List[float]) -> Optional[go.Figure]:
         return None
 
 
-@st.fragment(run_every=2)
+@st.fragment(run_every=5)
 def display_account_metrics():
     """Display account metrics in columns - auto-refreshes every 2s
     
@@ -177,7 +182,6 @@ def display_account_metrics():
     
     with col4:
         margin_level = account_data.margin_level or 0.0
-        from utils.formatters import format_percentage
         st.metric(
             "Margin Level",
             format_percentage(margin_level, 1) if margin_level > 0 else "N/A"
@@ -211,13 +215,14 @@ def display_account_metrics():
         )
 
 
-def render_overview_tab(account_info):
+def render_overview_tab():
     """Render Overview tab - Dashboard principal com resumo
     
     Architecture:
     - SL/TP checks are handled by ProfitBackgroundService (runs independently)
     - UI reads from StateStore for display (updated by background service)
     - Fragments provide partial updates to minimize flickering
+    - All account data read from StateStore (no direct MT5 calls)
     """
     # Account Metrics Section
     st.header("📊 Account Overview")
@@ -226,7 +231,7 @@ def render_overview_tab(account_info):
     st.divider()
     
     # Profit Management Section - fragment for partial refresh
-    _render_profit_management_section(account_info)
+    _render_profit_management_section()
     
     # Recent Alerts
     st.divider()
@@ -236,7 +241,7 @@ def render_overview_tab(account_info):
 
 
 
-@st.fragment(run_every=5)
+@st.fragment(run_every=10)
 def _render_recent_alerts():
     """Render recent alerts section."""
     st.subheader("🔔 Recent Alerts")
@@ -244,23 +249,23 @@ def _render_recent_alerts():
     
     alert_history = st.session_state.alert_service.get_alert_history(limit=10)
     if alert_history:
-        # Group alerts by type for better visualization
-        for alert in reversed(alert_history[-10:]):
+        # Display most recent alerts first (already limited to 10)
+        for alert in alert_history[::-1]:  # Reverse to show newest first
             alert_type = alert.get('type', 'unknown')
             icon = ALERT_ICON_MAP.get(alert_type, '📢')
             
             # Use different styling based on alert type
             if alert_type in POSITIVE_ALERT_TYPES:
-                st.success(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+                st.success(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\\n\\n{alert.get('message', '')}")
             elif alert_type in NEGATIVE_ALERT_TYPES:
-                st.error(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+                st.error(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\\n\\n{alert.get('message', '')}")
             else:
-                st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\n\n{alert.get('message', '')}")
+                st.info(f"{icon} **{alert.get('title', 'Alert')}** - {alert.get('timestamp', 'Unknown time')}\\n\\n{alert.get('message', '')}")
     else:
         st.info("No recent alerts")
 
 
-@st.fragment(run_every=1)
+@st.fragment(run_every=3)
 def _render_profit_management_fragment():
     """Fragment for profit management display - auto-refreshes every 1 second.
     
@@ -326,13 +331,13 @@ def _render_profit_management_fragment():
             st.success(f"✓ Take profit target reached! ({format_profit(profit_data.current_profit, currency)})")
 
 
-def _render_profit_management_section(account_info):
+def _render_profit_management_section():
     """Render profit management section
     
     Architecture:
     - SL/TP checks run in ProfitBackgroundService (daemon thread)
     - UI reads from StateStore for display
-    - ProfitUpdater is kept for backward compatibility but data primarily comes from StateStore
+    - All data fetched from StateStore (updated by background service every 1s)
     
     IMPORTANT: SL/TP automation is handled by background service, NOT here!
     The background service runs regardless of UI state.

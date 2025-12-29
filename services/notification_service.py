@@ -230,15 +230,23 @@ class NotificationService:
         )
         
         stats = self._profit_manager.get_profit_statistics()
-        self._state_store.update_profit_data(
-            current_profit=current_profit,
-            max_profit=stats.get('max_profit'),
-            min_profit=stats.get('min_profit'),
-            profit_history=getattr(self._profit_manager, 'profit_history', []),
-            equity_history=getattr(self._profit_manager, 'equity_history', []),
-            new_max=tracking_result.get('new_max', False),
-            new_min=tracking_result.get('new_min', False)
-        )
+        
+        # Only update history lists if tracking result indicates a change
+        # This reduces StateStore writes and observer notifications
+        update_kwargs = {
+            'current_profit': current_profit,
+            'max_profit': stats.get('max_profit'),
+            'min_profit': stats.get('min_profit'),
+            'new_max': tracking_result.get('new_max', False),
+            'new_min': tracking_result.get('new_min', False)
+        }
+        
+        # Only update history if profit tracking found a change (new max/min or profit changed)
+        if tracking_result.get('profit_changed', True):  # Default True for safety
+            update_kwargs['profit_history'] = getattr(self._profit_manager, 'profit_history', [])
+            update_kwargs['equity_history'] = getattr(self._profit_manager, 'equity_history', [])
+        
+        self._state_store.update_profit_data(**update_kwargs)
         
         self._event_manager.publish(ProfitUpdatedEvent(
             current_profit=current_profit,
