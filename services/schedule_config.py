@@ -52,8 +52,8 @@ STRATEGY_SCHEDULES = {
     ),
     "VolatilityBreakoutStrategy": StrategySchedule(
         class_name="VolatilityBreakoutStrategy",
-        killzone_hours=[],
-        description="Volatility Breakout: Always active (squeeze-based)"
+        killzone_hours=[(3, 17)],
+        description="Volatility Breakout: London/NY Only (03:00-17:00 NY)"
     ),
     
     # NY Session strategies (08:00-16:00 NY)

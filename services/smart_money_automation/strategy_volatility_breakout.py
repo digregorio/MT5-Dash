@@ -354,8 +354,9 @@ class VolatilityBreakoutStrategy:
         
         # --- LONG SIGNAL ---
         if bar.get('signal_long', False):
-            # Stop at BB Mid or opposite BB
-            stop_loss = bb_mid
+            # Stop at 2.0 ATR (Standard deviation based volatility stop)
+            # Was previously bb_mid which was too tight (~0.5%)
+            stop_loss = close - (2.0 * atr)
             
             # Initialize trailing state
             self._highest_since_entry = bar['high']
@@ -368,7 +369,7 @@ class VolatilityBreakoutStrategy:
                 stop_loss=stop_loss,
                 take_profit=None,  # Trailing exit
                 trigger_type="SQUEEZE_BREAKOUT_LONG",
-                reasoning=f"Squeeze Breakout Long: BB={close:.5f} > {bb_upper:.5f}, Mom={momentum:.5f} > 0",
+                reasoning=f"Squeeze Breakout Long: BB={close:.5f} > {bb_upper:.5f}, Mom={momentum:.5f} > 0, SL={stop_loss:.5f} (2.0 ATR)",
                 bb_upper=bb_upper,
                 bb_lower=bb_lower,
                 kc_upper=kc_upper,
@@ -379,7 +380,8 @@ class VolatilityBreakoutStrategy:
         
         # --- SHORT SIGNAL ---
         if bar.get('signal_short', False):
-            stop_loss = bb_mid
+            # Stop at 2.0 ATR
+            stop_loss = close + (2.0 * atr)
             
             self._lowest_since_entry = bar['low']
             self._entry_bar = idx
@@ -391,7 +393,7 @@ class VolatilityBreakoutStrategy:
                 stop_loss=stop_loss,
                 take_profit=None,
                 trigger_type="SQUEEZE_BREAKOUT_SHORT",
-                reasoning=f"Squeeze Breakout Short: BB={close:.5f} < {bb_lower:.5f}, Mom={momentum:.5f} < 0",
+                reasoning=f"Squeeze Breakout Short: BB={close:.5f} < {bb_lower:.5f}, Mom={momentum:.5f} < 0, SL={stop_loss:.5f} (2.0 ATR)",
                 bb_upper=bb_upper,
                 bb_lower=bb_lower,
                 kc_upper=kc_upper,
