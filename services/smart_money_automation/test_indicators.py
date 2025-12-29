@@ -233,9 +233,6 @@ def test_smc_strategy(symbol: str):
     except Exception as e:
         print(f"    ❌ Error: {e}")
 
-    except Exception as e:
-        print(f"    ❌ Error: {e}")
-
 def test_mean_reversion_strategy(symbol: str):
     """Test Mean Reversion strategy indicator calculations"""
     print(f"\n{'='*60}")
