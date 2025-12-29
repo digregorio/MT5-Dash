@@ -78,7 +78,7 @@ class TradeAutomation:
         self.stop_loss_percentage = automation.get('stop_loss_percentage', None)  # % of account
         
         self.take_profit_enabled = automation.get('take_profit_enabled', False)
-        self.take_profit_value = automation.get('take_profit_value', 0.0)
+        self.take_profit_value = automation.get('take_profit_value', 100.0)
         self.take_profit_percentage = automation.get('take_profit_percentage', None)  # % of account
         
         self.seek_zero_enabled = automation.get('seek_zero_enabled', False)

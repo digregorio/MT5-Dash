@@ -82,6 +82,9 @@ class AlertService:
         # Load sound enabled state from config if available
         if 'sound_enabled' in alert_settings:
             self.enable_sound = alert_settings.get('sound_enabled', ENABLE_SOUND_ALERTS)
+        # Load ntfy enabled state from config if available
+        if 'ntfy_enabled' in alert_settings:
+            self.enable_ntfy = alert_settings.get('ntfy_enabled', NTFY_ENABLED)
     
     def send_desktop_notification(self, title: str, message: str) -> bool:
         """Send desktop notification (Windows toast notifications above clock)"""

@@ -529,6 +529,44 @@ def render_sidebar():
                     st.json(status)
         
         st.divider()
+
+        # Mobile Notifications (ntfy.sh)
+        ntfy_enabled = st.checkbox(
+            "Enable Mobile Notifications",
+            value=st.session_state.alert_service.enable_ntfy,
+            key="sidebar_ntfy_notifications",
+            help="Send push notifications to phone via ntfy.sh"
+        )
+        
+        if ntfy_enabled != st.session_state.alert_service.enable_ntfy:
+            st.session_state.alert_service.enable_ntfy = ntfy_enabled
+            # Use ConfigManager to save setting
+            config_manager = ConfigManager(st.session_state.data_storage, 'alerts')
+            config_manager.set('alert_settings', 'ntfy_enabled', value=ntfy_enabled)
+            if ntfy_enabled:
+                st.success("Mobile notifications enabled!")
+            else:
+                st.info("Mobile notifications disabled")
+        
+        if st.button("📱 Test Mobile Notification", key="sidebar_test_ntfy", help="Test ntfy.sh push notification"):
+            import random
+            emojis = ["🚀", "💰", "📈", "🔔", "✅"]
+            emoji = random.choice(emojis)
+            
+            # Send high priority test
+            result = st.session_state.alert_service.send_ntfy_notification(
+                f"{emoji} Test Notification",
+                "This is a test notification from MT5 Dashboard. If you see this, mobile alerts are working!",
+                priority="high",
+                tags=["test_tube", "mobile_phone"]
+            )
+            
+            if result:
+                st.success("Test notification queued! Check your phone.")
+            else:
+                st.error("Failed to queue notification. Check ntfy configuration.")
+        
+        st.divider()
         
         # Sound Alerts
         sound_enabled = st.checkbox(
