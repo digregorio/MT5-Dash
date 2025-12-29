@@ -502,24 +502,32 @@ class LMVProtocolStrategy:
     and provides the iterative trade management logic (AVWAP, safety protocols).
     """
     
-    def __init__(self, **kwargs):
+    def __init__(self, config=None, **kwargs):
         """Initialize LMV Protocol Strategy.
         
         Args:
+            config: Optional ModeConfig object (if None, uses LMV_PROTOCOL_MODE)
             **kwargs: Optional parameter overrides
         """
+        from core.modes import LMV_PROTOCOL_MODE, ModeConfig
+        
+        # Use provided config or default
+        if config is None:
+            base_config = LMV_PROTOCOL_MODE.to_dict()
+        elif hasattr(config, 'to_dict'):
+            base_config = config.to_dict()
+        else:
+            base_config = LMV_PROTOCOL_MODE.to_dict()
+        
         # Enforce confirmed close to prevent divergence repainting
         kwargs.setdefault('requires_confirmed_close', True)
+        base_config.update(kwargs)
         
-        self._warmup = kwargs.get('warmup_bars', WARMUP_BARS_M15)
-        self._risk_reward = kwargs.get('risk_reward_ratio', RISK_REWARD_RATIO)
+        self._warmup = base_config.get('warmup_bars', WARMUP_BARS_M15)
+        self._risk_reward = base_config.get('risk_reward_ratio', RISK_REWARD_RATIO)
         
         # EXPOSE CONFIG FOR SCANNER:
         # The scanner looks for strategy.config.requires_confirmed_close
-        # We'll create a simple object or use ModeConfig if available
-        from core.modes import LMV_PROTOCOL_MODE, ModeConfig
-        base_config = LMV_PROTOCOL_MODE.to_dict()
-        base_config.update(kwargs)
         self.config = ModeConfig(**base_config)
         self.config.requires_confirmed_close = True  # Enforce forcing it here too
         

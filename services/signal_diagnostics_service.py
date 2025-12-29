@@ -399,18 +399,19 @@ class SignalDiagnosticsService:
         try:
             strategy = SMCLiquidityRaidsStrategy(config=SMC_LIQUIDITY_CONFIG)
             
-            # Use prepare_data to handle context merging automatically
-            # Note: prepare_data signature is (df_entry, df_context=None)
-            # The strategy generates context internally if not provided, assuming we have enough data?
-            # Actually SMC prepare_data expects df_context optional. If None, it tries to build from entry? 
-            # Looking at code: check_entry calculates context per bar if not merged. 
-            # But prepare_data calculates and merges!
-            # Let's trust prepare_data to do the heavy lifting if we pass the full DF as entry.
-            # Wait, df passed here is usually M15 data. 
-            # Does get_all_data return just entry?
-            # Yes, SignalDiagnosticsService fetches 'candles' amount of data.
+            # CRITICAL FIX: Fetch H4 context data for bias calculation
+            ctx_tf = strategy.config.context_timeframe
+            try:
+                ctx_data = self.smart_money_service.get_all_data(symbol, ctx_tf, count=200)
+                if ctx_data and 'data' in ctx_data:
+                    df_context = ctx_data['data']
+                else:
+                    df_context = None
+            except Exception as e:
+                logger.warning(f"Diagnostic fetch context failed: {e}")
+                df_context = None
             
-            df_entry, _ = strategy.prepare_data(df.copy())
+            df_entry, _ = strategy.prepare_data(df.copy(), df_context)
             
         except Exception as e:
             return DiagnosticResult(

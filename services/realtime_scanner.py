@@ -162,7 +162,11 @@ class RealtimeScanner:
         self._last_sm_scan_ts = now
 
         tf_label = sm_config.get("default_timeframe", "H1")
-        candles = int(sm_config.get("default_candles_count", 1000))
+        # CRITICAL FIX: Ensure enough data for strategies with long warmups (e.g. BTC Liquidation needs 2000)
+        # Default to 5000 to be safe, and enforce minimum
+        config_candles = int(sm_config.get("default_candles_count", 5000))
+        candles = max(config_candles, 5000)
+        
         signal_alerts_enabled = bool(sm_config.get("signal_alerts_enabled", True))
 
         timeframe = TIMEFRAME_MAP.get(tf_label)
@@ -285,16 +289,64 @@ class RealtimeScanner:
         df_copy = df.copy()
         
         # Prepare data with indicators
+        # CRITICAL FIX: Handle Multi-Timeframe (MTF) strategies that need context data
+        df_entry = df_copy
+        df_context = None
+        
+        # Check if strategy needs MTF context data (different entry/context timeframes)
+        config = getattr(strategy, 'config', None)
+        needs_mtf = False
+        context_tf = None
+        
+        if config:
+            entry_tf = getattr(config, 'entry_timeframe', timeframe)
+            context_tf = getattr(config, 'context_timeframe', timeframe)
+            needs_mtf = (entry_tf != context_tf)
+        
+        # CRITICAL FIX: Fetch context data for MTF strategies
+        if needs_mtf and context_tf and self.smart_money_service:
+            try:
+                ctx_data = self.smart_money_service.get_all_data(
+                    symbol, context_tf, count=200  # Smaller count for context
+                )
+                if ctx_data and 'data' in ctx_data:
+                    df_context = ctx_data['data']
+                    logger.debug(f"Fetched MTF context data for {strategy_name}/{symbol}: {len(df_context)} bars")
+            except Exception as e:
+                logger.debug(f"Failed to fetch MTF context for {strategy_name}: {e}")
+        
         if hasattr(strategy, 'prepare_data'):
             try:
-                df_prepared = strategy.prepare_data(df_copy)
-                if isinstance(df_prepared, tuple):
-                    df_prepared = df_prepared[0]  # Some return (entry_df, context_df)
+                # Pass context data to prepare_data if available
+                if needs_mtf and df_context is not None:
+                    prepare_result = strategy.prepare_data(df_copy, df_context)
+                else:
+                    prepare_result = strategy.prepare_data(df_copy)
+                
+                if isinstance(prepare_result, tuple) and len(prepare_result) >= 2:
+                    # MTF strategies return (entry_df, context_df)
+                    df_entry = prepare_result[0]
+                    # Use returned context_df if present, otherwise keep fetched df_context
+                    if prepare_result[1] is not None:
+                        df_context = prepare_result[1]
+                elif isinstance(prepare_result, tuple):
+                    df_entry = prepare_result[0] if prepare_result[0] is not None else df_copy
+                else:
+                    df_entry = prepare_result if prepare_result is not None else df_copy
+            except TypeError:
+                # Strategy's prepare_data doesn't accept df_context, try without it
+                try:
+                    prepare_result = strategy.prepare_data(df_copy)
+                    if isinstance(prepare_result, tuple):
+                        df_entry = prepare_result[0] if prepare_result[0] is not None else df_copy
+                    else:
+                        df_entry = prepare_result if prepare_result is not None else df_copy
+                except Exception as e:
+                    logger.debug("prepare_data failed for %s on %s: %s", strategy_name, symbol, e)
+                    df_entry = df_copy
             except Exception as e:
                 logger.debug("prepare_data failed for %s on %s: %s", strategy_name, symbol, e)
-                df_prepared = df_copy
-        else:
-            df_prepared = df_copy
+                df_entry = df_copy
         
         # Check entry
         signal = None
@@ -304,22 +356,24 @@ class RealtimeScanner:
             # - Mean Reversion strategies (requires_confirmed_close=False): Use idx=-1 (live bar)
             # This prevents "wick fakeouts" where signals fire on intra-bar spikes
             requires_confirmed = getattr(
-                getattr(strategy, 'config', None), 
+                config, 
                 'requires_confirmed_close', 
                 False
-            )
+            ) if config else False
             signal_idx = -2 if requires_confirmed else -1
             
             try:
+                # CRITICAL FIX: Pass BOTH df_entry and df_context for MTF strategies
                 signal = strategy.check_entry(
-                    df_entry=df_prepared,
+                    df_entry=df_entry,
+                    df_context=df_context,  # Now properly passed!
                     symbol=symbol,
                     idx=signal_idx
                 )
             except TypeError as te:
                 # Some strategies have different signatures
                 try:
-                    signal = strategy.check_entry(df_prepared, symbol=symbol)
+                    signal = strategy.check_entry(df_entry, symbol=symbol)
                 except Exception as e2:
                     logger.debug("check_entry fallback failed for %s: %s", strategy_name, e2)
             except Exception as e:

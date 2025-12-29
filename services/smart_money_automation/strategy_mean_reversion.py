@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core.modes import ModeConfig
+from services.smart_money_automation.smc_meta_filter import SMCMetaFilter
 
 
 # ============================================================================
@@ -125,11 +126,12 @@ class MeanReversionStrategy:
     or new trading day.
     """
     
-    def __init__(self, config: ModeConfig = None, **overrides):
+    def __init__(self, config: ModeConfig = None, use_smc_filter: bool = True, **overrides):
         """Initialize Mean Reversion strategy.
         
         Args:
             config: ModeConfig object (defaults to MEAN_REVERSION_CONFIG)
+            use_smc_filter: Enable SMC Meta-Filter to validate signals against structure
             **overrides: Override any config values
         """
         base_config = config or MEAN_REVERSION_CONFIG
@@ -140,6 +142,10 @@ class MeanReversionStrategy:
         self._consecutive_losses = 0
         self._circuit_breaker_active = False
         self._current_trade_date = None
+        
+        # SMC Meta-Filter for structure validation
+        self._use_smc_filter = use_smc_filter
+        self._smc_filter = SMCMetaFilter(enabled=use_smc_filter)
         
     @property
     def name(self) -> str:
@@ -310,6 +316,10 @@ class MeanReversionStrategy:
             df['trigger_short']
         )
         
+        # Apply SMC Meta-Filter indicators
+        if self._use_smc_filter:
+            df = self._smc_filter.prepare_data(df)
+        
         return df, None
     
     # ========================================================================
@@ -375,9 +385,20 @@ class MeanReversionStrategy:
         
         # --- 2. LONG SIGNAL ---
         if bar.get('signal_long', False):
+            # --- SMC META-FILTER VALIDATION ---
+            if self._use_smc_filter:
+                filter_result = self._smc_filter.validate_long_entry(df_entry, idx)
+                if not filter_result.is_valid:
+                    return None  # Blocked by SMC filter
+            
             # Calculate stops
             stop_loss = close - (ATR_STOP_MULT * atr)
             take_profit = bb_mid  # Target is the mean
+            
+            # Build reasoning with SMC filter status
+            reasoning = f"Mean Reversion Long: ADX={adx:.1f} < 25, Close={close:.5f} < BB_Lower={bb_lower:.5f}, RSI(2)={rsi_2:.1f} < 5"
+            if self._use_smc_filter:
+                reasoning += " | SMC Filter: PASSED"
             
             return MeanReversionSignal(
                 timestamp=ts,
@@ -386,7 +407,7 @@ class MeanReversionStrategy:
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 trigger_type="RUBBER_BAND_LONG",
-                reasoning=f"Mean Reversion Long: ADX={adx:.1f} < 25, Close={close:.5f} < BB_Lower={bb_lower:.5f}, RSI(2)={rsi_2:.1f} < 5",
+                reasoning=reasoning,
                 adx=adx,
                 bb_upper=bb_upper,
                 bb_lower=bb_lower,
@@ -397,8 +418,19 @@ class MeanReversionStrategy:
         
         # --- 3. SHORT SIGNAL ---
         if bar.get('signal_short', False):
+            # --- SMC META-FILTER VALIDATION ---
+            if self._use_smc_filter:
+                filter_result = self._smc_filter.validate_short_entry(df_entry, idx)
+                if not filter_result.is_valid:
+                    return None  # Blocked by SMC filter
+            
             stop_loss = close + (ATR_STOP_MULT * atr)
             take_profit = bb_mid
+            
+            # Build reasoning with SMC filter status
+            reasoning = f"Mean Reversion Short: ADX={adx:.1f} < 25, Close={close:.5f} > BB_Upper={bb_upper:.5f}, RSI(2)={rsi_2:.1f} > 95"
+            if self._use_smc_filter:
+                reasoning += " | SMC Filter: PASSED"
             
             return MeanReversionSignal(
                 timestamp=ts,
@@ -407,7 +439,7 @@ class MeanReversionStrategy:
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 trigger_type="RUBBER_BAND_SHORT",
-                reasoning=f"Mean Reversion Short: ADX={adx:.1f} < 25, Close={close:.5f} > BB_Upper={bb_upper:.5f}, RSI(2)={rsi_2:.1f} > 95",
+                reasoning=reasoning,
                 adx=adx,
                 bb_upper=bb_upper,
                 bb_lower=bb_lower,
@@ -491,6 +523,7 @@ class MeanReversionStrategy:
         """Diagnose why entry signal is not active.
         
         Returns detailed filter information for debugging.
+        Now includes SMC Meta-Filter diagnostics.
         """
         from services.smart_money_automation.strategy_smc_liquidity import DiagnosticResult
         
@@ -518,8 +551,18 @@ class MeanReversionStrategy:
             "bb_lower": round(bb_lower, 5) if not pd.isna(bb_lower) else None,
             "rsi_2": round(rsi_2, 1) if not pd.isna(rsi_2) else None,
             "circuit_breaker": self._circuit_breaker_active,
-            "consecutive_losses": self._consecutive_losses
+            "consecutive_losses": self._consecutive_losses,
+            "smc_filter_enabled": self._use_smc_filter
         }
+        
+        # Add SMC filter status if enabled
+        if self._use_smc_filter:
+            filter_status = self._smc_filter.get_filter_status(df_entry, idx)
+            context["smc_structure_trend"] = filter_status['structure']['trend']
+            context["smc_consecutive_reds"] = filter_status['momentum']['consecutive_reds']
+            context["smc_consecutive_greens"] = filter_status['momentum']['consecutive_greens']
+            context["smc_volatility_spike"] = filter_status['volatility']['spike']
+            context["smc_volatility_ratio"] = filter_status['volatility']['ratio']
         
         # Check circuit breaker
         if self._circuit_breaker_active:
@@ -574,10 +617,27 @@ class MeanReversionStrategy:
                 details=context
             )
         
-        # All conditions met
+        # --- SMC META-FILTER CHECK ---
         direction = "LONG" if in_lower else "SHORT"
+        
+        if self._use_smc_filter:
+            if direction == "LONG":
+                filter_result = self._smc_filter.validate_long_entry(df_entry, idx)
+            else:
+                filter_result = self._smc_filter.validate_short_entry(df_entry, idx)
+            
+            if not filter_result.is_valid:
+                return DiagnosticResult(
+                    False, f"SMC Filter ({filter_result.filter_name})",
+                    f"MR conditions PASSED but SMC blocked: {filter_result.reason}",
+                    details=context
+                )
+        
+        # All conditions met including SMC filter
+        smc_status = " + SMC PASSED" if self._use_smc_filter else ""
         return DiagnosticResult(
             True, "Signal Active",
-            f"Rubber Band {direction}: ADX={adx:.1f}, RSI(2)={rsi_2:.1f}",
+            f"Rubber Band {direction}: ADX={adx:.1f}, RSI(2)={rsi_2:.1f}{smc_status}",
             details=context
         )
+

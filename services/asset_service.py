@@ -179,31 +179,47 @@ class AssetService:
         import MetaTrader5 as mt5
         import time as time_module
         
-        # CRITICAL FIX: Use CURRENT server time, NOT tick.time!
-        # tick.time is the time of LAST TICK (can be hours/days old for inactive symbols)
-        # This caused forex/crypto to appear closed on weekends when using stale Friday ticks
+        # CRITICAL FIX: Determine Server Time dynamically relative to NOW
+        # Do NOT rely on tick.time as "current time" because it freezes when market is closed.
         
-        # Strategy: Get most current server timestamp possible
+        utc_now = datetime.now(timezone.utc)
+        
+        # Estimate Server Offset (default to UTC+2 for EET Winter/Standard)
+        # Most MT5 brokers are UTC+2 (Winter) / UTC+3 (Summer)
+        server_offset_sec = 2 * 3600 
+        
         try:
-            # Option 1: Use MT5 tick time (most reliable source of server time)
-            # Use a liquid symbol that should always have ticks
-            # Note: We need a tick from the server to know the server time
+            # Try to calibrate offset using a tick (if available and sane)
             ref_tick = mt5.symbol_info_tick("EURUSD")
-            
             if ref_tick and ref_tick.time > 0:
-                # Convert MT5 timestamp to UTC datetime (assuming server is close to UTC or we adjust later)
-                # Ideally we want the server time exactly as is
-                current_time = datetime.fromtimestamp(ref_tick.time, tz=timezone.utc)
-            else:
-                # Fallback to UTC if MT5 not available
-                current_time = datetime.now(timezone.utc)
+                # Calculate difference between Tick Time (Server) and System Time (UTC)
+                # Note: This assumes tick was received reasonably recently relative to ITS generation time
+                # If tick is from Friday and now is Monday, this delta will be negative days.
                 
-            # Option 2: If we really wanted system time (which we don't for checking server sessions)
-            # server_timestamp = time_module.time() 
-        except Exception as e:
-            # Absolute fallback
-            current_time = datetime.now(timezone.utc)
-            logger.warning(f"Error getting server time for {symbol}: {e}, using UTC")
+                # Check theoretical offset: tick.time (Server) - utc_now (UTC)
+                # Should be roughly 7200 (UTC+2) or 10800 (UTC+3)
+                # Allow tolerance 0 to 12 hours to catch valid timezones
+                
+                raw_offset = ref_tick.time - utc_now.timestamp()
+                
+                # Valid offsets: typically 0 (UTC) to +12h (NZ)
+                # We accept specific EET range (UTC+2/3) loosely: 1h to 4h
+                if 0 <= raw_offset <= 14 * 3600: 
+                    # Consider this a "live" or "recent" offset and usage
+                    server_offset_sec = raw_offset
+                    # logger.debug(f"Calibrated Server Offset: {server_offset_sec/3600:.2f}h")
+                else:
+                    # Tick is likely stale (e.g. from Friday), ignore it for offset calc
+                    pass
+                    
+        except Exception:
+            pass
+            
+        # Calculate Current Server Time using the Offset
+        current_time = utc_now + timedelta(seconds=int(server_offset_sec))
+        
+        # Debug log for sanity check (throttle this in production)
+        # logger.debug(f"Server Time Est: {current_time} (Offset: {server_offset_sec/3600:.2f}h)")
         
         current_weekday = current_time.weekday()  # 0=Monday, 6=Sunday
         current_time_of_day = current_time.time()

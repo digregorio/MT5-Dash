@@ -90,33 +90,19 @@ STRATEGY_SCHEDULES = {
 
 
 def get_current_ny_hour() -> int:
-    """Get current hour in New York timezone using MT5 server time.
+    """Get current hour in New York timezone.
     
-    CRITICAL: This function is used by ALL strategy killzone checks.
-    
-    Uses MT5 server time as the source of truth, then converts to NY time.
-    This prevents timezone offset bugs that would occur if using system local time.
+    Uses system UTC time converted to NY time. This removes dependency on
+    MT5 ticks which can be stale (e.g. over weekend) causing the 'current'
+    time to be stuck in the past.
     
     Returns:
         Hour in NY timezone (0-23)
     """
-    import MetaTrader5 as mt5
-    
-    # Get MT5 server time (typically UTC+2 or UTC+3)
-    # Use a liquid symbol that should always have ticks
-    tick = mt5.symbol_info_tick("EURUSD")
-    
-    if tick and tick.time > 0:
-        # Convert MT5 timestamp to UTC datetime
-        server_time = datetime.fromtimestamp(tick.time, tz=pytz.UTC)
-    else:
-        # Fallback: use current UTC if MT5 not available
-        # This is safer than using local time
-        server_time = datetime.now(pytz.UTC)
-    
-    # Convert to NY time (handles DST automatically)
+    # Use system time as source of truth
+    # This is much safer than relying on a potentially stale tick from MT5
     ny_tz = pytz.timezone('America/New_York')
-    ny_time = server_time.astimezone(ny_tz)
+    ny_time = datetime.now(ny_tz)
     
     return ny_time.hour
 
