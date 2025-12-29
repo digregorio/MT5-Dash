@@ -31,6 +31,11 @@ class ModeConfig:
     description: str = ""
     is_scalping: bool = False
     
+    # Signal Generation Mode
+    # True = Use idx=-2 (closed bar only, prevents repainting for breakout strategies)
+    # False = Use idx=-1 (live bar, suitable for mean reversion catching wicks)
+    requires_confirmed_close: bool = False
+    
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
         
@@ -192,7 +197,8 @@ VOLATILITY_BREAKOUT_MODE = ModeConfig(
     atr_sl_mult=3.0,            # Chandelier multiplier
     atr_tp_mult=0,              # No fixed TP (trailing)
     description="Volatility Breakout: TTM Squeeze + Momentum Breakout with Chandelier Exit.",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True  # Breakout strategies must use closed bars to avoid wick fakeouts
 )
 
 AVAILABLE_MODES = {

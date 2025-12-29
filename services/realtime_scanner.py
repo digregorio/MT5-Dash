@@ -299,11 +299,22 @@ class RealtimeScanner:
         # Check entry
         signal = None
         if hasattr(strategy, 'check_entry'):
+            # CRITICAL FIX: Determine bar index based on strategy requirements
+            # - Breakout strategies (requires_confirmed_close=True): Use idx=-2 (closed bar)
+            # - Mean Reversion strategies (requires_confirmed_close=False): Use idx=-1 (live bar)
+            # This prevents "wick fakeouts" where signals fire on intra-bar spikes
+            requires_confirmed = getattr(
+                getattr(strategy, 'config', None), 
+                'requires_confirmed_close', 
+                False
+            )
+            signal_idx = -2 if requires_confirmed else -1
+            
             try:
                 signal = strategy.check_entry(
                     df_entry=df_prepared,
                     symbol=symbol,
-                    idx=-1
+                    idx=signal_idx
                 )
             except TypeError as te:
                 # Some strategies have different signatures

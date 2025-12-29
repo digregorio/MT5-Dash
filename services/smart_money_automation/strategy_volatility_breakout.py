@@ -97,7 +97,8 @@ VOLATILITY_BREAKOUT_CONFIG = ModeConfig(
     atr_sl_mult=CHANDELIER_MULT,
     atr_tp_mult=0,            # No fixed TP (trailing)
     description="Volatility Breakout: TTM Squeeze + Momentum Breakout with Chandelier Exit.",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True  # Breakout strategies must use closed bars to avoid wick fakeouts
 )
 
 
