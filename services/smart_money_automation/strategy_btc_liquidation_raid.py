@@ -399,6 +399,7 @@ def calculate_btc_strategy(
     output_columns = [
         'timestamp', 'open', 'high', 'low', 'close', 'signal',
         'ema_200_4h', 'macro_bias', 'pdh', 'pdl',
+        'daily_atr', 'expansion_threshold',
         'swing_high', 'swing_low', 'fvg_bull', 'fvg_bear',
         'valid_long_raid', 'valid_short_raid', 'in_killzone',
         'reclaim_pdl', 'reclaim_pdh',

@@ -85,12 +85,15 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
         
         Overrides parent to provide ORB-specific diagnostic messages.
         """
-        from services.smart_money_automation.strategy_smc_liquidity import DiagnosticResult
+        from services.smart_money_automation.models import DiagnosticResult
         import pandas as pd
         import numpy as np
         
+        # Track passed conditions for complete diagnostics
+        passed = []
+        
         if df_entry is None or idx >= len(df_entry):
-            return DiagnosticResult(False, "Data", "No data available")
+            return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
         if idx == -1:
             idx = len(df_entry) - 1
@@ -114,8 +117,10 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
             return DiagnosticResult(
                 False, "ORB Range",
                 "Waiting for NY Open Range (09:30-09:45 EST) to form",
-                details=context_values
+                details=context_values,
+                passed_conditions=passed
             )
+        passed.append(f"ORB Range: H={orb_high:.5f} L={orb_low:.5f}")
         
         # 2. Check ORB Killzone (09:45-16:00 NY)
         in_orb_killzone = bar.get('in_orb_killzone', False)
@@ -128,8 +133,10 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
             return DiagnosticResult(
                 False, "ORB Killzone",
                 f"Outside ORB Killzone (09:45-16:00 NY). Current: {ny_hour:02d}:{ny_minute:02d}",
-                details=context_values
+                details=context_values,
+                passed_conditions=passed
             )
+        passed.append(f"ORB Killzone: {ny_hour:02d}:{ny_minute:02d} NY")
         
         # 3. Check ATR Amplitude Veto
         orb_range = bar.get('orb_range', 0)
@@ -144,15 +151,18 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
             return DiagnosticResult(
                 False, "ATR Amplitude",
                 f"ORB Range {orb_range:.5f} > 1.5×ATR {atr*1.5:.5f} (Exhaustion - move already happened)",
-                details=context_values
+                details=context_values,
+                passed_conditions=passed
             )
         
         if orb_noise:
             return DiagnosticResult(
                 False, "ATR Amplitude",
                 f"ORB Range {orb_range:.5f} < 0.2×ATR {atr*0.2:.5f} (Noise - no direction)",
-                details=context_values
+                details=context_values,
+                passed_conditions=passed
             )
+        passed.append(f"ATR Amplitude OK: Range {orb_range:.5f}")
         
         # 4. Check RVOL
         rvol_tod = bar.get('rvol_tod', 1.0)
@@ -163,8 +173,10 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
             return DiagnosticResult(
                 False, "RVOL",
                 f"Time-of-Day RVOL {rvol_tod:.2f} < 1.5 threshold (Low volume for this time)",
-                details=context_values
+                details=context_values,
+                passed_conditions=passed
             )
+        passed.append(f"RVOL OK: {rvol_tod:.2f}")
         
         # 5. Check ORB Breakout
         orb_break_long = bar.get('orb_break_long', False)
@@ -179,15 +191,36 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
                 return DiagnosticResult(
                     False, "ORB Breakout",
                     f"Price {current_close:.5f} inside ORB range [{orb_low:.5f}, {orb_high:.5f}]",
-                    details=context_values
+                    details=context_values,
+                    passed_conditions=passed
                 )
             else:
                 return DiagnosticResult(
                     False, "ORB Breakout",
                     "Breakout detected but filters not passed (RVOL or ATR veto)",
-                    details=context_values
+                    details=context_values,
+                    passed_conditions=passed
                 )
         
+        # Breakout confirmed
+        direction = "Long" if orb_break_long else "Short"
+        passed.append(f"ORB Breakout {direction}")
+        
         # 6. Delegate to parent for MSS/FVG checks
-        # Call parent diagnose_entry for remaining filters
-        return super().diagnose_entry(df_entry, idx)
+        # Parent's diagnose_entry will add its own passed conditions
+        parent_result = super().diagnose_entry(df_entry, idx)
+        
+        # Merge our passed conditions with parent's
+        if hasattr(parent_result, 'passed_conditions') and parent_result.passed_conditions:
+            combined_passed = passed + parent_result.passed_conditions
+        else:
+            combined_passed = passed
+        
+        # Return result with combined passed conditions
+        return DiagnosticResult(
+            success=parent_result.success,
+            stage=parent_result.stage,
+            message=parent_result.message,
+            details={**context_values, **(parent_result.details or {})},
+            passed_conditions=combined_passed
+        )

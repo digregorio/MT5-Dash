@@ -145,9 +145,12 @@ class IVRStrategy:
         
         # --- EMA for Trend Strength ---
         df['ema_ctx'] = df['close'].ewm(span=self.config.ema_length, adjust=False).mean()
+        df['ema'] = df['ema_ctx']  # Alias for diagnostic compatibility
         
         # Trend Strength: EMA slope over 10 periods (min 0.2% slope to confirm trend)
         ema_slope = (df['ema_ctx'] - df['ema_ctx'].shift(10)) / df['ema_ctx'].shift(10)
+        df['ema_slope'] = ema_slope
+        df['ema_slope_pct'] = ema_slope * 100  # Percentage for diagnostics
         df['trend_strength'] = np.where(ema_slope.abs() >= 0.002, 1, 0)
         
         # --- Equilibrium (Premium/Discount) ---
@@ -379,56 +382,77 @@ class IVRStrategy:
                      df_entry: pd.DataFrame = None, 
                      df_context: pd.DataFrame = None,
                      df_m1: pd.DataFrame = None) -> DiagnosticResult:
-        """Diagnose Entry Signal with detailed feedback"""
+        """Diagnose Entry Signal with detailed technical analysis values"""
+        
+        # Track passed conditions for complete diagnostics - ONLY technical values
+        passed = []
         
         # Normalize inputs
         entry_df = df_entry if df_entry is not None else (df_m1 if df_m1 is not None else df_m15)
         context_df = df_context if df_context is not None else (df_m15 if df_m1 is not None else df_h4)
         
         if entry_df is None or idx >= len(entry_df):
-            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing or index out of bounds")
+            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing or index out of bounds", passed_conditions=passed)
             
         if idx == -1: idx = len(entry_df) - 1
         
-        # Warmup check
+        # Warmup check - silent, no need to show this
         if idx < self.config.warmup_bars:
-            return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})")
+            return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})", passed_conditions=passed)
             
         bar_entry = entry_df.iloc[idx]
         ts_entry = pd.to_datetime(bar_entry['time'])
         
         # --- 1. GET CONTEXT ---
         if context_df is None or context_df.empty:
-            return DiagnosticResult(False, "Context Data", "Context DataFrame missing or empty")
+            return DiagnosticResult(False, "Context Data", "Context DataFrame missing or empty", passed_conditions=passed)
             
         # Find latest context bar before entry time
         ctx_candidates = context_df[context_df['time'] < ts_entry]
         if ctx_candidates.empty:
-            return DiagnosticResult(False, "Context Sync", f"No context data found prior to {ts_entry}")
+            return DiagnosticResult(False, "Context Sync", f"No context data found prior to {ts_entry}", passed_conditions=passed)
             
         bar_ctx = ctx_candidates.iloc[-1]
         
         ctx_trend = bar_ctx['trend']
         ctx_equil = bar_ctx['equilibrium']
         ctx_trend_strength = bar_ctx.get('trend_strength', 1)
+        ctx_ema = bar_ctx.get('ema', 0)
+        ctx_ema_slope = bar_ctx.get('ema_slope_pct', 0)
         
         current_price = bar_entry['close']
         
-        # --- NEW: Trend Strength Filter (reject weak/choppy trends) ---
-        if ctx_trend_strength == 0:
-            return DiagnosticResult(False, "Trend Strength", "Weak context trend (EMA Slope < 0.2%)")
+        # --- Show key context values ---
+        trend_str = "BULL ↑" if ctx_trend == 1 else ("BEAR ↓" if ctx_trend == -1 else "NEUTRAL")
+        passed.append(f"📊 Context: {trend_str} | EMA: {ctx_ema:.5f} | Slope: {ctx_ema_slope:.3f}%")
+        passed.append(f"💹 Price: {current_price:.5f} | Equilibrium: {ctx_equil:.5f}")
         
-        # --- NEW: Volatility Minimum Filter ---
+        # --- Trend Strength Filter ---
+        if ctx_trend_strength == 0:
+            return DiagnosticResult(False, "Trend Strength", f"EMA Slope {ctx_ema_slope:.3f}% < 0.2% (weak trend)", passed_conditions=passed)
+        passed.append(f"✓ Trend Strength: Slope {ctx_ema_slope:.3f}% ≥ 0.2%")
+        
+        # --- Volatility Filter ---
         MIN_VOLATILITY = getattr(self.config, 'min_volatility_pct', 0.0015)
+        atr_pct = bar_entry.get('atr_pct', 0)
+        atr_value = bar_entry.get('atr', 0)
         if not bar_entry.get('sufficient_volatility', True):
             return DiagnosticResult(
                 False, "Volatility", 
-                f"Volatility too low (ATR % {bar_entry.get('atr_pct', 0):.4f} < {MIN_VOLATILITY:.4f})"
+                f"ATR%: {atr_pct:.4f} < Min: {MIN_VOLATILITY:.4f} | ATR: {atr_value:.5f}",
+                passed_conditions=passed
             )
+        passed.append(f"✓ Volatility: ATR {atr_value:.5f} ({atr_pct:.4f}%)")
         
-        # --- NEW: Volume Confirmation Filter ---
+        # --- Volume Confirmation ---
+        vol_col = 'real_volume' if 'real_volume' in bar_entry.index and bar_entry.get('real_volume', 0) > 0 else 'tick_volume'
+        current_vol = bar_entry.get(vol_col, 0)
+        vol_sma = bar_entry.get('volume_sma', current_vol)
+        vol_ratio = current_vol / vol_sma if vol_sma > 0 else 0
+        
         if not bar_entry.get('volume_confirmed', True):
-            return DiagnosticResult(False, "Volume Confirmation", "Volume below average (No institutional interest)")
+            return DiagnosticResult(False, "Volume", f"Vol: {current_vol:,.0f} < Avg: {vol_sma:,.0f} (Ratio: {vol_ratio:.2f}x)", passed_conditions=passed)
+        passed.append(f"✓ Volume: {current_vol:,.0f} vs Avg: {vol_sma:,.0f} ({vol_ratio:.2f}x)")
         
         is_discount = current_price < ctx_equil
         is_premium = current_price > ctx_equil
@@ -437,36 +461,48 @@ class IVRStrategy:
         long_bias = (ctx_trend == 1) and is_discount
         short_bias = (ctx_trend == -1) and is_premium
         
+        zone_str = "DISCOUNT" if is_discount else ("PREMIUM" if is_premium else "EQUILIBRIUM")
+        dist_from_equil = abs(current_price - ctx_equil) / ctx_equil * 100
+        passed.append(f"📍 Zone: {zone_str} ({dist_from_equil:.2f}% from equilibrium)")
+        
         bias_details = {
             'context_trend': 'BULLISH' if ctx_trend == 1 else 'BEARISH',
-            'zone': 'DISCOUNT' if is_discount else ('PREMIUM' if is_premium else 'EQUILIBRIUM'),
+            'zone': zone_str,
             'price': current_price,
-            'equilibrium': ctx_equil
+            'equilibrium': ctx_equil,
+            'ema': ctx_ema,
+            'ema_slope_pct': ctx_ema_slope
         }
         
         if not long_bias and not short_bias:
             reason = ""
-            if ctx_trend == 1 and not is_discount: reason = "Bullish trend but price in Premium (Wait for Pullback)"
-            elif ctx_trend == -1 and not is_premium: reason = "Bearish trend but price in Discount (Wait for Pullback)"
-            elif ctx_trend == 0: reason = "Trend Undetermined"
+            if ctx_trend == 1 and not is_discount: reason = f"BULL trend but {zone_str} zone - wait for pullback"
+            elif ctx_trend == -1 and not is_premium: reason = f"BEAR trend but {zone_str} zone - wait for pullback"
+            elif ctx_trend == 0: reason = "Trend undetermined"
             else: reason = "No clear bias"
             
-            return DiagnosticResult(False, "Bias / Context", reason, details=bias_details)
+            return DiagnosticResult(False, "Bias / Context", reason, details=bias_details, passed_conditions=passed)
+        
+        # Bias confirmed
+        bias_str = "LONG" if long_bias else "SHORT"
+        passed.append(f"✓ Bias: {bias_str} ({bias_details['context_trend']} + {zone_str})")
             
         # --- 3. ENTRY TRIGGERS ---
         rsi = bar_entry['rsi']
         ema = bar_entry['ema']
+        ema_slope = bar_entry.get('ema_slope_pct', 0)
         
-        rsi_lookback = 15 # Hardcoded lookback window
+        rsi_lookback = 15
         
         details = bias_details.copy()
         details.update({
             'rsi': rsi,
             'ema': ema,
-            'ema_aligned': False,
-            'rsi_condition': False,
-            'structure_break': False
+            'ema_slope_pct': ema_slope
         })
+        
+        # Show entry timeframe indicators
+        passed.append(f"📈 Entry EMA: {ema:.5f} | Slope: {ema_slope:.3f}% | RSI: {rsi:.1f}")
 
         if long_bias:
             prev_local_high = entry_df.iloc[idx-1]['local_high']
@@ -474,34 +510,40 @@ class IVRStrategy:
             details['local_high'] = prev_local_high
             
             if not struct_break_now:
-                return DiagnosticResult(False, "Structure Break", f"Price ({current_price}) did not break local high ({prev_local_high})", details=details)
-            
-            details['structure_break'] = True
+                diff = prev_local_high - current_price
+                return DiagnosticResult(False, "Structure Break", f"Price {current_price:.5f} < High {prev_local_high:.5f} (need +{diff:.5f})", details=details, passed_conditions=passed)
+            passed.append(f"✓ Structure: Price {current_price:.5f} > High {prev_local_high:.5f}")
             
             ema_aligned = current_price > ema
             ema_slope_ok = bar_entry.get('ema_slope_bullish', True)
             obv_ok = bar_entry.get('obv_bullish', True)
-            
-            details['ema_aligned'] = ema_aligned
+            obv_value = bar_entry.get('obv', 0)
+            obv_sma = bar_entry.get('obv_sma', obv_value)
             
             if not ema_aligned:
-                 return DiagnosticResult(False, "EMA Alignment", f"Price ({current_price}) below EMA ({ema})", details=details)
+                diff = ema - current_price
+                return DiagnosticResult(False, "EMA Alignment", f"Price {current_price:.5f} < EMA {ema:.5f} (below by {diff:.5f})", details=details, passed_conditions=passed)
+            passed.append(f"✓ EMA: Price > EMA {ema:.5f}")
             
             if not ema_slope_ok:
-                 return DiagnosticResult(False, "EMA Slope", "EMA slope is not bullish", details=details)
+                return DiagnosticResult(False, "EMA Slope", f"Slope {ema_slope:.3f}% not bullish (need > 0)", details=details, passed_conditions=passed)
+            passed.append(f"✓ EMA Slope: {ema_slope:.3f}% (bullish)")
 
             if not obv_ok:
-                 return DiagnosticResult(False, "OBV Confirmation", "OBV divergence (Volume not supporting move)", details=details)
+                return DiagnosticResult(False, "OBV", f"OBV {obv_value:,.0f} vs SMA {obv_sma:,.0f} (bearish divergence)", details=details, passed_conditions=passed)
+            passed.append(f"✓ OBV: {obv_value:,.0f} > SMA {obv_sma:,.0f}")
 
             lookback_start = max(0, idx - rsi_lookback)
             rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
             was_oversold = (rsi_window < self.config.rsi_oversold).any()
-            details['rsi_min_in_window'] = float(rsi_window.min())
+            rsi_min = float(rsi_window.min())
+            rsi_current = rsi
             
             if not was_oversold:
-                return DiagnosticResult(False, "RSI Condition", f"RSI did not dip below {self.config.rsi_oversold} in last {rsi_lookback} bars (Min: {details['rsi_min_in_window']:.2f})", details=details)
+                return DiagnosticResult(False, "RSI", f"RSI min {rsi_min:.1f} > {self.config.rsi_oversold} in {rsi_lookback} bars (need oversold)", details=details, passed_conditions=passed)
+            passed.append(f"✓ RSI: Min {rsi_min:.1f} < {self.config.rsi_oversold} | Current: {rsi_current:.1f}")
                 
-            return DiagnosticResult(True, "Entry Trigger", "All Conditions Met (Buy)", details=details)
+            return DiagnosticResult(True, "Entry Trigger", "✅ BUY Signal - All conditions met", details=details, passed_conditions=passed)
 
         elif short_bias:
             prev_local_low = entry_df.iloc[idx-1]['local_low']
@@ -509,36 +551,42 @@ class IVRStrategy:
             details['local_low'] = prev_local_low
             
             if not struct_break_now:
-                 return DiagnosticResult(False, "Structure Break", f"Price ({current_price}) did not break local low ({prev_local_low})", details=details)
-            
-            details['structure_break'] = True
+                diff = current_price - prev_local_low
+                return DiagnosticResult(False, "Structure Break", f"Price {current_price:.5f} > Low {prev_local_low:.5f} (need -{diff:.5f})", details=details, passed_conditions=passed)
+            passed.append(f"✓ Structure: Price {current_price:.5f} < Low {prev_local_low:.5f}")
 
             ema_aligned = current_price < ema
             ema_slope_ok = bar_entry.get('ema_slope_bearish', True)
             obv_ok = bar_entry.get('obv_bearish', True)
-            
-            details['ema_aligned'] = ema_aligned
+            obv_value = bar_entry.get('obv', 0)
+            obv_sma = bar_entry.get('obv_sma', obv_value)
 
             if not ema_aligned:
-                return DiagnosticResult(False, "EMA Alignment", f"Price ({current_price}) above EMA ({ema})", details=details)
+                diff = current_price - ema
+                return DiagnosticResult(False, "EMA Alignment", f"Price {current_price:.5f} > EMA {ema:.5f} (above by {diff:.5f})", details=details, passed_conditions=passed)
+            passed.append(f"✓ EMA: Price < EMA {ema:.5f}")
             
             if not ema_slope_ok:
-                 return DiagnosticResult(False, "EMA Slope", "EMA slope is not bearish", details=details)
+                return DiagnosticResult(False, "EMA Slope", f"Slope {ema_slope:.3f}% not bearish (need < 0)", details=details, passed_conditions=passed)
+            passed.append(f"✓ EMA Slope: {ema_slope:.3f}% (bearish)")
 
             if not obv_ok:
-                 return DiagnosticResult(False, "OBV Confirmation", "OBV divergence (Volume not supporting move)", details=details)
+                return DiagnosticResult(False, "OBV", f"OBV {obv_value:,.0f} vs SMA {obv_sma:,.0f} (bullish divergence)", details=details, passed_conditions=passed)
+            passed.append(f"✓ OBV: {obv_value:,.0f} < SMA {obv_sma:,.0f}")
 
             lookback_start = max(0, idx - rsi_lookback)
             rsi_window = entry_df['rsi'].iloc[lookback_start:idx+1]
             was_overbought = (rsi_window > self.config.rsi_overbought).any()
-            details['rsi_max_in_window'] = float(rsi_window.max())
+            rsi_max = float(rsi_window.max())
+            rsi_current = rsi
             
             if not was_overbought:
-                return DiagnosticResult(False, "RSI Condition", f"RSI did not go above {self.config.rsi_overbought} in last {rsi_lookback} bars (Max: {details['rsi_max_in_window']:.2f})", details=details)
+                return DiagnosticResult(False, "RSI", f"RSI max {rsi_max:.1f} < {self.config.rsi_overbought} in {rsi_lookback} bars (need overbought)", details=details, passed_conditions=passed)
+            passed.append(f"✓ RSI: Max {rsi_max:.1f} > {self.config.rsi_overbought} | Current: {rsi_current:.1f}")
                 
-            return DiagnosticResult(True, "Entry Trigger", "All Conditions Met (Sell)", details=details)
+            return DiagnosticResult(True, "Entry Trigger", "✅ SELL Signal - All conditions met", details=details, passed_conditions=passed)
             
-        return DiagnosticResult(False, "Unknown", "Fallthrough error")
+        return DiagnosticResult(False, "Unknown", "Fallthrough error", passed_conditions=passed)
 
     def _calculate_sl_tp(self, df, idx, price, action, anchor_price, atr):
         """Calculate SL/TP based on configured mode"""

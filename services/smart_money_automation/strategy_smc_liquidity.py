@@ -248,11 +248,26 @@ class SMCLiquidityRaidsStrategy:
         df_entry = df_entry.sort_values('time').reset_index(drop=True)
         df_context = df_context.sort_values('time').reset_index(drop=True)
         
-        # Select context columns to merge
-        context_cols = ['time', 'bias', 'trend_strength', 'choch_signal', 'choch_time', 'ema_50']
+        # Convert ema_slope to percentage for diagnostics
+        if 'ema_slope' in df_context.columns:
+            df_context['ema_slope_pct'] = df_context['ema_slope'] * 100
+        
+        # Calculate equilibrium (P75/P25 midpoint) for context diagnostics
+        equilibrium_lookback = 50
+        df_context['equilibrium'] = (
+            df_context['high'].rolling(window=equilibrium_lookback, min_periods=1).quantile(0.75) +
+            df_context['low'].rolling(window=equilibrium_lookback, min_periods=1).quantile(0.25)
+        ) / 2
+        
+        # Select context columns to merge - include all relevant indicators
+        context_cols = [
+            'time', 'bias', 'trend_strength', 'choch_signal', 'choch_time', 
+            'ema_50', 'ema_slope', 'ema_slope_pct', 'equilibrium'
+        ]
         ctx_subset = df_context[[c for c in context_cols if c in df_context.columns]].copy()
         
         # Rename to avoid conflicts and mark as context-derived
+        # Also create alias 'ctx_ema' for 'ctx_ema_50' for diagnostic compatibility
         rename_map = {c: f'ctx_{c}' for c in ctx_subset.columns if c != 'time'}
         ctx_subset = ctx_subset.rename(columns=rename_map)
         
@@ -263,6 +278,10 @@ class SMCLiquidityRaidsStrategy:
             on='time',
             direction='backward'
         )
+        
+        # Create alias columns for diagnostic compatibility
+        if 'ctx_ema_50' in df_merged.columns:
+            df_merged['ctx_ema'] = df_merged['ctx_ema_50']
         
         return df_merged
 
@@ -966,40 +985,34 @@ class SMCLiquidityRaidsStrategy:
         NOTE: SMC Strategy is STATEFUL (tracks trends and active sweeps).
         This method rebuilds state by replaying logic over a window if run on fresh instance.
         """
+        # Track passed conditions for complete diagnostics
+        passed = []
+        
         if df_entry is None:
-            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing")
+            return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing", passed_conditions=passed)
             
         if idx == -1:
             idx = len(df_entry) - 1
             
         if idx < self.config.warmup_bars:
-             return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})")
+             return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})", passed_conditions=passed)
 
         bar = df_entry.iloc[idx]
         ts = pd.to_datetime(bar['time'])
         
         # --- STATE REPLAY ---
-        # We need to rebuild state (unclosed sweeps, trend direction)
-        # Replay last 200 bars to be safe.
         replay_start = max(self.config.warmup_bars, idx - 200)
         
         for i in range(replay_start, idx + 1):
-             # Run update logic manually to replicate check_entry side effects
              curr_bar = df_entry.iloc[i]
              
-             # 1. Update Swing Trend
-
-             
-             # 2. Update Sweep State
-             # Need Context Bias for this. 
              if 'ctx_bias' in curr_bar.index:
                  bias = curr_bar['ctx_bias']
                  is_asia = curr_bar.get('is_asia', False)
                  asia_high = curr_bar.get('asia_high', np.nan)
                  asia_low = curr_bar.get('asia_low', np.nan)
                  
-                 # Check/Update Sweep
-                 if i == idx: break # Don't process current bar in replay loop
+                 if i == idx: break
                  
                  sweep_long_valid = curr_bar.get('sweep_long_valid', False)
                  sweep_short_valid = curr_bar.get('sweep_short_valid', False)
@@ -1019,42 +1032,59 @@ class SMCLiquidityRaidsStrategy:
         
         # --- DETAILED DIAGNOSIS AT idx ---
         
-        # 1. Macro Bias
+        # 1. Macro Bias with detailed context values
         macro_bias = bar.get('ctx_bias', np.nan)
+        ctx_ema = bar.get('ctx_ema', 0)
+        ctx_ema_slope = bar.get('ctx_ema_slope_pct', bar.get('ema_slope_pct', 0))
+        current_close = bar['close']
+        ctx_equil = bar.get('ctx_equilibrium', bar.get('equilibrium', current_close))
+        
         context_values = {
             "time": ts.strftime("%Y-%m-%d %H:%M"),
             "macro_bias": "BULLISH" if macro_bias == 1 else ("BEARISH" if macro_bias == -1 else "NEUTRAL"),
             "trend_strength": bar.get('ctx_trend_strength', 1),
-            "close": bar['close']
+            "close": current_close
         }
         
         if pd.isna(macro_bias):
-             return DiagnosticResult(False, "Macro Bias", "No 4H Context Bias available", details=context_values)
+             return DiagnosticResult(False, "Macro Bias", "No 4H Context Bias available", details=context_values, passed_conditions=passed)
+        
+        # Show context info with values
+        trend_str = "BULL ↑" if macro_bias == 1 else ("BEAR ↓" if macro_bias == -1 else "NEUTRAL")
+        passed.append(f"📊 4H Context: {trend_str} | EMA: {ctx_ema:.5f} | Slope: {ctx_ema_slope:.3f}%")
+        passed.append(f"💹 Price: {current_close:.5f} | Equilibrium: {ctx_equil:.5f}")
 
         # 2. Trend Strength
-        if bar.get('ctx_trend_strength', 1) == 0:
-             return DiagnosticResult(False, "Trend Strength", "Weak 4H Trend (EMA Slope < 0.2%)", details=context_values)
+        ctx_trend_strength = bar.get('ctx_trend_strength', 1)
+        if ctx_trend_strength == 0:
+             return DiagnosticResult(False, "Trend Strength", f"EMA Slope {ctx_ema_slope:.3f}% < 0.2% (weak 4H trend)", details=context_values, passed_conditions=passed)
+        passed.append(f"✓ Trend Strength: Slope {ctx_ema_slope:.3f}% ≥ 0.2%")
              
-        # 3. ChoCH Cooldown (Skipped for diagnostics)
-        
         # 5. Killzone
         in_killzone = bar.get('in_killzone', False)
+        ny_hour = bar.get('ny_hour', 'Unknown')
+        ny_minute = bar.get('ny_minute', 0)
         context_values['in_killzone'] = in_killzone
-        context_values['hour_ny'] = bar.get('ny_hour', 'Unknown')
+        context_values['hour_ny'] = ny_hour
         
         if not in_killzone:
-             return DiagnosticResult(False, "Killzone", "Outside NY Killzone (08:00-16:00)", details=context_values)
+             return DiagnosticResult(False, "Killzone", f"Outside NY Killzone (08:00-16:00) - Current: {ny_hour}:{ny_minute:02d} NY", details=context_values, passed_conditions=passed)
+        passed.append(f"🕐 Killzone: {ny_hour}:{ny_minute:02d} NY (08:00-16:00)")
              
-        # 6. Asia Levels
+        # 6. Asia Levels with range info
         asia_high = bar.get('asia_high', np.nan)
         asia_low = bar.get('asia_low', np.nan)
         context_values['asia_high'] = asia_high
         context_values['asia_low'] = asia_low
         
         if pd.isna(asia_high):
-             return DiagnosticResult(False, "Asia Levels", "Asia Levels not established (Waiting for 00:00 NY)", details=context_values)
+             return DiagnosticResult(False, "Asia Levels", "Asia Levels not established (Waiting for 00:00 NY)", details=context_values, passed_conditions=passed)
+        
+        asia_range = asia_high - asia_low
+        asia_range_pct = (asia_range / ((asia_high + asia_low) / 2)) * 100 if (asia_high + asia_low) > 0 else 0
+        passed.append(f"📏 Asia Range: {asia_low:.5f} - {asia_high:.5f} (Range: {asia_range:.5f} = {asia_range_pct:.3f}%)")
              
-        # 7. Sweep Detection
+        # 7. Sweep Detection with distance info
         sweep_long_valid = bar.get('sweep_long_valid', False)
         sweep_short_valid = bar.get('sweep_short_valid', False)
         is_asia = bar.get('is_asia', False)
@@ -1074,25 +1104,46 @@ class SMCLiquidityRaidsStrategy:
         context_values['new_sweep_short'] = new_sweep_short
         
         if not active_long and not active_short:
-             return DiagnosticResult(False, "Liquidity Sweep", f"No active sweep of Asia {'Low' if macro_bias==1 else 'High'}", details=context_values)
+             target_level = asia_low if macro_bias == 1 else asia_high
+             current_extreme = bar['low'] if macro_bias == 1 else bar['high']
+             distance = abs(current_extreme - target_level)
+             return DiagnosticResult(False, "Liquidity Sweep", f"No sweep - {'Low' if macro_bias==1 else 'High'}: {current_extreme:.5f} vs Asia: {target_level:.5f} (dist: {distance:.5f})", details=context_values, passed_conditions=passed)
              
         if (macro_bias == 1 and not active_long):
-             return DiagnosticResult(False, "Liquidity Sweep", "Bullish Bias but no Asia Low sweep active", details=context_values)
+             return DiagnosticResult(False, "Liquidity Sweep", f"Bullish but no Asia Low sweep - Low: {bar['low']:.5f} vs Asia Low: {asia_low:.5f}", details=context_values, passed_conditions=passed)
              
         if (macro_bias == -1 and not active_short):
-             return DiagnosticResult(False, "Liquidity Sweep", "Bearish Bias but no Asia High sweep active", details=context_values)
+             return DiagnosticResult(False, "Liquidity Sweep", f"Bearish but no Asia High sweep - High: {bar['high']:.5f} vs Asia High: {asia_high:.5f}", details=context_values, passed_conditions=passed)
+        
+        # Sweep is active
+        if active_long:
+            sweep_depth = asia_low - bar['low']
+            passed.append(f"✓ Sweep: Asia Low {asia_low:.5f} swept by {sweep_depth:.5f}")
+        else:
+            sweep_depth = bar['high'] - asia_high
+            passed.append(f"✓ Sweep: Asia High {asia_high:.5f} swept by {sweep_depth:.5f}")
 
-        # 8. MSS Trigger
+        # 8. MSS Trigger with exact levels
         swing_high = bar.get('swing_high', np.nan)
         swing_low = bar.get('swing_low', np.nan)
         internal_high = bar.get('internal_high', np.nan)
         internal_low = bar.get('internal_low', np.nan)
-        current_close = bar['close']
         
         context_values['swing_high'] = swing_high
         context_values['swing_low'] = swing_low
         context_values['internal_high'] = internal_high
         context_values['internal_low'] = internal_low
+        
+        # Show structure levels
+        if active_long:
+            levels_info = f"Swing H: {swing_high:.5f}" if not pd.isna(swing_high) else "Swing H: N/A"
+            if not pd.isna(internal_high):
+                levels_info += f" | Int H: {internal_high:.5f}"
+        else:
+            levels_info = f"Swing L: {swing_low:.5f}" if not pd.isna(swing_low) else "Swing L: N/A"
+            if not pd.isna(internal_low):
+                levels_info += f" | Int L: {internal_low:.5f}"
+        passed.append(f"📐 Structure: {levels_info}")
         
         triggered = False
         trigger_reason = ""
@@ -1100,43 +1151,55 @@ class SMCLiquidityRaidsStrategy:
         if active_long:
             if not pd.isna(swing_high) and current_close > swing_high:
                 triggered = True
-                trigger_reason = "Swing High Break"
+                trigger_reason = f"Swing High Break ({current_close:.5f} > {swing_high:.5f})"
             elif not pd.isna(internal_high) and current_close > internal_high:
                  triggered = True
-                 trigger_reason = "Internal High Break"
+                 trigger_reason = f"Internal High Break ({current_close:.5f} > {internal_high:.5f})"
             else:
-                 if pd.isna(swing_high): msg = "No Swing High defined"
-                 else: msg = f"Close {current_close:.5f} <= Swing High {swing_high:.5f}"
-                 return DiagnosticResult(False, "Market Structure Shift", msg, details=context_values)
+                 if pd.isna(swing_high): 
+                     msg = "No Swing High defined"
+                 else: 
+                     diff = swing_high - current_close
+                     msg = f"Close {current_close:.5f} < Swing High {swing_high:.5f} (need +{diff:.5f})"
+                 return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
                  
         if active_short:
             if not pd.isna(swing_low) and current_close < swing_low:
                 triggered = True
-                trigger_reason = "Swing Low Break"
+                trigger_reason = f"Swing Low Break ({current_close:.5f} < {swing_low:.5f})"
             elif not pd.isna(internal_low) and current_close < internal_low:
                  triggered = True
-                 trigger_reason = "Internal Low Break"
+                 trigger_reason = f"Internal Low Break ({current_close:.5f} < {internal_low:.5f})"
             else:
-                 if pd.isna(swing_low): msg = "No Swing Low defined"
-                 else: msg = f"Close {current_close:.5f} >= Swing Low {swing_low:.5f}"
-                 return DiagnosticResult(False, "Market Structure Shift", msg, details=context_values)
+                 if pd.isna(swing_low): 
+                     msg = "No Swing Low defined"
+                 else: 
+                     diff = current_close - swing_low
+                     msg = f"Close {current_close:.5f} > Swing Low {swing_low:.5f} (need -{diff:.5f})"
+                 return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
+        
+        passed.append(f"✓ MSS: {trigger_reason}")
 
-        # 9. FVG Confirmation (Simplified check for diagnosis)
+        # 9. FVG Confirmation
         if self._use_fvg_confirmation:
             action = "BUY" if active_long else "SELL"
-            fvg_current = bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+            fvg_col = 'fvg_bull' if action == "BUY" else 'fvg_bear'
+            fvg_current = bar.get(fvg_col, False)
             fvg_prev = False
             if idx > 0:
                 prev_bar = df_entry.iloc[idx - 1]
-                fvg_prev = prev_bar.get('fvg_bull' if action == "BUY" else 'fvg_bear', False)
+                fvg_prev = prev_bar.get(fvg_col, False)
             
             context_values['fvg_current'] = fvg_current
             context_values['fvg_prev'] = fvg_prev
             
             if not (fvg_current or fvg_prev):
-                 return DiagnosticResult(False, "FVG Confirmation", "No Fair Value Gap found", details=context_values)
+                 return DiagnosticResult(False, "FVG", f"No {'Bullish' if action == 'BUY' else 'Bearish'} FVG found", details=context_values, passed_conditions=passed)
+            fvg_type = "Bullish" if action == "BUY" else "Bearish"
+            passed.append(f"✓ FVG: {fvg_type} gap confirmed")
                  
-        return DiagnosticResult(True, "Signal Generation", f"All systems go: {trigger_reason}", details=context_values)
+        action_str = "BUY" if active_long else "SELL"
+        return DiagnosticResult(True, "Signal", f"✅ {action_str} - {trigger_reason}", details=context_values, passed_conditions=passed)
 
     def reset(self):
         """Reset internal state between backtests."""

@@ -520,15 +520,14 @@ class MeanReversionStrategy:
     # ========================================================================
     
     def diagnose_entry(self, df_entry: pd.DataFrame, idx: int = -1):
-        """Diagnose why entry signal is not active.
+        """Diagnose why entry signal is not active with detailed technical values."""
+        from services.smart_money_automation.models import DiagnosticResult
         
-        Returns detailed filter information for debugging.
-        Now includes SMC Meta-Filter diagnostics.
-        """
-        from services.smart_money_automation.strategy_smc_liquidity import DiagnosticResult
+        # Track passed conditions - ONLY technical values
+        passed = []
         
         if df_entry is None or idx >= len(df_entry):
-            return DiagnosticResult(False, "Data", "No data available")
+            return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
         if idx == -1:
             idx = len(df_entry) - 1
@@ -540,8 +539,14 @@ class MeanReversionStrategy:
         adx = bar.get('adx', np.nan)
         bb_upper = bar.get('bb_upper', np.nan)
         bb_lower = bar.get('bb_lower', np.nan)
+        bb_mid = bar.get('bb_mid', (bb_upper + bb_lower) / 2 if not pd.isna(bb_upper) else np.nan)
         rsi_2 = bar.get('rsi_2', np.nan)
         close = bar['close']
+        atr = bar.get('atr', 0)
+        
+        # Calculate BB width
+        bb_width = bb_upper - bb_lower if not pd.isna(bb_upper) else 0
+        bb_width_pct = (bb_width / bb_mid * 100) if bb_mid > 0 else 0
         
         context = {
             "time": ts.strftime("%Y-%m-%d %H:%M"),
@@ -564,58 +569,86 @@ class MeanReversionStrategy:
             context["smc_volatility_spike"] = filter_status['volatility']['spike']
             context["smc_volatility_ratio"] = filter_status['volatility']['ratio']
         
-        # Check circuit breaker
+        # Check circuit breaker (blocking only)
         if self._circuit_breaker_active:
             return DiagnosticResult(
                 False, "Circuit Breaker",
                 f"Strategy disabled after {CIRCUIT_BREAKER_LOSSES} consecutive losses. Reset tomorrow.",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
         
-        # Check warmup
+        # Check warmup (silent)
         if idx < self.config.warmup_bars:
             return DiagnosticResult(
                 False, "Warmup",
                 f"Need {self.config.warmup_bars} bars, have {idx}",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
+        
+        # Show key indicators
+        passed.append(f"📊 ADX: {adx:.1f} | RSI(2): {rsi_2:.1f} | ATR: {atr:.5f}")
+        passed.append(f"📈 BB: [{bb_lower:.5f} | {bb_mid:.5f} | {bb_upper:.5f}] Width: {bb_width_pct:.2f}%")
+        passed.append(f"💹 Price: {close:.5f}")
         
         # Check regime
         if pd.isna(adx):
-            return DiagnosticResult(False, "ADX", "ADX not calculated", details=context)
+            return DiagnosticResult(False, "ADX", "ADX not calculated", details=context, passed_conditions=passed)
             
         if adx >= ADX_THRESHOLD:
             return DiagnosticResult(
-                False, "Regime Filter",
-                f"ADX {adx:.1f} >= {ADX_THRESHOLD} (Market trending, not ranging)",
-                details=context
+                False, "Regime",
+                f"ADX {adx:.1f} ≥ {ADX_THRESHOLD} = TRENDING (need ranging < {ADX_THRESHOLD})",
+                details=context,
+                passed_conditions=passed
             )
+        passed.append(f"✓ Regime: ADX {adx:.1f} < {ADX_THRESHOLD} (Ranging)")
         
         # Check setup (Bollinger)
         in_lower = close < bb_lower
         in_upper = close > bb_upper
         
         if not in_lower and not in_upper:
+            dist_to_upper = bb_upper - close
+            dist_to_lower = close - bb_lower
             return DiagnosticResult(
-                False, "Bollinger Setup",
-                f"Price {close:.5f} inside bands [{bb_lower:.5f}, {bb_upper:.5f}]",
-                details=context
+                False, "BB Setup",
+                f"Price {close:.5f} inside bands | ↑{dist_to_upper:.5f} to upper | ↓{dist_to_lower:.5f} to lower",
+                details=context,
+                passed_conditions=passed
             )
+        
+        # Bollinger setup confirmed
+        if in_lower:
+            penetration = bb_lower - close
+            passed.append(f"✓ BB: Price {close:.5f} < Lower {bb_lower:.5f} (below by {penetration:.5f})")
+        else:
+            penetration = close - bb_upper
+            passed.append(f"✓ BB: Price {close:.5f} > Upper {bb_upper:.5f} (above by {penetration:.5f})")
         
         # Check trigger (RSI)
         if in_lower and rsi_2 >= RSI_OVERSOLD:
             return DiagnosticResult(
                 False, "RSI Trigger",
-                f"RSI(2) {rsi_2:.1f} >= {RSI_OVERSOLD} (Not oversold enough for long)",
-                details=context
+                f"RSI(2) {rsi_2:.1f} ≥ {RSI_OVERSOLD} (need < {RSI_OVERSOLD} for oversold)",
+                details=context,
+                passed_conditions=passed
             )
         
         if in_upper and rsi_2 <= RSI_OVERBOUGHT:
             return DiagnosticResult(
                 False, "RSI Trigger",
-                f"RSI(2) {rsi_2:.1f} <= {RSI_OVERBOUGHT} (Not overbought enough for short)",
-                details=context
+                f"RSI(2) {rsi_2:.1f} ≤ {RSI_OVERBOUGHT} (need > {RSI_OVERBOUGHT} for overbought)",
+                details=context,
+                passed_conditions=passed
             )
+        
+        # RSI trigger confirmed
+        if in_lower:
+            passed.append(f"✓ RSI: {rsi_2:.1f} < {RSI_OVERSOLD} (Oversold)")
+        else:
+            passed.append(f"✓ RSI: {rsi_2:.1f} > {RSI_OVERBOUGHT} (Overbought)")
         
         # --- SMC META-FILTER CHECK ---
         direction = "LONG" if in_lower else "SHORT"
@@ -627,17 +660,24 @@ class MeanReversionStrategy:
                 filter_result = self._smc_filter.validate_short_entry(df_entry, idx)
             
             if not filter_result.is_valid:
+                # Show SMC filter details
+                filter_status = self._smc_filter.get_filter_status(df_entry, idx)
+                smc_info = f"Trend: {filter_status['structure']['trend']} | Vol Ratio: {filter_status['volatility']['ratio']:.2f}"
+                passed.append(f"📐 SMC: {smc_info}")
                 return DiagnosticResult(
                     False, f"SMC Filter ({filter_result.filter_name})",
                     f"MR conditions PASSED but SMC blocked: {filter_result.reason}",
-                    details=context
+                    details=context,
+                    passed_conditions=passed
                 )
+            filter_status = self._smc_filter.get_filter_status(df_entry, idx)
+            passed.append(f"✓ SMC: Trend={filter_status['structure']['trend']} | Vol={filter_status['volatility']['ratio']:.2f}x")
         
-        # All conditions met including SMC filter
-        smc_status = " + SMC PASSED" if self._use_smc_filter else ""
+        # All conditions met
         return DiagnosticResult(
-            True, "Signal Active",
-            f"Rubber Band {direction}: ADX={adx:.1f}, RSI(2)={rsi_2:.1f}{smc_status}",
-            details=context
+            True, "Signal",
+            f"✅ {direction} - ADX={adx:.1f}, BB Penetration, RSI(2)={rsi_2:.1f}",
+            details=context,
+            passed_conditions=passed
         )
 

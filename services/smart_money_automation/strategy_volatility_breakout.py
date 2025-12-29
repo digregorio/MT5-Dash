@@ -464,10 +464,13 @@ class VolatilityBreakoutStrategy:
     
     def diagnose_entry(self, df_entry: pd.DataFrame, idx: int = -1):
         """Diagnose why entry signal is not active."""
-        from services.smart_money_automation.strategy_smc_liquidity import DiagnosticResult
+        from services.smart_money_automation.models import DiagnosticResult
+        
+        # Track passed conditions for complete diagnostics
+        passed = []
         
         if df_entry is None or idx >= len(df_entry):
-            return DiagnosticResult(False, "Data", "No data available")
+            return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
         if idx == -1:
             idx = len(df_entry) - 1
@@ -502,16 +505,21 @@ class VolatilityBreakoutStrategy:
             return DiagnosticResult(
                 False, "Warmup",
                 f"Need {self.config.warmup_bars} bars, have {idx}",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
+        passed.append(f"Warmup ({idx} bars ≥ {self.config.warmup_bars})")
         
         # Check squeeze state
         if not squeeze_recent:
             return DiagnosticResult(
                 False, "Squeeze",
                 f"No squeeze in last {SQUEEZE_LOOKBACK} bars. BB/KC ratio not compressed.",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
+        squeeze_status = "Active" if squeeze_on else f"Recent (last {SQUEEZE_LOOKBACK} bars)"
+        passed.append(f"TTM Squeeze: {squeeze_status}")
         
         # Check breakout
         is_above_upper = close > bb_upper
@@ -521,28 +529,44 @@ class VolatilityBreakoutStrategy:
             return DiagnosticResult(
                 False, "Breakout",
                 f"Price {close:.5f} inside BB [{bb_lower:.5f}, {bb_upper:.5f}]. Waiting for breakout.",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
+        
+        # Breakout confirmed
+        if is_above_upper:
+            passed.append(f"Breakout UP: Price {close:.5f} > BB Upper {bb_upper:.5f}")
+        else:
+            passed.append(f"Breakout DOWN: Price {close:.5f} < BB Lower {bb_lower:.5f}")
         
         # Check momentum alignment
         if is_above_upper and momentum <= 0:
             return DiagnosticResult(
                 False, "Momentum",
                 f"Breakout UP but momentum {momentum:.5f} <= 0 (bearish). No long.",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
         
         if is_below_lower and momentum >= 0:
             return DiagnosticResult(
                 False, "Momentum",
                 f"Breakout DOWN but momentum {momentum:.5f} >= 0 (bullish). No short.",
-                details=context
+                details=context,
+                passed_conditions=passed
             )
+        
+        # Momentum confirmed
+        if is_above_upper:
+            passed.append(f"Momentum Bullish: {momentum:.5f} > 0")
+        else:
+            passed.append(f"Momentum Bearish: {momentum:.5f} < 0")
         
         # Signal active
         direction = "LONG" if is_above_upper else "SHORT"
         return DiagnosticResult(
             True, "Signal Active",
             f"Squeeze Breakout {direction}: Momentum {momentum:.5f}",
-            details=context
+            details=context,
+            passed_conditions=passed
         )

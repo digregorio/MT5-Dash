@@ -32,7 +32,10 @@ class DiagnosticResult:
     stage: str          # e.g., "Trend Filter"
     message: str        # e.g., "Price below EMA 200"
     details: Dict[str, Any] = None
+    passed_conditions: List[str] = None  # Conditions that passed before blocking
     
     def __post_init__(self):
         if self.details is None:
             self.details = {}
+        if self.passed_conditions is None:
+            self.passed_conditions = []

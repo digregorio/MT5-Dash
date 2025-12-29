@@ -423,7 +423,7 @@ def _render_strategy_diagnostics(diag_service, display_name: str, class_name: st
         
         # Symbol list
         st.markdown("**Symbol Details:**")
-        for result in results:
+        for idx, result in enumerate(results):
             status_icon = {
                 "SIGNAL": "🟢",
                 "FILTERED": "🔴",
@@ -436,10 +436,34 @@ def _render_strategy_diagnostics(diag_service, display_name: str, class_name: st
                 status_icon = "🕒"  # Clock emoji for market hours
             
             filter_info = f" [{result.filter_stage}]" if result.filter_stage else ""
-            
-            # Simple text display without nested widgets
             reason = result.filter_reason or result.error_message or ""
-            st.markdown(f"{status_icon} **{result.symbol}**{filter_info}")
-            if reason:
-                st.caption(f"   → {reason}")
+            
+            # Check if this result has passed conditions to show
+            has_details = hasattr(result, 'passed_conditions') and result.passed_conditions
+            
+            # Generate unique key for this symbol
+            detail_key = f"detail_{class_name}_{result.symbol}_{idx}"
+            
+            # Main symbol row with clickable checkbox for details
+            col1, col2 = st.columns([0.9, 0.1])
+            with col1:
+                st.markdown(f"{status_icon} **{result.symbol}**{filter_info}")
+                if reason:
+                    st.caption(f"→ {reason}")
+            with col2:
+                if has_details:
+                    show_detail = st.checkbox("📋", key=detail_key, help="Show condition chain")
+                else:
+                    show_detail = False
+            
+            # Show passed conditions if toggled
+            if show_detail and has_details:
+                with st.container():
+                    for condition in result.passed_conditions:
+                        st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;✅ {condition}")
+                    # Final status
+                    if result.status == "SIGNAL":
+                        st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;✅ **{reason}**")
+                    elif result.status == "FILTERED":
+                        st.markdown(f"&nbsp;&nbsp;&nbsp;&nbsp;❌ **{reason}**")
 

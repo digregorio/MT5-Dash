@@ -31,6 +31,7 @@ class DiagnosticResult:
     context_values: Dict[str, Any] = field(default_factory=dict)  # Debug values
     timestamp: datetime = field(default_factory=datetime.now)
     error_message: Optional[str] = None
+    passed_conditions: List[str] = field(default_factory=list)  # Conditions that passed
 
 
 class SignalDiagnosticsService:
@@ -346,7 +347,8 @@ class SignalDiagnosticsService:
                     status="SIGNAL",
                     filter_stage=None,
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
             else:
                  return DiagnosticResult(
@@ -355,7 +357,8 @@ class SignalDiagnosticsService:
                     status="FILTERED",
                     filter_stage=diag.stage.lower().replace(" ", "_"),
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
                 
         except Exception as e:
@@ -438,7 +441,8 @@ class SignalDiagnosticsService:
                     status="SIGNAL",
                     filter_stage=None,
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
             else:
                 return DiagnosticResult(
@@ -447,7 +451,8 @@ class SignalDiagnosticsService:
                     status="FILTERED",
                     filter_stage=diag.stage.lower().replace(" ", "_"),
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
                 
         except Exception as e:
@@ -525,7 +530,8 @@ class SignalDiagnosticsService:
                     status="SIGNAL",
                     filter_stage=None,
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
             else:
                 return DiagnosticResult(
@@ -534,7 +540,8 @@ class SignalDiagnosticsService:
                     status="FILTERED",
                     filter_stage=diag.stage.lower().replace(" ", "_"),
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
         except Exception as e:
             return DiagnosticResult(
@@ -610,7 +617,8 @@ class SignalDiagnosticsService:
                     status="SIGNAL",
                     filter_stage=None,
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
             else:
                 return DiagnosticResult(
@@ -619,7 +627,8 @@ class SignalDiagnosticsService:
                     status="FILTERED",
                     filter_stage=diag.stage.lower().replace(" ", "_"),
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
         except Exception as e:
             return DiagnosticResult(
@@ -694,7 +703,8 @@ class SignalDiagnosticsService:
                     status="SIGNAL",
                     filter_stage=None,
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
             else:
                 return DiagnosticResult(
@@ -703,7 +713,8 @@ class SignalDiagnosticsService:
                     status="FILTERED",
                     filter_stage=diag.stage.lower().replace(" ", "_"),
                     filter_reason=diag.message,
-                    context_values=context_values
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
                 )
         except Exception as e:
             return DiagnosticResult(

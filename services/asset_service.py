@@ -269,7 +269,7 @@ class AssetService:
         
         # Crypto/Bitcoin: NEVER closes (24/7/365)
         # BTC, ETH, crypto pairs - trade continuously
-        is_crypto = any(x in symbol_upper for x in ['BTC', 'ETH', 'CRYPTO', 'USDT', 'BUSD'])
+        is_crypto = any(x in symbol_upper for x in ['BTC', 'ETH', 'CRYPTO', 'USDT', 'BUSD', 'BITCOIN', 'ETHEREUM', 'LITECOIN'])
         
         if is_crypto:
             # Crypto never closes
@@ -291,14 +291,14 @@ class AssetService:
             # 24/5 markets: closed only on weekends
             # Weekend = Saturday (5) and Sunday (6)
             if current_weekday >= 5:
-                logger.debug(f"Market CLOSED for {symbol} (24/5 market, weekend)")
+                # logger.debug(f"Market CLOSED for {symbol} (24/5 market, weekend)")
                 return False
-            logger.debug(f"Market OPEN for {symbol} (24/5 market, weekday)")
+            # logger.debug(f"Market OPEN for {symbol} (24/5 market, weekday)")
             return True
         
-        # Stocks: Short symbols without special indicators
+        # Stocks: Symbols without special indicators, now supporting full names (e.g. "Palantir")
         # Exclude if contains numbers (futures), "/" (pairs), or known commodity keywords
-        is_likely_stock = (len(symbol) <= 6 and 
+        is_likely_stock = (len(symbol) <= 20 and 
                           not is_forex and 
                           not is_metal_or_commodity and
                           not any(c.isdigit() for c in symbol))
