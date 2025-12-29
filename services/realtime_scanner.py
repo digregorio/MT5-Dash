@@ -327,6 +327,31 @@ class RealtimeScanner:
         
         if signal is None:
             return None
+            
+        # --- UNIVERSAL SPREAD PROTECTION ---
+        # "Real-Life" Check: If spread is too large relative to potential profit,
+        # the trade is mathematically doomed. Discard it.
+        try:
+            current_spread = self.asset_service.get_spread(symbol)
+            if current_spread > 0:
+                entry = getattr(signal, 'entry_price', 0)
+                tp = getattr(signal, 'take_profit', 0)
+                
+                if entry > 0 and tp > 0:
+                    profit_distance = abs(tp - entry)
+                    
+                    # Max Spread Threshold: 30% of Profit Distance
+                    # e.g. If TP is 10 pips away, Spread must be < 3 pips
+                    MAX_SPREAD_RATIO = 0.3
+                    
+                    if current_spread > (profit_distance * MAX_SPREAD_RATIO):
+                        logger.warning(
+                            "Signal DISCARDED (Spread Protection): %s %s - Spread %.5f > %.0f%% of Profit Dist %.5f",
+                            strategy_name, symbol, current_spread, MAX_SPREAD_RATIO*100, profit_distance
+                        )
+                        return None
+        except Exception as e:
+            logger.debug("Spread check failed for %s: %s", symbol, e)
         
         # DEBUG: Log when signal is found
         logger.debug(

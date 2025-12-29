@@ -27,6 +27,10 @@ class ModeConfig:
     atr_tp_mult: float = 3.0
     atr_period: int = 14
     
+    # Volatility Filter (Minimum ATR % of price to trade)
+    # Default 0.15% (0.0015) is good for Swing, but too high for Scalping
+    min_volatility_pct: float = 0.0015  
+    
     # Metadata
     description: str = ""
     is_scalping: bool = False
@@ -78,6 +82,7 @@ SCALPING_IVR_MODE = ModeConfig(
     risk_reward_ratio=2.0,
     atr_sl_mult=1.0,  # Tighter SL for scalping
     atr_tp_mult=2.0,
+    min_volatility_pct=0.0002,  # 0.02% (2 pips) allows scalping in normal sessions
     description="Fast-paced IVR variant using M15 structure context and M1 rapid entries.",
     is_scalping=True
 )

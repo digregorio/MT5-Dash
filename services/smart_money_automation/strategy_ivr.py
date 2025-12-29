@@ -191,9 +191,9 @@ class IVRStrategy:
         df['atr'] = true_range.rolling(window=self.config.atr_period, min_periods=self.config.atr_period).mean()
         
         # --- NEW: Volatility Minimum Filter ---
-        # Reject lateral markets with ATR < 0.15% of price
+        # Reject lateral markets with ATR < min_volatility_pct of price
         df['atr_pct'] = df['atr'] / df['close']
-        MIN_VOLATILITY = 0.0015  # 0.15%
+        MIN_VOLATILITY = getattr(self.config, 'min_volatility_pct', 0.0015)
         df['sufficient_volatility'] = df['atr_pct'] >= MIN_VOLATILITY
         
         # Local Structure (for entry triggers)
@@ -418,8 +418,12 @@ class IVRStrategy:
             return DiagnosticResult(False, "Trend Strength", "Weak context trend (EMA Slope < 0.2%)")
         
         # --- NEW: Volatility Minimum Filter ---
+        MIN_VOLATILITY = getattr(self.config, 'min_volatility_pct', 0.0015)
         if not bar_entry.get('sufficient_volatility', True):
-            return DiagnosticResult(False, "Volatility", f"Volatility too low (ATR % {bar_entry.get('atr_pct', 0):.4f} < 0.15%)")
+            return DiagnosticResult(
+                False, "Volatility", 
+                f"Volatility too low (ATR % {bar_entry.get('atr_pct', 0):.4f} < {MIN_VOLATILITY:.4f})"
+            )
         
         # --- NEW: Volume Confirmation Filter ---
         if not bar_entry.get('volume_confirmed', True):
