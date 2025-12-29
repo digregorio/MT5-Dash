@@ -268,8 +268,7 @@ def check_killzone_status():
         
         ny_hour = get_current_ny_hour()
         print(f"\n  Current NY Hour: {ny_hour}")
-        print(f"  UTC Time: {datetime.utcnow().strftime('%H:%M')}")
-        print(f"  Local Time: {datetime.now().strftime('%H:%M')}")
+        print(f"  System Time: {datetime.now().strftime('%H:%M')}")
         
         print(f"\n  Strategy Killzone Status:")
         strategies = StrategyFactory.get_available_strategies()
@@ -280,8 +279,8 @@ def check_killzone_status():
             status = "ACTIVE" if is_active else "INACTIVE"
             
             # Get schedule for this strategy
-            schedule = STRATEGY_SCHEDULES.get(strategy_name, {})
-            hours = schedule.get('hours', [])
+            schedule = STRATEGY_SCHEDULES.get(strategy_name)
+            hours = schedule.killzone_hours if schedule else []
             
             hours_str = ""
             if hours:
