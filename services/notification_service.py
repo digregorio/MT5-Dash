@@ -164,8 +164,10 @@ class NotificationService:
             
         try:
             # 2. Update UI Data (Profit/Account)
-            current_profit = self._mt5_service.get_global_profit()
+            # PERF: Get account_info first and extract profit from it
+            # This avoids calling get_global_profit() which internally calls get_account_info() again
             account_info = self._mt5_service.get_account_info()
+            current_profit = account_info.get('profit', 0.0) if account_info else 0.0
             
             # Update Profit Manager & State Store
             self._update_profit_tracking(current_profit)

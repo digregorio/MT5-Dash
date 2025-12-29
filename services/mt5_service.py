@@ -4,6 +4,7 @@ import pandas as pd
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +14,10 @@ class MT5Service:
     
     def __init__(self):
         self.connected = False
+        # PERF: Short-lived cache for account info to reduce MT5 calls
+        self._account_info_cache: Optional[Dict[str, Any]] = None
+        self._account_info_cache_time: float = 0.0
+        self._cache_ttl: float = 0.5  # 500ms cache
     
     def initialize(self, path: str = "", login: Optional[int] = None, 
                    password: str = "", server: str = "") -> Tuple[bool, str]:
@@ -72,7 +77,12 @@ class MT5Service:
         logger.info("MT5 connection closed")
     
     def get_account_info(self) -> Optional[Dict[str, Any]]:
-        """Get account information"""
+        """Get account information with short-lived cache"""
+        # PERF: Return cached data if fresh (< 500ms old)
+        now = time.time()
+        if self._account_info_cache and (now - self._account_info_cache_time) < self._cache_ttl:
+            return self._account_info_cache
+        
         if not self.connected:
             success, error = self.initialize()
             if not success:
@@ -85,7 +95,7 @@ class MT5Service:
                 logger.error(f"Failed to get account info: {mt5.last_error()}")
                 return None
             
-            return {
+            result = {
                 'login': account_info.login,
                 'balance': account_info.balance,
                 'equity': account_info.equity,
@@ -98,6 +108,12 @@ class MT5Service:
                 'leverage': account_info.leverage,
                 'name': account_info.name,
             }
+            
+            # Cache the result
+            self._account_info_cache = result
+            self._account_info_cache_time = now
+            
+            return result
         except Exception as e:
             logger.error(f"Error getting account info: {e}")
             return None

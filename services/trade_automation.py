@@ -124,10 +124,14 @@ class TradeAutomation:
     
     def set_stop_loss(self, enabled: bool, value: Optional[float] = None, 
                      percentage: Optional[float] = None):
-        """Set stop loss threshold"""
+        """Set stop loss threshold. Zero not allowed (use Zero Seeker for zero target)."""
         self.stop_loss_enabled = enabled
         if value is not None:
-            self.stop_loss_value = value
+            # Zero not allowed - use Zero Seeker for that
+            # Any other value (positive or negative) is valid
+            if value != 0:
+                self.stop_loss_value = value
+            # If zero passed, keep previous value
             self.stop_loss_percentage = None
         elif percentage is not None:
             self.stop_loss_percentage = percentage
@@ -136,10 +140,14 @@ class TradeAutomation:
     
     def set_take_profit(self, enabled: bool, value: Optional[float] = None,
                        percentage: Optional[float] = None):
-        """Set take profit threshold"""
+        """Set take profit threshold. Zero not allowed (use Zero Seeker for zero target)."""
         self.take_profit_enabled = enabled
         if value is not None:
-            self.take_profit_value = value
+            # Zero not allowed - use Zero Seeker for that
+            # Any other value (positive or negative) is valid
+            if value != 0:
+                self.take_profit_value = value
+            # If zero passed, keep previous value
             self.take_profit_percentage = None
         elif percentage is not None:
             self.take_profit_percentage = percentage

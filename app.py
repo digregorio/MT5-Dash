@@ -80,6 +80,10 @@ def initialize_services():
         )
         init_session_state_value('mt5_error', error_msg if not success else None)
     
+    # PERF: Eagerly populate StateStore so UI has data immediately
+    if mt5_service.connected:
+        _eagerly_populate_state_store(mt5_service)
+    
     # Position Manager (depends on MT5Service)
     init_session_state('position_manager', PositionManager, mt5_service)
     
@@ -240,16 +244,14 @@ def initialize_services():
     init_session_state_value('refresh_interval', 0.5)
     init_session_state_value('bt_strategy_select', "SMC Trend Following (New Logic)")
     
-    # Initialize take_profit_target from profit_manager
-    init_session_state_value(
-        'take_profit_target',
-        profit_manager.take_profit_target if profit_manager.take_profit_target else 0.0
-    )
+    # Initialize take_profit_target from config using ConfigManager (same as stop_loss)
+    config_manager = ConfigManager(data_storage, 'alerts')
+    if 'take_profit_target' not in st.session_state:
+        st.session_state.take_profit_target = config_manager.get('automation', 'take_profit_value', default=100.0)
     
     # Initialize stop_loss_target from config using ConfigManager
     if 'stop_loss_target' not in st.session_state:
-        config_manager = ConfigManager(data_storage, 'alerts')
-        st.session_state.stop_loss_target = config_manager.get('automation', 'stop_loss_value', default=0.0)
+        st.session_state.stop_loss_target = config_manager.get('automation', 'stop_loss_value', default=100.0)
     
     # Initialize Background Services (Safety + Notification)
     _initialize_background_services(
@@ -262,6 +264,41 @@ def initialize_services():
         smart_money_service=smart_money_service,
         indicator_scanner=st.session_state.get('indicator_scanner')
     )
+
+
+def _eagerly_populate_state_store(mt5_service):
+    """Populate StateStore immediately to avoid UI showing 'Initializing'.
+    
+    PERF: This eliminates the delay between app startup and first background
+    service cycle, ensuring the Profit Management section has data instantly.
+    """
+    from services.state_store import get_state_store
+    state_store = get_state_store()
+    
+    try:
+        account_info = mt5_service.get_account_info()
+        if account_info:
+            state_store.update_account_data(
+                balance=account_info.get('balance'),
+                equity=account_info.get('equity'),
+                margin=account_info.get('margin'),
+                free_margin=account_info.get('free_margin'),
+                margin_level=account_info.get('margin_level'),
+                currency=account_info.get('currency'),
+                leverage=account_info.get('leverage'),
+                server=account_info.get('server')
+            )
+            
+            # Also populate initial profit data
+            profit = account_info.get('profit', 0.0)
+            state_store.update_profit_data(
+                current_profit=profit,
+                max_profit=profit,
+                min_profit=profit
+            )
+            logger.info(f"StateStore eagerly populated: balance={account_info.get('balance')}, profit={profit}")
+    except Exception as e:
+        logger.warning(f"Failed to eagerly populate StateStore: {e}")
 
 
 def _initialize_background_services(
@@ -402,9 +439,11 @@ def render_sidebar():
         col_tp_val, col_tp_en = st.columns([2, 1])
         
         with col_tp_val:
+            # Value can be negative (recovery) or positive, just not zero
+            tp_current = float(st.session_state.trade_automation.take_profit_value)
             take_profit_target = st.number_input(
                 "Value ($)",
-                value=float(st.session_state.trade_automation.take_profit_value),
+                value=tp_current if tp_current != 0 else 100.0,
                 step=10.0,
                 format="%.2f",
                 key="sidebar_tp_value",
@@ -427,9 +466,11 @@ def render_sidebar():
         col_sl_val, col_sl_en = st.columns([2, 1])
         
         with col_sl_val:
+            # Value can be negative or positive, just not zero
+            sl_current = float(st.session_state.trade_automation.stop_loss_value)
             stop_loss_target = st.number_input(
                 "Value ($)",
-                value=float(st.session_state.trade_automation.stop_loss_value),
+                value=sl_current if sl_current != 0 else 100.0,
                 step=10.0,
                 format="%.2f",
                 key="sidebar_sl_value",

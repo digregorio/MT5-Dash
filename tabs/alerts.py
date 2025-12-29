@@ -207,13 +207,14 @@ def _render_stop_loss_settings(automation):
     """Render stop loss settings"""
     st.subheader("Stop Loss")
     
+    # Value can be negative or positive, just not zero (use Zero Seeker for that)
+    sl_current = float(st.session_state.stop_loss_target)
     st.session_state.stop_loss_target = st.number_input(
         "Stop Loss Threshold",
-        min_value=0.0,
-        value=float(st.session_state.stop_loss_target),
+        value=sl_current if sl_current != 0 else 100.0,
         step=100.0,
         format="%.2f",
-        help="When profit falls to this value or below, all positions close automatically.",
+        help="When profit falls to this value or below, all positions close. Use Zero Seeker for zero target.",
         key="alert_sl_threshold"
     )
     
@@ -240,12 +241,14 @@ def _render_take_profit_settings(automation):
     """Render take profit settings"""
     st.subheader("Take Profit")
     
+    # Value can be negative (recovery) or positive, just not zero
+    tp_current = float(st.session_state.take_profit_target)
     st.session_state.take_profit_target = st.number_input(
         "Take Profit Target",
-        min_value=0.0,
-        value=float(st.session_state.take_profit_target),
+        value=tp_current if tp_current != 0 else 100.0,
         step=100.0,
         format="%.2f",
+        help="Auto-close when profit >= target. Can be negative for recovery. Use Zero Seeker for zero target.",
         key="alert_tp_target"
     )
     
