@@ -763,6 +763,12 @@ class SMCLiquidityRaidsStrategy:
             trend_strength = ctx_bar.get('trend_strength', 1)
             choch_signal = ctx_bar.get('choch_signal', 0)
             choch_time = ctx_bar.get('choch_time', None)
+            
+        # --- STATE RECONSTRUCTION (If stateless or restarted) ---
+        # If no sweep is active, verify if we missed a sweep in recent history (e.g. after restart)
+        # Only needed if scanning last bar (idx close to end)
+        if not self._sweep_long_active and not self._sweep_short_active:
+             self._reconstruct_state(df_entry, idx, macro_bias)
         
         # --- PROTECTIVE FILTERS ---
         
@@ -951,6 +957,10 @@ class SMCLiquidityRaidsStrategy:
             # Determine FVG confirmation status for signal reasoning
             fvg_confirmed = "FVG Confirmed" if self._use_fvg_confirmation else "No FVG Filter"
             
+            # Extract Asia levels for signal object
+            asia_high = bar.get('asia_high', 0.0)
+            asia_low = bar.get('asia_low', 0.0)
+            
             # Create signal
             signal = SMCLiquiditySignal(
                 symbol=symbol,
@@ -976,6 +986,60 @@ class SMCLiquidityRaidsStrategy:
             
         return None
         
+    def _reconstruct_state(self, df_entry: pd.DataFrame, current_idx: int, bias: int):
+        """Reconstruct sweep state from recent history if stateless.
+        
+        This prevents missed signals if the scanner is restarted after
+        a sweep has occurred but before the entry trigger.
+        """
+        # Lookback window: enough for a typical Asia session to Killzone cycle
+        lookback = 100 
+        start_idx = max(self.config.warmup_bars, current_idx - lookback)
+        
+        # Iterate forward to rebuild state
+        for i in range(start_idx, current_idx):
+             row = df_entry.iloc[i]
+             
+             # Re-calc simple sweep if column missing (should be there from prepare_data)
+             is_asia = row.get('is_asia', False)
+             asia_low = row.get('asia_low', np.nan)
+             asia_high = row.get('asia_high', np.nan)
+             
+             # Skip invalid rows
+             if pd.isna(asia_low) or pd.isna(asia_high):
+                 # In ORB mode, asia levels might be nan but orb levels exist
+                 if self._range_mode != "NY_OPEN":
+                     continue
+                 
+             if self._range_mode == "NY_OPEN":
+                 # ORB Mode: Check pre-calculated breakout flags
+                 sweep_long = row.get('orb_break_long', False)
+                 sweep_short = row.get('orb_break_short', False)
+             else:
+                 # Asia Mode: Check validated sweeps
+                 sweep_long_valid = row.get('sweep_long_valid', False)
+                 sweep_short_valid = row.get('sweep_short_valid', False)
+                 
+                 # Fallback simple sweep logic (must match prepare_data/diagnose_entry)
+                 sweep_long_simple = (bias == 1) and (not is_asia) and (row['low'] < asia_low)
+                 sweep_short_simple = (bias == -1) and (not is_asia) and (row['high'] > asia_high)
+                 
+                 sweep_long = sweep_long_valid or sweep_long_simple
+                 sweep_short = sweep_short_valid or sweep_short_simple
+             
+             if sweep_long:
+                 self._sweep_long_active = True
+                 self._sweep_start_idx = i
+                 
+             if sweep_short:
+                 self._sweep_short_active = True
+                 self._sweep_start_idx = i
+                 
+             # Reset on opposing sweep? Usually SMC resets on valid liquidity tap
+             # But for now, we just track the LAST valid sweep direction
+             # Logic implies if Long and Short happen, latest might dominate, 
+             # but check_entry priority handles it.
+             
     def diagnose_entry(self, 
                      df_entry: pd.DataFrame = None, 
                      idx: int = -1,
@@ -1148,36 +1212,55 @@ class SMCLiquidityRaidsStrategy:
         triggered = False
         trigger_reason = ""
         
+        triggered_long = False
+        triggered_short = False
+        reason_long = ""
+        reason_short = ""
+        
         if active_long:
             if not pd.isna(swing_high) and current_close > swing_high:
-                triggered = True
-                trigger_reason = f"Swing High Break ({current_close:.5f} > {swing_high:.5f})"
+                triggered_long = True
+                reason_long = f"Swing High Break ({current_close:.5f} > {swing_high:.5f})"
             elif not pd.isna(internal_high) and current_close > internal_high:
-                 triggered = True
-                 trigger_reason = f"Internal High Break ({current_close:.5f} > {internal_high:.5f})"
+                 triggered_long = True
+                 reason_long = f"Internal High Break ({current_close:.5f} > {internal_high:.5f})"
             else:
                  if pd.isna(swing_high): 
                      msg = "No Swing High defined"
                  else: 
                      diff = swing_high - current_close
                      msg = f"Close {current_close:.5f} < Swing High {swing_high:.5f} (need +{diff:.5f})"
-                 return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
+                 # Only return failure if this was the ONLY active direction
+                 if not active_short:
+                     return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
                  
         if active_short:
             if not pd.isna(swing_low) and current_close < swing_low:
-                triggered = True
-                trigger_reason = f"Swing Low Break ({current_close:.5f} < {swing_low:.5f})"
+                triggered_short = True
+                reason_short = f"Swing Low Break ({current_close:.5f} < {swing_low:.5f})"
             elif not pd.isna(internal_low) and current_close < internal_low:
-                 triggered = True
-                 trigger_reason = f"Internal Low Break ({current_close:.5f} < {internal_low:.5f})"
+                 triggered_short = True
+                 reason_short = f"Internal Low Break ({current_close:.5f} < {internal_low:.5f})"
             else:
                  if pd.isna(swing_low): 
                      msg = "No Swing Low defined"
                  else: 
                      diff = current_close - swing_low
                      msg = f"Close {current_close:.5f} > Swing Low {swing_low:.5f} (need -{diff:.5f})"
-                 return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
+                 # Only return failure if this was the ONLY active direction AND long didn't trigger
+                 if not active_long and not triggered_long:
+                     return DiagnosticResult(False, "MSS", msg, details=context_values, passed_conditions=passed)
         
+        # Prioritize Logic for Final Trigger
+        if triggered_long:
+            triggered = True
+            trigger_reason = reason_long
+            # Disable short active if long triggered to match check_entry priority
+            active_short = False 
+        elif triggered_short:
+            triggered = True
+            trigger_reason = reason_short
+            
         passed.append(f"✓ MSS: {trigger_reason}")
 
         # 9. FVG Confirmation

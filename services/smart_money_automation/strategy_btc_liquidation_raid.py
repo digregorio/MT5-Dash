@@ -351,33 +351,69 @@ def calculate_btc_strategy(
     # =========================================================================
     # STEP 7: EXECUTION LOGIC (RECLAIM REQUIRED)
     # =========================================================================
+    # =========================================================================
+    # STEP 7: EXECUTION LOGIC (PERSISTENT RAID STATE)
+    # =========================================================================
     # CRITICAL: Price must RECLAIM the level (close back inside range)
-    # This prevents "catching falling knives"
+    # The raid might have happened 1-10 bars ago. We need to track "Active Raid".
     
-    # Long: Close must be ABOVE PDL (reclaimed after sweep)
+    # 1. Identify Raid Events (Expansion confirmed)
+    # already done: df['valid_long_raid'], df['valid_short_raid']
+    
+    # 2. Forward fill raid state (e.g., for 12 bars = 3 hours max)
+    RAID_VALIDITY_WINDOW = 12
+    
+    # Create mask: 1 where raid started, NaN otherwise
+    long_raid_mask = df['valid_long_raid'].replace(False, np.nan).astype(float)
+    short_raid_mask = df['valid_short_raid'].replace(False, np.nan).astype(float)
+    
+    # Forward fill (propagates the True value for N bars)
+    # simple ffill() goes forever, we need limit.
+    # Hack: rolling max is slow. Better:
+    # Use a custom column tracking "bars_since_raid"
+    
+    # Initialize trigger columns
+    df['long_trigger'] = False
+    df['short_trigger'] = False
+    
+    # Reclaim conditions
     df['reclaim_pdl'] = df['close'] > df['pdl']
-    df['break_swing_high'] = df['close'] > df['swing_high']  # swing already has shift(1)
+    df['reclaim_pdh'] = df['close'] < df['pdh']
     
+    # --- ITERATIVE CHECK FOR TRIGGER (Vectorized-Hybrid) ---
+    # Since we need "First Reclaim after Raid", pure vectorization is hard.
+    # We can use a rolling window max to see "Has a raid occurred in last N bars?"
+    
+    # Did a raid occur in [t-N, t-1]?
+    # shift(1) because raid must be in past
+    df['recent_long_raid'] = df['valid_long_raid'].shift(1).rolling(window=RAID_VALIDITY_WINDOW, min_periods=1).max() == 1
+    df['recent_short_raid'] = df['valid_short_raid'].shift(1).rolling(window=RAID_VALIDITY_WINDOW, min_periods=1).max() == 1
+
+    # Check for breakouts of local structure
+    df['break_swing_high'] = df['close'] > df['swing_high']
+    df['break_swing_low'] = df['close'] < df['swing_low']
+    
+    # FVG confirmation (rolling check)
+    has_fvg_bull = df['fvg_bull'].rolling(5).max() == 1
+    has_fvg_bear = df['fvg_bear'].rolling(5).max() == 1
+    
+    # Final Triggers
     df['long_trigger'] = (
         (df['macro_bias'] == 1) &
-        (df['valid_long_raid'].shift(1)) &  # Raid on previous bar
+        (df['recent_long_raid']) &          # Raid happened recently
         (df['in_killzone']) &
-        (df['reclaim_pdl']) &               # Must reclaim!
+        (df['reclaim_pdl']) &               # Reclaimed NOW
         (df['break_swing_high']) &
-        (df['fvg_bull'].rolling(5).max() == 1)
+        (has_fvg_bull)
     )
-    
-    # Short: Close must be BELOW PDH (reclaimed after sweep)
-    df['reclaim_pdh'] = df['close'] < df['pdh']
-    df['break_swing_low'] = df['close'] < df['swing_low']  # swing already has shift(1)
     
     df['short_trigger'] = (
         (df['macro_bias'] == -1) &
-        (df['valid_short_raid'].shift(1)) &  # Raid on previous bar
+        (df['recent_short_raid']) &         # Raid happened recently
         (df['in_killzone']) &
-        (df['reclaim_pdh']) &                # Must reclaim!
+        (df['reclaim_pdh']) &               # Reclaimed NOW
         (df['break_swing_low']) &
-        (df['fvg_bear'].rolling(5).max() == 1)
+        (has_fvg_bear)
     )
     
     df['long_trigger'] = df['long_trigger'].fillna(False)
@@ -403,7 +439,8 @@ def calculate_btc_strategy(
         'swing_high', 'swing_low', 'fvg_bull', 'fvg_bear',
         'valid_long_raid', 'valid_short_raid', 'in_killzone',
         'reclaim_pdl', 'reclaim_pdh',
-        'long_trigger', 'short_trigger'
+        'long_trigger', 'short_trigger',
+        'recent_long_raid', 'recent_short_raid'
     ]
     
     output_columns = [c for c in output_columns if c in df.columns]
