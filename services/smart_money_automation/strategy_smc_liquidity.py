@@ -96,7 +96,8 @@ SMC_LIQUIDITY_CONFIG = ModeConfig(
     atr_tp_mult=3.0,
     atr_period=14,
     description="Liquidity Raids: Asia session sweeps + trend-aligned MSS entries (LuxAlgo-compatible structure).",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 

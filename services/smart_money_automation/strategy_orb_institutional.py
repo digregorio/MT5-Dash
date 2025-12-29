@@ -37,7 +37,8 @@ ORB_INSTITUTIONAL_CONFIG = ModeConfig(
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
     description="ORB Institutional: NY Open Range (09:30-09:45) breakout with RVOL + ATR filters.",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 

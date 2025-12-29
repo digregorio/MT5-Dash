@@ -439,7 +439,8 @@ class BTCLiquidationRaidStrategy:
             'risk_reward_ratio': 3.0,
             'sl_tp_mode': 'Fixed R:R',
             'expansion_mode': 'ATR',
-            'expansion_pct': DEFAULT_EXPANSION_PCT
+            'expansion_pct': DEFAULT_EXPANSION_PCT,
+            'requires_confirmed_close': True
         }
         
         # Apply config if provided

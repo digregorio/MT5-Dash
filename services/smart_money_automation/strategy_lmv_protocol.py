@@ -508,8 +508,20 @@ class LMVProtocolStrategy:
         Args:
             **kwargs: Optional parameter overrides
         """
+        # Enforce confirmed close to prevent divergence repainting
+        kwargs.setdefault('requires_confirmed_close', True)
+        
         self._warmup = kwargs.get('warmup_bars', WARMUP_BARS_M15)
         self._risk_reward = kwargs.get('risk_reward_ratio', RISK_REWARD_RATIO)
+        
+        # EXPOSE CONFIG FOR SCANNER:
+        # The scanner looks for strategy.config.requires_confirmed_close
+        # We'll create a simple object or use ModeConfig if available
+        from core.modes import LMV_PROTOCOL_MODE, ModeConfig
+        base_config = LMV_PROTOCOL_MODE.to_dict()
+        base_config.update(kwargs)
+        self.config = ModeConfig(**base_config)
+        self.config.requires_confirmed_close = True  # Enforce forcing it here too
         
         # Pre-calculated signals storage
         self._signals_df: Optional[pd.DataFrame] = None

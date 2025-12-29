@@ -52,6 +52,7 @@ class ModeConfig:
 
 # --- Standard Presets ---
 
+
 STANDARD_IVR_MODE = ModeConfig(
     name="Standard (H4/M15)",
     context_timeframe=mt5.TIMEFRAME_H4,
@@ -65,8 +66,10 @@ STANDARD_IVR_MODE = ModeConfig(
     risk_reward_ratio=3.0,
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
+    min_volatility_pct=0.0015,
     description="Classic IVR strategy using H4 market structure context and M15 entry triggers.",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 SCALPING_IVR_MODE = ModeConfig(
@@ -84,7 +87,8 @@ SCALPING_IVR_MODE = ModeConfig(
     atr_tp_mult=2.0,
     min_volatility_pct=0.0002,  # 0.02% (2 pips) allows scalping in normal sessions
     description="Fast-paced IVR variant using M15 structure context and M1 rapid entries.",
-    is_scalping=True
+    is_scalping=True,
+    requires_confirmed_close=True
 )
 
 SMC_LIQUIDITY_MODE = ModeConfig(
@@ -102,7 +106,8 @@ SMC_LIQUIDITY_MODE = ModeConfig(
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
     description="Liquidity Raids: Asia sweeps + BOS/ChoCH entries (LuxAlgo-compatible).",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 # BTC Liquidation Raid Mode (Crypto-specific)
@@ -122,7 +127,8 @@ BTC_LIQUIDATION_RAID_MODE = ModeConfig(
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
     description="BTC Liquidation Raids: PDH/PDL sweeps with ATR-based expansion filter (24/7 crypto markets).",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 # LMV Protocol Mode (Hybrid Mean-Reversion + Trend-Following)
@@ -142,7 +148,8 @@ LMV_PROTOCOL_MODE = ModeConfig(
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
     description="LMV Protocol: PDL/PDH raids + RSI divergence entry + AVWAP exit (hybrid mean-reversion/trend-following).",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 # ORB Institutional Mode (Opening Range Breakout with Institutional Filters)
@@ -162,7 +169,8 @@ ORB_INSTITUTIONAL_MODE = ModeConfig(
     atr_sl_mult=1.5,
     atr_tp_mult=3.0,
     description="ORB Institutional: NY Open Range (09:30-09:45) breakout with RVOL + ATR filters.",
-    is_scalping=False
+    is_scalping=False,
+    requires_confirmed_close=True
 )
 
 # Mean Reversion Mode (Rubber Band Protocol)

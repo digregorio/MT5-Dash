@@ -52,6 +52,8 @@ class IVRStrategy:
             **overrides: Optional overrides for config values
         """
         # Apply overrides to a copy of config
+        # Default IVR to confirmed close to avoid structure break fakeouts
+        overrides.setdefault('requires_confirmed_close', True)
         self.config = ModeConfig(**{**config.to_dict(), **overrides})
         
         # State tracking for Context
@@ -367,7 +369,6 @@ class IVRStrategy:
                 reasoning=f"IVR {action}: {self.config.context_tf_label} Trend/Zone + {self.config.entry_tf_label} Trigger"
             )
             
-        return None
         return None
 
     def diagnose_entry(self, 
