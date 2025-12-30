@@ -164,6 +164,82 @@ class EconomicCalendarService:
                 'event_count': len(self._cache) if self._cache is not None else 0,
                 'last_updated': self._cache_time.strftime('%Y-%m-%d %H:%M') if self._cache_time else None
             }
+            
+    def check_upcoming_events(self, has_open_positions: bool = False) -> List[Dict]:
+        """Check for high-impact events approaching and return needed alerts.
+        
+        Logic:
+        - 1 Hour before (55-65 mins): Alert for all High Impact events.
+        - 15 Minutes before (10-20 mins): Alert only if has_open_positions is True.
+        
+        Args:
+            has_open_positions: Whether there are any open positions in the account.
+            
+        Returns:
+            List of alert dictionaries to be processed by NotificationService.
+        """
+        with self._lock:
+            if self._cache is None or self._cache.empty:
+                return []
+            
+            alerts = []
+            now = datetime.now()
+            today_str = now.strftime('%d/%m/%Y')
+            
+            # Initialize alerted events tracking if not present
+            if not hasattr(self, '_alerted_events'):
+                self._alerted_events = set()
+            
+            # Filter for today's high impact events
+            # We use the raw dataframe
+            try:
+                events = self._cache[
+                    (self._cache['date'] == today_str) & 
+                    (self._cache['importance'].str.lower() == 'high')
+                ].to_dict('records')
+                
+                for event in events:
+                    # Parse event time
+                    try:
+                        event_time_str = f"{event['date']} {event['time']}"
+                        event_dt = datetime.strptime(event_time_str, '%d/%m/%Y %H:%M')
+                        
+                        # Calculate time diff in minutes
+                        diff = (event_dt - now).total_seconds() / 60
+                        
+                        event_id = f"{event['id']}_{event['time']}_{event['currency']}"
+                        
+                        # 1. Check 1 Hour Alert (Window: 55-65 mins)
+                        if 55 <= diff <= 65:
+                            alert_key = f"{event_id}_1h"
+                            if alert_key not in self._alerted_events:
+                                alerts.append({
+                                    'type': 'economic_event_1h',
+                                    'event': event,
+                                    'minutes': int(diff),
+                                    'message': f"⚠️ 1h para evento de Alto Impacto: {event['event']} ({event['currency']})"
+                                })
+                                self._alerted_events.add(alert_key)
+                                
+                        # 2. Check 15 Min Alert (Window: 10-20 mins) - ONLY if open positions
+                        elif 10 <= diff <= 20 and has_open_positions:
+                            alert_key = f"{event_id}_15m"
+                            if alert_key not in self._alerted_events:
+                                alerts.append({
+                                    'type': 'economic_event_15m',
+                                    'event': event,
+                                    'minutes': int(diff),
+                                    'message': f"🚨 15min para evento! CUIDADO com posições abertas: {event['event']} ({event['currency']})"
+                                })
+                                self._alerted_events.add(alert_key)
+                                
+                    except ValueError:
+                        continue # specific time parse error
+                        
+            except Exception as e:
+                logger.error(f"Error checking upcoming events: {e}")
+                
+            return alerts
 
 
 # Singleton instance

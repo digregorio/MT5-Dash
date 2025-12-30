@@ -25,6 +25,8 @@ from services.events import (
 from services.metrics import MetricsService, get_metrics_service
 from services.state_store import StateStore, get_state_store
 
+from services.economic_calendar_service import get_calendar_service
+
 logger = logging.getLogger(__name__)
 
 
@@ -80,6 +82,7 @@ class NotificationService:
         self._state_store = state_store or get_state_store()
         self._metrics = get_metrics_service()
         self._circuit_breaker = get_mt5_circuit_breaker()
+        self._calendar_service = get_calendar_service()
         
         # Threading
         self._thread: Optional[threading.Thread] = None
@@ -105,6 +108,9 @@ class NotificationService:
         
         self._last_indicator_scan_time = 0.0
         self._indicator_scan_interval = 60.0
+        
+        self._last_calendar_check_time = 0.0
+        self._calendar_check_interval = 60.0 
         
         atexit.register(self._cleanup)
         self._initialized = True
@@ -203,6 +209,9 @@ class NotificationService:
             # 7. Background Scanning
             self._run_signal_scan_safe()
             self._run_indicator_scan_safe()
+            
+            # 8. Check Economic Calendar (1m interval)
+            self._check_economic_calendar()
             
         except Exception as e:
             logger.error(f"Notification Cycle Error: {e}")
@@ -404,3 +413,29 @@ class NotificationService:
             self._last_indicator_scan_time = time.time()
         except Exception as e:
             logger.error(f"Indicator scan failed: {e}")
+
+    def _check_economic_calendar(self):
+        """Check for economic events and trigger alerts"""
+        if time.time() - self._last_calendar_check_time < self._calendar_check_interval:
+            return
+            
+        try:
+            # Check for ANY open positions
+            positions = self._mt5_service.get_positions()
+            has_open_positions = not positions.empty
+            
+            alerts = self._calendar_service.check_upcoming_events(has_open_positions=has_open_positions)
+            
+            for alert in alerts:
+                if self._alert_service:
+                    is_urgent = alert.get('type') == 'economic_event_15m'
+                    self._alert_service.alert_economic_event(
+                        event_title=alert['event']['event'],
+                        message=alert['message'],
+                        is_urgent=is_urgent
+                    )
+            
+            self._last_calendar_check_time = time.time()
+            
+        except Exception as e:
+            logger.error(f"Error checking economic calendar: {e}")

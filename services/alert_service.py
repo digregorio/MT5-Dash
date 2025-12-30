@@ -657,7 +657,31 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         self.last_position_count = current_position_count
     
     
-    
+    def alert_economic_event(self, event_title: str, message: str, is_urgent: bool = False):
+        """Alert for high-impact economic events"""
+        title = "📅 Economic Calendar Alert"
+        if is_urgent:
+            title = "🚨 URGENT: High Impact Event"
+            # Urgent sound (similar to margin warning)
+            self.send_sound_alert(2000, 1000, alert_type='economic_urgent')
+            priority = "urgent"
+            tags = ["rotating_light", "chart_with_downwards_trend"]
+        else:
+            # Standard info sound
+            self.send_sound_alert(1000, 500, alert_type='economic_info')
+            priority = "high"
+            tags = ["calendar", "chart_with_upwards_trend"]
+            
+        self.send_desktop_notification(title, message)
+        self.send_ntfy_notification(title, message, priority=priority, tags=tags)
+        
+        self._add_to_history({
+            'type': 'economic_event',
+            'title': title,
+            'message': message,
+            'timestamp': self._get_timestamp(),
+        })
+
     def add_alert(self, alert_type: str, message: str, data: Optional[Dict] = None):
         """Add a generic alert to history (called by other services)"""
         alert = {
