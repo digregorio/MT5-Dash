@@ -657,6 +657,20 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         self.last_position_count = current_position_count
     
     
+    
+    def add_alert(self, alert_type: str, message: str, data: Optional[Dict] = None):
+        """Add a generic alert to history (called by other services)"""
+        alert = {
+            'type': alert_type,
+            'title': alert_type.replace('_', ' ').title(),
+            'message': message,
+            'timestamp': self._get_timestamp(),
+        }
+        if data:
+            alert.update(data)
+            
+        self._add_to_history(alert)
+
     def get_alert_history(self, limit: int = 50) -> list:
         """Get recent alert history"""
         return self.alert_history[-limit:] if len(self.alert_history) > limit else self.alert_history

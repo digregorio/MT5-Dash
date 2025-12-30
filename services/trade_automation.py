@@ -58,6 +58,11 @@ class TradeAutomation:
         self.equity_seeker_triggered = False
         self.equity_seeker_side = None # 'above' (protect) or 'below' (target)
         
+        # Execution flags to prevent re-entry
+        self._take_profit_execution_in_progress = False
+        self._seek_zero_execution_in_progress = False
+        self._equity_seeker_execution_in_progress = False
+        
         
 
         # Legacy properties for backward compatibility (mapped to negative trigger)
