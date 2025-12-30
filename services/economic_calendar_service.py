@@ -110,7 +110,7 @@ class EconomicCalendarService:
                     return False
                 
                 # Keep relevant columns
-                columns_to_keep = ['date', 'time', 'currency', 'importance', 'event', 'actual', 'forecast', 'previous']
+                columns_to_keep = ['id', 'date', 'time', 'currency', 'importance', 'event', 'actual', 'forecast', 'previous']
                 self._cache = calendar[columns_to_keep].copy()
                 self._cache_time = datetime.now()
                 
@@ -207,7 +207,13 @@ class EconomicCalendarService:
                         # Calculate time diff in minutes
                         diff = (event_dt - now).total_seconds() / 60
                         
-                        event_id = f"{event['id']}_{event['time']}_{event['currency']}"
+                        # Ensure ID exists (handle old cache)
+                        evt_id = event.get('id')
+                        if not evt_id:
+                            # Fallback ID if missing in cache
+                            evt_id = hash(f"{event['date']}{event['time']}{event['event']}")
+                            
+                        event_id = f"{evt_id}_{event['time']}_{event['currency']}"
                         
                         # 1. Check 1 Hour Alert (Window: 55-65 mins)
                         if 55 <= diff <= 65:

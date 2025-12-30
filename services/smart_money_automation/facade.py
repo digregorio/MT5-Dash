@@ -347,6 +347,25 @@ class SmartMoneyAutomation:
             alert_type="smart_money_signal"
         )
         
+        # Send mobile notification (ntfy)
+        ntfy_priority = "high"
+        ntfy_tags = ["chart_with_upwards_trend" if signal.action == "BUY" else "chart_with_downwards_trend", "moneybag"]
+        
+        ntfy_message = (
+            f"{action_emoji} {signal.action} {signal.symbol}\n"
+            f"💵 Entry: {signal.entry_price:.5f}\n"
+            f"🛑 SL: {signal.stop_loss:.5f}\n"
+            f"🎯 TP: {signal.take_profit:.5f}\n"
+            f"📊 Score: {signal.confluence_score}/100"
+        )
+        
+        self.alert_service.send_ntfy_notification(
+            title=title,
+            message=ntfy_message,
+            priority=ntfy_priority,
+            tags=ntfy_tags
+        )
+        
         # Add to alert history
         if hasattr(self.alert_service, '_add_to_history'):
             self.alert_service._add_to_history({

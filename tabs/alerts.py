@@ -291,7 +291,24 @@ def _render_alert_history_fragment():
         title = alert.get('title', 'Alert')
         timestamp = alert.get('timestamp', 'Unknown time')
         message = alert.get('message', '')
-        st.info(f"{icon} **{title}** - {timestamp}\n\n{message}")
+        
+        # Determine alert style
+        if alert_type in ['new_max_profit', 'tp_hit', 'profit_threshold', 'profit_cross_zero_up']:
+            container = st.success
+        elif alert_type in ['new_min_profit', 'loss_threshold', 'stop_loss_hit', 'profit_cross_zero_down', 'negative_margin', 'margin_warning', 'economic_event_urgent']:
+            container = st.error
+        elif alert_type in ['economic_event', 'economic_event_1h', 'economic_event_15m']:
+            container = st.warning
+        elif alert_type == 'smart_money_signal':
+            # Use success for BUY, error (red) for SELL to distinguish? 
+            # Or just success for all signals as they are "opportunities"?
+            # Let's use info (blue) for neutral/signals to allow green to pop for profit.
+            # actually, let's check the message content for BUY/SELL if we want
+            container = st.info
+        else:
+            container = st.info
+            
+        container(f"{icon} **{title}** - {timestamp}\n\n{message}")
     
     # Expandable full history
     if len(alert_history) > 10:
