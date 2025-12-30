@@ -28,9 +28,9 @@ def test_spread_normalizer():
     eur_spread = normalize_spread_to_price(10, 'EURUSD')
     print(f"   EURUSD: 10 points -> {eur_spread:.5f} (expected: 0.00010)")
     
-    # BTCUSD: 500 points * 1.0 = $500
+    # BTCUSD: 500 points * 0.01 = $5.00 (NOT $500!)
     btc_spread = normalize_spread_to_price(500, 'BTCUSD')
-    print(f"   BTCUSD: 500 points -> ${btc_spread:.2f} (expected: $500.00)")
+    print(f"   BTCUSD: 500 points -> ${btc_spread:.2f} (expected: $5.00)")
     
     # Test filter function
     print("\n3. Spread Filter Test (MAX_SPREAD_ATR_RATIO = 0.15):")

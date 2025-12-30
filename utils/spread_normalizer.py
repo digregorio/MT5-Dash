@@ -56,21 +56,30 @@ def get_symbol_point(symbol: str) -> float:
         logger.debug(f"Could not get point for {symbol}: {e}")
     
     # Fallback: estimate based on symbol name patterns
+    # IMPORTANT: These are rough estimates. Real values from MT5 are preferred.
     symbol_upper = symbol.upper()
     
-    # Gold/Metals (2 decimals)
+    # Gold/Metals (2 decimals) - XAUUSD ~$2600, point=0.01
     if any(x in symbol_upper for x in ['XAU', 'GOLD', 'XAG', 'SILVER']):
         return 0.01
     
-    # Crypto (typically 1.0 or 0.01 depending on broker)
-    if any(x in symbol_upper for x in ['BTC', 'ETH', 'CRYPTO', 'USDT']):
-        return 1.0
+    # Crypto - VERY IMPORTANT: Most MT5 brokers use point=0.01 for BTC (not 1.0!)
+    # BTC ~$95000, typical spread ~50-500 points, point=0.01 → spread=$0.50-$5.00
+    # This makes sense: spread should be < 0.01% of price = $9.50
+    if any(x in symbol_upper for x in ['BTC', 'ETH', 'CRYPTO', 'USDT', 'BITCOIN', 'ETHEREUM']):
+        # Use 0.01 as default - most brokers use 2 decimal points for crypto
+        # If actual spread seems too high, the MT5 lookup should be used instead
+        return 0.01
     
-    # JPY pairs (3 decimals)
+    # JPY pairs (3 decimals) - USDJPY ~150, point=0.001
     if 'JPY' in symbol_upper:
         return 0.001
     
-    # Default: assume 5-digit forex (most common)
+    # Indices with high values (US500, NAS100, etc.) typically use 0.01 or 0.1
+    if any(x in symbol_upper for x in ['US500', 'US30', 'NAS100', 'US100', 'SPX', 'NDX']):
+        return 0.01
+    
+    # Default: assume 5-digit forex (most common) - EURUSD ~1.10, point=0.00001
     return 0.00001
 
 
