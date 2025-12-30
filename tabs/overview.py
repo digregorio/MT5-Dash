@@ -16,6 +16,7 @@ from utils.formatters import format_currency, format_profit, format_percentage
 from utils.constants import ALERT_ICON_MAP, POSITIVE_ALERT_TYPES, NEGATIVE_ALERT_TYPES
 from services.state_store import get_state_store, ProfitData
 from services.metrics import get_metrics_service
+from services.economic_calendar_service import get_calendar_service
 
 logger = logging.getLogger(__name__)
 
@@ -236,9 +237,142 @@ def render_overview_tab():
     # Recent Alerts
     st.divider()
     _render_recent_alerts()
+    
+    # Economic Calendar
+    st.divider()
+    _render_economic_calendar()
 
 
 
+
+
+
+def _render_economic_calendar():
+    """Render economic calendar section with high-impact events."""
+    st.subheader("📅 Economic Calendar")
+    
+    calendar_service = get_calendar_service()
+    cache_info = calendar_service.get_cache_info()
+    
+    # Header row with filter and refresh button
+    col_filter, col_info, col_refresh = st.columns([2, 2, 1])
+    
+    with col_filter:
+        date_filter = st.radio(
+            "Filter",
+            options=['today', 'week'],
+            format_func=lambda x: 'Today' if x == 'today' else 'This Week',
+            horizontal=True,
+            key="calendar_date_filter"
+        )
+    
+    with col_info:
+        if cache_info['has_cache']:
+            st.caption(f"📊 {cache_info['event_count']} events | Updated: {cache_info['last_updated']}")
+        else:
+            st.caption("⚠️ No cached data. Click Refresh.")
+    
+    with col_refresh:
+        if st.button("🔄 Refresh", key="refresh_calendar", use_container_width=True):
+            with st.spinner("Fetching calendar..."):
+                if calendar_service.refresh_calendar():
+                    st.success("Calendar updated!")
+                    st.rerun()
+                else:
+                    st.error("Failed to fetch calendar. Check logs.")
+    
+    # Get events
+    events_df = calendar_service.get_events(date_filter=date_filter)
+    
+    if events_df.empty:
+        if not cache_info['has_cache']:
+            st.info("📭 No calendar data. Click **Refresh** to fetch events from Investing.com.")
+        else:
+            st.info(f"📭 No events for {'today' if date_filter == 'today' else 'this week'}.")
+        return
+    
+    # Format importance with icons
+    def format_importance(imp):
+        if imp == 'high':
+            return '🔴 High'
+        elif imp == 'medium':
+            return '🟡 Medium'
+        return imp
+    
+    # Format currency with country flag image URLs
+    def get_flag_url(cur):
+        # Map currency to ISO country code (lowercase)
+        mapping = {
+            'USD': 'us', 'EUR': 'eu', 'GBP': 'gb', 
+            'JPY': 'jp', 'CHF': 'ch', 'AUD': 'au', 
+            'CAD': 'ca', 'NZD': 'nz', 'CNY': 'cn',
+            'RUB': 'ru', 'BRL': 'br'
+        }
+        cur_upper = cur.upper() if isinstance(cur, str) else cur
+        country_code = mapping.get(cur_upper)
+        if country_code:
+            return f"https://flagcdn.com/48x36/{country_code}.png"
+        return None  # No image for others
+
+    # Prepare display dataframe
+    display_df = events_df.copy()
+    display_df['importance'] = display_df['importance'].apply(format_importance)
+    display_df['Flag'] = display_df['currency'].apply(get_flag_url)
+    
+    # Mark past events
+    from datetime import datetime
+    now = datetime.now()
+    today_str = now.strftime('%d/%m/%Y')
+    current_time = now.strftime('%H:%M')
+    
+    def is_past_event(row):
+        try:
+            if row['date'] < today_str:
+                return True
+            elif row['date'] == today_str and row['time'] < current_time:
+                return True
+        except:
+            pass
+        return False
+    
+    display_df['is_past'] = display_df.apply(is_past_event, axis=1)
+    
+    # Rename columns for display
+    display_df = display_df.rename(columns={
+        'date': 'Date',
+        'time': 'Time',
+        'currency': 'Cur',
+        'importance': 'Imp',
+        'event': 'Event',
+        'actual': 'Actual',
+        'forecast': 'Forecast',
+        'previous': 'Previous'
+    })
+    
+    # Column configuration
+    column_config = {
+        'Flag': st.column_config.ImageColumn('Country', width='small'),
+        'Cur': st.column_config.TextColumn('Cur', width='small'),
+        'Imp': st.column_config.TextColumn('Imp', width='medium'),
+    }
+
+    # Display columns
+    cols_to_show = ['Flag', 'Date', 'Time', 'Cur', 'Imp', 'Event', 'Actual', 'Forecast', 'Previous']
+    
+    # Show table with styling (Pandas Styler for grey text on past events)
+    # Note: st.dataframe supports styler objects
+    def style_past_events(row):
+        color = '#666666' if row['is_past'] else 'white'
+        return [f'color: {color}'] * len(row)
+
+    st.dataframe(
+        display_df.style.apply(style_past_events, axis=1),
+        use_container_width=True,
+        hide_index=True,
+        height=600,
+        column_order=cols_to_show,
+        column_config=column_config
+    )
 
 
 @st.fragment(run_every=10)
