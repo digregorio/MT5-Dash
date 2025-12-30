@@ -133,15 +133,30 @@ class TradeSafetyService:
     def _run_loop(self):
         logger.info("TradeSafetyService monitoring loop running")
         while not self._stop_event.is_set():
+            start_time = time.time()
+            high_urgency = False
+            
             try:
-                self._execute_safety_cycle()
+                high_urgency = self._execute_safety_cycle()
             except Exception as e:
                 logger.critical(f"CRITICAL ERROR in TradeSafetyService: {e}", exc_info=True)
                 self._metrics.record_error(f"TradeSafety: {e}")
-            self._stop_event.wait(self._check_interval)
             
-    def _execute_safety_cycle(self):
+            # Dynamic Polling Rate:
+            # If high urgency (profit close to target), check every 0.1s.
+            # Otherwise use standard interval (0.5s).
+            interval = 0.1 if high_urgency else self._check_interval
+            
+            # Account for execution time to maintain precise frequency
+            elapsed = time.time() - start_time
+            wait_time = max(0.01, interval - elapsed)
+            
+            self._stop_event.wait(wait_time)
+            
+    def _execute_safety_cycle(self) -> bool:
+        """Execute one safety check cycle. Returns True if high urgency detected."""
         self._check_count += 1
+        high_urgency = False
         
         # 1. Connectivity Check
         mt5_connected = getattr(self._mt5_service, 'connected', False)
@@ -180,6 +195,10 @@ class TradeSafetyService:
             # 6. Check if positions closed (Auto-disable Safety)
             self._check_positions_closed()
             
+            # 7. Check Urgency for Dynamic Polling
+            # Returns True if we are close to a target, requesting higher frequency checks
+            return self._trade_automation.check_urgency(current_profit, equity)
+            
         except Exception as e:
             self._circuit_breaker.record_failure()
             self._event_manager.publish(MT5ErrorEvent(
@@ -188,6 +207,7 @@ class TradeSafetyService:
                 timestamp=time.time()
             ))
             logger.error(f"Safety Cycle Failed: {e}")
+            return False
 
     def _check_sltp_triggers(self, equity: float, current_profit: float) -> None:
         """Check Stop Loss, Take Profit, and Zero Seeker execution."""

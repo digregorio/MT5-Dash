@@ -225,7 +225,7 @@ def _render_stop_loss_settings(automation):
     )
     
     trade_automation = st.session_state.trade_automation
-    if st.session_state.stop_loss_target > 0:
+    if st.session_state.stop_loss_target != 0:
         trade_automation.set_stop_loss(enabled=sl_enabled, value=st.session_state.stop_loss_target)
     else:
         trade_automation.set_stop_loss(enabled=False, value=0.0)
@@ -261,7 +261,7 @@ def _render_take_profit_settings(automation):
     
     trade_automation = st.session_state.trade_automation
     
-    if st.session_state.take_profit_target > 0:
+    if st.session_state.take_profit_target != 0:
         # TradeAutomation is the single source of truth for TP
         trade_automation.set_take_profit(enabled=tp_enabled, value=st.session_state.take_profit_target)
     else:
