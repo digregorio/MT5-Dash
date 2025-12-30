@@ -388,14 +388,19 @@ class NotificationService:
 
     def _run_indicator_scan_safe(self):
         if not self._indicator_scanner: return
+        if not self._data_storage: return
         if time.time() - self._last_indicator_scan_time < self._indicator_scan_interval: return
         
         try:
-             threading.Thread(
+            watchlist = self._data_storage.load_watchlist()
+            if not watchlist: return
+            
+            threading.Thread(
                 target=self._indicator_scanner.scan_all,
+                args=(watchlist,),
                 name="IndicatorScanner",
                 daemon=True
             ).start()
-             self._last_indicator_scan_time = time.time()
+            self._last_indicator_scan_time = time.time()
         except Exception as e:
             logger.error(f"Indicator scan failed: {e}")
