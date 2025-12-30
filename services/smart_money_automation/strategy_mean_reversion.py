@@ -346,8 +346,8 @@ class MeanReversionStrategy:
         if df_entry is None or idx >= len(df_entry):
             return None
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         # Warmup check
         if idx < self.config.warmup_bars:
@@ -470,8 +470,8 @@ class MeanReversionStrategy:
         Returns:
             Exit reason string or None to continue holding
         """
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         bar = df_entry.iloc[idx]
         close = bar['close']
@@ -529,8 +529,8 @@ class MeanReversionStrategy:
         if df_entry is None or idx >= len(df_entry):
             return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         bar = df_entry.iloc[idx]
         ts = pd.to_datetime(bar['time'])

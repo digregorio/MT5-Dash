@@ -53,6 +53,9 @@ CHANDELIER_MULT = 3.0       # Trailing 3x ATR from peak
 # Time Stop (fallback)
 TIME_STOP_BARS = 20         # Exit if no momentum after 20 bars
 
+# Volatility Floor (Protection against "dead" markets)
+MIN_ATR_PERCENT = 0.05      # Minimum 0.05% ATR (e.g., ~5 pips on EURUSD) to avoid noise
+
 
 # ============================================================================
 # SIGNAL DATA CLASS
@@ -327,8 +330,8 @@ class VolatilityBreakoutStrategy:
         if df_entry is None or idx >= len(df_entry):
             return None
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         # Warmup check
         if idx < self.config.warmup_bars:
@@ -351,6 +354,11 @@ class VolatilityBreakoutStrategy:
         
         # Check for NaN
         if any(pd.isna([bb_upper, bb_lower, kc_upper, kc_lower, momentum, atr])):
+            return None
+        
+        # Volatility Check: Reject if market is dead (ATR too small)
+        atr_pct = (atr / close) * 100
+        if atr_pct < MIN_ATR_PERCENT:
             return None
         
         # --- LONG SIGNAL ---
@@ -472,8 +480,8 @@ class VolatilityBreakoutStrategy:
         if df_entry is None or idx >= len(df_entry):
             return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         bar = df_entry.iloc[idx]
         ts = pd.to_datetime(bar['time'])
@@ -520,6 +528,18 @@ class VolatilityBreakoutStrategy:
             )
         squeeze_status = "Active" if squeeze_on else f"Recent (last {SQUEEZE_LOOKBACK} bars)"
         passed.append(f"TTM Squeeze: {squeeze_status}")
+
+        # Check volatility floor
+        atr = bar.get('atr', 0)
+        atr_pct = (atr / close) * 100
+        if atr_pct < MIN_ATR_PERCENT:
+            return DiagnosticResult(
+                False, "Volatility",
+                f"Market too quiet. ATR {atr_pct:.4f}% < {MIN_ATR_PERCENT}%. Breakout likely noise.",
+                details=context,
+                passed_conditions=passed
+            )
+        passed.append(f"Volatility: {atr_pct:.4f}% >= {MIN_ATR_PERCENT}%")
         
         # Check breakout
         is_above_upper = close > bb_upper

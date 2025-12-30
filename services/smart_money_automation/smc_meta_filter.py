@@ -244,8 +244,8 @@ class SMCMetaFilter:
         if not self.enabled:
             return FilterResult(True, "Disabled", "SMC filter disabled")
         
-        if idx == -1:
-            idx = len(df) - 1
+        if idx < 0:
+            idx = len(df) + idx
             
         if idx >= len(df) or idx < 0:
             return FilterResult(True, "Data", "Invalid index")
@@ -325,8 +325,8 @@ class SMCMetaFilter:
         if not self.enabled:
             return FilterResult(True, "Disabled", "SMC filter disabled")
         
-        if idx == -1:
-            idx = len(df) - 1
+        if idx < 0:
+            idx = len(df) + idx
             
         if idx >= len(df) or idx < 0:
             return FilterResult(True, "Data", "Invalid index")
@@ -400,8 +400,8 @@ class SMCMetaFilter:
         Returns:
             Dictionary with all filter states
         """
-        if idx == -1:
-            idx = len(df) - 1
+        if idx < 0:
+            idx = len(df) + idx
             
         bar = df.iloc[idx]
         

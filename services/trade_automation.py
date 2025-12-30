@@ -729,33 +729,33 @@ class TradeAutomation:
                 with self._lock:
                     side = self.equity_seeker_side
                 
-            logger.info(f"Equity Seeker Triggered! Equity {current_equity} hit target {self.equity_seeker_target}")
-            
-            close_result = self.mt5_service.close_all_positions()
-            result['close_result'] = close_result
-            
-            close_success = close_result.get('closed', 0) > 0 or not close_result.get('errors')
-
-            if not close_success:
-                 logger.error(f"Equity Seeker triggered but failed to close positions (Retrying): {close_result.get('errors')}")
-                 self.alert_service.send_desktop_notification(
-                    "Equity Seeker Failed",
-                    f"Equity target hit but close failed. Retrying... Equity: {current_equity}"
-                )
-                 # Retry next cycle
-            else:
-                # Alerts
-                mode = "Take Profit" if side == 'below' else "Stop Loss"
-                self.alert_service.send_desktop_notification(
-                    f"Equity Seeker Triggered ({mode})",
-                    f"Equity reached target ${self.equity_seeker_target:.2f}. Closing all positions."
-                )
-                self.alert_service.send_sound_alert(alert_type="tp_hit" if side == 'below' else "loss_threshold")
+                logger.info(f"Equity Seeker Triggered! Equity {current_equity} hit target {self.equity_seeker_target}")
                 
-                # Auto-disable after SUCCESSFUL triggering
-                self.set_equity_seeker(False, self.equity_seeker_target)
-                with self._lock:
-                    self.equity_seeker_triggered = True
+                close_result = self.mt5_service.close_all_positions()
+                result['close_result'] = close_result
+                
+                close_success = close_result.get('closed', 0) > 0 or not close_result.get('errors')
+
+                if not close_success:
+                    logger.error(f"Equity Seeker triggered but failed to close positions (Retrying): {close_result.get('errors')}")
+                    self.alert_service.send_desktop_notification(
+                        "Equity Seeker Failed",
+                        f"Equity target hit but close failed. Retrying... Equity: {current_equity}"
+                    )
+                    # Retry next cycle
+                else:
+                    # Alerts
+                    mode = "Take Profit" if side == 'below' else "Stop Loss"
+                    self.alert_service.send_desktop_notification(
+                        f"Equity Seeker Triggered ({mode})",
+                        f"Equity reached target ${self.equity_seeker_target:.2f}. Closing all positions."
+                    )
+                    self.alert_service.send_sound_alert(alert_type="tp_hit" if side == 'below' else "loss_threshold")
+                    
+                    # Auto-disable after SUCCESSFUL triggering
+                    self.set_equity_seeker(False, self.equity_seeker_target)
+                    with self._lock:
+                        self.equity_seeker_triggered = True
             except Exception as e:
                 logger.error(f"Error in Equity Seeker execution: {e}")
             finally:

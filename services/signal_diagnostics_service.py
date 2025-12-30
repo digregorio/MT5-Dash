@@ -53,6 +53,19 @@ class SignalDiagnosticsService:
         self._cache: Dict[str, DiagnosticResult] = {}
         self._cache_time: float = 0.0
     
+    def _get_signal_idx(self, strategy) -> int:
+        """Get the correct bar index for signal detection.
+        
+        CRITICAL: This must match RealtimeScanner behavior!
+        - Strategies with requires_confirmed_close=True use idx=-2 (last closed bar)
+        - Other strategies use idx=-1 (current forming bar)
+        
+        This ensures diagnostics show the same result as actual signal generation.
+        """
+        config = getattr(strategy, 'config', None)
+        requires_confirmed = getattr(config, 'requires_confirmed_close', False) if config else False
+        return -2 if requires_confirmed else -1
+    
     def diagnose_watchlist(
         self, 
         strategy_name: str = "IVR",
@@ -137,6 +150,8 @@ class SignalDiagnosticsService:
             'MeanReversionStrategy': 100,
             # Volatility Breakout: BB 20 + KC 20 + Momentum 12 = 100 bars
             'VolatilityBreakoutStrategy': 100,
+            # SMT Divergence: Correlation 50 + ATR 14 + swing detection = 100 bars
+            'SMTDivergenceStrategy': 100,
         }
         warmup = strategy_warmup.get(strategy_name, 500)
         
@@ -219,6 +234,8 @@ class SignalDiagnosticsService:
             return self._diagnose_mean_reversion(symbol, timeframe, df)
         elif strategy_name in ('VolatilityBreakoutStrategy', 'Volatility Breakout', 'Vol Break', 'Squeeze'):
             return self._diagnose_volatility_breakout(symbol, timeframe, df)
+        elif strategy_name in ('SMTDivergenceStrategy', 'SMT Divergence', 'SMT Div', 'SMT'):
+            return self._diagnose_smt_divergence(symbol, timeframe, df)
         else:
             return DiagnosticResult(
                 symbol=symbol,
@@ -327,13 +344,14 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
 
-        # Diagnose
+        # Diagnose - use correct bar index based on strategy config
+        signal_idx = self._get_signal_idx(strategy)
         try:
             diag = strategy.diagnose_entry(
                 df_entry=df_entry,
                 df_context=df_context,
                 symbol=symbol,
-                idx=-1
+                idx=signal_idx
             )
             
             # Merge details into context_values
@@ -426,10 +444,11 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
             
-        # Run Diagnosis using Strategy Logic
+        # Run Diagnosis using Strategy Logic - use correct bar index
+        signal_idx = self._get_signal_idx(strategy)
         try:
             # diagnose_entry handles state replay
-            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            diag = strategy.diagnose_entry(df_entry, idx=signal_idx)
             
             if diag.details:
                 context_values.update(diag.details)
@@ -516,9 +535,10 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
         
-        # Use strategy's custom diagnose_entry
+        # Use strategy's custom diagnose_entry - use correct bar index
+        signal_idx = self._get_signal_idx(strategy)
         try:
-            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            diag = strategy.diagnose_entry(df_entry, idx=signal_idx)
             
             if diag.details:
                 context_values.update(diag.details)
@@ -603,9 +623,10 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
         
-        # Use strategy's diagnose_entry
+        # Use strategy's diagnose_entry - use correct bar index
+        signal_idx = self._get_signal_idx(strategy)
         try:
-            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            diag = strategy.diagnose_entry(df_entry, idx=signal_idx)
             
             if diag.details:
                 context_values.update(diag.details)
@@ -689,9 +710,10 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
         
-        # Use strategy's diagnose_entry
+        # Use strategy's diagnose_entry - use correct bar index
+        signal_idx = self._get_signal_idx(strategy)
         try:
-            diag = strategy.diagnose_entry(df_entry, idx=-1)
+            diag = strategy.diagnose_entry(df_entry, idx=signal_idx)
             
             if diag.details:
                 context_values.update(diag.details)
@@ -720,6 +742,123 @@ class SignalDiagnosticsService:
             return DiagnosticResult(
                 symbol=symbol,
                 strategy="VOLATILITY_BREAKOUT",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
+                context_values=context_values
+            )
+    
+    def _diagnose_smt_divergence(
+        self, 
+        symbol: str, 
+        timeframe: int, 
+        df: pd.DataFrame
+    ) -> DiagnosticResult:
+        """Diagnose SMT Divergence (XAU/DXY Correlation) strategy filters.
+        
+        Uses the SMTDivergenceStrategy's diagnose_entry method for:
+        - DXY data availability
+        - Correlation threshold (decoupling detection)
+        - SMT divergence patterns (DXY HH + XAU HL, etc.)
+        - US10Y bias filter
+        
+        NOTE: This strategy is GOLD-only. Non-gold symbols will be filtered.
+        """
+        from services.smart_money_automation.strategy_smt_divergence import (
+            SMTDivergenceStrategy, SMT_DIVERGENCE_CONFIG
+        )
+        
+        warmup_required = 100
+        context_values = {
+            "entry_bars": len(df),
+            "warmup_required": warmup_required,
+            "strategy_type": "SMT Divergence (XAU/DXY Correlation)",
+        }
+        
+        # GOLD-only filter
+        if 'XAU' not in symbol.upper() and 'GOLD' not in symbol.upper():
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="SMT_DIVERGENCE",
+                status="FILTERED",
+                filter_stage="symbol_filter",
+                filter_reason="SMT Divergence strategy only works with Gold (XAUUSD)",
+                context_values=context_values
+            )
+        
+        # Check warmup
+        if len(df) < warmup_required:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="SMT_DIVERGENCE",
+                status="FILTERED",
+                filter_stage="warmup",
+                filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        # Create strategy and run diagnosis
+        try:
+            strategy = SMTDivergenceStrategy(config=SMT_DIVERGENCE_CONFIG)
+            context_values["dxy_symbol"] = strategy.dxy_symbol
+            
+            # Fetch DXY data for correlation calculation
+            df_dxy = None
+            try:
+                dxy_data = self.smart_money_service.get_all_data(
+                    strategy.dxy_symbol, timeframe, count=len(df)
+                )
+                if dxy_data and 'data' in dxy_data:
+                    df_dxy = dxy_data['data']
+                    context_values["dxy_bars"] = len(df_dxy)
+            except Exception as e:
+                context_values["dxy_error"] = str(e)
+            
+            # Prepare data with correlation indicators
+            df_entry, _ = strategy.prepare_data(df.copy(), None, df_dxy)
+            
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="SMT_DIVERGENCE",
+                status="ERROR",
+                filter_stage="indicators",
+                error_message=f"Indicator calculation failed: {e}",
+                context_values=context_values
+            )
+        
+        # Use strategy's diagnose_entry - use correct bar index
+        signal_idx = self._get_signal_idx(strategy)
+        try:
+            diag = strategy.diagnose_entry(df_entry, idx=signal_idx)
+            
+            if diag.details:
+                context_values.update(diag.details)
+            
+            if diag.success:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="SMT_DIVERGENCE",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason=diag.message,
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="SMT_DIVERGENCE",
+                    status="FILTERED",
+                    filter_stage=diag.stage.lower().replace(" ", "_"),
+                    filter_reason=diag.message,
+                    context_values=context_values,
+                    passed_conditions=diag.passed_conditions or []
+                )
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="SMT_DIVERGENCE",
                 status="ERROR",
                 filter_stage="strategy_diagnosis",
                 error_message=f"Strategy diagnosis failed: {e}",

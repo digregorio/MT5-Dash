@@ -80,6 +80,13 @@ STRATEGY_REGISTRY: List[StrategyMeta] = [
         icon="💥",
         session_key="strat_vb"
     ),
+    StrategyMeta(
+        class_name="SMTDivergenceStrategy",
+        display_name="SMT Divergence (XAU/DXY)",
+        short_name="SMT Div",
+        icon="⚖️",
+        session_key="strat_smt_div"
+    ),
 ]
 
 
@@ -181,6 +188,26 @@ class StrategyFactory:
                 config = AVAILABLE_MODES[mode_name]
             
             return VolatilityBreakoutStrategy(config, **overrides)
+        
+        # SMT Divergence Strategy (XAU/DXY Correlation)
+        if "SMTDivergence" in strategy_name or "SMT Div" in strategy_name:
+            from services.smart_money_automation.strategy_smt_divergence import SMTDivergenceStrategy, SMT_DIVERGENCE_CONFIG
+            
+            config = SMT_DIVERGENCE_CONFIG
+            if mode_name and mode_name in AVAILABLE_MODES:
+                config = AVAILABLE_MODES[mode_name]
+            
+            # Extract special parameters
+            import config as project_config
+            dxy_symbol = overrides.pop('dxy_symbol', project_config.DXY_SYMBOL)
+            external_data_service = overrides.pop('external_data_service', None)
+            
+            return SMTDivergenceStrategy(
+                config, 
+                dxy_symbol=dxy_symbol,
+                external_data_service=external_data_service,
+                **overrides
+            )
         
         # SMC Liquidity Raids Strategy
         if "SMCLiquidity" in strategy_name:

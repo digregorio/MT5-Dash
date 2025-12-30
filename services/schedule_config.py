@@ -9,7 +9,6 @@ Killzone hours are in NEW YORK timezone.
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Tuple, Optional
-import pytz
 
 
 @dataclass
@@ -28,8 +27,9 @@ class StrategySchedule:
         if not self.killzone_hours:
             return True  # No killzone = always active
         
+        from core.time_service import TimeService
         for start, end in self.killzone_hours:
-            if start <= ny_hour < end:
+            if TimeService.is_time_between(start, end, current_ny_hour=ny_hour):
                 return True
         return False
 
@@ -52,20 +52,22 @@ STRATEGY_SCHEDULES = {
     ),
     "VolatilityBreakoutStrategy": StrategySchedule(
         class_name="VolatilityBreakoutStrategy",
-        killzone_hours=[(3, 17)],
-        description="Volatility Breakout: London/NY Only (03:00-17:00 NY)"
+        killzone_hours=[],  # 24h - crypto trades around the clock
+        description="Volatility Breakout: Always active (supports crypto 24/7)"
     ),
     
-    # NY Session strategies (08:00-16:00 NY)
+    # BTC/Crypto strategies - 24h (crypto markets never close)
+    "BTCLiquidationRaidStrategy": StrategySchedule(
+        class_name="BTCLiquidationRaidStrategy",
+        killzone_hours=[],  # 24h - crypto trades around the clock
+        description="BTC Liquidation: Always active (crypto 24/7)"
+    ),
+    
+    # NY Session strategies (08:00-16:00 NY) - Forex only
     "SMCLiquidityRaidsStrategy": StrategySchedule(
         class_name="SMCLiquidityRaidsStrategy",
         killzone_hours=[(8, 16)],
         description="SMC Liquidity: NY Session 08:00-16:00"
-    ),
-    "BTCLiquidationRaidStrategy": StrategySchedule(
-        class_name="BTCLiquidationRaidStrategy",
-        killzone_hours=[(8, 16)],
-        description="BTC Liquidation: NY Session 08:00-16:00"
     ),
     "LMVProtocolStrategy": StrategySchedule(
         class_name="LMVProtocolStrategy",
@@ -89,22 +91,14 @@ STRATEGY_SCHEDULES = {
 }
 
 
+from core.time_service import TimeService
+
 def get_current_ny_hour() -> int:
     """Get current hour in New York timezone.
     
-    Uses system UTC time converted to NY time. This removes dependency on
-    MT5 ticks which can be stale (e.g. over weekend) causing the 'current'
-    time to be stuck in the past.
-    
-    Returns:
-        Hour in NY timezone (0-23)
+    Delegates to TimeService (Single Source of Truth).
     """
-    # Use system time as source of truth
-    # This is much safer than relying on a potentially stale tick from MT5
-    ny_tz = pytz.timezone('America/New_York')
-    ny_time = datetime.now(ny_tz)
-    
-    return ny_time.hour
+    return TimeService.get_current_ny_hour()
 
 
 

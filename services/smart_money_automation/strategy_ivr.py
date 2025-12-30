@@ -25,6 +25,7 @@ import MetaTrader5 as mt5
 
 from core.modes import ModeConfig, STANDARD_IVR_MODE, SCALPING_IVR_MODE
 from core.protocols import BacktestStrategy, Signal
+from core.time_service import TimeService
 from services.smart_money_automation.models import DiagnosticResult
 
 logger = logging.getLogger(__name__)
@@ -258,7 +259,7 @@ class IVRStrategy:
         if entry_df is None or idx >= len(entry_df):
             return None
             
-        if idx == -1: idx = len(entry_df) - 1
+        if idx < 0: idx = len(entry_df) + idx
         
         # Warmup check
         if idx < self.config.warmup_bars:
@@ -394,7 +395,7 @@ class IVRStrategy:
         if entry_df is None or idx >= len(entry_df):
             return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing or index out of bounds", passed_conditions=passed)
             
-        if idx == -1: idx = len(entry_df) - 1
+        if idx < 0: idx = len(entry_df) + idx
         
         # Warmup check - silent, no need to show this
         if idx < self.config.warmup_bars:
@@ -667,7 +668,7 @@ class IVRLiveAdapter:
     
     def register_position(self, symbol: str, action: str, entry_price: float, ticket: int = None):
         self.open_positions[symbol] = {
-            'action': action, 'entry_price': entry_price, 'ticket': ticket, 'timestamp': datetime.now()
+            'action': action, 'entry_price': entry_price, 'ticket': ticket, 'timestamp': TimeService.get_current_utc()
         }
     
     def clear_position(self, symbol: str):
@@ -678,7 +679,7 @@ class IVRLiveAdapter:
     def _get_context_data(self, symbol: str, config: ModeConfig) -> pd.DataFrame:
         if not self.sm_service: return None
         try:
-            now = datetime.now()
+            now = TimeService.get_current_utc()
             if symbol in self.context_cache:
                 last_update, cached_df = self.context_cache[symbol]
                 if (now - last_update).total_seconds() < 900:

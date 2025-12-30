@@ -32,6 +32,7 @@ except ImportError:
 import MetaTrader5 as mt5
 
 from core.protocols import BacktestStrategy, Signal
+from core.time_service import TimeService
 from core.modes import ModeConfig
 from services.smart_money_automation.models import DiagnosticResult
 
@@ -420,7 +421,7 @@ class SMCLiquidityRaidsStrategy:
                 # Calculate offset between server time and UTC
                 server_time = datetime.fromtimestamp(tick.time, tz=timezone.utc)
                 # Use timezone-aware UTC for accurate subtraction
-                utc_time = datetime.now(timezone.utc) 
+                utc_time = TimeService.get_current_utc() 
                 
                 # server_time is aware (UTC), utc_time is aware (UTC).
                 # Difference is the offset.
@@ -718,8 +719,8 @@ class SMCLiquidityRaidsStrategy:
         if df_entry is None or idx >= len(df_entry):
             return None
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         # Warmup check
         if idx < self.config.warmup_bars:
@@ -1055,8 +1056,8 @@ class SMCLiquidityRaidsStrategy:
         if df_entry is None:
             return DiagnosticResult(False, "Input Validation", "Entry DataFrame missing", passed_conditions=passed)
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         if idx < self.config.warmup_bars:
              return DiagnosticResult(False, "Warmup", f"Not enough bars (Index {idx} < Warmup {self.config.warmup_bars})", passed_conditions=passed)
@@ -1078,18 +1079,25 @@ class SMCLiquidityRaidsStrategy:
                  
                  if i == idx: break
                  
-                 sweep_long_valid = curr_bar.get('sweep_long_valid', False)
-                 sweep_short_valid = curr_bar.get('sweep_short_valid', False)
-                 sweep_long_simple = (bias == 1) and (not is_asia) and (curr_bar['low'] < asia_low)
-                 sweep_short_simple = (bias == -1) and (not is_asia) and (curr_bar['high'] > asia_high)
+                 # Logic must match _reconstruct_state
+                 if self._range_mode == "NY_OPEN":
+                     # ORB Mode
+                     sweep_long = curr_bar.get('orb_break_long', False)
+                     sweep_short = curr_bar.get('orb_break_short', False)
+                 else:
+                     # Asia Mode
+                     sweep_long_valid = curr_bar.get('sweep_long_valid', False)
+                     sweep_short_valid = curr_bar.get('sweep_short_valid', False)
+                     sweep_long_simple = (bias == 1) and (not is_asia) and (curr_bar['low'] < asia_low)
+                     sweep_short_simple = (bias == -1) and (not is_asia) and (curr_bar['high'] > asia_high)
+                     
+                     sweep_long = sweep_long_valid or sweep_long_simple
+                     sweep_short = sweep_short_valid or sweep_short_simple
                  
-                 sw_long = sweep_long_valid or sweep_long_simple
-                 sw_short = sweep_short_valid or sweep_short_simple
-                 
-                 if sw_long: 
+                 if sweep_long: 
                      self._sweep_long_active = True
                      self._sweep_start_idx = i
-                 if sw_short: 
+                 if sweep_short: 
                      self._sweep_short_active = True
                      self._sweep_start_idx = i
              

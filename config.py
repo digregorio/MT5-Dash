@@ -42,3 +42,10 @@ AUTO_CLOSE_ON_TARGET = os.getenv("AUTO_CLOSE_ON_TARGET", "false").lower() == "tr
 DATA_DIR = Path(__file__).parent / "data"
 INDICATOR_CACHE_DIR = Path(os.getenv("INDICATOR_CACHE_DIR", str(DATA_DIR / "indicator_cache")))
 INDICATOR_CACHE_ENABLED = os.getenv("INDICATOR_CACHE_ENABLED", "true").lower() == "true"
+
+
+# External Data APIs (SMT Divergence Strategy)
+FRED_API_KEY = os.getenv("FRED_API_KEY", "")  # FRED API key for US10Y data
+DXY_SYMBOL = os.getenv("DXY_SYMBOL", "USDX-MAR26")  # Default DXY symbol (e.g., USDX-MAR26)
+
+

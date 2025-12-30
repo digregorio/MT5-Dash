@@ -613,8 +613,8 @@ class LMVProtocolStrategy:
         if self._signals_df is None:
             return None
         
-        if idx == -1:
-            idx = len(self._signals_df) - 1
+        if idx < 0:
+            idx = len(self._signals_df) + idx
         
         if idx < self._warmup or idx >= len(self._signals_df):
             return None

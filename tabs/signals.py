@@ -391,6 +391,13 @@ def _render_strategy_diagnostics(diag_service, display_name: str, class_name: st
             st.error(f"Error: {e}")
             return
         
+        # SPECIAL: For SMT Divergence, only show GOLD/XAU symbols
+        if class_name == "SMTDivergenceStrategy":
+            results = [r for r in results if 'GOLD' in r.symbol.upper() or 'XAU' in r.symbol.upper()]
+            if not results:
+                st.info("Add GOLD to watchlist to use SMT Divergence strategy.")
+                return
+        
         if not results:
             st.info("No symbols in watchlist.")
             return

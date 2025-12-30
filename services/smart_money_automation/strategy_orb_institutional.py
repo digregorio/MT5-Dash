@@ -95,8 +95,8 @@ class ORBInstitutionalStrategy(SMCLiquidityRaidsStrategy):
         if df_entry is None or idx >= len(df_entry):
             return DiagnosticResult(False, "Data", "No data available", passed_conditions=passed)
             
-        if idx == -1:
-            idx = len(df_entry) - 1
+        if idx < 0:
+            idx = len(df_entry) + idx
             
         bar = df_entry.iloc[idx]
         ts = pd.to_datetime(bar['time'])

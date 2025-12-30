@@ -23,6 +23,7 @@ import logging
 import time
 from datetime import datetime
 from typing import Optional, Dict, Any, TYPE_CHECKING
+from core.time_service import TimeService
 
 from utils.constants import TIMEFRAME_MAP
 
@@ -315,10 +316,35 @@ class RealtimeScanner:
             except Exception as e:
                 logger.debug(f"Failed to fetch MTF context for {strategy_name}: {e}")
         
+        # SPECIAL HANDLING: SMTDivergenceStrategy needs DXY data
+        df_dxy = None
+        if strategy_name == 'SMTDivergenceStrategy':
+            # This strategy only works with GOLD
+            if 'XAU' not in symbol.upper() and 'GOLD' not in symbol.upper():
+                logger.debug(f"SMTDivergenceStrategy: Skipping {symbol} (not GOLD)")
+                return None
+            
+            # Get configured DXY symbol from strategy
+            dxy_symbol = getattr(strategy, 'dxy_symbol', 'USDY-MAR26')
+            try:
+                dxy_data = self.smart_money_service.get_all_data(
+                    dxy_symbol, timeframe, count=len(df_copy)
+                )
+                if dxy_data and 'data' in dxy_data:
+                    df_dxy = dxy_data['data']
+                    logger.debug(f"Fetched DXY data for SMT Divergence: {len(df_dxy)} bars from {dxy_symbol}")
+                else:
+                    logger.warning(f"SMTDivergenceStrategy: No DXY data from {dxy_symbol}. Strategy will run without correlation.")
+            except Exception as e:
+                logger.warning(f"Failed to fetch DXY data for SMT Divergence: {e}")
+        
         if hasattr(strategy, 'prepare_data'):
             try:
                 # Pass context data to prepare_data if available
-                if needs_mtf and df_context is not None:
+                if strategy_name == 'SMTDivergenceStrategy':
+                    # SMT Divergence has special signature: (df_entry, df_context, df_dxy)
+                    prepare_result = strategy.prepare_data(df_copy, df_context, df_dxy)
+                elif needs_mtf and df_context is not None:
                     prepare_result = strategy.prepare_data(df_copy, df_context)
                 else:
                     prepare_result = strategy.prepare_data(df_copy)
@@ -426,7 +452,7 @@ class RealtimeScanner:
                 'confluence_score': getattr(signal, 'confluence_score', 70),
                 'confluences': getattr(signal, 'confluences', []),
                 'reasoning': getattr(signal, 'reasoning', ''),
-                'timestamp': datetime.now().isoformat(),
+                'timestamp': TimeService.get_iso_now(),
                 'strategy_name': strategy_name,
                 'logic_type': strategy_name  # For UI display
             }
@@ -469,9 +495,11 @@ class RealtimeScanner:
                         # Prefer completed_at for re-entry calculation, fallback to creation timestamp
                         ts_str = existing.get('completed_at') or existing.get('timestamp', '')
                         try:
-                            ts = datetime.fromisoformat(ts_str) if ts_str else datetime.min
-                            # Block if completed/created < 60 mins ago
-                            if (datetime.now() - ts).total_seconds() < 3600:
+                            # Use TimeService to handle potentially naive legacy timestamps
+                            ts = TimeService.parse_to_utc(ts_str)
+                            
+                            # Check against current UTC time
+                            if (TimeService.get_current_utc() - ts).total_seconds() < 3600:
                                 logger.debug(
                                     "Duplicate COMPLETED signal skipped (Cooldown): %s %s %s",
                                     strategy_name, action, symbol
@@ -502,7 +530,7 @@ class RealtimeScanner:
                     confluence_score=signal_dict['confluence_score'],
                     confluences=signal_dict.get('confluences', []),
                     reasoning=f"[{strategy_name}] {signal_dict.get('reasoning', '')}",
-                    timestamp=datetime.now()
+                    timestamp=TimeService.get_current_utc()
                 )
                 self.smart_money_automation.alert_new_signal(ts)
                 
