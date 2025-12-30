@@ -57,6 +57,8 @@ from dataclasses import dataclass
 from datetime import datetime
 import logging
 
+from utils.spread_normalizer import normalize_spread_to_price
+
 logger = logging.getLogger(__name__)
 
 # =============================================================================
@@ -594,8 +596,9 @@ class BTCLiquidationRaidStrategy:
         # Assuming 'spread' column might exist or strategies will be updated to fetch it.
         if 'spread' in row.index:
             spread = row['spread']
-            if spread > atr * self.MAX_SPREAD_ATR_RATIO:
-                return None # Spread too wide relative to volatility
+            spread_price = normalize_spread_to_price(spread, symbol)
+            if spread_price > atr * self.MAX_SPREAD_ATR_RATIO:
+                return None  # Spread too wide relative to volatility
                 
         if atr > 0 and risk_distance > MAX_RISK_ATR_MULT * atr:
             return None  # Risk too high for current volatility

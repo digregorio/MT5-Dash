@@ -26,6 +26,7 @@ from typing import Optional, Dict, Any, TYPE_CHECKING
 from core.time_service import TimeService
 
 from utils.constants import TIMEFRAME_MAP
+from utils.spread_normalizer import normalize_spread_to_price
 
 if TYPE_CHECKING:
     from services.indicators.indicator_scanner import IndicatorScanner
@@ -413,7 +414,9 @@ class RealtimeScanner:
         # the trade is mathematically doomed. Discard it.
         try:
             current_spread = self.asset_service.get_spread(symbol)
-            if current_spread > 0:
+            if current_spread is not None and current_spread > 0:
+                # Normalize spread from points to price units
+                spread_normalized = normalize_spread_to_price(current_spread, symbol)
                 entry = getattr(signal, 'entry_price', 0)
                 tp = getattr(signal, 'take_profit', 0)
                 
@@ -421,13 +424,13 @@ class RealtimeScanner:
                     profit_distance = abs(tp - entry)
                     
                     # Max Spread Threshold: 30% of Profit Distance
-                    # e.g. If TP is 10 pips away, Spread must be < 3 pips
+                    # e.g. If TP is $10 away, Spread must be < $3
                     MAX_SPREAD_RATIO = 0.3
                     
-                    if current_spread > (profit_distance * MAX_SPREAD_RATIO):
+                    if spread_normalized > (profit_distance * MAX_SPREAD_RATIO):
                         logger.warning(
                             "Signal DISCARDED (Spread Protection): %s %s - Spread %.5f > %.0f%% of Profit Dist %.5f",
-                            strategy_name, symbol, current_spread, MAX_SPREAD_RATIO*100, profit_distance
+                            strategy_name, symbol, spread_normalized, MAX_SPREAD_RATIO*100, profit_distance
                         )
                         return None
         except Exception as e:

@@ -381,6 +381,38 @@ class AssetService:
             logger.error(f"Error getting symbol info for {symbol}: {e}")
             return None
     
+    def get_spread(self, symbol: str) -> Optional[int]:
+        """Get current spread for a symbol in points.
+        
+        Note: The spread returned is in POINTS (integer), not price units.
+        To convert to price units, multiply by symbol's point value:
+            spread_price = spread_points * symbol_info.point
+        
+        Args:
+            symbol: Symbol name (e.g., 'EURUSD', 'XAUUSD')
+            
+        Returns:
+            Spread in points, or None if unavailable
+        """
+        if not self._is_mt5_connected():
+            logger.debug(f"MT5 not connected, cannot get spread for {symbol}")
+            return None
+        
+        try:
+            success, symbol = self._ensure_symbol_visible(symbol)
+            if not success:
+                return None
+            
+            symbol_info = mt5.symbol_info(symbol)
+            if symbol_info is None:
+                return None
+            
+            return symbol_info.spread
+            
+        except Exception as e:
+            logger.debug(f"Error getting spread for {symbol}: {e}")
+            return None
+    
     def get_current_price(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Get current price (bid, ask, last) for a symbol
         

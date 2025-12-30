@@ -29,6 +29,7 @@ from datetime import datetime
 
 from core.modes import ModeConfig
 from services.smart_money_automation.smc_meta_filter import SMCMetaFilter
+from utils.spread_normalizer import normalize_spread_to_price
 
 
 # ============================================================================
@@ -391,8 +392,10 @@ class MeanReversionStrategy:
         if atr < close * self.MIN_ATR_PERCENT:
             return None # Dead market
             
-        if 'spread' in bar.index and bar['spread'] > atr * self.MAX_SPREAD_ATR_RATIO:
-            return None # Spread too expensive
+        if 'spread' in bar.index:
+            spread_price = normalize_spread_to_price(bar['spread'], symbol)
+            if spread_price > atr * self.MAX_SPREAD_ATR_RATIO:
+                return None  # Spread too expensive
         
         # --- 2. LONG SIGNAL ---
         if bar.get('signal_long', False):
@@ -606,10 +609,11 @@ class MeanReversionStrategy:
 
         # Check Spread
         if 'spread' in bar.index:
+            spread_price = normalize_spread_to_price(bar['spread'], symbol if 'symbol' in dir() else 'EURUSD')
             max_spread = atr * self.MAX_SPREAD_ATR_RATIO
-            if bar['spread'] > max_spread:
-                return DiagnosticResult(False, "Spread", f"Spread {bar['spread']:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
-            passed.append(f"✓ Spread: {bar['spread']:.5f} < {max_spread:.5f}")
+            if spread_price > max_spread:
+                return DiagnosticResult(False, "Spread", f"Spread {spread_price:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
+            passed.append(f"✓ Spread: {spread_price:.5f} < {max_spread:.5f}")
 
         # Show key indicators
         passed.append(f"📊 ADX: {adx:.1f} | RSI(2): {rsi_2:.1f} | ATR: {atr:.5f}")

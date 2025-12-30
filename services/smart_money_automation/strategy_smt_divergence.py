@@ -32,6 +32,7 @@ from datetime import datetime
 import logging
 
 from core.modes import ModeConfig
+from utils.spread_normalizer import normalize_spread_to_price
 
 logger = logging.getLogger(__name__)
 
@@ -524,8 +525,10 @@ class SMTDivergenceStrategy:
         if atr < close * self.MIN_ATR_PERCENT:
             return None # Dead market
             
-        if 'spread' in bar.index and bar['spread'] > atr * self.MAX_SPREAD_ATR_RATIO:
-            return None # Spread too expensive
+        if 'spread' in bar.index:
+            spread_price = normalize_spread_to_price(bar['spread'], symbol or self.GOLD_SYMBOL)
+            if spread_price > atr * self.MAX_SPREAD_ATR_RATIO:
+                return None  # Spread too expensive
         
         # --- FILTER 2: Correlation Threshold (Decoupling Required) ---
         # Normal correlation is negative (~-0.8). When it moves toward 0 or positive,
@@ -660,10 +663,11 @@ class SMTDivergenceStrategy:
         
         # Check Spread
         if 'spread' in bar.index:
+            spread_price = normalize_spread_to_price(bar['spread'], self.GOLD_SYMBOL)
             max_spread = atr * self.MAX_SPREAD_ATR_RATIO
-            if bar['spread'] > max_spread:
-                 return DiagnosticResult(False, "Spread", f"Spread {bar['spread']:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
-            passed.append(f"✓ Spread: {bar['spread']:.5f} < {max_spread:.5f}")
+            if spread_price > max_spread:
+                return DiagnosticResult(False, "Spread", f"Spread {spread_price:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
+            passed.append(f"✓ Spread: {spread_price:.5f} < {max_spread:.5f}")
         
         # Show key metrics
         passed.append(f"📊 Correlation: {correlation:.3f} | Z-XAU: {zscore_xau:.2f} | Z-DXY: {zscore_dxy:.2f}")

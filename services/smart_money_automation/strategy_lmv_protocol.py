@@ -53,6 +53,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import logging
 
+from utils.spread_normalizer import normalize_spread_to_price
+
 logger = logging.getLogger(__name__)
 
 # =============================================================================
@@ -661,8 +663,10 @@ class LMVProtocolStrategy:
             return None # Dead market
             
         # 2. Spread Check
-        if 'spread' in row.index and row['spread'] > atr_15m * self.MAX_SPREAD_ATR_RATIO:
-            return None # Spread too wide
+        if 'spread' in row.index:
+            spread_price = normalize_spread_to_price(row['spread'], symbol)
+            if spread_price > atr_15m * self.MAX_SPREAD_ATR_RATIO:
+                return None  # Spread too wide
             
         # --- RISKY FILTER ---
         # Skip trade if SL distance > 2.5 × 15M_ATR (risk is unmanageable)
