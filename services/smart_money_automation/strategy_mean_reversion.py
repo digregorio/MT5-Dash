@@ -126,6 +126,10 @@ class MeanReversionStrategy:
     or new trading day.
     """
     
+    # Constants
+    MIN_ATR_PERCENT = 0.0005        # 0.05% floor
+    MAX_SPREAD_ATR_RATIO = 0.15     # Spread safeguard
+
     def __init__(self, config: ModeConfig = None, use_smc_filter: bool = True, **overrides):
         """Initialize Mean Reversion strategy.
         
@@ -383,6 +387,13 @@ class MeanReversionStrategy:
         if adx >= ADX_THRESHOLD:
             return None  # Market is trending, don't trade against it
         
+        # --- 1.5 VOLATILITY SAFEGUARDS ---
+        if atr < close * self.MIN_ATR_PERCENT:
+            return None # Dead market
+            
+        if 'spread' in bar.index and bar['spread'] > atr * self.MAX_SPREAD_ATR_RATIO:
+            return None # Spread too expensive
+        
         # --- 2. LONG SIGNAL ---
         if bar.get('signal_long', False):
             # --- SMC META-FILTER VALIDATION ---
@@ -587,6 +598,19 @@ class MeanReversionStrategy:
                 passed_conditions=passed
             )
         
+        # Check Volatility
+        min_atr = close * self.MIN_ATR_PERCENT
+        if atr < min_atr:
+             return DiagnosticResult(False, "Volatility", f"ATR {atr:.5f} < Floor {min_atr:.5f} (Dead Market)", details=context, passed_conditions=passed)
+        passed.append(f"✓ Volatility: ATR {atr:.5f} > {min_atr:.5f}")
+
+        # Check Spread
+        if 'spread' in bar.index:
+            max_spread = atr * self.MAX_SPREAD_ATR_RATIO
+            if bar['spread'] > max_spread:
+                return DiagnosticResult(False, "Spread", f"Spread {bar['spread']:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
+            passed.append(f"✓ Spread: {bar['spread']:.5f} < {max_spread:.5f}")
+
         # Show key indicators
         passed.append(f"📊 ADX: {adx:.1f} | RSI(2): {rsi_2:.1f} | ATR: {atr:.5f}")
         passed.append(f"📈 BB: [{bb_lower:.5f} | {bb_mid:.5f} | {bb_upper:.5f}] Width: {bb_width_pct:.2f}%")

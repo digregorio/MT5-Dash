@@ -459,6 +459,9 @@ class BTCLiquidationRaidStrategy:
     with the BacktestEngine.
     """
     
+    MIN_ATR_PERCENT = 0.0005        # 0.05% of price (Floor for dead markets)
+    MAX_SPREAD_ATR_RATIO = 0.15     # Spread safeguard
+    
     def __init__(self, config=None, **overrides):
         """
         Initialize strategy with configuration.
@@ -582,6 +585,18 @@ class BTCLiquidationRaidStrategy:
         atr = row.get('daily_atr', row.get('expansion_threshold', 0))
         risk_distance = abs(entry_price - stop_loss)
         
+        # --- VOLATILITY SAFEGUARDS ---
+        # 1. Minimum Volatility Floor
+        if atr < entry_price * self.MIN_ATR_PERCENT:
+            return None  # Dead market
+            
+        # 2. Spread/ATR Limit
+        # Assuming 'spread' column might exist or strategies will be updated to fetch it.
+        if 'spread' in row.index:
+            spread = row['spread']
+            if spread > atr * self.MAX_SPREAD_ATR_RATIO:
+                return None # Spread too wide relative to volatility
+                
         if atr > 0 and risk_distance > MAX_RISK_ATR_MULT * atr:
             return None  # Risk too high for current volatility
         

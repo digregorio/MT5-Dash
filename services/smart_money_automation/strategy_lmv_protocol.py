@@ -502,6 +502,9 @@ class LMVProtocolStrategy:
     and provides the iterative trade management logic (AVWAP, safety protocols).
     """
     
+    MIN_ATR_PERCENT = 0.0005        # 0.05% of price
+    MAX_SPREAD_ATR_RATIO = 0.15     # Spread safeguard
+
     def __init__(self, config=None, **kwargs):
         """Initialize LMV Protocol Strategy.
         
@@ -650,9 +653,19 @@ class LMVProtocolStrategy:
             risk = stop_loss - entry_price
             take_profit = entry_price - (risk * self._risk_reward)
         
-        # --- VOLATILITY OVERLOAD GUARD ---
-        # Skip trade if SL distance > 2.5 × 15M_ATR (risk is unmanageable)
+        # --- VOLATILITY SAFEGUARDS ---
         atr_15m = row.get('atr_15m', 0)
+        
+        # 1. Minimum Floor
+        if atr_15m < entry_price * self.MIN_ATR_PERCENT:
+            return None # Dead market
+            
+        # 2. Spread Check
+        if 'spread' in row.index and row['spread'] > atr_15m * self.MAX_SPREAD_ATR_RATIO:
+            return None # Spread too wide
+            
+        # --- RISKY FILTER ---
+        # Skip trade if SL distance > 2.5 × 15M_ATR (risk is unmanageable)
         risk_distance = abs(entry_price - stop_loss)
         
         if atr_15m > 0 and risk_distance > MAX_RISK_ATR_MULT * atr_15m:

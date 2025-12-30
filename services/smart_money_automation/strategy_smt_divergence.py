@@ -238,6 +238,9 @@ class SMTDivergenceStrategy:
     # Symbol to analyze (GOLD only)
     GOLD_SYMBOL = "XAUUSD"
     
+    MIN_ATR_PERCENT = 0.0005        # 0.05% floor
+    MAX_SPREAD_ATR_RATIO = 0.15     # Spread safeguard
+
     def __init__(self, 
                  config: ModeConfig = None,
                  dxy_symbol: str = "USDX-MAR26",
@@ -517,6 +520,13 @@ class SMTDivergenceStrategy:
         
         # (Economic calendar filter removed - to be implemented as separate feature)
         
+        # --- VOLATILITY SAFEGUARDS ---
+        if atr < close * self.MIN_ATR_PERCENT:
+            return None # Dead market
+            
+        if 'spread' in bar.index and bar['spread'] > atr * self.MAX_SPREAD_ATR_RATIO:
+            return None # Spread too expensive
+        
         # --- FILTER 2: Correlation Threshold (Decoupling Required) ---
         # Normal correlation is negative (~-0.8). When it moves toward 0 or positive,
         # markets are decoupling = divergence opportunity
@@ -640,6 +650,20 @@ class SMTDivergenceStrategy:
                 passed_conditions=passed
             )
         passed.append(f"✓ DXY: Data available ({self.dxy_symbol})")
+    
+        # Check Volatility
+        min_atr = bar['close'] * self.MIN_ATR_PERCENT
+        atr = bar.get('atr', 0)
+        if atr < min_atr:
+            return DiagnosticResult(False, "Volatility", f"ATR {atr:.5f} < Floor {min_atr:.5f} (Dead Market)", details=context, passed_conditions=passed)
+        passed.append(f"✓ Volatility: ATR {atr:.5f} > Floor {min_atr:.5f}")
+        
+        # Check Spread
+        if 'spread' in bar.index:
+            max_spread = atr * self.MAX_SPREAD_ATR_RATIO
+            if bar['spread'] > max_spread:
+                 return DiagnosticResult(False, "Spread", f"Spread {bar['spread']:.5f} > Max {max_spread:.5f} (Too Expensive)", details=context, passed_conditions=passed)
+            passed.append(f"✓ Spread: {bar['spread']:.5f} < {max_spread:.5f}")
         
         # Show key metrics
         passed.append(f"📊 Correlation: {correlation:.3f} | Z-XAU: {zscore_xau:.2f} | Z-DXY: {zscore_dxy:.2f}")

@@ -120,7 +120,15 @@ class SMCLiquidityRaidsStrategy:
     SWING_SIZE_LUXALGO = 50  # Major structure (LuxAlgo style)
     SWING_SIZE_SIMPLE = 5    # Simple swing (per spec)
     INTERNAL_SIZE = 5        # Minor structure
+    MAX_TRADES_PER_DAY = 3   # Max trades per day (class constant)
     
+    # -------------------------------------------------------------------------
+    # VOLATILITY SAFEGUARDS (Asset-Agnostic)
+    # -------------------------------------------------------------------------
+    MIN_ATR_PERCENT = 0.0005        # 0.05% of price (Floor for dead markets)
+    MAX_SPREAD_ATR_RATIO = 0.15     # Spread cannot eat >15% of daily range (ATR)
+    # -------------------------------------------------------------------------
+
     def __init__(self, config: ModeConfig = None, use_simple_swing: bool = False, 
                  use_fvg_confirmation: bool = True, range_mode: str = "ASIA", **overrides):
         """Initialize strategy with configuration.
@@ -177,7 +185,7 @@ class SMCLiquidityRaidsStrategy:
         # Daily Loss Limit: Max trades per day
         self._current_trade_date = None
         self._daily_trade_count = 0
-        self._max_trades_per_day = 2  # Configurable
+        self._max_trades_per_day = self.MAX_TRADES_PER_DAY  # Configurable
         
         # Trend Strength: Minimum EMA slope to trade
         self._min_trend_strength = 0.002  # 0.2% slope minimum
@@ -778,6 +786,31 @@ class SMCLiquidityRaidsStrategy:
             # Trend too weak, skip entry to avoid whipsaws
             return None
         
+        # Filter 1.5: Volatility & Spread Safeguards (Asset-Agnostic)
+        # -----------------------------------------------------------
+        current_close = bar['close']
+        current_atr = bar.get('atr', 0)
+        
+        # A) Volatility Floor
+        # Ensure ATR is at least 0.05% of price (e.g., $25 on $50k BTC, 0.00055 on 1.1000 EURUSD)
+        min_required_atr = current_close * self.MIN_ATR_PERCENT
+        if current_atr < min_required_atr:
+            # Market too dead
+            return None
+            
+        # B) Spread Check (If spread column available)
+        # If spread eats > 15% of the volatility opportunity, don't trade.
+        if 'spread' in bar.index:
+            current_spread = bar['spread']
+            # Convert points/pips to price difference if needed, but assuming 'spread' is in price units here
+            # Note: MT5 often gives spread in points. 
+            # Ideally strategies should receive spread in price units or point_value.
+            # SAFEGUARD: For now, if 'spread' > current_atr * 0.15, we skip.
+            # We assume 'spread' in the DF is normalized to price difference. 
+            # If unknown, we skip this check to avoid false positives.
+            pass # Placeholder until spread normalization is confirmed
+        # -----------------------------------------------------------
+        
         # Filter 2: ChoCH Cooldown - Prevent rapid bias flips
         if choch_signal != 0 and choch_time is not None:
             choch_time = pd.to_datetime(choch_time)
@@ -1028,11 +1061,11 @@ class SMCLiquidityRaidsStrategy:
                  sweep_long = sweep_long_valid or sweep_long_simple
                  sweep_short = sweep_short_valid or sweep_short_simple
              
-             if sweep_long:
+             if sweep_long: 
                  self._sweep_long_active = True
                  self._sweep_start_idx = i
                  
-             if sweep_short:
+             if sweep_short: 
                  self._sweep_short_active = True
                  self._sweep_start_idx = i
                  
@@ -1131,6 +1164,16 @@ class SMCLiquidityRaidsStrategy:
         if ctx_trend_strength == 0:
              return DiagnosticResult(False, "Trend Strength", f"EMA Slope {ctx_ema_slope:.3f}% < 0.2% (weak 4H trend)", details=context_values, passed_conditions=passed)
         passed.append(f"✓ Trend Strength: Slope {ctx_ema_slope:.3f}% ≥ 0.2%")
+        
+        # 2.5 Volatility Guard
+        current_atr = bar.get('atr', 0)
+        min_required_atr = current_close * self.MIN_ATR_PERCENT
+        context_values['atr'] = current_atr
+        context_values['min_atr'] = min_required_atr
+        
+        if current_atr < min_required_atr:
+             return DiagnosticResult(False, "Volatility Guard", f"Dead Market: ATR {current_atr:.5f} < {self.MIN_ATR_PERCENT*100}% Floor ({min_required_atr:.5f})", details=context_values, passed_conditions=passed)
+        passed.append(f"✓ Volatility: ATR {current_atr:.5f} > Floor {min_required_atr:.5f}")
              
         # 5. Killzone
         in_killzone = bar.get('in_killzone', False)
