@@ -177,6 +177,160 @@ class RiskCalculator:
 
         return level
 
+    # ==================== HYBRID SL METHOD (SMC + ATR) ====================
+    
+    def get_optimal_stop_loss(
+        self, 
+        symbol: str, 
+        action: str, 
+        entry_price: float, 
+        df, 
+        atr: float,
+        lookback: int = 20
+    ) -> Tuple[float, str]:
+        """
+        Hybrid SL Calculation: Chooses the best SL between SMC Structure and ATR.
+        
+        Decision Logic (Confluence):
+        1. First, try to find a structural SL (swing low/high) from price action
+        2. If structural SL is within acceptable risk limits, use it
+        3. If structural SL is too far (risk too high), fall back to ATR-based SL
+        4. Finally, clamp to ensure SL is not too close (spread protection)
+        
+        Args:
+            symbol: Trading symbol for asset class lookup
+            action: "BUY" or "SELL"
+            entry_price: Entry price for the trade
+            df: DataFrame with OHLCV data for structural analysis
+            atr: Current ATR value
+            lookback: Number of bars to look back for swing levels
+            
+        Returns:
+            Tuple of (stop_loss_price, method_used)
+            method_used is one of: "SMC_Structure", "ATR_Volatility", "Min_Clamp"
+        """
+        from services.smart_money_automation.sl_config import get_sl_tp_config
+        
+        config = get_sl_tp_config(symbol)
+        _, precision = self._get_symbol_properties(symbol, entry_price)
+        
+        # 1. SL Based on ATR (Volatility)
+        atr_sl_dist = atr * config['sl_atr_mult']
+        if action == "BUY":
+            sl_atr = entry_price - atr_sl_dist
+        else:
+            sl_atr = entry_price + atr_sl_dist
+        
+        # 2. SL Based on SMC Structure (Swing Levels)
+        sl_smc = self.calculate_structural_stop_loss(
+            df=df, 
+            action=action, 
+            entry_price=entry_price, 
+            atr=atr,
+            lookback=lookback,
+            buffer_mult=config['atr_buffer_mult']
+        )
+        
+        # 3. Decision Logic (Confluence)
+        dist_atr = abs(entry_price - sl_atr)
+        dist_smc = abs(entry_price - sl_smc) if sl_smc else float('inf')
+        
+        # Maximum allowed distance (risk limit)
+        max_allowed_dist = entry_price * config['max_sl_pct']
+        # Minimum required distance (spread protection)
+        min_required_dist = entry_price * config['min_sl_pct']
+        
+        # Choose the best SL
+        if sl_smc and dist_smc <= max_allowed_dist:
+            # Prefer structural SL if it's within risk limits
+            final_sl = sl_smc
+            method = "SMC_Structure"
+        else:
+            # Structure too far or unavailable, use ATR
+            final_sl = sl_atr
+            method = "ATR_Volatility"
+            
+            # Log why structure was rejected if available but too far
+            if sl_smc and dist_smc > max_allowed_dist:
+                logger.debug(
+                    f"SMC SL rejected for {symbol}: dist={dist_smc:.5f} > max={max_allowed_dist:.5f}"
+                )
+        
+        # 4. Min Clamp (Spread Protection)
+        # Ensure SL is not too close to entry
+        final_dist = abs(entry_price - final_sl)
+        
+        if final_dist < min_required_dist:
+            logger.debug(
+                f"SL too tight for {symbol}: {final_dist:.5f} < min {min_required_dist:.5f}, clamping"
+            )
+            if action == "BUY":
+                final_sl = entry_price - min_required_dist
+            else:
+                final_sl = entry_price + min_required_dist
+            method = "Min_Clamp"
+        
+        return round(final_sl, precision), method
+    
+    def calculate_structural_stop_loss(
+        self,
+        df,
+        action: str,
+        entry_price: float,
+        atr: float,
+        lookback: int = 20,
+        buffer_mult: float = 0.3
+    ) -> Optional[float]:
+        """
+        Calculate SL based on recent swing structure (SMC-style).
+        
+        For BUY: Find the lowest low in recent bars (support zone)
+        For SELL: Find the highest high in recent bars (resistance zone)
+        
+        Args:
+            df: DataFrame with OHLCV data
+            action: "BUY" or "SELL"
+            entry_price: Entry price
+            atr: ATR for buffer calculation
+            lookback: Number of bars to analyze
+            buffer_mult: ATR multiplier for buffer beyond structure
+            
+        Returns:
+            Structural SL price or None if not found
+        """
+        if df is None or len(df) < lookback:
+            return None
+        
+        try:
+            # Get recent price data
+            recent = df.iloc[-lookback:]
+            buffer = atr * buffer_mult
+            
+            if action == "BUY":
+                # Find lowest low as support
+                swing_low = recent['low'].min()
+                
+                # Only use if below entry (valid for BUY SL)
+                if swing_low < entry_price:
+                    # Add buffer below the swing low
+                    sl = swing_low - buffer
+                    return sl
+                    
+            else:  # SELL
+                # Find highest high as resistance
+                swing_high = recent['high'].max()
+                
+                # Only use if above entry (valid for SELL SL)
+                if swing_high > entry_price:
+                    # Add buffer above the swing high
+                    sl = swing_high + buffer
+                    return sl
+                    
+        except Exception as e:
+            logger.debug(f"Error calculating structural SL: {e}")
+            
+        return None
+
     # ==================== ATR-Based TP/SL Methods ====================
     
     def calculate_atr_stop_loss(self, action: str, entry_price: float, 
