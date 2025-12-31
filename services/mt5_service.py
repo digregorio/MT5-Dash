@@ -103,6 +103,7 @@ class MT5Service:
                 'free_margin': account_info.margin_free,
                 'margin_level': account_info.margin_level,
                 'profit': account_info.profit,
+                'credit': account_info.credit,
                 'currency': account_info.currency,
                 'server': account_info.server,
                 'leverage': account_info.leverage,

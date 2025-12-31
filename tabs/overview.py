@@ -161,11 +161,14 @@ def display_account_metrics():
     
     with col2:
         equity = account_data.equity or 0.0
+        credit = account_data.credit or 0.0
         balance = account_data.balance or 0.0
-        equity_change = equity - balance
+        # Real Equity = Equity - Credit (credit is non-withdrawable bonus)
+        real_equity = equity - credit
+        equity_change = real_equity - balance
         st.metric(
-            "Equity",
-            format_currency(equity, currency),
+            "Real Equity",
+            format_currency(real_equity, currency),
             delta=format_currency(equity_change, currency)
         )
     
@@ -211,8 +214,8 @@ def display_account_metrics():
     
     with col4:
         st.metric(
-            "Server",
-            account_data.server or 'N/A'
+            "Credit",
+            format_currency(account_data.credit or 0.0, currency)
         )
 
 

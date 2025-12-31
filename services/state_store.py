@@ -39,6 +39,7 @@ class AccountData:
     margin: float = 0.0
     free_margin: float = 0.0
     margin_level: float = 0.0
+    credit: float = 0.0
     currency: str = "USD"
     leverage: int = 1
     server: str = ""
@@ -186,6 +187,7 @@ class StateStore:
                 margin=self._account_data.margin,
                 free_margin=self._account_data.free_margin,
                 margin_level=self._account_data.margin_level,
+                credit=self._account_data.credit,
                 currency=self._account_data.currency,
                 leverage=self._account_data.leverage,
                 server=self._account_data.server,
@@ -199,6 +201,7 @@ class StateStore:
         margin: Optional[float] = None,
         free_margin: Optional[float] = None,
         margin_level: Optional[float] = None,
+        credit: Optional[float] = None,
         currency: Optional[str] = None,
         leverage: Optional[int] = None,
         server: Optional[str] = None
@@ -217,6 +220,8 @@ class StateStore:
                 self._account_data.free_margin = free_margin
             if margin_level is not None:
                 self._account_data.margin_level = margin_level
+            if credit is not None:
+                self._account_data.credit = credit
             if currency is not None:
                 self._account_data.currency = currency
             if leverage is not None:
