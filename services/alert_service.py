@@ -382,7 +382,7 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1000, 500)
         self.send_email_alert(title, message)
-        self.send_ntfy_notification("💰 Profit Target!", f"🎯 Lucro atingiu ${current_profit:.2f} (Meta: ${threshold:.2f})", priority="high", tags=["moneybag", "chart_with_upwards_trend"])
+        self.send_ntfy_notification("💰 Profit Target!", f"🎯 Lucro atingiu {current_profit:.2f} USD (Meta: {threshold:.2f} USD)", priority="high", tags=["moneybag", "chart_with_upwards_trend"])
         
         self._add_to_history({
             'type': 'profit_threshold',
@@ -415,7 +415,7 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1500, 1000, alert_type='all_positions_closed')
         self.send_email_alert(title, message)
-        ntfy_msg = f"✅ {total_closed} posicao(oes) fechada(s)\n💵 Lucro total: ${total_profit:.2f}"
+        ntfy_msg = f"✅ {total_closed} posicao(oes) fechada(s)\n💵 Lucro total: {total_profit:.2f} USD"
         self.send_ntfy_notification("📊 Posicoes Fechadas", ntfy_msg, priority="high", tags=["white_check_mark", "money_with_wings"])
         
         self._add_to_history({
@@ -527,7 +527,7 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         time_passed = now - self._last_ntfy_max_profit_time
         
         if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
-            ntfy_msg = f"🏆 Novo recorde!\n💵 Lucro: ${current_profit:.2f}\n📈 Anterior: ${previous_max:.2f}"
+            ntfy_msg = f"🏆 Novo recorde!\n💵 Lucro: {current_profit:.2f} USD\n📈 Anterior: {previous_max:.2f} USD"
             self.send_ntfy_notification("🎉 Max Profit!", ntfy_msg, priority="default", tags=["trophy", "chart_with_upwards_trend"])
             self._last_ntfy_max_profit_time = now
             self._last_ntfy_max_profit_value = current_profit
@@ -558,7 +558,7 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         time_passed = now - self._last_ntfy_min_profit_time
         
         if time_passed >= self._ntfy_profit_cooldown or profit_change >= self._ntfy_profit_min_change:
-            ntfy_msg = f"📉 Novo minimo!\n💸 Lucro: ${current_profit:.2f}\n⬇️ Anterior: ${previous_min:.2f}"
+            ntfy_msg = f"📉 Novo minimo!\n💸 Lucro: {current_profit:.2f} USD\n⬇️ Anterior: {previous_min:.2f} USD"
             self.send_ntfy_notification("⚠️ Min Profit!", ntfy_msg, priority="high", tags=["chart_with_downwards_trend", "warning"])
             self._last_ntfy_min_profit_time = now
             self._last_ntfy_min_profit_value = current_profit
@@ -594,12 +594,12 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
         # Send mobile notification with appropriate priority and tags
         if direction == "up":
             ntfy_title = "🚀 Lucro Positivo!"
-            ntfy_msg = f"🟢 Profit voltou ao verde!\n💵 Atual: ${current_profit:.2f}"
+            ntfy_msg = f"🟢 Profit voltou ao verde!\n💵 Atual: {current_profit:.2f} USD"
             ntfy_priority = "high"
             ntfy_tags = ["rocket", "green_circle"]
         else:
             ntfy_title = "📉 Lucro Negativo"
-            ntfy_msg = f"🔴 Profit caiu abaixo de zero\n💸 Atual: ${current_profit:.2f}"
+            ntfy_msg = f"🔴 Profit caiu abaixo de zero\n💸 Atual: {current_profit:.2f} USD"
             ntfy_priority = "default"
             ntfy_tags = ["warning", "red_circle"]
         self.send_ntfy_notification(ntfy_title, ntfy_msg, priority=ntfy_priority, tags=ntfy_tags)
