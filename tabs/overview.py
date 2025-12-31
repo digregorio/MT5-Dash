@@ -208,8 +208,8 @@ def display_account_metrics():
     
     with col3:
         st.metric(
-            "Leverage",
-            f"1:{account_data.leverage}" if account_data.leverage else "N/A"
+            "Total Swap",
+            format_currency(account_data.total_swap or 0.0, currency)
         )
     
     with col4:
@@ -537,18 +537,18 @@ def _render_profit_management_section():
         equity_seeker_enabled = st.toggle(
             "💸 Equity Seeker",
             value=st.session_state.trade_automation.equity_seeker_enabled,
-            help="Fecha todas as posições quando o Equity atingir (ou cruzar) o valor alvo."
+            help="Fecha todas as posições quando o Real Equity (Equity - Credit) atingir o valor alvo."
         )
     
     with col_es_target:
         # Dynamic update allowed
         es_target_value = st.number_input(
-            "Target Equity ($)",
+            "Target Real Equity ($)",
             value=float(st.session_state.trade_automation.equity_seeker_target),
             step=100.0,
             # If enabled, maybe disable edit to prevent accidents? 
             # Or allow edit to adjust target on the fly. Allowing edit is better.
-            help="Valor de Equity para encerramento global."
+            help="Valor de Real Equity (Equity - Credit) para encerramento global."
         )
         
     with col_es_status:

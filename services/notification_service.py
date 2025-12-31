@@ -179,6 +179,12 @@ class NotificationService:
             self._update_profit_tracking(current_profit)
             
             if account_info:
+                # Calculate total swap from open positions
+                positions = self._mt5_service.get_positions()
+                total_swap = 0.0
+                if positions is not None and not positions.empty:
+                    total_swap = positions['swap'].sum() if 'swap' in positions.columns else 0.0
+                
                 self._state_store.update_account_data(
                     balance=account_info.get('balance'),
                     equity=account_info.get('equity'),
@@ -186,6 +192,7 @@ class NotificationService:
                     free_margin=account_info.get('free_margin'),
                     margin_level=account_info.get('margin_level'),
                     credit=account_info.get('credit'),
+                    total_swap=total_swap,
                     currency=account_info.get('currency'),
                     leverage=account_info.get('leverage'),
                     server=account_info.get('server')

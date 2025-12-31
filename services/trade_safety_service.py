@@ -180,14 +180,17 @@ class TradeSafetyService:
             # Need equity for SL/TP % based checks
             account_info = self._mt5_service.get_account_info()
             equity = account_info.get('equity', 0) if account_info else 0
+            credit = account_info.get('credit', 0) if account_info else 0
+            # Real Equity = Equity - Credit (credit is non-withdrawable bonus)
+            real_equity = equity - credit
             
             self._circuit_breaker.record_success()
             
             # 3. CRITICAL: Check SL/TP Triggers
             self._check_sltp_triggers(equity, current_profit)
             
-            # 4. CRITICAL: Check Equity Seeker
-            self._check_equity_seeker(equity)
+            # 4. CRITICAL: Check Equity Seeker (uses Real Equity, not raw equity)
+            self._check_equity_seeker(real_equity)
             
             # 5. Check Seek Zero Automatic Trigger (Activation)
             self._check_seek_zero_trigger(current_profit)

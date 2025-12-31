@@ -285,6 +285,7 @@ def _eagerly_populate_state_store(mt5_service):
                 free_margin=account_info.get('free_margin'),
                 margin_level=account_info.get('margin_level'),
                 credit=account_info.get('credit'),
+                total_swap=0.0,  # Will be calculated by background service from open positions
                 currency=account_info.get('currency'),
                 leverage=account_info.get('leverage'),
                 server=account_info.get('server')
