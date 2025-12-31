@@ -62,10 +62,10 @@ def render_signals_tab():
             st.rerun()
     
     # Tabs outside the fragment - prevents diagnostics from auto-refreshing
-    tab_active, tab_completed, tab_all, tab_diagnostics = st.tabs([
+    tab_active, tab_completed, tab_analytics, tab_diagnostics = st.tabs([
         "🟢 Active",
         "✅ Completed",
-        "📋 All Signals",
+        "📊 Analytics",
         "🔍 Diagnostics"
     ])
     
@@ -77,8 +77,9 @@ def render_signals_tab():
         # No auto-refresh needed for completed
         _render_completed_signals_static()
     
-    with tab_all:
-        _render_all_signals_static()
+    with tab_analytics:
+        # Analytics for completed signals
+        _render_analytics_tab()
     
     with tab_diagnostics:
         # Completely static - no fragment, no auto-refresh
@@ -114,19 +115,121 @@ def _render_completed_signals_static():
     _render_signals_list(completed_signals, status_by_key, "completed")
 
 
-def _render_all_signals_static():
-    """Static render of all signals (no auto-refresh)."""
+def _render_analytics_tab():
+    """Render analytics for completed signals."""
+    from services.signal_analytics_service import SignalAnalyticsService
+    
+    # Initialize analytics service
     signals_service = st.session_state.signals_service
-    try:
-        vm = signals_service.build_view_model(limit=100)
-    except Exception as e:
-        st.error(f"Error: {e}")
+    analytics_service = SignalAnalyticsService(signals_service)
+    
+    st.markdown("### 📊 Signal Performance Analytics")
+    st.caption("Performance metrics for completed signals")
+    
+    # Get overall stats
+    overall = analytics_service.get_overall_stats()
+    
+    if overall['total'] == 0:
+        st.info("No completed signals yet. Analytics will appear once signals hit TP or SL.")
         return
     
-    active = vm.get('active', [])
-    completed = vm.get('completed', [])
-    status_by_key = vm.get('status_by_key', {})
-    _render_signals_list(active + completed, status_by_key, "all")
+    # Overall metrics row
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("Total Completed", overall['total'])
+    with col2:
+        st.metric("✅ TP Rate", f"{overall['tp_rate']:.1f}%", 
+                  delta=f"{overall['tp_count']} wins")
+    with col3:
+        st.metric("❌ SL Rate", f"{overall['sl_rate']:.1f}%",
+                  delta=f"{overall['sl_count']} losses", delta_color="inverse")
+    with col4:
+        avg_pnl = overall['avg_pnl']
+        st.metric("Avg P&L", f"{avg_pnl:+.2f}%",
+                  delta="profitable" if avg_pnl > 0 else "unprofitable" if avg_pnl < 0 else "neutral")
+    
+    st.divider()
+    
+    # Asset Type Performance
+    st.markdown("#### 📈 Performance by Asset Type")
+    asset_stats = analytics_service.get_stats_by_asset_type()
+    
+    if asset_stats:
+        for stat in asset_stats:
+            with st.container(border=True):
+                cols = st.columns([2, 1, 1, 1, 1])
+                cols[0].markdown(f"**{stat['asset_type']}**")
+                cols[1].markdown(f"📊 {stat['total']}")
+                cols[2].markdown(f"✅ {stat['tp_count']}")
+                cols[3].markdown(f"❌ {stat['sl_count']}")
+                
+                win_rate = stat['win_rate']
+                if win_rate >= 60:
+                    cols[4].markdown(f"🟢 **{win_rate:.1f}%**")
+                elif win_rate >= 40:
+                    cols[4].markdown(f"🟡 **{win_rate:.1f}%**")
+                else:
+                    cols[4].markdown(f"🔴 **{win_rate:.1f}%**")
+    
+    st.divider()
+    
+    # Symbol Performance
+    st.markdown("#### 🪙 Performance by Symbol")
+    symbol_stats = analytics_service.get_stats_by_symbol()
+    
+    if symbol_stats:
+        # Header row
+        header_cols = st.columns([2, 1, 1, 1, 1, 1])
+        header_cols[0].markdown("**Symbol**")
+        header_cols[1].markdown("**Total**")
+        header_cols[2].markdown("**TP**")
+        header_cols[3].markdown("**SL**")
+        header_cols[4].markdown("**Win Rate**")
+        header_cols[5].markdown("**Avg P&L**")
+        
+        for stat in symbol_stats[:15]:  # Top 15 symbols
+            cols = st.columns([2, 1, 1, 1, 1, 1])
+            cols[0].markdown(f"`{stat['symbol']}`")
+            cols[1].markdown(f"{stat['total']}")
+            cols[2].markdown(f"✅ {stat['tp_count']}")
+            cols[3].markdown(f"❌ {stat['sl_count']}")
+            
+            win_rate = stat['win_rate']
+            if win_rate >= 60:
+                cols[4].markdown(f"🟢 {win_rate:.1f}%")
+            elif win_rate >= 40:
+                cols[4].markdown(f"🟡 {win_rate:.1f}%")
+            else:
+                cols[4].markdown(f"🔴 {win_rate:.1f}%")
+            
+            avg_pnl = stat['avg_pnl']
+            if avg_pnl > 0:
+                cols[5].markdown(f"📈 +{avg_pnl:.2f}%")
+            else:
+                cols[5].markdown(f"📉 {avg_pnl:.2f}%")
+    
+    st.divider()
+    
+    # Strategy Performance
+    st.markdown("#### 🤖 Performance by Strategy")
+    strategy_stats = analytics_service.get_stats_by_strategy()
+    
+    if strategy_stats:
+        for stat in strategy_stats:
+            with st.container(border=True):
+                cols = st.columns([3, 1, 1, 1, 1])
+                cols[0].markdown(f"**{stat['strategy']}**")
+                cols[1].markdown(f"📊 {stat['total']}")
+                cols[2].markdown(f"✅ {stat['tp_count']}")
+                cols[3].markdown(f"❌ {stat['sl_count']}")
+                
+                win_rate = stat['win_rate']
+                if win_rate >= 60:
+                    cols[4].markdown(f"🟢 **{win_rate:.1f}%**")
+                elif win_rate >= 40:
+                    cols[4].markdown(f"🟡 **{win_rate:.1f}%**")
+                else:
+                    cols[4].markdown(f"🔴 **{win_rate:.1f}%**")
 
 
 def _render_signals_list(signals: List[Dict], status_by_key: Dict, list_type: str):
