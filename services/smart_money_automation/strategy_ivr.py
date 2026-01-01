@@ -307,6 +307,13 @@ class IVRStrategy:
         
         if not long_bias and not short_bias:
             return None
+        
+        # --- 2.5 MARKET REGIME VALIDATION (Waterfall/EMA Slope) ---
+        atr = bar_entry.get('atr', 0)
+        pending_action = "BUY" if long_bias else "SELL"
+        regime_ok, regime_reason = self._validate_market_regime(entry_df, pending_action, atr, idx, symbol)
+        if not regime_ok:
+            return None  # Blocked by regime filter
             
         # --- 3. ENTRY TRIGGERS ---
         rsi = bar_entry['rsi']
@@ -375,6 +382,85 @@ class IVRStrategy:
             )
             
         return None
+
+    def _get_slope_multiplier(self, symbol: str) -> float:
+        """Get asset-class specific slope multiplier for regime filter.
+        
+        Different asset classes have different volatility characteristics:
+        - Crypto: Very volatile, 0.1 ATR slope is noise
+        - Forex: Mean-reverting, noisy consolidations
+        - Indices: Trend-following, steeper pullbacks are normal
+        - Metals: Hybrid behavior
+        """
+        from utils.asset_classification import classify_symbol
+        asset_type = classify_symbol(symbol).key
+        
+        SLOPE_MULTIPLIERS = {
+            'forex': 0.20,   # Mean-reverting, need permissive threshold
+            'crypto': 0.45,  # Fat tails, fast crashes - 0.1 is noise
+            'metals': 0.25,  # Hybrid behavior - balanced
+            'indices': 0.35, # Trend-following - normal pullbacks are steeper
+            'stocks': 0.30,  # Similar to indices
+            'other': 0.20,   # Default conservative
+        }
+        return SLOPE_MULTIPLIERS.get(asset_type, 0.20)
+
+    def _validate_market_regime(self, df: pd.DataFrame, action: str, atr: float, idx: int = -1, symbol: str = "") -> Tuple[bool, str]:
+        """
+        Validates market regime is safe for reversal entry.
+        Prevents entries during waterfalls (falling knife) or against strong EMA slope.
+        
+        Returns:
+            Tuple[bool, str]: (is_valid, rejection_reason_or_ok_message)
+        """
+        if idx < 0: 
+            idx = len(df) + idx
+        if idx < 4: 
+            return True, "Warmup"  # Need at least 4 bars for lookback
+        
+        # 1. WATERFALL BLOCK - 3 consecutive candles against direction with strong bodies
+        # Uses bars [idx-3, idx-2, idx-1] (the 3 bars before current decision point)
+        last_3 = df.iloc[idx-3:idx]
+        
+        if action == "BUY":
+            bearish_seq = all(row['close'] < row['open'] for _, row in last_3.iterrows())
+            if bearish_seq:
+                avg_body = last_3.apply(lambda x: abs(x['close'] - x['open']), axis=1).mean()
+                if avg_body > (atr * 1.0):
+                    return False, f"Waterfall: 3 Red + Body {avg_body:.5f} > ATR {atr:.5f}"
+        else:  # SELL
+            bullish_seq = all(row['close'] > row['open'] for _, row in last_3.iterrows())
+            if bullish_seq:
+                avg_body = last_3.apply(lambda x: abs(x['close'] - x['open']), axis=1).mean()
+                if avg_body > (atr * 1.0):
+                    return False, f"Waterfall: 3 Green + Body {avg_body:.5f} > ATR {atr:.5f}"
+        
+        # 2. EMA SLOPE CHECK - Reject if EMA pointing aggressively against trade direction
+        # Compare EMA now vs 3 bars ago
+        # Defensive: check column exists (should be created by calculate_entry_indicators)
+        if 'ema' not in df.columns:
+            return True, "Regime OK (EMA column not found, skipping slope check)"
+        
+        ema_now = df['ema'].iloc[idx]
+        ema_prev = df['ema'].iloc[idx-3]
+        
+        # Handle NaN values
+        if pd.isna(ema_now) or pd.isna(ema_prev):
+            return True, "Regime OK (EMA not yet computed)"
+        
+        slope = ema_now - ema_prev
+        
+        # Threshold: Use asset-class specific multiplier
+        # Different markets have different normal volatility ranges
+        slope_mult = self._get_slope_multiplier(symbol)
+        min_slope = -(atr * slope_mult)
+        
+        if action == "BUY" and slope < min_slope:
+            return False, f"EMA Falling: Slope {slope:.5f} < Min {min_slope:.5f} ({slope_mult}x ATR)"
+        if action == "SELL" and slope > -min_slope:  # For SELL, reject if EMA rising strongly
+            return False, f"EMA Rising: Slope {slope:.5f} > Max {-min_slope:.5f} ({slope_mult}x ATR)"
+        
+        return True, "Regime OK"
 
     def diagnose_entry(self, 
                      df_m15: pd.DataFrame = None, 
@@ -488,6 +574,14 @@ class IVRStrategy:
         # Bias confirmed
         bias_str = "LONG" if long_bias else "SHORT"
         passed.append(f"✓ Bias: {bias_str} ({bias_details['context_trend']} + {zone_str})")
+        
+        # --- 2.5 MARKET REGIME VALIDATION (Waterfall/EMA Slope) ---
+        atr = bar_entry.get('atr', 0)
+        pending_action = "BUY" if long_bias else "SELL"
+        regime_ok, regime_reason = self._validate_market_regime(entry_df, pending_action, atr, idx, symbol)
+        if not regime_ok:
+            return DiagnosticResult(False, "Market Regime", regime_reason, details=bias_details, passed_conditions=passed)
+        passed.append(f"✓ Market Regime: Safe for reversal")
             
         # --- 3. ENTRY TRIGGERS ---
         rsi = bar_entry['rsi']
