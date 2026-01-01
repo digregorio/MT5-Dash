@@ -520,6 +520,13 @@ class SMCLiquidityRaidsStrategy:
             ((df['ny_hour'] > self._orb_hour) & (df['ny_hour'] < self._killzone_end))  # 10:00-15:59
         )
         
+        # --- 3d. M15 EMA 50 + DAILY OPEN (Intraday Reality Check) ---
+        # NY Prime: Prevent buying falling knives or selling rising tides
+        df['ema_50_m15'] = df['close'].ewm(span=50, adjust=False).mean()
+        
+        # Daily Open: First open of each NY trading day
+        df['daily_open'] = df.groupby('trading_date')['open'].transform('first')
+        
         # --- 3c. TIME-OF-DAY RVOL (for ORB mode) ---
         # Volume relative to the same time of day over last 20 occurrences
         vol_col = 'real_volume' if 'real_volume' in df.columns and df['real_volume'].sum() > 0 else 'tick_volume'
@@ -673,6 +680,41 @@ class SMCLiquidityRaidsStrategy:
             # Fallback without volume validation
             df['sweep_long_valid'] = df['low'] < df['asia_low'] - ATR_SWEEP_MULT * df['atr']
             df['sweep_short_valid'] = df['high'] > df['asia_high'] + ATR_SWEEP_MULT * df['atr']
+        
+        # --- 7b. TRUE SWEEP VALIDATION (Wick vs Body) ---
+        # NY Prime: A TRUE sweep leaves a wick (rejection). A BREAKOUT leaves body.
+        
+        # SWEEP LONG (Asia Low Raid):
+        # - Low pierces Asia Low (entry liquidity zone)
+        # - Close must be ABOVE Asia Low (left wick = rejection)
+        df['sweep_long_wick'] = (
+            (df['low'] < df['asia_low']) &           # Pierced below
+            (df['close'] > df['asia_low'])           # But closed above (wick)
+        )
+        
+        # Engulfing confirmation (next bar recovery)
+        df['sweep_long_engulf'] = (
+            (df['low'].shift(1) < df['asia_low']) &  # Previous bar pierced
+            (df['close'] > df['open']) &              # Current bar bullish
+            (df['close'] > df['close'].shift(1))      # Higher close
+        )
+        
+        # Combined True Sweep (wick OR engulfing)
+        df['sweep_long_true'] = df['sweep_long_wick'] | df['sweep_long_engulf']
+        
+        # SWEEP SHORT (Asia High Raid):
+        df['sweep_short_wick'] = (
+            (df['high'] > df['asia_high']) &          # Pierced above
+            (df['close'] < df['asia_high'])           # But closed below (wick)
+        )
+        
+        df['sweep_short_engulf'] = (
+            (df['high'].shift(1) > df['asia_high']) &
+            (df['close'] < df['open']) &
+            (df['close'] < df['close'].shift(1))
+        )
+        
+        df['sweep_short_true'] = df['sweep_short_wick'] | df['sweep_short_engulf']
         
         # --- 8. ORB-SPECIFIC FILTERS (for NY_OPEN range_mode) ---
         # ATR Amplitude Veto: Block signals if ORB range is too wide (exhaustion) or too narrow (noise)
@@ -837,6 +879,22 @@ class SMCLiquidityRaidsStrategy:
             # Already hit daily limit
             return None
         
+        # --- FILTER 4: M15 REALITY CHECK (NY Prime) ---
+        # Prevents buying falling knives or selling rising tides
+        # Cancels macro bias if M15 intraday flow contradicts H4 bias
+        m15_ema = bar.get('ema_50_m15', np.nan)
+        daily_open = bar.get('daily_open', np.nan)
+        
+        if pd.notna(m15_ema) and pd.notna(daily_open):
+            if macro_bias == 1:  # Bullish bias
+                # Cancel BUY if price below BOTH M15 EMA AND Daily Open (falling knife)
+                if current_close < m15_ema and current_close < daily_open:
+                    return None  # Reject BUY - intraday flow is bearish
+            elif macro_bias == -1:  # Bearish bias
+                # Cancel SELL if price above BOTH M15 EMA AND Daily Open (rising tide)
+                if current_close > m15_ema and current_close > daily_open:
+                    return None  # Reject SELL - intraday flow is bullish
+        
         # --- 2. CHECK KILLZONE (Mode-dependent) ---
         if self._range_mode == "NY_OPEN":
             # ORB Mode: Killzone is after ORB forms (09:45-16:00 NY)
@@ -882,13 +940,18 @@ class SMCLiquidityRaidsStrategy:
             sweep_long_valid = bar.get('sweep_long_valid', False)
             sweep_short_valid = bar.get('sweep_short_valid', False)
             
-            # Simple sweep as fallback
+            # NY Prime: True Sweep requires wick (rejection) or engulfing pattern
+            sweep_long_true = bar.get('sweep_long_true', False)
+            sweep_short_true = bar.get('sweep_short_true', False)
+            
+            # Simple sweep as fallback (bias-aligned price crossing)
             sweep_long_simple = (macro_bias == 1) and (not is_asia) and (current_low < range_low)
             sweep_short_simple = (macro_bias == -1) and (not is_asia) and (current_high > range_high)
             
-            # Prefer validated sweep, fallback to simple if no volume data
-            sweep_long = sweep_long_valid if pd.notna(sweep_long_valid) else sweep_long_simple
-            sweep_short = sweep_short_valid if pd.notna(sweep_short_valid) else sweep_short_simple
+            # Combine: ATR+Volume validation + True Sweep (wick) validation
+            # Must be a valid sweep AND leave rejection wick (not body breakout)
+            sweep_long = (sweep_long_valid or sweep_long_simple) and sweep_long_true
+            sweep_short = (sweep_short_valid or sweep_short_simple) and sweep_short_true
         
         # Update sweep state (persists until entry or reset)
         if sweep_long:
