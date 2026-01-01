@@ -44,7 +44,7 @@ class IVRSignal(Signal):
 class IVRStrategy:
     """Institutional Value Reversal Strategy (Unified MTF Edition)"""
     
-    def __init__(self, config: ModeConfig = STANDARD_IVR_MODE, **overrides):
+    def __init__(self, config: ModeConfig = STANDARD_IVR_MODE, risk_calculator=None, **overrides):
         """
         Initialize IVR Strategy with ModeConfig.
         
@@ -56,6 +56,7 @@ class IVRStrategy:
         # Default IVR to confirmed close to avoid structure break fakeouts
         overrides.setdefault('requires_confirmed_close', True)
         self.config = ModeConfig(**{**config.to_dict(), **overrides})
+        self.risk_calculator = risk_calculator
         
         # State tracking for Context
         self._context_swing_high: float = 0.0
@@ -334,7 +335,7 @@ class IVRStrategy:
                     action = "BUY"
                     trigger_type = "STRUCT_BREAK+RSI_MEM+VOL"
                     stop_loss, take_profit = self._calculate_sl_tp(
-                        entry_df, idx, current_price, "BUY", bar_entry['low'], bar_entry.get('atr', 0)
+                        entry_df, idx, current_price, "BUY", bar_entry['low'], bar_entry.get('atr', 0), symbol
                     )
 
         elif short_bias:
@@ -353,7 +354,7 @@ class IVRStrategy:
                     action = "SELL"
                     trigger_type = "STRUCT_BREAK+RSI_MEM+VOL"
                     stop_loss, take_profit = self._calculate_sl_tp(
-                        entry_df, idx, current_price, "SELL", bar_entry['high'], bar_entry.get('atr', 0)
+                        entry_df, idx, current_price, "SELL", bar_entry['high'], bar_entry.get('atr', 0), symbol
                     )
                     
         if action:
@@ -589,8 +590,21 @@ class IVRStrategy:
             
         return DiagnosticResult(False, "Unknown", "Fallthrough error", passed_conditions=passed)
 
-    def _calculate_sl_tp(self, df, idx, price, action, anchor_price, atr):
-        """Calculate SL/TP based on configured mode"""
+    def _calculate_sl_tp(self, df, idx, price, action, anchor_price, atr, symbol=""):
+        """Calculate SL/TP based on configured mode or Unified Risk Calculator"""
+        if self.risk_calculator:
+             res = self.risk_calculator.calculate_optimal_sl_tp(
+                symbol=symbol,
+                action=action,
+                close_price=price,
+                df=df.iloc[:idx+1],
+                atr=atr,
+                include_pivots=True,
+                apply_slippage=True,
+                structural_sl_price=anchor_price
+            )
+             return res['stop_loss'], res['take_profit']
+
         sl = 0.0
         tp = 0.0
         

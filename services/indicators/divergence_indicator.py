@@ -91,6 +91,11 @@ class DivergenceConfig:
     # Validation
     validate_no_break: bool = True   # Validate price doesn't break divergence line
     
+    # Sensitivity (Thresholds for divergence detection)
+    # Default: 0.0% (just strict inequality) but can be increased to filter noise
+    min_price_diff: float = 0.0      # Min % difference between pivots (0.0 = any diff)
+    min_osc_diff: float = 0.0        # Min % difference between oscillator values
+    
     def __post_init__(self):
         """Set default timeframe if not provided."""
         if self.timeframe is None:
@@ -445,14 +450,22 @@ class DivergenceIndicator:
         price_ratio = recent['price'] / older['price'] if older['price'] != 0 else 1.0
         osc_ratio = recent['oscillator'] / older['oscillator'] if older['oscillator'] != 0 else 1.0
         
-        # Regular Bullish: Price LL (ratio < 1), Oscillator HL (ratio > 1)
-        if price_ratio < 0.995 and osc_ratio > 1.005:
+        # Get thresholds
+        p_thresh = self.config.min_price_diff
+        o_thresh = self.config.min_osc_diff
+        
+        # Regular Bullish: Price LL, Oscillator HL
+        # Price < Older * (1 - thresh)
+        # Osc > Older * (1 + thresh)
+        if price_ratio < (1.0 - p_thresh) and osc_ratio > (1.0 + o_thresh):
             # Validate no break between pivots
             if self._validate_divergence_line(df, older, recent, direction=-1):
                 return DivergenceType.BULLISH
         
-        # Hidden Bullish: Price HL (ratio > 1), Oscillator LL (ratio < 1)  
-        if price_ratio > 1.005 and osc_ratio < 0.995:
+        # Hidden Bullish: Price HL, Oscillator LL
+        # Price > Older * (1 + thresh)
+        # Osc < Older * (1 - thresh)
+        if price_ratio > (1.0 + p_thresh) and osc_ratio < (1.0 - o_thresh):
             if self._validate_divergence_line(df, older, recent, direction=-1):
                 return DivergenceType.BULLISH_HIDDEN
         
@@ -489,13 +502,21 @@ class DivergenceIndicator:
         price_ratio = recent['price'] / older['price'] if older['price'] != 0 else 1.0
         osc_ratio = recent['oscillator'] / older['oscillator'] if older['oscillator'] != 0 else 1.0
         
-        # Regular Bearish: Price HH (ratio > 1), Oscillator LH (ratio < 1)
-        if price_ratio > 1.005 and osc_ratio < 0.995:
+        # Get thresholds
+        p_thresh = self.config.min_price_diff
+        o_thresh = self.config.min_osc_diff
+        
+        # Regular Bearish: Price HH, Oscillator LH
+        # Price > Older * (1 + thresh)
+        # Osc < Older * (1 - thresh)
+        if price_ratio > (1.0 + p_thresh) and osc_ratio < (1.0 - o_thresh):
             if self._validate_divergence_line(df, older, recent, direction=1):
                 return DivergenceType.BEARISH
         
-        # Hidden Bearish: Price LH (ratio < 1), Oscillator HH (ratio > 1)
-        if price_ratio < 0.995 and osc_ratio > 1.005:
+        # Hidden Bearish: Price LH, Oscillator HH
+        # Price < Older * (1 - thresh)
+        # Osc > Older * (1 + thresh)
+        if price_ratio < (1.0 - p_thresh) and osc_ratio > (1.0 + o_thresh):
             if self._validate_divergence_line(df, older, recent, direction=1):
                 return DivergenceType.BEARISH_HIDDEN
         

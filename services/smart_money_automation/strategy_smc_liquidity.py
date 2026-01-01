@@ -129,8 +129,11 @@ class SMCLiquidityRaidsStrategy:
     MAX_SPREAD_ATR_RATIO = 0.15     # Spread cannot eat >15% of daily range (ATR)
     # -------------------------------------------------------------------------
 
-    def __init__(self, config: ModeConfig = None, use_simple_swing: bool = False, 
-                 use_fvg_confirmation: bool = True, range_mode: str = "ASIA", **overrides):
+    def __init__(self, config: ModeConfig = None, risk_calculator=None, 
+                 use_simple_swing: bool = False, 
+                 use_fvg_confirmation: bool = True, 
+                 range_mode: str = "ASIA", 
+                 **overrides):
         """Initialize strategy with configuration.
         
         Args:
@@ -144,6 +147,7 @@ class SMCLiquidityRaidsStrategy:
         # Filter out None values from overrides to preserve defaults
         clean_overrides = {k: v for k, v in overrides.items() if v is not None}
         self.config = ModeConfig(**{**base_config.to_dict(), **clean_overrides})
+        self.risk_calculator = risk_calculator
         
         # --- STRATEGY CONFIGURATION OPTIONS ---
         self._use_simple_swing = use_simple_swing  # True=5 bars (spec), False=50 bars (LuxAlgo)
@@ -955,37 +959,46 @@ class SMCLiquidityRaidsStrategy:
                         self._sweep_short_active = False
                     return None
             
-            # Calculate SL/TP
+            # Calculate SL/TP using Unified Risk Engine (Hybrid SL + Hybrid TP + Slippage)
+            
+            # 1. Determine raw structural SL based on sweep context
+            raw_struct_sl = None
             if action == "BUY":
-                # SL: Lowest low since sweep occurred
+                # Lowest low since sweep started
                 sl_window = df_entry.iloc[self._sweep_start_idx:idx+1]
-                stop_loss = sl_window['low'].min()
-                
-                # Ensure SL is below entry
-                if stop_loss >= current_close:
-                    stop_loss = current_close * 0.998  # Fallback: 0.2% below
-                    
-                # TP: 3:1 Risk/Reward
-                risk = current_close - stop_loss
-                take_profit = current_close + (risk * self.config.risk_reward_ratio)
-                
-                # Reset sweep state
+                if not sl_window.empty:
+                    raw_struct_sl = sl_window['low'].min()
+            else:
+                # Highest high since sweep started
+                sl_window = df_entry.iloc[self._sweep_start_idx:idx+1]
+                if not sl_window.empty:
+                    raw_struct_sl = sl_window['high'].max()
+
+            # 2. Call Unified Calculator
+            # This handles: Slippage, Hybrid SL (Structure/ATR), Hybrid TP (SMC/Pivots/ATR)
+            risk_result = self.risk_calculator.calculate_optimal_sl_tp(
+                symbol=symbol,
+                action=action,
+                close_price=current_close,
+                df=df_entry.iloc[:idx+1],
+                atr=atr,
+                include_pivots=True,
+                apply_slippage=True,
+                structural_sl_price=raw_struct_sl
+            )
+            
+            # 3. Apply calculated values
+            entry_price = risk_result['entry_price']
+            stop_loss = risk_result['stop_loss']
+            take_profit = risk_result['take_profit']
+            
+            # Log risk calculation details
+            # logger.info(f"Risk Calc for {symbol}: {risk_result}")
+
+            # Reset sweep state after signal generation
+            if action == "BUY":
                 self._sweep_long_active = False
-                
-            else:  # SELL
-                # SL: Highest high since sweep occurred
-                sl_window = df_entry.iloc[self._sweep_start_idx:idx+1]
-                stop_loss = sl_window['high'].max()
-                
-                # Ensure SL is above entry
-                if stop_loss <= current_close:
-                    stop_loss = current_close * 1.002  # Fallback: 0.2% above
-                    
-                # TP: 3:1 Risk/Reward
-                risk = stop_loss - current_close
-                take_profit = current_close - (risk * self.config.risk_reward_ratio)
-                
-                # Reset sweep state
+            else:
                 self._sweep_short_active = False
             
             # Determine FVG confirmation status for signal reasoning
@@ -996,11 +1009,15 @@ class SMCLiquidityRaidsStrategy:
             asia_low = bar.get('asia_low', 0.0)
             
             # Create signal
+            # Create signal
+            # Risk details for reasoning
+            risk_details = f"Risk: {risk_result['sl_method']} / TP: {risk_result['tp_method']} (RR 1:{risk_result['rr_ratio']})"
+            
             signal = SMCLiquiditySignal(
                 symbol=symbol,
                 timeframe=self.config.entry_tf_label,
                 action=action,
-                entry_price=current_close,
+                entry_price=entry_price, # Use slip-adjusted price
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 timestamp=ts,
@@ -1010,7 +1027,7 @@ class SMCLiquidityRaidsStrategy:
                 asia_low=asia_low,
                 trigger_type=trigger_type,
                 structure_type=structure_type,
-                reasoning=f"SMC Liquidity Raid: {trigger_type} ({structure_type}) after Asia {'Low' if action == 'BUY' else 'High'} sweep [{fvg_confirmed}]"
+                reasoning=f"SMC Liquidity Raid: {trigger_type} ({structure_type}) after Asia {'Low' if action == 'BUY' else 'High'} sweep [{fvg_confirmed}]. {risk_details}"
             )
             
             # Increment daily trade counter

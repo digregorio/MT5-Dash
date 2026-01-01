@@ -507,11 +507,12 @@ class LMVProtocolStrategy:
     MIN_ATR_PERCENT = 0.0005        # 0.05% of price
     MAX_SPREAD_ATR_RATIO = 0.15     # Spread safeguard
 
-    def __init__(self, config=None, **kwargs):
+    def __init__(self, config=None, risk_calculator=None, **kwargs):
         """Initialize LMV Protocol Strategy.
         
         Args:
             config: Optional ModeConfig object (if None, uses LMV_PROTOCOL_MODE)
+            risk_calculator: Unified Risk Calculator instance
             **kwargs: Optional parameter overrides
         """
         from core.modes import LMV_PROTOCOL_MODE, ModeConfig
@@ -523,6 +524,8 @@ class LMVProtocolStrategy:
             base_config = config.to_dict()
         else:
             base_config = LMV_PROTOCOL_MODE.to_dict()
+            
+        self.risk_calculator = risk_calculator
         
         # Enforce confirmed close to prevent divergence repainting
         kwargs.setdefault('requires_confirmed_close', True)
@@ -634,26 +637,48 @@ class LMVProtocolStrategy:
         entry_price = row['close']
         
         # Calculate SL/TP
-        if action == "BUY":
-            # Stop Loss: Swing low of the raid
-            stop_loss = row['swing_low'] if pd.notna(row['swing_low']) else entry_price * 0.995
+        # Calculate SL/TP
+        if self.risk_calculator:
+            # Determine raw structural SL
+            raw_sl = row['swing_low'] if action == "BUY" else row['swing_high']
+            if pd.isna(raw_sl): raw_sl = None # Let calculator find one if missing
             
-            # Ensure SL is below entry
-            if stop_loss >= entry_price:
-                stop_loss = entry_price * 0.995
+            res = self.risk_calculator.calculate_optimal_sl_tp(
+                symbol=symbol,
+                action=action,
+                close_price=entry_price,
+                df=df_entry.iloc[:idx+1],
+                atr=row.get('atr_15m', row.get('daily_atr', 0)),
+                include_pivots=True,
+                apply_slippage=True,
+                structural_sl_price=raw_sl
+            )
+            entry_price = res['entry_price']
+            stop_loss = res['stop_loss']
+            take_profit = res['take_profit']
             
-            risk = entry_price - stop_loss
-            take_profit = entry_price + (risk * self._risk_reward)
         else:
-            # Stop Loss: Swing high of the raid
-            stop_loss = row['swing_high'] if pd.notna(row['swing_high']) else entry_price * 1.005
-            
-            # Ensure SL is above entry
-            if stop_loss <= entry_price:
-                stop_loss = entry_price * 1.005
-            
-            risk = stop_loss - entry_price
-            take_profit = entry_price - (risk * self._risk_reward)
+            # FALLBACK LEGACY LOGIC
+            if action == "BUY":
+                # Stop Loss: Swing low of the raid
+                stop_loss = row['swing_low'] if pd.notna(row['swing_low']) else entry_price * 0.995
+                
+                # Ensure SL is below entry
+                if stop_loss >= entry_price:
+                    stop_loss = entry_price * 0.995
+                
+                risk = entry_price - stop_loss
+                take_profit = entry_price + (risk * self._risk_reward)
+            else:
+                # Stop Loss: Swing high of the raid
+                stop_loss = row['swing_high'] if pd.notna(row['swing_high']) else entry_price * 1.005
+                
+                # Ensure SL is above entry
+                if stop_loss <= entry_price:
+                    stop_loss = entry_price * 1.005
+                
+                risk = stop_loss - entry_price
+                take_profit = entry_price - (risk * self._risk_reward)
         
         # --- VOLATILITY SAFEGUARDS ---
         atr_15m = row.get('atr_15m', 0)

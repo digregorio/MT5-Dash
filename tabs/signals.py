@@ -37,6 +37,59 @@ def render_signals_tab():
     active_signals = vm.get('active', [])
     completed_signals = vm.get('completed', [])
     status_by_key = vm.get('status_by_key', {})
+
+    # --- Strategy Filtering ---
+    # Get all unique strategies from StrategyFactory (registry) AND current signals
+    from services.strategy_factory import StrategyFactory
+    
+    # Start with all registered strategies
+    available_strategies = set(StrategyFactory.get_available_strategies().keys())
+    
+    # Also include any appearing in active/completed signals (legacy or dynamic)
+    all_signals = active_signals + completed_signals
+    for s in all_signals:
+        strat = s.get('strategy_name', s.get('strategy', 'Unknown'))
+        if strat:
+            available_strategies.add(strat)
+    
+    sorted_strategies = sorted(list(available_strategies))
+    
+    # Checkbox Filters
+    selected_strategies = []
+    if sorted_strategies:
+        with st.expander("🔍 Filter by Strategy", expanded=False):
+            st.caption("Select strategies to display")
+            
+            # Select/Deselect All buttons
+            col1, col2 = st.columns(2)
+            if col1.button("Select All", key="strat_select_all"):
+                for s in sorted_strategies:
+                    st.session_state[f"strat_filter_{s}"] = True
+                st.rerun()
+            if col2.button("Deselect All", key="strat_deselect_all"):
+                for s in sorted_strategies:
+                    st.session_state[f"strat_filter_{s}"] = False
+                st.rerun()
+                
+            st.divider()
+            
+            # Strategy checkboxes
+            cols = st.columns(3)
+            for i, strategy in enumerate(sorted_strategies):
+                # Default to True if not in session state
+                key = f"strat_filter_{strategy}"
+                if key not in st.session_state:
+                    st.session_state[key] = True
+                
+                if cols[i % 3].checkbox(strategy, key=key):
+                    selected_strategies.append(strategy)
+    else:
+        # If no strategies found (no signals), default to empty or just ignore
+        selected_strategies = []
+
+    # If logic resulted in no selected strategies but there are available ones,
+    # it means user deselected all.
+    # However, if available_strategies is empty, selected_strategies is empty.
     
     # Summary metrics
     col1, col2, col3, col4 = st.columns(4)
@@ -58,6 +111,10 @@ def render_signals_tab():
     with col2:
         if st.button("🗑️ Clear All Signals", type="secondary", use_container_width=True):
             st.session_state.data_storage.clear_smart_money_signals()
+            # Clear filter states too
+            for key in list(st.session_state.keys()):
+                if key.startswith("strat_filter_"):
+                    del st.session_state[key]
             st.success("All signals cleared!")
             st.rerun()
     
@@ -71,11 +128,11 @@ def render_signals_tab():
     
     with tab_active:
         # Fragment ONLY for active signals - auto-refreshes
-        _render_active_signals_fragment()
+        _render_active_signals_fragment(selected_strategies if sorted_strategies else None)
     
     with tab_completed:
         # No auto-refresh needed for completed
-        _render_completed_signals_static()
+        _render_completed_signals_static(selected_strategies if sorted_strategies else None)
     
     with tab_analytics:
         # Analytics for completed signals
@@ -87,7 +144,7 @@ def render_signals_tab():
 
 
 @st.fragment(run_every=3)
-def _render_active_signals_fragment():
+def _render_active_signals_fragment(allowed_strategies: List[str] = None):
     """Fragment for auto-refreshing ONLY active signals."""
     signals_service = st.session_state.signals_service
     try:
@@ -97,11 +154,19 @@ def _render_active_signals_fragment():
         return
     
     active_signals = vm.get('active', [])
+    
+    # Apply Strategy Filter
+    if allowed_strategies is not None:
+        active_signals = [
+            s for s in active_signals 
+            if s.get('strategy_name', s.get('strategy', 'Unknown')) in allowed_strategies
+        ]
+        
     status_by_key = vm.get('status_by_key', {})
     _render_signals_list(active_signals, status_by_key, "active")
 
 
-def _render_completed_signals_static():
+def _render_completed_signals_static(allowed_strategies: List[str] = None):
     """Static render of completed signals (no auto-refresh)."""
     signals_service = st.session_state.signals_service
     try:
@@ -111,6 +176,14 @@ def _render_completed_signals_static():
         return
     
     completed_signals = vm.get('completed', [])
+    
+    # Apply Strategy Filter
+    if allowed_strategies is not None:
+        completed_signals = [
+            s for s in completed_signals 
+            if s.get('strategy_name', s.get('strategy', 'Unknown')) in allowed_strategies
+        ]
+        
     status_by_key = vm.get('status_by_key', {})
     _render_signals_list(completed_signals, status_by_key, "completed")
 

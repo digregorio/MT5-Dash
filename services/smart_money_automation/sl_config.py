@@ -13,35 +13,40 @@ SL_TP_CONFIG: Dict[str, Dict[str, float]] = {
         'tp_atr_mult': 3.0,      # 1:2 RR minimum
         'min_sl_pct': 0.002,     # 0.2% (~20 pips on majors)
         'max_sl_pct': 0.03,      # 3% max risk per trade
-        'atr_buffer_mult': 0.3   # 30% ATR buffer below structure
+        'atr_buffer_mult': 0.3,  # 30% ATR buffer below structure
+        'max_rr': 4.0            # Max R:R for day trade (prevents chasing)
     },
     'Commodities': {
         'sl_atr_mult': 2.0,      # Higher for GOLD volatility
         'tp_atr_mult': 4.0,      # 1:2 RR
         'min_sl_pct': 0.003,     # 0.3% (~$7.80 on GOLD @ $2600)
         'max_sl_pct': 0.05,      # 5% max (commodities can spike)
-        'atr_buffer_mult': 0.3
+        'atr_buffer_mult': 0.3,
+        'max_rr': 5.0
     },
     'Crypto': {
         'sl_atr_mult': 2.5,      # Highest for crypto volatility
         'tp_atr_mult': 5.0,      # 1:2 RR
         'min_sl_pct': 0.005,     # 0.5% (~$475 on BTC @ $95000)
         'max_sl_pct': 0.10,      # 10% max (crypto can swing hard)
-        'atr_buffer_mult': 0.4   # Larger buffer for crypto wicks
+        'atr_buffer_mult': 0.4,  # Larger buffer for crypto wicks
+        'max_rr': 6.0            # Crypto can move more
     },
     'Indices': {
         'sl_atr_mult': 2.0,
         'tp_atr_mult': 4.0,
         'min_sl_pct': 0.003,     # 0.3% (~45 pts on NAS100)
         'max_sl_pct': 0.05,
-        'atr_buffer_mult': 0.3
+        'atr_buffer_mult': 0.3,
+        'max_rr': 4.0
     },
     'Stocks': {
         'sl_atr_mult': 2.5,      # Stocks can gap
         'tp_atr_mult': 5.0,
         'min_sl_pct': 0.005,     # 0.5% (typical stock volatility)
         'max_sl_pct': 0.08,      # 8% max
-        'atr_buffer_mult': 0.35
+        'atr_buffer_mult': 0.35,
+        'max_rr': 5.0
     }
 }
 

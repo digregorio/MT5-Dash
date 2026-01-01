@@ -246,6 +246,7 @@ class SMTDivergenceStrategy:
                  config: ModeConfig = None,
                  dxy_symbol: str = "USDX-MAR26",
                  external_data_service = None,
+                 risk_calculator = None,
                  **overrides):
         """Initialize SMT Divergence strategy.
         
@@ -253,6 +254,7 @@ class SMTDivergenceStrategy:
             config: ModeConfig object (defaults to SMT_DIVERGENCE_CONFIG)
             dxy_symbol: MT5 symbol for DXY (configurable for futures rollover)
             external_data_service: ExternalDataService for US10Y and calendar
+            risk_calculator: Unified Risk Calculator instance
             **overrides: Override any config values
         """
         base_config = config or SMT_DIVERGENCE_CONFIG
@@ -264,6 +266,7 @@ class SMTDivergenceStrategy:
         
         # External data service (optional - strategy works without it)
         self.external_data_service = external_data_service
+        self.risk_calculator = risk_calculator
         
         # Correlation engine
         self._engine = CorrelationEngine()
@@ -544,8 +547,23 @@ class SMTDivergenceStrategy:
                 logger.debug("SMT Divergence: Bullish signal filtered by US10Y UP bias")
                 return None
             
-            stop_loss = close - (ATR_SL_MULT * atr)
-            take_profit = close + (ATR_SL_MULT * RISK_REWARD * atr)
+            if self.risk_calculator:
+                res = self.risk_calculator.calculate_optimal_sl_tp(
+                    symbol=symbol or "XAUUSD",
+                    action="BUY",
+                    close_price=close,
+                    df=df_entry.iloc[:idx+1],
+                    atr=atr,
+                    include_pivots=True,
+                    apply_slippage=True
+                )
+                stop_loss = res['stop_loss']
+                take_profit = res['take_profit']
+                entry_price = res['entry_price']
+            else:
+                stop_loss = close - (ATR_SL_MULT * atr)
+                take_profit = close + (ATR_SL_MULT * RISK_REWARD * atr)
+                entry_price = close
             
             reasoning = (
                 f"SMT Bullish Divergence: DXY HH while XAU HL. "
@@ -556,7 +574,7 @@ class SMTDivergenceStrategy:
             return SMTDivergenceSignal(
                 timestamp=ts,
                 action="BUY",
-                entry_price=close,
+                entry_price=entry_price,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 trigger_type="SMT_BULLISH",
@@ -575,8 +593,23 @@ class SMTDivergenceStrategy:
                 logger.debug("SMT Divergence: Bearish signal filtered by US10Y DOWN bias")
                 return None
             
-            stop_loss = close + (ATR_SL_MULT * atr)
-            take_profit = close - (ATR_SL_MULT * RISK_REWARD * atr)
+            if self.risk_calculator:
+                res = self.risk_calculator.calculate_optimal_sl_tp(
+                    symbol=symbol or "XAUUSD",
+                    action="SELL",
+                    close_price=close,
+                    df=df_entry.iloc[:idx+1],
+                    atr=atr,
+                    include_pivots=True,
+                    apply_slippage=True
+                )
+                stop_loss = res['stop_loss']
+                take_profit = res['take_profit']
+                entry_price = res['entry_price']
+            else:
+                stop_loss = close + (ATR_SL_MULT * atr)
+                take_profit = close - (ATR_SL_MULT * RISK_REWARD * atr)
+                entry_price = close
             
             reasoning = (
                 f"SMT Bearish Divergence: DXY LL while XAU LH. "
@@ -587,7 +620,7 @@ class SMTDivergenceStrategy:
             return SMTDivergenceSignal(
                 timestamp=ts,
                 action="SELL",
-                entry_price=close,
+                entry_price=entry_price,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 trigger_type="SMT_BEARISH",

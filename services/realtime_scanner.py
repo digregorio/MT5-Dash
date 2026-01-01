@@ -26,7 +26,9 @@ from typing import Optional, Dict, Any, TYPE_CHECKING
 from core.time_service import TimeService
 
 from utils.constants import TIMEFRAME_MAP
+from utils.constants import TIMEFRAME_MAP
 from utils.spread_normalizer import normalize_spread_to_price
+from services.smart_money_automation.risk import RiskCalculator
 
 if TYPE_CHECKING:
     from services.indicators.indicator_scanner import IndicatorScanner
@@ -71,7 +73,11 @@ class RealtimeScanner:
         self._last_candle_processed: Dict[tuple, datetime] = {}
         
         # Indicator scanner for divergence, patterns, etc.
+        # Indicator scanner for divergence, patterns, etc.
         self.indicator_scanner = indicator_scanner
+        
+        # Initialize Unified Risk Calculator
+        self.risk_calculator = RiskCalculator(smart_money_service)
 
     def run_watchlist_tasks(self) -> None:
         """Run all watchlist-driven background tasks."""
@@ -282,8 +288,8 @@ class RealtimeScanner:
         """
         from services.strategy_factory import StrategyFactory
         
-        # Create strategy instance
-        strategy = StrategyFactory.create_strategy(strategy_name)
+        # Create strategy instance with injected Risk Calculator
+        strategy = StrategyFactory.create_strategy(strategy_name, risk_calculator=self.risk_calculator)
         if strategy is None:
             return None
         
