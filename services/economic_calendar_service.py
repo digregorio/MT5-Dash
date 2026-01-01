@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 # Default countries based on user's filter preferences
 DEFAULT_COUNTRIES = [
-    'australia', 'canada', 'france', 
+    'australia', 'canada', 'china', 'france', 
     'germany', 'japan', 'switzerland', 
     'united kingdom', 'united states'
 ]
