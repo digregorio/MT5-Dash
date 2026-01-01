@@ -53,8 +53,22 @@ CHANDELIER_MULT = 3.0       # Trailing 3x ATR from peak
 # Time Stop (fallback)
 TIME_STOP_BARS = 20         # Exit if no momentum after 20 bars
 
+
 # Volatility Floor (Protection against "dead" markets)
 MIN_ATR_PERCENT = 0.05      # Minimum 0.05% ATR (e.g., ~5 pips on EURUSD) to avoid noise
+
+# Trend Filter
+EMA_TREND_LENGTH = 200
+
+# ADX Filter
+ADX_LENGTH = 14
+ADX_THRESHOLD_DEFAULT = 25.0 # Conservative
+ADX_THRESHOLD_AGGRESSIVE = 20.0 # Indices/Crypto
+
+# Volume Filter
+VOL_MA_LENGTH = 20
+VOL_SPIKE_MULT = 1.5
+
 
 
 # ============================================================================
@@ -78,7 +92,11 @@ class VolatilitySignal:
     kc_upper: float
     kc_lower: float
     squeeze_on: bool
+    squeeze_on: bool
     momentum: float
+    adx: float
+    ema_200: float
+    volume_ratio: float
 
 
 # ============================================================================
@@ -156,6 +174,14 @@ class VolatilityBreakoutStrategy:
         self._highest_since_entry = 0.0
         self._lowest_since_entry = float('inf')
         self._entry_bar = 0
+        
+    def _get_min_adx_threshold(self, symbol: str) -> float:
+        """Dynamic ADX threshold based on asset class."""
+        s = symbol.upper()
+        # Indices and Crypto are "Trend Followers" - allow lower ADX
+        if any(x in s for x in ["US100", "NAS", "US30", "GER30", "SPX", "BTC", "ETH"]):
+            return ADX_THRESHOLD_AGGRESSIVE
+        return ADX_THRESHOLD_DEFAULT
     
     # ========================================================================
     # INDICATOR CALCULATIONS
@@ -263,6 +289,64 @@ class VolatilityBreakoutStrategy:
         
         return df
     
+    def _calculate_trend_and_adx(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate EMA 200 and ADX for trend filtering."""
+        # 1. EMA 200
+        df['ema_200'] = df['close'].ewm(span=EMA_TREND_LENGTH, adjust=False).mean()
+        
+        # 2. ADX
+        # Wilder's Smoothing approach (using Alpha = 1/N)
+        high = df['high']
+        low = df['low']
+        close = df['close']
+        
+        # TR
+        tr1 = high - low
+        tr2 = (high - close.shift(1)).abs()
+        tr3 = (low - close.shift(1)).abs()
+        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+        
+        # DM
+        up_move = high - high.shift(1)
+        down_move = low.shift(1) - low
+        
+        plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+        minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+        
+        # Smoothing (Alpha = 1/N)
+        alpha = 1.0 / ADX_LENGTH
+        
+        tr_s = tr.ewm(alpha=alpha, adjust=False).mean()
+        p_dm_s = pd.Series(plus_dm).ewm(alpha=alpha, adjust=False).mean()
+        m_dm_s = pd.Series(minus_dm).ewm(alpha=alpha, adjust=False).mean()
+        
+        # DI
+        plus_di = 100 * (p_dm_s / tr_s)
+        minus_di = 100 * (m_dm_s / tr_s)
+        
+        # DX
+        sum_di = plus_di + minus_di
+        # Avoid division by zero
+        dx = 100 * abs(plus_di - minus_di) / sum_di.replace(0, 1)
+        
+        # ADX
+        df['adx'] = dx.ewm(alpha=alpha, adjust=False).mean()
+        
+        return df
+    
+    def _calculate_volume_metrics(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate Volume MA and Ratio."""
+        # Use tick_volume if available (MT5 standard for Forex/CFD)
+        vol_col = 'tick_volume' if 'tick_volume' in df.columns else 'volume'
+        if vol_col not in df.columns:
+            df['vol_ma'] = 0
+            df['vol_ratio'] = 0
+            return df
+            
+        df['vol_ma'] = df[vol_col].rolling(window=VOL_MA_LENGTH).mean()
+        df['vol_ratio'] = df[vol_col] / df['vol_ma'].replace(0, 1)
+        return df
+    
     # ========================================================================
     # DATA PREPARATION
     # ========================================================================
@@ -288,20 +372,27 @@ class VolatilityBreakoutStrategy:
         df = self._calculate_momentum(df)
         df = self._detect_squeeze(df)
         df = self._calculate_chandelier_exit(df)
+        df = self._calculate_trend_and_adx(df)
+        df = self._calculate_volume_metrics(df)
         
         # Entry signals
         # Long: Recent squeeze + Close > BB Upper + Positive Momentum
+        # Long: Recent squeeze + Close > BB Upper + Positive Momentum + ADX > 20 + Above EMA200
         df['signal_long'] = (
             df['squeeze_recent'] &
             (df['close'] > df['bb_upper']) &
-            (df['momentum'] > 0)
+            (df['momentum'] > 0) &
+            (df['adx'] > ADX_THRESHOLD_AGGRESSIVE) &
+            (df['close'] > df['ema_200'])
         )
         
-        # Short: Recent squeeze + Close < BB Lower + Negative Momentum
+        # Short: Recent squeeze + Close < BB Lower + Negative Momentum + ADX > 20 + Below EMA200
         df['signal_short'] = (
             df['squeeze_recent'] &
             (df['close'] < df['bb_lower']) &
-            (df['momentum'] < 0)
+            (df['momentum'] < 0) &
+            (df['adx'] > ADX_THRESHOLD_AGGRESSIVE) &
+            (df['close'] < df['ema_200'])
         )
         
         return df, None
@@ -361,8 +452,24 @@ class VolatilityBreakoutStrategy:
         if atr_pct < MIN_ATR_PERCENT:
             return None
         
+        # Dynamic Thresholds
+        min_adx = self._get_min_adx_threshold(symbol)
+        adx = bar.get('adx', 0)
+        vol_ratio = bar.get('vol_ratio', 0)
+        ema_200 = bar.get('ema_200', 0)
+        
+        # Breakout Validation: ADX > Threshold OR Volume Spike
+        # Volume Spike acts as "Joker" to validate low ADX breakout
+        has_strength = (adx > min_adx) or (vol_ratio > VOL_SPIKE_MULT)
+        if not has_strength:
+            return None
+            
         # --- LONG SIGNAL ---
         if bar.get('signal_long', False):
+            # Trend Check (Hard Filter for now, maybe relax for extreme volume? No, stay safe)
+            if close < ema_200:
+                return None
+
             # Stop at 2.0 ATR (Standard deviation based volatility stop)
             # Was previously bb_mid which was too tight (~0.5%)
             stop_loss = close - (2.0 * atr)
@@ -384,11 +491,18 @@ class VolatilityBreakoutStrategy:
                 kc_upper=kc_upper,
                 kc_lower=kc_lower,
                 squeeze_on=squeeze_on,
-                momentum=momentum
+                momentum=momentum,
+                adx=adx,
+                ema_200=ema_200,
+                volume_ratio=vol_ratio
             )
         
         # --- SHORT SIGNAL ---
         if bar.get('signal_short', False):
+            # Trend Check
+            if close > ema_200:
+                return None
+
             # Stop at 2.0 ATR
             stop_loss = close + (2.0 * atr)
             
@@ -408,7 +522,9 @@ class VolatilityBreakoutStrategy:
                 kc_upper=kc_upper,
                 kc_lower=kc_lower,
                 squeeze_on=squeeze_on,
-                momentum=momentum
+                momentum=momentum,
+                adx=bar.get('adx', 0),
+                ema_200=bar.get('ema_200', 0)
             )
         
         return None
@@ -505,7 +621,13 @@ class VolatilityBreakoutStrategy:
             "kc_lower": round(kc_lower, 5) if not pd.isna(kc_lower) else None,
             "squeeze_on": squeeze_on,
             "squeeze_recent": squeeze_recent,
-            "momentum": round(momentum, 5) if not pd.isna(momentum) else None
+            "squeeze_recent": squeeze_recent,
+            "momentum": round(momentum, 5) if not pd.isna(momentum) else None,
+            "squeeze_recent": squeeze_recent,
+            "momentum": round(momentum, 5) if not pd.isna(momentum) else None,
+            "adx": round(bar.get('adx', 0), 2),
+            "ema_200": round(bar.get('ema_200', 0), 2),
+            "vol_ratio": round(bar.get('vol_ratio', 0), 2)
         }
         
         # Check warmup
@@ -581,6 +703,40 @@ class VolatilityBreakoutStrategy:
             passed.append(f"Momentum Bullish: {momentum:.5f} > 0")
         else:
             passed.append(f"Momentum Bearish: {momentum:.5f} < 0")
+            
+        # Check Filters (Trend & ADX & Volume)
+        adx = bar.get('adx', 0)
+        vol_ratio = bar.get('vol_ratio', 0)
+        ema_200 = bar.get('ema_200', 0)
+        
+        # NOTE: Using Conservative Threshold for Diagnostics
+        has_strength = (adx > ADX_THRESHOLD_DEFAULT) or (vol_ratio > VOL_SPIKE_MULT)
+        
+        if not has_strength:
+            return DiagnosticResult(
+                False, "Strength Filter",
+                f"Weak move. ADX {adx:.2f} <= {ADX_THRESHOLD_DEFAULT} AND Vol Ratio {vol_ratio:.2f} <= {VOL_SPIKE_MULT}. No confirmation.",
+                details=context,
+                passed_conditions=passed
+            )
+        passed.append(f"Strength OK: ADX={adx:.1f} or VolRatio={vol_ratio:.1f}")
+        
+        if is_above_upper and close < ema_200:
+            return DiagnosticResult(
+                False, "Trend Filter",
+                f"Bullish breakout but Price {close:.2f} < EMA200 {ema_200:.2f}. Counter-trend.",
+                details=context,
+                passed_conditions=passed
+            )
+            
+        if is_below_lower and close > ema_200:
+             return DiagnosticResult(
+                False, "Trend Filter",
+                f"Bearish breakout but Price {close:.2f} > EMA200 {ema_200:.2f}. Counter-trend.",
+                details=context,
+                passed_conditions=passed
+            )
+        passed.append(f"Trend Aligned: Price vs EMA200")
         
         # Signal active
         direction = "LONG" if is_above_upper else "SHORT"
