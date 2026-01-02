@@ -357,15 +357,18 @@ Invoke-RestMethod -Uri "{url}" -Method Post -Body $body -Headers $headers -Conte
                 result = subprocess.run(
                     ["powershell", "-Command", ps_cmd],
                     capture_output=True,
-                    text=True,
                     timeout=15,
                     creationflags=subprocess.CREATE_NO_WINDOW
                 )
                 
+                # Decode stdout/stderr manually with UTF-8 to avoid Windows cp1252 encoding issues
+                stdout = result.stdout.decode('utf-8', errors='ignore') if result.stdout else ''
+                stderr = result.stderr.decode('utf-8', errors='ignore') if result.stderr else ''
+                
                 if result.returncode == 0:
                     logger.info(f"ntfy.sh notification sent: {title}")
                 else:
-                    logger.error(f"ntfy.sh PowerShell error: {result.stderr}")
+                    logger.error(f"ntfy.sh PowerShell error: {stderr}")
                     
             except Exception as e:
                 logger.error(f"Error sending ntfy.sh notification: {e}")
