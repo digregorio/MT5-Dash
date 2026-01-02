@@ -440,9 +440,16 @@ class SMCLiquidityRaidsStrategy:
                 offset_seconds = (server_time - utc_time).total_seconds()
                 offset_hours = round(offset_seconds / 3600)
                 
-                # Create timezone with detected offset
-                import pytz
-                mt5_tz = pytz.FixedOffset(offset_hours * 60)  # Convert hours to minutes
+                # CRITICAL: Validate offset is within valid range (-12 to +14 hours)
+                # Invalid offsets can occur when tick is stale or clock drift exists
+                if -12 <= offset_hours <= 14:
+                    import pytz
+                    mt5_tz = pytz.FixedOffset(offset_hours * 60)  # Convert hours to minutes
+                else:
+                    # Offset is invalid (e.g., stale tick), fallback to UTC+2
+                    import pytz
+                    mt5_tz = pytz.FixedOffset(2 * 60)
+                    logger.warning(f"Invalid MT5 timezone offset ({offset_hours}h), using UTC+2 fallback")
             else:
                 # Fallback: assume UTC+2 (most common)
                 import pytz
