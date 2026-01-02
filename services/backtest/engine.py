@@ -81,7 +81,7 @@ class BacktestEngine:
         if HAS_INDICATOR_CACHE:
             try:
                 get_indicator_cache().invalidate()
-            except Exception:
+            except (ImportError, AttributeError):
                 pass
         logger.info("Context cache cleared")
 
@@ -190,7 +190,7 @@ class BacktestEngine:
                 # We don't overwrite df here as strategy might store its own state, 
                 # but we pass the engine's df which has everything needed.
                 strategy.prepare_data(df)
-            except Exception as e:
+            except (AttributeError, TypeError, ValueError) as e:
                 logger.error(f"Failed to prepare data for strategy: {e}", exc_info=True)
         
         if strategy_config and strategy_config.strategy_type == 'mtf':
@@ -235,7 +235,7 @@ class BacktestEngine:
                             BacktestEngine._context_cache[cache_key] = df_context
                             disk_cached = True
                             logger.info(f"Context Cache HIT (disk): {cache_key} ({len(df_context)} bars)")
-                    except Exception as e:
+                    except (AttributeError, KeyError) as e:
                         logger.debug(f"Disk cache error: {e}")
                 
                 if not disk_cached:
@@ -261,7 +261,7 @@ class BacktestEngine:
                             try:
                                 disk_key = f"{strategy_name}_context_{symbol}_{context_tf}"
                                 get_indicator_cache().save_indicators(disk_key, df_context, strategy)
-                            except Exception as e:
+                            except (OSError, IOError, KeyError) as e:
                                 logger.debug(f"Failed to persist cache: {e}")
                         
                         logger.info(f"Cached context for {cache_key}")
@@ -469,7 +469,7 @@ class BacktestEngine:
                                     exit_price = open_trade.take_profit
                                 else:
                                     exit_price = current_price
-                    except Exception as e:
+                    except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
                         # Fallback to basic exit check
                         exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
@@ -491,7 +491,7 @@ class BacktestEngine:
                                     exit_price = open_trade.take_profit
                                 else:
                                     exit_price = current_price
-                        except Exception as e:
+                        except (AttributeError, TypeError, ValueError) as e:
                             logger.error(f"Protocol strategy exit check error: {e}", exc_info=True)
                             exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                     else:
@@ -583,7 +583,7 @@ class BacktestEngine:
                                     volume=validate_volume(signal.volume or volume)
                                 )
                                 equity_curve.append((current_time, equity))
-                    except Exception as e:
+                    except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
                         continue
                 
@@ -620,7 +620,7 @@ class BacktestEngine:
                                 volume=validate_volume(signal.volume or volume)
                             )
                             equity_curve.append((current_time, equity))
-                    except Exception as e:
+                    except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
                         continue
                 
@@ -650,7 +650,7 @@ class BacktestEngine:
                                 take_profit=signal.take_profit
                             )
                             equity_curve.append((current_time, equity))
-                    except Exception as e:
+                    except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
                         continue
                 
@@ -729,7 +729,7 @@ class BacktestEngine:
                                 volume=validate_volume(volume)
                             )
                             equity_curve.append((current_time, equity))
-                    except Exception as e:
+                    except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Strategy error: {e}", exc_info=True)
                         continue
                 
@@ -759,7 +759,7 @@ class BacktestEngine:
                                 volume=validate_volume(signal.volume or volume)
                             )
                             equity_curve.append((current_time, equity))
-                    except Exception:
+                    except (AttributeError, TypeError, ValueError):
                         continue
             
             if i == len(df) - 1:

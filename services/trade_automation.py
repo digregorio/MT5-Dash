@@ -448,8 +448,13 @@ class TradeAutomation:
                     with self._lock:
                         self.take_profit_triggered = True
                         self.take_profit_last_profit = current_profit
+            except (ConnectionError, TimeoutError) as e:
+                logger.error(f"Network error during Take Profit execution: {e}", exc_info=True)
+            except RuntimeError as e:
+                logger.error(f"Runtime error during Take Profit execution: {e}", exc_info=True)
             except Exception as e:
-                logger.error(f"Exception during Take Profit execution: {e}")
+                # Catch-all for unexpected errors - log full traceback for debugging
+                logger.critical(f"Unexpected error during Take Profit execution: {e}", exc_info=True)
             finally:
                 with self._lock:
                     self._take_profit_execution_in_progress = False
@@ -542,8 +547,13 @@ class TradeAutomation:
                     self.set_seek_zero(False)
                     with self._lock:
                         self.seek_zero_triggered = True
+            except (ConnectionError, TimeoutError) as e:
+                logger.error(f"Network error during Seek Zero execution: {e}", exc_info=True)
+            except RuntimeError as e:
+                logger.error(f"Runtime error during Seek Zero execution: {e}", exc_info=True)
             except Exception as e:
-                logger.error(f"Exception during Seek Zero execution: {e}")
+                # Catch-all for unexpected errors - log full traceback
+                logger.critical(f"Unexpected error during Seek Zero execution: {e}", exc_info=True)
             finally:
                 with self._lock:
                     self._seek_zero_execution_in_progress = False
@@ -772,8 +782,13 @@ class TradeAutomation:
                     self.set_equity_seeker(False, self.equity_seeker_target)
                     with self._lock:
                         self.equity_seeker_triggered = True
+            except (ConnectionError, TimeoutError) as e:
+                logger.error(f"Network error in Equity Seeker execution: {e}", exc_info=True)
+            except RuntimeError as e:
+                logger.error(f"Runtime error in Equity Seeker execution: {e}", exc_info=True)
             except Exception as e:
-                logger.error(f"Error in Equity Seeker execution: {e}")
+                # Catch-all for unexpected errors - log full traceback
+                logger.critical(f"Unexpected error in Equity Seeker execution: {e}", exc_info=True)
             finally:
                 with self._lock:
                     self._equity_seeker_execution_in_progress = False

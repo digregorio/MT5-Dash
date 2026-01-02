@@ -649,6 +649,115 @@ class BTCLiquidationRaidStrategy:
     def reset(self):
         """Reset internal state between backtests."""
         self._signals_df = None
+    
+    def diagnose_entry(
+        self, 
+        df_entry: pd.DataFrame = None, 
+        df_context: pd.DataFrame = None,
+        symbol: str = "",
+        idx: int = -1,
+        **kwargs
+    ) -> dict:
+        """
+        Diagnose why a signal is or isn't being generated.
+        
+        Returns dict with:
+            - passed: bool
+            - filter_stage: str (where it failed)
+            - filter_reason: str (why it failed)
+            - passed_conditions: list (conditions that passed)
+            - context_values: dict (key indicator values)
+        """
+        passed = []
+        context_values = {}
+        
+        if df_entry is None or len(df_entry) < WARMUP_BARS_M15:
+            return {
+                'passed': False,
+                'filter_stage': 'Warmup',
+                'filter_reason': f'Need {WARMUP_BARS_M15} bars, have {len(df_entry) if df_entry is not None else 0}',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        passed.append(f"✓ Warmup: {len(df_entry)} bars")
+        
+        # Access pre-calculated signals if available
+        if self._signals_df is None:
+            self.prepare_data(df_entry)
+        
+        if self._signals_df is None or self._signals_df.empty:
+            return {
+                'passed': False,
+                'filter_stage': 'Indicator Calculation',
+                'filter_reason': 'Failed to calculate strategy indicators',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        if idx < 0:
+            idx = len(self._signals_df) + idx
+        
+        if idx >= len(self._signals_df):
+            idx = len(self._signals_df) - 1
+        
+        row = self._signals_df.iloc[idx]
+        
+        # Extract key values for diagnostics
+        context_values = {
+            'macro_bias': row.get('macro_bias', 'N/A'),
+            'pdh': row.get('pdh', 0),
+            'pdl': row.get('pdl', 0),
+            'swing_high': row.get('swing_high', 0),
+            'swing_low': row.get('swing_low', 0),
+            'expansion_confirmed': row.get('expansion_confirmed', False),
+            'close': row.get('close', 0)
+        }
+        
+        passed.append(f"📊 Macro Bias: {context_values['macro_bias']}")
+        passed.append(f"📍 PDH: {context_values['pdh']:.2f} | PDL: {context_values['pdl']:.2f}")
+        
+        # Check conditions
+        if row.get('macro_bias', 0) == 0:
+            return {
+                'passed': False,
+                'filter_stage': 'Macro Bias',
+                'filter_reason': 'No clear 4H trend (EMA 200 filter)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Macro Bias: {'BULL' if row['macro_bias'] == 1 else 'BEAR'}")
+        
+        if not row.get('expansion_confirmed', False):
+            return {
+                'passed': False,
+                'filter_stage': 'Expansion Filter',
+                'filter_reason': f'Price not beyond PDH/PDL threshold ({self._expansion_mode} mode)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Expansion: Confirmed ({self._expansion_mode} mode)")
+        
+        # Check for signal
+        signal_val = row.get('signal', 0)
+        if signal_val == 0:
+            return {
+                'passed': False,
+                'filter_stage': 'Signal Trigger',
+                'filter_reason': 'All filters passed but no entry trigger (swing break + FVG needed)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        passed.append(f"✓ Signal: {'BUY' if signal_val == 1 else 'SELL'}")
+        
+        return {
+            'passed': True,
+            'filter_stage': None,
+            'filter_reason': None,
+            'passed_conditions': passed,
+            'context_values': context_values
+        }
 
 
 # =============================================================================

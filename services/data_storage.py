@@ -43,7 +43,8 @@ class FileLock:
             if os.path.exists(self.lock_file):
                 lock_age = time.time() - os.path.getmtime(self.lock_file)
                 return lock_age > self.STALE_THRESHOLD
-        except Exception:
+        except (OSError, IOError):
+            # File system errors while checking stale lock
             pass
         return False
     
@@ -139,11 +140,15 @@ class DataStorage:
                         time.sleep(0.1)
             else:
                 os.rename(tmp_path, filepath)
-        except Exception as e:
+        except (json.JSONDecodeError, OSError, IOError) as e:
             logger.error(f"Error writing raw {filepath}: {e}")
             if 'tmp_path' in locals() and os.path.exists(tmp_path):
-                try: os.remove(tmp_path)
-                except: pass
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    # Best-effort cleanup of temp file
+                    pass
+
 
     # --- Public Locking Methods ---
     def _load_json(self, filepath: Path, default: Any = None) -> Any:

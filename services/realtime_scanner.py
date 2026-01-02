@@ -143,7 +143,7 @@ class RealtimeScanner:
                 )
                 if isinstance(current_price, (int, float)) and current_price > 0:
                     self.price_alert_service.check_price_alerts(symbol, float(current_price))
-            except Exception as e:
+            except (AttributeError, KeyError, TypeError) as e:
                 logger.debug("Error checking price alerts for %s: %s", symbol, e)
 
     def _run_multi_strategy_scan(self, watchlist: list[str]) -> None:
@@ -283,11 +283,13 @@ class RealtimeScanner:
                                 )
                                 signals_discarded += 1
                                 
-                    except Exception as e:
+                    except (AttributeError, KeyError, TypeError) as e:
                         logger.debug("Error running %s for %s: %s", strategy_name, symbol, e)
                         
+            except (RuntimeError, ValueError) as e:
+                logger.warning("Error in multi-strategy scan for %s: %s", symbol, e)
             except Exception as e:
-                logger.exception("Error in multi-strategy scan for %s: %s", symbol, e)
+                logger.exception("Unexpected error in multi-strategy scan for %s: %s", symbol, e)
         
         # Log scan summary with performance metrics
         if signals_generated > 0 or signals_discarded > 0 or symbols_skipped_closed > 0 or symbols_skipped_same_candle > 0:
@@ -346,7 +348,7 @@ class RealtimeScanner:
                 if ctx_data and 'data' in ctx_data:
                     df_context = ctx_data['data']
                     logger.debug(f"Fetched MTF context data for {strategy_name}/{symbol}: {len(df_context)} bars")
-            except Exception as e:
+            except (AttributeError, KeyError, TypeError) as e:
                 logger.debug(f"Failed to fetch MTF context for {strategy_name}: {e}")
         
         # SPECIAL HANDLING: SMTDivergenceStrategy needs DXY data
@@ -368,7 +370,7 @@ class RealtimeScanner:
                     logger.debug(f"Fetched DXY data for SMT Divergence: {len(df_dxy)} bars from {dxy_symbol}")
                 else:
                     logger.warning(f"SMTDivergenceStrategy: No DXY data from {dxy_symbol}. Strategy will run without correlation.")
-            except Exception as e:
+            except (AttributeError, KeyError, TypeError) as e:
                 logger.warning(f"Failed to fetch DXY data for SMT Divergence: {e}")
         
         if hasattr(strategy, 'prepare_data'):
@@ -400,10 +402,10 @@ class RealtimeScanner:
                         df_entry = prepare_result[0] if prepare_result[0] is not None else df_copy
                     else:
                         df_entry = prepare_result if prepare_result is not None else df_copy
-                except Exception as e:
+                except TypeError as e:
                     logger.debug("prepare_data failed for %s on %s: %s", strategy_name, symbol, e)
                     df_entry = df_copy
-            except Exception as e:
+            except (AttributeError, ValueError) as e:
                 logger.debug("prepare_data failed for %s on %s: %s", strategy_name, symbol, e)
                 df_entry = df_copy
         
@@ -465,7 +467,7 @@ class RealtimeScanner:
                             strategy_name, symbol, spread_normalized, MAX_SPREAD_RATIO*100, profit_distance
                         )
                         return None
-        except Exception as e:
+        except (AttributeError, KeyError, ZeroDivisionError) as e:
             logger.debug("Spread check failed for %s: %s", symbol, e)
         
         # DEBUG: Log when signal is found
@@ -574,8 +576,8 @@ class RealtimeScanner:
                 strategy_name, signal_dict['action'], signal_dict['symbol'], signal_dict['entry_price']
             )
             
-        except Exception as e:
-            logger.error("Error persisting signal: %s", e)
+        except (KeyError, ValueError, AttributeError) as e:
+            logger.error("Error persisting signal: %s", e, exc_info=True)
 
     def _run_indicator_scan(self, watchlist: list[str]) -> None:
         """
@@ -591,6 +593,6 @@ class RealtimeScanner:
         
         try:
             self.indicator_scanner.scan_all(watchlist)
-        except Exception as e:
+        except (RuntimeError, AttributeError) as e:
             logger.debug("Error running indicator scan: %s", e)
 

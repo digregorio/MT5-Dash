@@ -809,6 +809,174 @@ class LMVProtocolStrategy:
         """Reset internal state between backtests."""
         self._signals_df = None
         self._trade_state = None
+    
+    def diagnose_entry(
+        self,
+        df_entry: pd.DataFrame = None,
+        df_context: pd.DataFrame = None,
+        symbol: str = "",
+        idx: int = -1,
+        **kwargs
+    ) -> dict:
+        """
+        Diagnose why a signal is or isn't being generated.
+        
+        Returns dict with:
+            - passed: bool
+            - filter_stage: str (where it failed)
+            - filter_reason: str (why it failed)
+            - passed_conditions: list (conditions that passed)
+            - context_values: dict (key indicator values)
+        """
+        passed = []
+        context_values = {}
+        
+        if df_entry is None or len(df_entry) < WARMUP_BARS_M15:
+            return {
+                'passed': False,
+                'filter_stage': 'Warmup',
+                'filter_reason': f'Need {WARMUP_BARS_M15} bars, have {len(df_entry) if df_entry is not None else 0}',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        passed.append(f"✓ Warmup: {len(df_entry)} bars")
+        
+        # Access pre-calculated signals if available
+        if self._signals_df is None:
+            self.prepare_data(df_entry)
+        
+        if self._signals_df is None or self._signals_df.empty:
+            return {
+                'passed': False,
+                'filter_stage': 'Indicator Calculation',
+                'filter_reason': 'Failed to calculate strategy indicators',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        if idx < 0:
+            idx = len(self._signals_df) + idx
+        
+        if idx >= len(self._signals_df):
+            idx = len(self._signals_df) - 1
+        
+        row = self._signals_df.iloc[idx]
+        
+        # Extract key values for diagnostics
+        context_values = {
+            'macro_bias': row.get('macro_bias', 0),
+            'pdh': row.get('pdh', 0),
+            'pdl': row.get('pdl', 0),
+            'rsi': row.get('rsi', 50),
+            'bullish_divergence': row.get('bullish_divergence', False),
+            'bearish_divergence': row.get('bearish_divergence', False),
+            'valid_long_raid': row.get('valid_long_raid', False),
+            'valid_short_raid': row.get('valid_short_raid', False),
+            'reclaim_pdl': row.get('reclaim_pdl', False),
+            'reclaim_pdh': row.get('reclaim_pdh', False),
+            'close': row.get('close', 0)
+        }
+        
+        macro_bias_str = 'BULL' if context_values['macro_bias'] == 1 else ('BEAR' if context_values['macro_bias'] == -1 else 'NEUTRAL')
+        passed.append(f"📊 Macro Bias: {macro_bias_str} (EMA 200 4H)")
+        passed.append(f"📍 PDH: {context_values['pdh']:.2f} | PDL: {context_values['pdl']:.2f}")
+        passed.append(f"📈 RSI: {context_values['rsi']:.1f}")
+        
+        # Check macro bias
+        if context_values['macro_bias'] == 0:
+            return {
+                'passed': False,
+                'filter_stage': 'Macro Bias',
+                'filter_reason': 'No clear 4H trend (price around EMA 200)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Macro Bias: {macro_bias_str}")
+        
+        # Check for valid raid
+        valid_long = context_values['valid_long_raid']
+        valid_short = context_values['valid_short_raid']
+        
+        if context_values['macro_bias'] == 1 and not valid_long:
+            return {
+                'passed': False,
+                'filter_stage': 'Liquidity Raid',
+                'filter_reason': 'No PDL raid detected (price must sweep PDL - 0.3×ATR)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        if context_values['macro_bias'] == -1 and not valid_short:
+            return {
+                'passed': False,
+                'filter_stage': 'Liquidity Raid',
+                'filter_reason': 'No PDH raid detected (price must sweep PDH + 0.3×ATR)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Raid: {'PDL sweep' if valid_long else 'PDH sweep'}")
+        
+        # Check divergence
+        has_bull_div = context_values['bullish_divergence']
+        has_bear_div = context_values['bearish_divergence']
+        
+        if context_values['macro_bias'] == 1 and not has_bull_div:
+            return {
+                'passed': False,
+                'filter_stage': 'RSI Divergence',
+                'filter_reason': f'No bullish divergence (RSI: {context_values["rsi"]:.1f}, need Price LL + RSI HL)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        if context_values['macro_bias'] == -1 and not has_bear_div:
+            return {
+                'passed': False,
+                'filter_stage': 'RSI Divergence',
+                'filter_reason': f'No bearish divergence (RSI: {context_values["rsi"]:.1f}, need Price HH + RSI LH)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Divergence: {'Bullish' if has_bull_div else 'Bearish'}")
+        
+        # Check reclaim
+        if context_values['macro_bias'] == 1 and not context_values['reclaim_pdl']:
+            return {
+                'passed': False,
+                'filter_stage': 'Reclaim',
+                'filter_reason': 'Price has not reclaimed PDL (close must be > PDL)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        if context_values['macro_bias'] == -1 and not context_values['reclaim_pdh']:
+            return {
+                'passed': False,
+                'filter_stage': 'Reclaim',
+                'filter_reason': 'Price has not reclaimed PDH (close must be < PDH)',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        passed.append(f"✓ Reclaim: Level reclaimed")
+        
+        # Check final signal
+        signal_val = row.get('signal', 0)
+        if signal_val == 0:
+            return {
+                'passed': False,
+                'filter_stage': 'Signal Trigger',
+                'filter_reason': 'All filters passed but no entry trigger generated',
+                'passed_conditions': passed,
+                'context_values': context_values
+            }
+        
+        passed.append(f"✓ Signal: {'BUY' if signal_val == 1 else 'SELL'}")
+        
+        return {
+            'passed': True,
+            'filter_stage': None,
+            'filter_reason': None,
+            'passed_conditions': passed,
+            'context_values': context_values
+        }
 
 
 # =============================================================================

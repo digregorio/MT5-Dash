@@ -160,7 +160,7 @@ class NotificationService:
         while not self._stop_event.is_set():
             try:
                 self._execute_cycle()
-            except Exception as e:
+            except (RuntimeError, ValueError, AttributeError) as e:
                 logger.error(f"Error in NotificationService: {e}", exc_info=True)
                 self._metrics.record_error(f"Notification: {e}")
             self._stop_event.wait(self._check_interval)
@@ -229,8 +229,8 @@ class NotificationService:
             # 9. Check Session Transitions
             self._check_session_transitions()
             
-        except Exception as e:
-            logger.error(f"Notification Cycle Error: {e}")
+        except (AttributeError, KeyError, TypeError) as e:
+            logger.error(f"Notification Cycle Error: {e}", exc_info=True)
             # We rarely trip circuit breaker here to avoid blocking critical safety if this fails?
             # Actually, if getters fail, they likely fail for everything.
 
@@ -299,8 +299,8 @@ class NotificationService:
                     if price > 0:
                         self._price_alert_service.check_price_alerts(symbol, price)
             self._last_alert_check_time = time.time()
-        except Exception:
-            pass
+        except (AttributeError, KeyError, TypeError):
+            pass  # Expected during normal operation
 
     def _check_profit_cross_zero(self, current_profit: float):
         now = time.time()
@@ -354,8 +354,8 @@ class NotificationService:
                     
             if len(self._processed_tp_tickets) > 100:
                 self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])
-        except Exception as e:
-            logger.error(f"Error checking TP execution: {e}")
+        except (AttributeError, KeyError, ValueError) as e:
+            logger.error(f"Error checking TP execution: {e}", exc_info=True)
 
     def _check_auto_reset(self, current_profit: float):
         is_zero = abs(current_profit) < 0.001
@@ -396,8 +396,8 @@ class NotificationService:
                 ).start()
                 self._last_signal_scan_time = time.time()
                 return
-            except Exception as e:
-                logger.error(f"Multi-strategy scan failed: {e}")
+            except (RuntimeError, AttributeError) as e:
+                logger.error(f"Multi-strategy scan failed: {e}", exc_info=True)
         
         # Fallback to legacy SmartMoneyAutomation (only IVR/SMC)
         if self._smart_money_automation:
@@ -408,8 +408,8 @@ class NotificationService:
                     daemon=True
                 ).start()
                 self._last_signal_scan_time = time.time()
-            except Exception as e:
-                logger.error(f"Legacy signal scan failed: {e}")
+            except (RuntimeError, AttributeError) as e:
+                logger.error(f"Legacy signal scan failed: {e}", exc_info=True)
 
     def _run_indicator_scan_safe(self):
         if not self._indicator_scanner: return
@@ -427,8 +427,8 @@ class NotificationService:
                 daemon=True
             ).start()
             self._last_indicator_scan_time = time.time()
-        except Exception as e:
-            logger.error(f"Indicator scan failed: {e}")
+        except (RuntimeError, AttributeError) as e:
+            logger.error(f"Indicator scan failed: {e}", exc_info=True)
 
     def _check_economic_calendar(self):
         """Check for economic events and trigger alerts"""
@@ -453,8 +453,8 @@ class NotificationService:
             
             self._last_calendar_check_time = time.time()
             
-        except Exception as e:
-            logger.error(f"Error checking economic calendar: {e}")
+        except (AttributeError, KeyError, ValueError) as e:
+            logger.error(f"Error checking economic calendar: {e}", exc_info=True)
 
     def _check_session_transitions(self):
         """Check for upcoming session transitions and send notifications.
@@ -523,6 +523,6 @@ class NotificationService:
                 if k.startswith(today)
             }
             
-        except Exception as e:
-            logger.error(f"Error checking session transitions: {e}")
+        except (AttributeError, KeyError, ValueError) as e:
+            logger.error(f"Error checking session transitions: {e}", exc_info=True)
 

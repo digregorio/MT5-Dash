@@ -202,6 +202,15 @@ class TradeSafetyService:
             # Returns True if we are close to a target, requesting higher frequency checks
             return self._trade_automation.check_urgency(current_profit, equity)
             
+        except (ConnectionError, TimeoutError) as e:
+            self._circuit_breaker.record_failure()
+            self._event_manager.publish(MT5ErrorEvent(
+                operation="safety_check_cycle",
+                error_message=str(e),
+                timestamp=time.time()
+            ))
+            logger.error(f"Safety Cycle Network Error: {e}", exc_info=True)
+            return False
         except Exception as e:
             self._circuit_breaker.record_failure()
             self._event_manager.publish(MT5ErrorEvent(
@@ -209,7 +218,7 @@ class TradeSafetyService:
                 error_message=str(e),
                 timestamp=time.time()
             ))
-            logger.error(f"Safety Cycle Failed: {e}")
+            logger.critical(f"Safety Cycle Unexpected Error: {e}", exc_info=True)
             return False
 
     def _check_sltp_triggers(self, equity: float, current_profit: float) -> None:
@@ -227,8 +236,10 @@ class TradeSafetyService:
                     result=sl_result,
                     timestamp=time.time()
                 ))
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"Error checking Stop Loss: {e}", exc_info=True)
         except Exception as e:
-            logger.error(f"Error checking Stop Loss: {e}")
+            logger.critical(f"Unexpected error in Stop Loss check: {e}", exc_info=True)
 
         # Take Profit
         try:
@@ -243,8 +254,10 @@ class TradeSafetyService:
                     result=tp_result,
                     timestamp=time.time()
                 ))
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"Error checking Take Profit: {e}", exc_info=True)
         except Exception as e:
-            logger.error(f"Error checking Take Profit: {e}")
+            logger.critical(f"Unexpected error in Take Profit check: {e}", exc_info=True)
             
         # Zero Seeker Protection
         try:
@@ -259,8 +272,10 @@ class TradeSafetyService:
                     result=sz_result,
                     timestamp=time.time()
                 ))
+        except (RuntimeError, ValueError) as e:
+             logger.error(f"Error checking Zero Seeker: {e}", exc_info=True)
         except Exception as e:
-             logger.error(f"Error checking Zero Seeker: {e}")
+             logger.critical(f"Unexpected error in Zero Seeker check: {e}", exc_info=True)
 
     def _check_equity_seeker(self, equity: float) -> None:
         """Check Equity Seeker execution."""
@@ -277,8 +292,10 @@ class TradeSafetyService:
                     result=es_result,
                     timestamp=time.time()
                 ))
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"Error checking Equity Seeker: {e}", exc_info=True)
         except Exception as e:
-            logger.error(f"Error checking Equity Seeker: {e}")
+            logger.critical(f"Unexpected error in Equity Seeker check: {e}", exc_info=True)
 
     def _check_seek_zero_trigger(self, current_profit: float) -> None:
         """Check if Zero Seeker should be auto-activated."""
@@ -287,8 +304,10 @@ class TradeSafetyService:
             # If activated, notifications are handled inside trade_automation currently.
             # Ideally, trade_automation should return 'activated' and we notify here?
             # Existing code has `alert_service` in `trade_automation`. That's fine for now.
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"Error checking Zero Seeker Trigger: {e}", exc_info=True)
         except Exception as e:
-            logger.error(f"Error checking Zero Seeker Trigger: {e}")
+            logger.critical(f"Unexpected error in Zero Seeker Trigger: {e}", exc_info=True)
 
     def _check_positions_closed(self) -> None:
         """Auto-disable automation when all positions are closed."""
@@ -319,5 +338,7 @@ class TradeSafetyService:
                     )
                     
             self._last_position_count = current_count
+        except (RuntimeError, ValueError) as e:
+            logger.error(f"Error checking positions closed: {e}", exc_info=True)
         except Exception as e:
-            logger.error(f"Error checking positions closed: {e}")
+            logger.critical(f"Unexpected error in positions closed check: {e}", exc_info=True)
