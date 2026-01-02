@@ -164,6 +164,12 @@ class TradeAutomation:
     def set_seek_zero(self, enabled: bool):
         """Set Seek Zero Protection enabled state"""
         self.seek_zero_enabled = enabled
+        
+        if enabled:
+            # Reset state for new activation - side will be inferred on first check
+            self.seek_zero_side = None
+            self.seek_zero_triggered = False
+        
         self.save_settings()
 
     def set_equity_seeker(self, enabled: bool, target: float):
@@ -600,7 +606,12 @@ class TradeAutomation:
         
         # Perform action outside lock to avoid potential deadlocks
         if activated:
+            # Preserve the side we just set before calling set_seek_zero (which resets it)
+            preserved_side = self.seek_zero_side
             self.set_seek_zero(True)
+            # Restore the side that was determined by the trigger
+            self.seek_zero_side = preserved_side
+            
             mode = "Recovery" if trigger_type == 'negative' else "Protection"
             logger.info(f"Zero Seeker auto-activated ({mode} mode): profit {current_profit:.2f} hit {trigger_type} trigger {trigger_value:.2f}")
             

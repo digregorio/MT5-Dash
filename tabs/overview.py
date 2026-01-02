@@ -230,6 +230,10 @@ def render_overview_tab():
     """
     # Account Metrics Section
     st.header("📊 Account Overview")
+    
+    # Session Indicator (lightweight status bar)
+    _render_session_indicator()
+    
     display_account_metrics()
     
     st.divider()
@@ -244,6 +248,50 @@ def render_overview_tab():
     # Economic Calendar
     st.divider()
     _render_economic_calendar()
+
+
+def _render_session_indicator():
+    """Lightweight session status indicator.
+    
+    Shows active trading sessions with visual emphasis on Killzone (Overlap).
+    """
+    try:
+        from services.session_service import SessionService, TradingSession
+        
+        status = SessionService.get_session_status()
+        sessions = status['active_sessions']
+        is_overlap = status['is_overlap']
+        mt5_time = status['current_mt5_time']
+        
+        if not sessions:
+            st.caption(f"⚪ **Markets Closed** (MT5: {mt5_time})")
+            return
+        
+        # Build session pills
+        session_pills = []
+        for sess in sessions:
+            # Skip overlap from list if we'll highlight it separately
+            if sess['session'] == 'overlap':
+                continue
+            session_pills.append(f"{sess['emoji']} {sess['label']}")
+        
+        # Create container with columns
+        cols = st.columns([3, 1])
+        
+        with cols[0]:
+            if is_overlap:
+                # Highlight killzone prominently
+                st.success(f"⚔️ **KILLZONE ATIVO** ({mt5_time} MT5) — {' | '.join(session_pills)}")
+            else:
+                st.info(f"🕐 **{' | '.join(session_pills)}** ({mt5_time} MT5)")
+        
+        with cols[1]:
+            # Show market status
+            st.caption(status['market_status'])
+            
+    except Exception as e:
+        # Fail silently - this is non-critical UI
+        logger.debug(f"Session indicator error: {e}")
 
 
 

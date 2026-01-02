@@ -110,7 +110,12 @@ class NotificationService:
         self._indicator_scan_interval = 60.0
         
         self._last_calendar_check_time = 0.0
-        self._calendar_check_interval = 60.0 
+        self._calendar_check_interval = 60.0
+        
+        # Session transition tracking
+        self._last_session_check_time = 0.0
+        self._session_check_interval = 60.0  # Check every minute
+        self._alerted_session_transitions: set = set() 
         
         atexit.register(self._cleanup)
         self._initialized = True
@@ -220,6 +225,9 @@ class NotificationService:
             
             # 8. Check Economic Calendar (1m interval)
             self._check_economic_calendar()
+            
+            # 9. Check Session Transitions
+            self._check_session_transitions()
             
         except Exception as e:
             logger.error(f"Notification Cycle Error: {e}")
@@ -447,3 +455,74 @@ class NotificationService:
             
         except Exception as e:
             logger.error(f"Error checking economic calendar: {e}")
+
+    def _check_session_transitions(self):
+        """Check for upcoming session transitions and send notifications.
+        
+        Notifications:
+        - 15 minutes before session START
+        - 30 minutes before session END
+        """
+        if time.time() - self._last_session_check_time < self._session_check_interval:
+            return
+        
+        self._last_session_check_time = time.time()
+        
+        try:
+            from services.session_service import SessionService
+            from datetime import datetime
+            
+            # Get transitions within next 35 minutes (to catch 30-min warnings)
+            transitions = SessionService.get_upcoming_transitions(minutes_ahead=35)
+            
+            for t in transitions:
+                minutes = t['minutes_until']
+                session_name = t['label']
+                emoji = t['emoji']
+                transition_type = t['type']
+                
+                # Create unique key to avoid duplicate alerts
+                # Include date to reset daily
+                today = datetime.now().strftime('%Y-%m-%d')
+                alert_key = f"{today}_{t['session']}_{transition_type}_{t['mt5_hour']}"
+                
+                if alert_key in self._alerted_session_transitions:
+                    continue
+                
+                # Determine if we should alert
+                should_alert = False
+                message = ""
+                
+                if transition_type == 'start' and 10 <= minutes <= 20:
+                    # 15 min before start (window: 10-20 min)
+                    should_alert = True
+                    message = f"{emoji} {session_name} começa em ~15 min ({t['mt5_hour']:02d}:{t.get('mt5_minute', 0):02d} MT5)"
+                    if t['session'] == 'overlap':
+                        message = f"⚔️ KILLZONE (London/NY Overlap) começa em ~15 min!"
+                
+                elif transition_type == 'end' and 25 <= minutes <= 35:
+                    # 30 min before end (window: 25-35 min)
+                    should_alert = True
+                    message = f"{emoji} {session_name} termina em ~30 min ({t['mt5_hour']:02d}:{t.get('mt5_minute', 0):02d} MT5)"
+                    if t['session'] == 'overlap':
+                        message = f"⚔️ KILLZONE termina em ~30 min - Prepare para reduzir exposição"
+                
+                if should_alert and self._alert_service:
+                    self._alert_service.add_alert(
+                        alert_type='session_transition',
+                        message=message,
+                        data={'session': t['session'], 'type': transition_type}
+                    )
+                    self._alerted_session_transitions.add(alert_key)
+                    logger.info(f"Session transition alert: {message}")
+            
+            # Cleanup old alert keys (keep only today's)
+            today = datetime.now().strftime('%Y-%m-%d')
+            self._alerted_session_transitions = {
+                k for k in self._alerted_session_transitions 
+                if k.startswith(today)
+            }
+            
+        except Exception as e:
+            logger.error(f"Error checking session transitions: {e}")
+

@@ -246,6 +246,32 @@ class RealtimeScanner:
                         if signal:
                             # Check killzone filter
                             if is_strategy_active(strategy_name, ny_hour):
+                                # SESSION FILTER: Check asset-session suitability
+                                from services.session_service import SessionService
+                                from services.asset_session_rules import (
+                                    get_session_action, SessionAction
+                                )
+                                
+                                active_sessions = SessionService.get_active_sessions()
+                                action, reason = get_session_action(symbol, active_sessions)
+                                
+                                if action == SessionAction.BLOCK:
+                                    # BLOCKED: Do not persist (e.g., US Indices outside NY)
+                                    logger.warning(
+                                        "Signal BLOCKED (session filter): %s %s %s - %s",
+                                        strategy_name, signal.get('action', '?'), symbol, reason
+                                    )
+                                    signals_discarded += 1
+                                    continue
+                                
+                                if action == SessionAction.WARN:
+                                    # WARNING: Add warning to signal but still persist
+                                    signal['session_warning'] = reason
+                                    logger.info(
+                                        "Signal WARNING (session filter): %s %s %s - %s",
+                                        strategy_name, signal.get('action', '?'), symbol, reason
+                                    )
+                                
                                 # ACTIVE: Persist and alert
                                 self._persist_and_alert_signal(signal, strategy_name)
                                 signals_generated += 1
