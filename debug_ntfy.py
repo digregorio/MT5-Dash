@@ -42,18 +42,28 @@ if not NTFY_TOPIC:
 title = "Test Debug 🚀"
 message = "Test Message from Debug Script 🧪"
 
-safe_title = title.replace("'", "''").replace("`", "``")
-safe_message = message.replace("'", "''").replace("`", "``").replace('"', '`"')
+import json
+import base64
 
-headers_dict = f"@{{ 'Title' = '{safe_title}'; 'Priority' = 'high'; 'Tags' = 'warning,skull' }}"
+payload = {
+    "message": message,
+    "title": title,
+    "priority": "high",
+    "tags": ["warning", "skull"]
+}
+
+json_str = json.dumps(payload)
+b64_payload = base64.b64encode(json_str.encode('utf-8')).decode('ascii')
 
 ps_cmd = f'''
 $OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$headers = {headers_dict}
-$body = [System.Text.Encoding]::UTF8.GetBytes("{safe_message}")
+$b64 = "{b64_payload}"
+$jsonBytes = [System.Convert]::FromBase64String($b64)
+$json = [System.Text.Encoding]::UTF8.GetString($jsonBytes)
+
 try {{
-    $response = Invoke-RestMethod -Uri "{NTFY_SERVER}/{NTFY_TOPIC}" -Method Post -Body $body -Headers $headers -ContentType "text/plain; charset=utf-8"
+    $response = Invoke-RestMethod -Uri "{NTFY_SERVER}/{NTFY_TOPIC}" -Method Post -Body $json -ContentType "application/json; charset=utf-8"
     Write-Host "Success Response: $response"
 }} catch {{
     Write-Error "Request Failed: $_"
