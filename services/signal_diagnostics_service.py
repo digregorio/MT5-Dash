@@ -871,31 +871,22 @@ class SignalDiagnosticsService:
         timeframe: int, 
         df: pd.DataFrame
     ) -> DiagnosticResult:
-        """Diagnose BTC Liquidation Raid strategy filters.
+        """Diagnose BTC Liquidation Raid strategy using strategy's diagnose_entry().
         
-        Checks the full filter chain:
-        1. Warmup bars (2000)
-        2. Macro bias (EMA 200 4H)
-        3. PDH/PDL levels exist
-        4. Expansion filter (price > PDH+ATR*0.5 or < PDL-ATR*0.5)
-        5. Killzone (00:00-03:00 or 13:00-16:00 UTC)
-        6. Reclaim logic (price back inside range)
-        7. Swing break
-        8. FVG confirmation
+        Delegates to BTCLiquidationRaidStrategy.diagnose_entry() for filter chain:
+        Warmup -> Macro Bias -> Expansion -> Signal Trigger
         """
         from services.smart_money_automation.strategy_btc_liquidation_raid import (
-            calculate_btc_strategy, WARMUP_BARS_M15
+            BTCLiquidationRaidStrategy, WARMUP_BARS_M15
         )
-        import numpy as np
         
-        warmup_required = WARMUP_BARS_M15  # 2000
+        warmup_required = WARMUP_BARS_M15
         context_values = {
             "entry_bars": len(df),
             "warmup_required": warmup_required,
-            "bars_after_warmup": max(0, len(df) - warmup_required),
         }
         
-        # Check 1: Warmup
+        # Check warmup
         if len(df) < warmup_required:
             return DiagnosticResult(
                 symbol=symbol,
@@ -906,223 +897,52 @@ class SignalDiagnosticsService:
                 context_values=context_values
             )
         
-        # Calculate strategy indicators
         try:
-            # Rename 'time' to 'timestamp' if needed
+            # Create strategy and prepare data
+            strategy = BTCLiquidationRaidStrategy()
             df_calc = df.copy()
             if 'time' in df_calc.columns and 'timestamp' not in df_calc.columns:
                 df_calc = df_calc.rename(columns={'time': 'timestamp'})
             
-            signals_df = calculate_btc_strategy(df_calc, expansion_mode="ATR")
+            strategy.prepare_data(df_calc)
+            
+            # Use strategy's diagnose_entry method
+            signal_idx = self._get_signal_idx(strategy)
+            diag = strategy.diagnose_entry(df_entry=df_calc, idx=signal_idx)
+            
+            # Convert dict result to DiagnosticResult
+            context_values.update(diag.get('context_values', {}))
+            
+            if diag.get('passed', False):
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="BTC_LIQUIDATION",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason="All BTC Liquidation conditions met",
+                    context_values=context_values,
+                    passed_conditions=diag.get('passed_conditions', [])
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="BTC_LIQUIDATION",
+                    status="FILTERED",
+                    filter_stage=diag.get('filter_stage', 'unknown').lower().replace(' ', '_'),
+                    filter_reason=diag.get('filter_reason', 'Filter failed'),
+                    context_values=context_values,
+                    passed_conditions=diag.get('passed_conditions', [])
+                )
+                
         except Exception as e:
             return DiagnosticResult(
                 symbol=symbol,
                 strategy="BTC_LIQUIDATION",
                 status="ERROR",
-                filter_stage="indicators",
-                error_message=f"Indicator calculation failed: {e}",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
                 context_values=context_values
             )
-        
-        # Get latest bar (after warmup)
-        idx = len(signals_df) - 1
-        bar = signals_df.iloc[idx]
-        
-        # Update context values
-        context_values.update({
-            "current_time": str(bar.get('timestamp', '')),
-            "macro_bias": "BULLISH" if bar.get('macro_bias', 0) == 1 else ("BEARISH" if bar.get('macro_bias', 0) == -1 else "NEUTRAL"),
-            "ema_200_4h": round(bar.get('ema_200_4h', 0), 2) if not pd.isna(bar.get('ema_200_4h')) else None,
-            "current_close": round(bar.get('close', 0), 2),
-        })
-        
-        # Check 2: Macro bias
-        macro_bias = bar.get('macro_bias', 0)
-        if macro_bias == 0 or pd.isna(bar.get('ema_200_4h')):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="macro_bias",
-                filter_reason="No macro bias (EMA 200 4H not established yet)",
-                context_values=context_values
-            )
-        
-        # Check 3: PDH/PDL levels
-        pdh = bar.get('pdh', np.nan)
-        pdl = bar.get('pdl', np.nan)
-        context_values.update({
-            "pdh": round(pdh, 2) if not pd.isna(pdh) else None,
-            "pdl": round(pdl, 2) if not pd.isna(pdl) else None,
-        })
-        
-        if pd.isna(pdh) or pd.isna(pdl):
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="pdh_pdl",
-                filter_reason="Previous Day High/Low not established (need at least 2 days of data)",
-                context_values=context_values
-            )
-        
-        # Check 4: Expansion filter
-        valid_long_raid = bar.get('valid_long_raid', False)
-        valid_short_raid = bar.get('valid_short_raid', False)
-        context_values.update({
-            "valid_long_raid": bool(valid_long_raid),
-            "valid_short_raid": bool(valid_short_raid),
-        })
-        
-        # We need to check if there was a raid in recent bars, not just current
-        has_recent_raid = valid_long_raid or valid_short_raid
-        
-        # Check 5: Killzone
-        in_killzone = bar.get('in_killzone', False)
-        hour_utc = bar.get('hour_utc', 0)
-        context_values.update({
-            "in_killzone": bool(in_killzone),
-            "current_hour_utc": int(hour_utc) if not pd.isna(hour_utc) else None,
-        })
-        
-        if not in_killzone:
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="killzone",
-                filter_reason=f"Not in killzone (00:00-03:00 or 13:00-16:00 UTC). Current hour: {hour_utc}",
-                context_values=context_values
-            )
-        
-        # Check expansion + reclaim together
-        if macro_bias == 1:  # Looking for LONG
-            reclaim_pdl = bar.get('reclaim_pdl', False)
-            context_values["reclaim_pdl"] = bool(reclaim_pdl)
-            
-            if not valid_long_raid:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="expansion",
-                    filter_reason=f"No PDL raid (price didn't sweep below PDL {pdl:.2f} with expansion)",
-                    context_values=context_values
-                )
-            
-            if not reclaim_pdl:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="reclaim",
-                    filter_reason=f"Price hasn't reclaimed PDL (close must be above {pdl:.2f})",
-                    context_values=context_values
-                )
-        else:  # Looking for SHORT (macro_bias == -1)
-            reclaim_pdh = bar.get('reclaim_pdh', False)
-            context_values["reclaim_pdh"] = bool(reclaim_pdh)
-            
-            if not valid_short_raid:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="expansion",
-                    filter_reason=f"No PDH raid (price didn't sweep above PDH {pdh:.2f} with expansion)",
-                    context_values=context_values
-                )
-            
-            if not reclaim_pdh:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="reclaim",
-                    filter_reason=f"Price hasn't reclaimed PDH (close must be below {pdh:.2f})",
-                    context_values=context_values
-                )
-        
-        # Check swing break
-        swing_high = bar.get('swing_high', np.nan)
-        swing_low = bar.get('swing_low', np.nan)
-        current_close = bar.get('close', 0)
-        
-        context_values.update({
-            "swing_high": round(swing_high, 2) if not pd.isna(swing_high) else None,
-            "swing_low": round(swing_low, 2) if not pd.isna(swing_low) else None,
-        })
-        
-        if macro_bias == 1:
-            if pd.isna(swing_high) or current_close <= swing_high:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="swing_break",
-                    filter_reason=f"Close {current_close:.2f} hasn't broken swing high {swing_high:.2f}",
-                    context_values=context_values
-                )
-        else:
-            if pd.isna(swing_low) or current_close >= swing_low:
-                return DiagnosticResult(
-                    symbol=symbol,
-                    strategy="BTC_LIQUIDATION",
-                    status="FILTERED",
-                    filter_stage="swing_break",
-                    filter_reason=f"Close {current_close:.2f} hasn't broken swing low {swing_low:.2f}",
-                    context_values=context_values
-                )
-        
-        # Check FVG confirmation
-        fvg_bull = bar.get('fvg_bull', False)
-        fvg_bear = bar.get('fvg_bear', False)
-        context_values.update({
-            "fvg_bull": bool(fvg_bull),
-            "fvg_bear": bool(fvg_bear),
-        })
-        
-        if macro_bias == 1 and not fvg_bull:
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="fvg",
-                filter_reason="No bullish FVG (Fair Value Gap) in recent bars",
-                context_values=context_values
-            )
-        if macro_bias == -1 and not fvg_bear:
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="fvg",
-                filter_reason="No bearish FVG (Fair Value Gap) in recent bars",
-                context_values=context_values
-            )
-        
-        # Check final signal
-        signal = bar.get('signal', 0)
-        if signal == 0:
-            return DiagnosticResult(
-                symbol=symbol,
-                strategy="BTC_LIQUIDATION",
-                status="FILTERED",
-                filter_stage="final_trigger",
-                filter_reason="All filters passed but no final trigger (timing mismatch)",
-                context_values=context_values
-            )
-        
-        # All filters passed!
-        action = "BUY" if signal == 1 else "SELL"
-        return DiagnosticResult(
-            symbol=symbol,
-            strategy="BTC_LIQUIDATION",
-            status="SIGNAL",
-            filter_stage=None,
-            filter_reason=f"{action} signal conditions met - PDH/PDL raid + reclaim + swing break + FVG",
-            context_values=context_values
-        )
     
     def _diagnose_lmv_protocol(
         self, 
@@ -1130,30 +950,22 @@ class SignalDiagnosticsService:
         timeframe: int, 
         df: pd.DataFrame
     ) -> DiagnosticResult:
-        """Diagnose LMV Protocol (Liquidity-Momentum-Value) strategy filters.
+        """Diagnose LMV Protocol using strategy's diagnose_entry().
         
-        Checks the full filter chain:
-        1. Warmup bars (2000)
-        2. Macro bias (4H EMA 200 filter)
-        3. PDH/PDL levels exist
-        4. Expansion filter (0.3 × Daily ATR)
-        5. RSI Divergence trigger
-        6. Reclaim validation (price inside range)
+        Delegates to LMVProtocolStrategy.diagnose_entry() for filter chain:
+        Warmup -> Macro Bias -> Raid -> Divergence -> Reclaim -> Signal
         """
         from services.smart_money_automation.strategy_lmv_protocol import (
-            calculate_lmv_indicators, WARMUP_BARS_M15, ATR_EXPANSION_MULTIPLIER,
-            RSI_OVERSOLD, RSI_OVERBOUGHT
+            LMVProtocolStrategy, WARMUP_BARS_M15
         )
-        import numpy as np
         
-        warmup_required = WARMUP_BARS_M15  # 2000
+        warmup_required = WARMUP_BARS_M15
         context_values = {
             "entry_bars": len(df),
             "warmup_required": warmup_required,
-            "bars_after_warmup": max(0, len(df) - warmup_required),
         }
         
-        # Check 1: Warmup
+        # Check warmup
         if len(df) < warmup_required:
             return DiagnosticResult(
                 symbol=symbol,
@@ -1161,6 +973,53 @@ class SignalDiagnosticsService:
                 status="FILTERED",
                 filter_stage="warmup",
                 filter_reason=f"Need {warmup_required} bars warmup, have {len(df)}",
+                context_values=context_values
+            )
+        
+        try:
+            # Create strategy and prepare data
+            strategy = LMVProtocolStrategy()
+            df_calc = df.copy()
+            if 'time' in df_calc.columns and 'timestamp' not in df_calc.columns:
+                df_calc = df_calc.rename(columns={'time': 'timestamp'})
+            
+            strategy.prepare_data(df_calc)
+            
+            # Use strategy's diagnose_entry method
+            signal_idx = self._get_signal_idx(strategy)
+            diag = strategy.diagnose_entry(df_entry=df_calc, idx=signal_idx)
+            
+            # Convert dict result to DiagnosticResult
+            context_values.update(diag.get('context_values', {}))
+            
+            if diag.get('passed', False):
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="SIGNAL",
+                    filter_stage=None,
+                    filter_reason="All LMV Protocol conditions met",
+                    context_values=context_values,
+                    passed_conditions=diag.get('passed_conditions', [])
+                )
+            else:
+                return DiagnosticResult(
+                    symbol=symbol,
+                    strategy="LMV_PROTOCOL",
+                    status="FILTERED",
+                    filter_stage=diag.get('filter_stage', 'unknown').lower().replace(' ', '_'),
+                    filter_reason=diag.get('filter_reason', 'Filter failed'),
+                    context_values=context_values,
+                    passed_conditions=diag.get('passed_conditions', [])
+                )
+                
+        except Exception as e:
+            return DiagnosticResult(
+                symbol=symbol,
+                strategy="LMV_PROTOCOL",
+                status="ERROR",
+                filter_stage="strategy_diagnosis",
+                error_message=f"Strategy diagnosis failed: {e}",
                 context_values=context_values
             )
         
