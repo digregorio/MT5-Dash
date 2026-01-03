@@ -87,13 +87,13 @@ class EconomicCalendarService:
         
         with self._lock:
             try:
-                # Get this week's range
+                # Get date range: today until end of next week
+                # This ensures we always have fresh upcoming events
                 today = datetime.now()
-                start_of_week = today - timedelta(days=today.weekday())
-                end_of_week = start_of_week + timedelta(days=6)
+                end_date = today + timedelta(days=14)  # 2 weeks ahead for safety
                 
-                from_date = start_of_week.strftime('%d/%m/%Y')
-                to_date = end_of_week.strftime('%d/%m/%Y')
+                from_date = today.strftime('%d/%m/%Y')
+                to_date = end_date.strftime('%d/%m/%Y')
                 
                 logger.info(f"Fetching calendar from {from_date} to {to_date}")
                 
