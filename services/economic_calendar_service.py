@@ -42,6 +42,7 @@ class EconomicCalendarService:
         self._cache: Optional[pd.DataFrame] = None
         self._cache_time: Optional[datetime] = None
         self._lock = threading.RLock()
+        self._alerted_events: set = set()  # Track notified events to prevent spam
         
         # Ensure cache directory exists
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -185,10 +186,6 @@ class EconomicCalendarService:
             alerts = []
             now = datetime.now()
             today_str = now.strftime('%d/%m/%Y')
-            
-            # Initialize alerted events tracking if not present
-            if not hasattr(self, '_alerted_events'):
-                self._alerted_events = set()
             
             # Filter for today's high impact events
             # We use the raw dataframe

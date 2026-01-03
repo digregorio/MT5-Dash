@@ -89,6 +89,10 @@ class AlertService:
         self.last_all_positions_closed_alert = None
         self.margin_warning_threshold = alert_settings.get('margin_threshold', 200.0)
         
+        # Negative margin state tracking
+        self.is_margin_negative = False
+        self.last_negative_margin_alert = 0.0
+        
         # Throttling state
         self._last_max_profit_alert_time: float = 0.0
         self._last_min_profit_alert_time: float = 0.0
@@ -278,20 +282,23 @@ class AlertService:
         self.last_negative_margin_alert = time.time()
     
     def check_negative_margin(self, free_margin: float) -> bool:
-        """Check if free margin is negative with state transition logic."""
+        """Check if free margin is negative with state transition logic.
+        
+        Only alerts ONCE when margin transitions from positive to negative.
+        Resets when margin returns to positive, allowing a new alert on next negative event.
+        """
         is_negative = free_margin < 0
         
-        if not hasattr(self, 'is_margin_negative'):
-            self.is_margin_negative = False
-        
+        # Transition: Positive -> Negative (alert once)
         if is_negative and not self.is_margin_negative:
-            last_alert = getattr(self, 'last_negative_margin_alert', 0)
-            if time.time() - last_alert >= 60.0:
-                self.alert_negative_margin(free_margin)
             self.is_margin_negative = True
+            self.alert_negative_margin(free_margin)
             return True
-        elif not is_negative and self.is_margin_negative:
+        
+        # Transition: Negative -> Positive (reset for next event)
+        if not is_negative and self.is_margin_negative:
             self.is_margin_negative = False
+            logger.info("Margin recovered from negative - alert reset")
         
         return False
     
