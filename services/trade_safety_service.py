@@ -167,10 +167,10 @@ class TradeSafetyService:
         self._last_mt5_connected = mt5_connected
         
         if not mt5_connected:
-            return
+            return False
 
         if not self._circuit_breaker.is_available():
-            return
+            return False
             
         try:
             # 2. Get Data (Profit & Equity)

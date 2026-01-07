@@ -160,7 +160,8 @@ class NotificationService:
         while not self._stop_event.is_set():
             try:
                 self._execute_cycle()
-            except (RuntimeError, ValueError, AttributeError) as e:
+            except Exception as e:
+                # Catch ALL exceptions to prevent thread death
                 logger.error(f"Error in NotificationService: {e}", exc_info=True)
                 self._metrics.record_error(f"Notification: {e}")
             self._stop_event.wait(self._check_interval)

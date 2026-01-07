@@ -188,7 +188,7 @@ class MT5Service:
                 else:
                     positions = mt5.positions_get()
                     # Fallback logics
-                    if (positions is None or len(positions) == 0) and total_positions > 0:
+                    if (positions is None or len(positions) == 0) and total_positions and total_positions > 0:
                         # Try group wildcard
                         try:
                             positions = mt5.positions_get(group="*")
@@ -196,7 +196,7 @@ class MT5Service:
                             pass
                         
                         # Last resort - individual symbols
-                        if (positions is None or len(positions) == 0) and total_positions > 0:
+                        if (positions is None or len(positions) == 0) and total_positions and total_positions > 0:
                              # This is slow, so we definitely want this inside the timeout wrapper
                              try:
                                  orders = mt5.orders_get()
@@ -338,7 +338,7 @@ class MT5Service:
         # Method 2: Try direct API call (bypass our wrapper)
         try:
             total_positions = mt5.positions_total()
-            if total_positions > 0:
+            if total_positions and total_positions > 0:
                 logger.warning(f"get_positions() returned empty but positions_total()={total_positions}. Trying direct API call...")
                 positions = mt5.positions_get()
                 if positions and len(positions) > 0:
@@ -357,7 +357,7 @@ class MT5Service:
         # Method 3: Try querying by symbol (last resort)
         try:
             total_positions = mt5.positions_total()
-            if total_positions > 0:
+            if total_positions and total_positions > 0:
                 logger.warning("Trying to close positions by querying symbols individually...")
                 # Get common symbols
                 common_symbols = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURJPY', 'GBPJPY']
