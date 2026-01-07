@@ -539,9 +539,9 @@ def _render_profit_management_section():
             # Invalidate cache to force immediate update
             if 'profit_updater' in st.session_state:
                 st.session_state.profit_updater.invalidate_cache()
-            # Also reset StateStore
+            # Also reset StateStore - use cached profit (non-blocking)
             state_store = get_state_store()
-            current_profit = st.session_state.profit_manager.get_global_profit()
+            current_profit = state_store.get_profit_data().current_profit
             state_store.update_profit_data(
                 current_profit=current_profit,
                 max_profit=current_profit,

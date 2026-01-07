@@ -122,10 +122,9 @@ class SignalsService:
         if not symbol or entry_price <= 0:
             return SignalStatus(status="invalid", current_price=0.0, pnl_pct=0.0)
 
-        # Use provided price data or fetch it
-        if not price_data:
-            price_data = self.asset_service.get_current_price(symbol)
-            
+        # Use provided price data only - NO FALLBACK to MT5 calls!
+        # This is critical to prevent blocking in Streamlit fragments.
+        # If price_data is None, return 'unknown' status (UI can handle gracefully)
         if not price_data:
             return SignalStatus(status="unknown", current_price=float(entry_price), pnl_pct=0.0)
 
@@ -151,7 +150,11 @@ class SignalsService:
         )
 
     def build_view_model(self, *, limit: int = 100, confirm_within_s: float = 30 * 60) -> dict:
-        """Return dict for UI consumption. Optimized for performance."""
+        """Return dict for UI consumption. Optimized for performance.
+        
+        IMPORTANT: Uses cached prices from StateStore (updated by NotificationService)
+        to avoid blocking MT5 calls in Streamlit fragments.
+        """
         
         # Check cache
         now = time.time()
@@ -168,9 +171,13 @@ class SignalsService:
             if s.get("symbol") and s.get("status") != 'completed':
                 symbols_needed.add(s.get("symbol"))
         
-        # 2. Batch fetch prices ONLY for active symbols
-        # This is the single biggest optimization: ONE call instead of N calls
-        prices_map = self.asset_service.get_batch_prices(list(symbols_needed))
+        # 2. Get prices from StateStore cache (NON-BLOCKING)
+        # This is the key fix: we read from cache updated by background NotificationService
+        # instead of making blocking MT5 calls in the UI thread
+        from services.state_store import get_state_store
+        state_store = get_state_store()
+        cached_prices = state_store.get_prices_data()
+        prices_map = cached_prices.prices_map
 
         # 3. Confirmation Logic (Optimized)
         confirm_window_s = float(confirm_within_s)

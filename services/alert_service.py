@@ -124,14 +124,6 @@ class AlertService:
         self._sound.enabled = value
     
     @property
-    def enable_email(self) -> bool:
-        return self._email.enabled
-    
-    @enable_email.setter
-    def enable_email(self, value: bool):
-        self._email.enabled = value
-    
-    @property
     def enable_ntfy(self) -> bool:
         return self._ntfy.enabled
     
@@ -164,10 +156,6 @@ class AlertService:
         
         return self._sound.send("", "", alert_type=alert_type, frequency=frequency, duration=duration)
     
-    def send_email_alert(self, subject: str, body: str) -> bool:
-        """Send email alert."""
-        return self._email.send(subject, body)
-    
     def send_ntfy_notification(self, title: str, message: str,
                                priority: str = None, tags: list = None) -> bool:
         """Send push notification via ntfy.sh."""
@@ -184,7 +172,6 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1000, 500)
-        self.send_email_alert(title, message)
         self.send_ntfy_notification(
             "💰 Profit Target!",
             f"🎯 Lucro atingiu {current_profit:.2f} USD (Meta: {threshold:.2f} USD)",
@@ -219,7 +206,6 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(1500, 1000, alert_type='all_positions_closed')
-        self.send_email_alert(title, message)
         self.send_ntfy_notification(
             "📊 Posicoes Fechadas",
             f"✅ {total_closed} posicao(oes) fechada(s)\n💵 Lucro total: {total_profit:.2f} USD",
@@ -243,7 +229,6 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(2000, 1000, alert_type='margin_warning')
-        self.send_email_alert(title, message)
         self.send_ntfy_notification(
             "⚠️ Margem Baixa!",
             f"🚨 ATENCAO!\n📉 Margem em {margin_level:.2f}%",
@@ -265,7 +250,6 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(3000, 1000, alert_type='margin_warning')
-        self.send_email_alert(title, message)
         self.send_ntfy_notification(
             "🚨 MARGIN CALL WARNING",
             f"📉 MARGEM NEGATIVA!\n💣 Free Margin: {format_currency(free_margin)}",
@@ -425,7 +409,6 @@ class AlertService:
         
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_TP_HIT)
-        self.send_email_alert(title, message)
         self.send_ntfy_notification(
             "🎉 TP Hit!",
             f"🎯 Take Profit executado!\n📈 {symbol}\n💵 Lucro: ${profit:.2f}",
@@ -567,8 +550,6 @@ class AlertService:
             )
         else:
             self.send_sound_alert(alert_type=sound_type)
-        
-        self.send_email_alert(title, message)
         
         self._add_to_history({
             'type': 'financial_alert',

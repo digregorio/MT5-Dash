@@ -19,8 +19,10 @@ def render_positions_tab():
     """Render Positions tab with filters and bulk actions"""
     st.header("📈 Positions")
     
-    service = st.session_state.positions_service
-    available_symbols = service.get_available_symbols()
+    # Get available symbols from StateStore cache (non-blocking)
+    state_store = get_state_store()
+    positions_data = state_store.get_positions_data()
+    available_symbols = positions_data.available_symbols
     
     # Filters row
     col1, col2, col3 = st.columns(3)
@@ -74,16 +76,35 @@ def render_positions_tab():
 
 @st.fragment(run_every=5)
 def _render_positions_fragment(filters: PositionsFilters):
-    """Fragment for positions table - auto-refreshes every 5 seconds"""
-    service = st.session_state.positions_service
-    positions_df = service.get_positions(filters)
+    """Fragment for positions table - auto-refreshes every 5 seconds
+    
+    IMPORTANT: Reads from StateStore cache (non-blocking) instead of MT5 directly.
+    The NotificationService updates the cache every ~1 second in a background thread.
+    """
+    # Read from StateStore cache (non-blocking - fixes fragment blocking issue)
+    state_store = get_state_store()
+    positions_data = state_store.get_positions_data()
+    positions_df = positions_data.positions_df.copy()
+    
+    # Apply filters locally (CPU operation, not I/O blocking)
+    if not positions_df.empty:
+        if filters.symbol:
+            positions_df = positions_df[positions_df['symbol'] == filters.symbol]
+        
+        if filters.position_type:
+            positions_df = positions_df[positions_df['type'] == filters.position_type]
+        
+        if filters.profitable_only is not None:
+            if filters.profitable_only:
+                positions_df = positions_df[positions_df['profit'] > 0]
+            else:
+                positions_df = positions_df[positions_df['profit'] <= 0]
     
     if positions_df.empty:
         st.info("No open positions")
         return
     
     # Get currency from StateStore
-    state_store = get_state_store()
     currency = state_store.get_account_data().currency or 'USD'
     
     # Build display dataframe

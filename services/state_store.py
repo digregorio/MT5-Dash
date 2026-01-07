@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+import pandas as pd
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +58,21 @@ class AutomationState:
     take_profit_enabled: bool = False
     take_profit_value: float = 0.0
     take_profit_triggered: bool = False
+
+
+@dataclass
+class PositionsData:
+    """Cached positions data for non-blocking UI access."""
+    positions_df: pd.DataFrame = field(default_factory=pd.DataFrame)
+    available_symbols: List[str] = field(default_factory=list)
+    last_update_time: float = 0.0
+
+
+@dataclass
+class PricesData:
+    """Cached prices for non-blocking UI access."""
+    prices_map: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    last_update_time: float = 0.0
 
 
 # Type for state change observers
@@ -105,6 +122,8 @@ class StateStore:
         self._profit_data = ProfitData()
         self._account_data = AccountData()
         self._automation_state = AutomationState()
+        self._positions_data = PositionsData()
+        self._prices_data = PricesData()
         self._observers: List[StateObserver] = []
         self._update_counts: Dict[str, int] = {}
         self._initialized = True
@@ -337,14 +356,107 @@ class StateStore:
     # Utility
     # -------------------------------------------------------------------------
     
+    # -------------------------------------------------------------------------
+    # Positions Data (for non-blocking UI access)
+    # -------------------------------------------------------------------------
+    
+    def get_positions_data(self) -> PositionsData:
+        """Get cached positions data snapshot.
+        
+        Returns cached positions data for non-blocking UI access.
+        The data is updated by the background NotificationService.
+        """
+        with self._lock:
+            return PositionsData(
+                positions_df=self._positions_data.positions_df.copy() if not self._positions_data.positions_df.empty else pd.DataFrame(),
+                available_symbols=list(self._positions_data.available_symbols),
+                last_update_time=self._positions_data.last_update_time
+            )
+    
+    def update_positions_data(
+        self,
+        positions_df: Optional[pd.DataFrame] = None,
+        available_symbols: Optional[List[str]] = None
+    ) -> None:
+        """Update cached positions data atomically.
+        
+        Called by NotificationService to cache positions for UI access.
+        """
+        with self._lock:
+            if positions_df is not None:
+                self._positions_data.positions_df = positions_df.copy() if not positions_df.empty else pd.DataFrame()
+                # Extract available symbols from positions
+                if not positions_df.empty and 'symbol' in positions_df.columns:
+                    self._positions_data.available_symbols = sorted(positions_df['symbol'].unique().tolist())
+                else:
+                    self._positions_data.available_symbols = []
+            
+            if available_symbols is not None:
+                self._positions_data.available_symbols = list(available_symbols)
+            
+            self._positions_data.last_update_time = time.time()
+            self._increment_update_count('positions_data')
+    
+    def get_positions_data_age(self) -> float:
+        """Get seconds since last positions data update."""
+        with self._lock:
+            if self._positions_data.last_update_time == 0:
+                return float('inf')
+            return time.time() - self._positions_data.last_update_time
+    
+    # -------------------------------------------------------------------------
+    # Prices Data (for non-blocking UI access in SignalsService)
+    # -------------------------------------------------------------------------
+    
+    def get_prices_data(self) -> PricesData:
+        """Get cached prices data snapshot.
+        
+        Returns cached prices for non-blocking UI access.
+        The data is updated by the background NotificationService.
+        """
+        with self._lock:
+            return PricesData(
+                prices_map=dict(self._prices_data.prices_map),  # Shallow copy
+                last_update_time=self._prices_data.last_update_time
+            )
+    
+    def update_prices_data(
+        self,
+        prices_map: Optional[Dict[str, Dict[str, Any]]] = None
+    ) -> None:
+        """Update cached prices data atomically.
+        
+        Called by NotificationService to cache prices for UI access.
+        """
+        with self._lock:
+            if prices_map is not None:
+                self._prices_data.prices_map = dict(prices_map)
+            
+            self._prices_data.last_update_time = time.time()
+            self._increment_update_count('prices_data')
+    
+    def get_prices_data_age(self) -> float:
+        """Get seconds since last prices data update."""
+        with self._lock:
+            if self._prices_data.last_update_time == 0:
+                return float('inf')
+            return time.time() - self._prices_data.last_update_time
+    
+    # -------------------------------------------------------------------------
+    # Utility
+    # -------------------------------------------------------------------------
+    
     def reset(self) -> None:
         """Reset all state to defaults. Use with caution."""
         with self._lock:
             self._profit_data = ProfitData()
             self._account_data = AccountData()
             self._automation_state = AutomationState()
+            self._positions_data = PositionsData()
+            self._prices_data = PricesData()
             self._update_counts.clear()
             logger.info("StateStore reset to defaults")
+
 
 
 def get_state_store() -> StateStore:

@@ -203,6 +203,9 @@ class NotificationService:
                     server=account_info.get('server')
                 )
                 
+                # Cache positions for non-blocking UI access (fixes fragment blocking issue)
+                self._state_store.update_positions_data(positions_df=positions if positions is not None else None)
+                
                 # Critical Safety Check: Negative Margin
                 if self._alert_service:
                     self._alert_service.check_negative_margin(account_info.get('free_margin', 0.0))
@@ -292,12 +295,28 @@ class NotificationService:
             watchlist = self._data_storage.load_watchlist()
             if not watchlist: return
             
+            # Collect prices for StateStore cache (fixes fragment blocking issue)
+            prices_map = {}
+            
             for symbol in watchlist:
                 tick = self._mt5_service.get_symbol_tick(symbol)
                 if tick:
                     price = tick.bid if tick.bid > 0 else tick.last
                     if price > 0:
                         self._price_alert_service.check_price_alerts(symbol, price)
+                        # Cache price data for SignalsService (non-blocking UI access)
+                        prices_map[symbol] = {
+                            'symbol': symbol,
+                            'bid': tick.bid,
+                            'ask': tick.ask,
+                            'last': tick.last,
+                            'source': 'MT5'
+                        }
+            
+            # Update StateStore price cache for SignalsService to use
+            if prices_map:
+                self._state_store.update_prices_data(prices_map=prices_map)
+                
             self._last_alert_check_time = time.time()
         except (AttributeError, KeyError, TypeError):
             pass  # Expected during normal operation

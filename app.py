@@ -645,7 +645,9 @@ def main():
     
     # Main tabs
     # Note: account_info removed - tabs read from StateStore instead (updated by background service)
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
+    # Main tabs
+    # Note: account_info removed - tabs read from StateStore instead (updated by background service)
+    tabs = st.tabs([
         "📊 Overview",
         "📡 Signals",
         "📈 Positions",
@@ -653,35 +655,38 @@ def main():
         "🧠 Smart Money",
         "📊 Trading Performance",
         "🧪 Backtest & Optimizer",
-        "🔔 Alerts & Automation"
+        "🔔 Alerts & Automation",
+        "🐞 Debug"
     ])
     
-
-    
     # Render tabs
-    with tab1:
+    with tabs[0]:
         render_overview_tab()
     
-    with tab2:
+    with tabs[1]:
         render_signals_tab()
     
-    with tab3:
+    with tabs[2]:
         render_positions_tab()
     
-    with tab4:
+    with tabs[3]:
         render_assets_tab()
     
-    with tab5:
+    with tabs[4]:
         render_smart_money_tab()
     
-    with tab6:
+    with tabs[5]:
         render_performance_tab()
     
-    with tab7:
-        render_backtester_tab()
+    with tabs[6]:
+        render_backtester_tab() 
     
-    with tab8:
+    with tabs[7]:
         render_alerts_tab()
+
+    with tabs[8]:
+        from tabs.debug_tab import render_debug_tab
+        render_debug_tab()
     
 
 

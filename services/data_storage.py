@@ -29,9 +29,9 @@ class FileLock:
     Features stale lock detection - if a lock file is older than STALE_THRESHOLD
     seconds, it's assumed to be from a crashed process and is removed.
     """
-    STALE_THRESHOLD = 30.0  # Seconds before a lock is considered stale
+    STALE_THRESHOLD = 10.0  # Seconds before a lock is considered stale (reduced from 30)
     
-    def __init__(self, lock_file: Path, timeout: float = 5.0, check_interval: float = 0.1):
+    def __init__(self, lock_file: Path, timeout: float = 1.0, check_interval: float = 0.05):
         self.lock_file = str(lock_file) + ".lock"
         self.timeout = timeout
         self.check_interval = check_interval
@@ -155,7 +155,7 @@ class DataStorage:
         """Load JSON file with locking"""
         if default is None: default = []
         try:
-            with FileLock(filepath, timeout=5.0):
+            with FileLock(filepath, timeout=1.0):
                 return self._read_json_raw(filepath, default)
         except Exception as e:
             logger.error(f"Error loading {filepath}: {e}")
@@ -164,7 +164,7 @@ class DataStorage:
     def _save_json(self, filepath: Path, data: Any):
         """Save JSON file with locking"""
         try:
-            with FileLock(filepath, timeout=5.0):
+            with FileLock(filepath, timeout=1.0):
                 self._write_json_raw(filepath, data)
         except Exception as e:
             logger.error(f"Error saving {filepath}: {e}")
@@ -173,7 +173,7 @@ class DataStorage:
         """Atomic Read-Modify-Write Transaction"""
         if default is None: default = []
         try:
-            with FileLock(filepath, timeout=5.0):
+            with FileLock(filepath, timeout=1.0):
                 data = self._read_json_raw(filepath, default)
                 # Apply update
                 # update_func should modify data in-place or return new data
