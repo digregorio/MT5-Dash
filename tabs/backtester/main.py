@@ -26,6 +26,12 @@ TF_MAP = {
 
 def render_backtester_tab():
     """Render Backtester tab - IVR only"""
+    from config import ENABLE_SIGNALS
+    if not ENABLE_SIGNALS:
+        st.info("🧪 Sistema de backtest desabilitado. Foque nas features de automação na aba Overview.")
+        st.caption("Para reativar, defina `ENABLE_SIGNALS=true` no arquivo `.env`")
+        return
+    
     st.header("🧪 IVR Strategy Backtester")
     st.caption("Test the Institutional Value Reversal strategy on historical data")
     

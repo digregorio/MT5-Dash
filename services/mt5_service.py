@@ -6,7 +6,16 @@ from datetime import datetime
 import logging
 import time
 
+import logging
+import time
+import threading
+import concurrent.futures
+from typing import Optional, List, Dict, Any, Tuple, Callable, TypeVar
+
 logger = logging.getLogger(__name__)
+
+MT5_TIMEOUT_SECONDS = 2.0  # Time to wait for MT5 calls before giving up
+
 
 
 class MT5Service:
@@ -18,6 +27,32 @@ class MT5Service:
         self._account_info_cache: Optional[Dict[str, Any]] = None
         self._account_info_cache_time: float = 0.0
         self._cache_ttl: float = 0.5  # 500ms cache
+        
+        # Dedicated thread for MT5 calls to allow timeouts
+        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="MT5Worker")
+        self._lock = threading.RLock()
+
+    def _run_with_timeout(self, func: Callable, *args, timeout: float = MT5_TIMEOUT_SECONDS) -> Any:
+        """Run a function with a timeout using the thread pool.
+        
+        Args:
+            func: Function to execute
+            *args: Arguments to pass to the function
+            timeout: Maximum time to wait in seconds
+            
+        Returns:
+            Result of the function or None if timed out/failed
+        """
+        try:
+            future = self._executor.submit(func, *args)
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            logger.warning(f"MT5 call to {func.__name__} timed out after {timeout}s")
+            return None
+        except Exception as e:
+            logger.error(f"MT5 call to {func.__name__} failed: {e}")
+            return None
+
     
     def initialize(self, path: str = "", login: Optional[int] = None, 
                    password: str = "", server: str = "") -> Tuple[bool, str]:
@@ -26,54 +61,66 @@ class MT5Service:
         Returns:
             tuple: (success: bool, error_message: str)
         """
+        def _init_task():
+            try:
+                # Build initialization parameters - only include non-empty values
+                init_params = {}
+                if path: init_params['path'] = path
+                if login: init_params['login'] = login
+                if password: init_params['password'] = password
+                if server: init_params['server'] = server
+                
+                if not init_params:
+                    if not mt5.initialize():
+                        return False, f"MT5 initialization failed: {mt5.last_error()}"
+                else:
+                    if not mt5.initialize(**init_params):
+                        return False, f"MT5 initialization failed: {mt5.last_error()}"
+                
+                # Verify connection
+                if mt5.account_info() is None:
+                    mt5.shutdown()
+                    return False, f"MT5 initialized but cannot get account info: {mt5.last_error()}"
+                
+                return True, "Connection successful"
+            except Exception as e:
+                return False, f"Exception during init: {str(e)}"
+
+        # Run with timeout (init can be slow, give it 5s)
         try:
-            # Build initialization parameters - only include non-empty values
-            # If parameters are empty/None, don't pass them to use logged-in account
-            init_params = {}
-            if path:
-                init_params['path'] = path
-            if login:
-                init_params['login'] = login
-            if password:
-                init_params['password'] = password
-            if server:
-                init_params['server'] = server
-            
-            # If no parameters provided, initialize with default (uses logged-in account)
-            if not init_params:
-                if not mt5.initialize():
-                    error_info = mt5.last_error()
-                    error_msg = f"MT5 initialization failed. Error: {error_info}"
-                    logger.error(error_msg)
-                    return False, error_msg
+            result = self._run_with_timeout(_init_task, timeout=5.0)
+            if result:
+                success, msg = result
+                if success:
+                    self.connected = True
+                    # Log success details outside the thread to verify it returns
+                    try:
+                        # Quick non-blocking read since we just verified it works
+                        info = mt5.account_info()
+                        if info:
+                            logger.info(f"MT5 connected. Login: {info.login}, Server: {info.server}")
+                    except:
+                        pass
+                return success, msg
             else:
-                if not mt5.initialize(**init_params):
-                    error_info = mt5.last_error()
-                    error_msg = f"MT5 initialization failed. Error: {error_info}"
-                    logger.error(error_msg)
-                    return False, error_msg
-            
-            # Verify connection by getting account info
-            account_info = mt5.account_info()
-            if account_info is None:
-                error_info = mt5.last_error()
-                error_msg = f"MT5 initialized but cannot retrieve account info. Error: {error_info}"
-                logger.error(error_msg)
-                mt5.shutdown()
-                return False, error_msg
-            
-            self.connected = True
-            logger.info(f"MT5 connection initialized successfully. Login: {account_info.login}, Server: {account_info.server}")
-            return True, "Connection successful"
+                return False, "MT5 initialization timed out or crashed"
         except Exception as e:
-            error_msg = f"Error initializing MT5: {str(e)}"
-            logger.error(error_msg)
-            return False, error_msg
+             logger.error(f"Error initializing MT5 wrapper: {e}")
+             return False, f"Wrapper error: {str(e)}"
     
     def shutdown(self):
         """Shutdown MT5 connection"""
-        mt5.shutdown()
+        try:
+            mt5.shutdown()
+        except:
+            pass
+            
         self.connected = False
+        
+        # Shutdown thread pool
+        if self._executor:
+            self._executor.shutdown(wait=False)
+            
         logger.info("MT5 connection closed")
     
     def get_account_info(self) -> Optional[Dict[str, Any]]:
@@ -90,9 +137,11 @@ class MT5Service:
                 return None
         
         try:
-            account_info = mt5.account_info()
+            # Wrap blocking call
+            account_info = self._run_with_timeout(mt5.account_info)
+            
             if account_info is None:
-                logger.error(f"Failed to get account info: {mt5.last_error()}")
+                # Could be timeout or actual None return
                 return None
             
             result = {
@@ -128,125 +177,83 @@ class MT5Service:
                 return pd.DataFrame()
         
         try:
-            # First check total positions count
-            total_positions = mt5.positions_total()
-            # logger.info(f"MT5 positions_total() returned: {total_positions}")
-            
-            # Try to get positions - try multiple approaches if needed
-            positions = None
-            
-            if symbol:
-                # Try with symbol filter first
-                positions = mt5.positions_get(symbol=symbol)
-                logger.debug(f"Getting positions for symbol: {symbol}, found: {len(positions) if positions else 0}")
-            else:
-                # Try without any parameters first (should get all positions)
-                positions = mt5.positions_get()
-                # logger.info(f"positions_get() (no params) returned: {len(positions) if positions else 0} positions")
+            # First check total positions count logic
+            # Define inner task to run in thread
+            def _get_positions_task():
+                total_positions = mt5.positions_total()
                 
-                # If we got None or empty but positions_total() says there are positions, try alternative approaches
-                if (positions is None or len(positions) == 0) and total_positions > 0:
-                    logger.warning(f"positions_get() returned empty but positions_total() reports {total_positions} positions. Trying alternative methods...")
-                    
-                    # Try getting positions by looping through group parameter
-                    # First, get all available symbols from account
-                    try:
-                        # Try to get positions using group filter (wildcard)
-                        positions = mt5.positions_get(group="*")
-                        logger.info(f"positions_get(group='*') returned: {len(positions) if positions else 0} positions")
-                    except Exception as e:
-                        logger.debug(f"positions_get(group='*') failed: {e}")
-                    
-                    # If still empty, try to get symbols from account and query each
+                positions = None
+                if symbol:
+                    positions = mt5.positions_get(symbol=symbol)
+                else:
+                    positions = mt5.positions_get()
+                    # Fallback logics
                     if (positions is None or len(positions) == 0) and total_positions > 0:
-                        logger.info("Attempting to retrieve positions by querying account symbols...")
+                        # Try group wildcard
                         try:
-                            # Get account symbols - try to get symbols from open positions/orders
-                            # First try orders_get to see if positions appear as orders
-                            orders = mt5.orders_get()
-                            if orders:
-                                logger.info(f"Found {len(orders)} orders via orders_get()")
-                                # Check if any orders are actually positions
-                                for order in orders:
-                                    logger.debug(f"Order: ticket={order.ticket}, type={order.type}, symbol={order.symbol}, volume={order.volume_initial}")
-                            
-                            # Get account symbols from symbols_total
-                            symbols_total = mt5.symbols_total()
-                            logger.info(f"Total symbols available: {symbols_total}")
-                            
-                            # Try to get symbols from the market watch or recent positions
-                            symbols = mt5.symbols_get()
-                            if symbols:
-                                all_positions = []
-                                # Try first with most common trading symbols
-                                common_symbols = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD']
-                                
-                                # Add common symbols to search list
-                                symbols_to_check = common_symbols.copy()
-                                # Also add first 30 symbols from available list
-                                for sym in symbols[:30]:
-                                    if sym.name not in symbols_to_check:
-                                        symbols_to_check.append(sym.name)
-                                
-                                logger.info(f"Checking {len(symbols_to_check)} symbols for positions...")
-                                for sym_name in symbols_to_check:
-                                    try:
-                                        sym_positions = mt5.positions_get(symbol=sym_name)
-                                        if sym_positions:
-                                            all_positions.extend(sym_positions)
-                                            logger.info(f"Found {len(sym_positions)} positions for {sym_name}")
-                                    except Exception as e:
-                                        logger.debug(f"Error checking symbol {sym_name}: {e}")
-                                        continue
-                                
-                                if all_positions:
-                                    positions = tuple(all_positions)
-                                    logger.info(f"Successfully retrieved {len(positions)} positions by querying individual symbols")
-                                    logger.info(f"Symbols with positions: {set(p.symbol for p in positions)}")
-                        except Exception as e:
-                            logger.error(f"Alternative retrieval method failed: {e}", exc_info=True)
+                            positions = mt5.positions_get(group="*")
+                        except:
+                            pass
+                        
+                        # Last resort - individual symbols
+                        if (positions is None or len(positions) == 0) and total_positions > 0:
+                             # This is slow, so we definitely want this inside the timeout wrapper
+                             try:
+                                 orders = mt5.orders_get()
+                                 if orders: pass # Just logging in original, skipping here for speed
+                                 
+                                 symbols = mt5.symbols_get() 
+                                 if symbols:
+                                     all_positions = []
+                                     common_symbols = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD']
+                                     symbols_to_check = common_symbols.copy()
+                                     for sym in symbols[:30]:
+                                         if sym.name not in symbols_to_check:
+                                             symbols_to_check.append(sym.name)
+                                     
+                                     for sym_name in symbols_to_check:
+                                         try:
+                                             sym_positions = mt5.positions_get(symbol=sym_name)
+                                             if sym_positions:
+                                                 all_positions.extend(sym_positions)
+                                         except:
+                                             continue
+                                     if all_positions:
+                                         positions = tuple(all_positions)
+                             except:
+                                 pass
+                
+                return total_positions, positions
+
+            # Execute with timeout
+            # Give it slightly longer (3s) as positions_get can be slow with many positions
+            result = self._run_with_timeout(_get_positions_task, timeout=3.0)
+            
+            if result is None:
+                return pd.DataFrame()
+                
+            total_positions, positions = result
             
             # Check for errors
             if positions is None:
-                error_info = mt5.last_error()
-                logger.error(f"MT5 positions_get returned None. Error code: {error_info[0]}, Error message: {error_info[1]}")
+                # mt5.last_error() needs to be called on same thread... 
+                # but since we returned None, we assume error or empty
                 return pd.DataFrame()
             
             if len(positions) == 0:
-                # Only warn if we expected positions but didn't get any
                 if total_positions > 0:
-                    logger.warning(f"No positions retrieved. positions_total()={total_positions}, positions_get() returned empty list")
-                    # Verify with account info and positions_total
-                    account_info = mt5.account_info()
-                    if account_info:
-                        logger.info(f"Account profit: {account_info.profit}, Equity: {account_info.equity}")
-                        logger.error(f"DISCREPANCY: positions_total() reports {total_positions} but positions_get() returned empty!")
-                        logger.error("Possible causes:")
-                        logger.error("1. API permission issue - check MT5 terminal settings")
-                        logger.error("2. Positions may be in a state not accessible via standard API")
-                        logger.error("3. Try restarting MT5 terminal or checking API access settings")
-                else:
-                    # Normal state - no positions
-                    # logger.debug("No open positions found")
-                    pass
+                     logger.warning(f"No positions retrieved but total={total_positions}")
                 return pd.DataFrame()
-            
-            # Verify count matches
-            if total_positions != len(positions):
-                logger.warning(f"Count mismatch: positions_total()={total_positions}, positions_get()={len(positions)}")
-                logger.warning("Using positions returned by positions_get() but counts don't match")
             
             # Convert to DataFrame
             positions_dict = []
             for pos in positions:
-                # Determine position type - MT5 uses ORDER_TYPE_BUY (0) and ORDER_TYPE_SELL (1) for positions
+                # ... same conversion logic ...
                 if pos.type == mt5.ORDER_TYPE_BUY:
                     position_type = 'Buy'
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     position_type = 'Sell'
                 else:
-                    # Log unexpected type for debugging
-                    logger.warning(f"Unexpected position type: {pos.type} for ticket {pos.ticket}, defaulting to 'Sell'")
                     position_type = 'Sell'  # Default fallback
                 
                 positions_dict.append({
@@ -263,7 +270,6 @@ class MT5Service:
                     'magic': pos.magic,
                 })
             
-            logger.info(f"Successfully converted {len(positions_dict)} positions to DataFrame")
             return pd.DataFrame(positions_dict)
         except Exception as e:
             logger.error(f"Error getting positions: {e}")

@@ -3,12 +3,12 @@
 Handles push notifications via ntfy.sh for mobile alerts.
 """
 
-import base64
 import json
 import logging
-import subprocess
 import threading
 from typing import List, Optional
+
+import requests
 
 from services.notifications.base import NotificationProvider
 
@@ -19,7 +19,7 @@ class NtfyNotificationProvider(NotificationProvider):
     """Ntfy.sh push notification provider.
     
     Sends notifications in a background thread to avoid blocking.
-    Uses PowerShell with Base64-encoded JSON payload to avoid encoding issues.
+    Uses Python requests for reliable JSON delivery and UTF-8 handling.
     """
     
     DEFAULT_SERVER = "https://ntfy.sh"
@@ -93,7 +93,7 @@ class NtfyNotificationProvider(NotificationProvider):
         priority: str,
         tags: List[str]
     ):
-        """Send notification in background thread."""
+        """Send notification in background thread using requests."""
         try:
             url = f"{self._server}/{self._topic}"
             
@@ -108,36 +108,20 @@ class NtfyNotificationProvider(NotificationProvider):
             if tags:
                 payload["tags"] = tags
             
-            # Encode as Base64 to safely pass to PowerShell
-            json_str = json.dumps(payload)
-            b64_payload = base64.b64encode(json_str.encode('utf-8')).decode('ascii')
+            # Use requests with json parameter to automatically handle:
+            # 1. Content-Type: application/json
+            # 2. UTF-8 encoding of the body (emojis)
+            response = requests.post(url, json=payload, timeout=10)
             
-            ps_cmd = f'''
-$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$b64 = "{b64_payload}"
-$jsonBytes = [System.Convert]::FromBase64String($b64)
-$json = [System.Text.Encoding]::UTF8.GetString($jsonBytes)
-
-Invoke-RestMethod -Uri "{url}" -Method Post -Body $json -ContentType "application/json; charset=utf-8"
-'''
-            
-            result = subprocess.run(
-                ["powershell", "-Command", ps_cmd],
-                capture_output=True,
-                timeout=15,
-                creationflags=subprocess.CREATE_NO_WINDOW
-            )
-            
-            if result.returncode == 0:
+            if response.status_code == 200:
                 logger.info(f"ntfy.sh notification sent: {title}")
             else:
-                stderr = result.stderr.decode('utf-8', errors='ignore') if result.stderr else ''
-                logger.error(f"ntfy.sh PowerShell error: {stderr}")
+                logger.error(f"ntfy.sh error {response.status_code}: {response.text}")
                 
-        except subprocess.TimeoutExpired:
-            logger.error("ntfy.sh notification timed out")
-        except Exception as e:
+        except requests.RequestException as e:
             logger.error(f"Error sending ntfy.sh notification: {e}")
+        except Exception as e:
+            logger.error(f"Unexpected error in ntfy.sh provider: {e}")
     
     def is_available(self) -> bool:
         """Check if ntfy is configured."""

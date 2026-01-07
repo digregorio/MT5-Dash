@@ -186,54 +186,57 @@ def initialize_services():
     if 'signal_archive_service' not in st.session_state:
         st.session_state.signal_archive_service = SignalArchiveService(data_storage)
     
-    # Signals Service (for signals tab - ensures persistence across sessions)
-    if 'signals_service' not in st.session_state:
-        st.session_state.signals_service = SignalsService(
-            data_storage=data_storage,
-            asset_service=asset_service,
-            signal_archive_service=st.session_state.signal_archive_service
-        )
-    
-    # Indicator Scanner (for divergence, pattern alerts)
-    if 'indicator_scanner' not in st.session_state:
-        import MetaTrader5 as mt5
+    # Signal-related services (only if enabled)
+    from config import ENABLE_SIGNALS
+    if ENABLE_SIGNALS:
+        # Signals Service (for signals tab - ensures persistence across sessions)
+        if 'signals_service' not in st.session_state:
+            st.session_state.signals_service = SignalsService(
+                data_storage=data_storage,
+                asset_service=asset_service,
+                signal_archive_service=st.session_state.signal_archive_service
+            )
         
-        indicator_scanner = IndicatorScanner(
-            data_storage=data_storage,
-            asset_service=asset_service,
-            alert_service=alert_service,
-            mt5_service=mt5_service
-        )
-        
-        # Register Divergence Indicators for multiple timeframes (M15, H1, H4)
-        divergence_m15 = DivergenceIndicator(DivergenceConfig(
-            oscillator='rsi',
-            oscillator_length=14,
-            zigzag_length=13,
-            timeframe=mt5.TIMEFRAME_M15,
-            timeframe_label='M15'
-        ))
-        indicator_scanner.register(divergence_m15)
-        
-        divergence_h1 = DivergenceIndicator(DivergenceConfig(
-            oscillator='rsi',
-            oscillator_length=14,
-            zigzag_length=13,
-            timeframe=mt5.TIMEFRAME_H1,
-            timeframe_label='H1'
-        ))
-        indicator_scanner.register(divergence_h1)
-        
-        divergence_h4 = DivergenceIndicator(DivergenceConfig(
-            oscillator='rsi',
-            oscillator_length=14,
-            zigzag_length=13,
-            timeframe=mt5.TIMEFRAME_H4,
-            timeframe_label='H4'
-        ))
-        indicator_scanner.register(divergence_h4)
-        
-        st.session_state.indicator_scanner = indicator_scanner
+        # Indicator Scanner (for divergence, pattern alerts)
+        if 'indicator_scanner' not in st.session_state:
+            import MetaTrader5 as mt5
+            
+            indicator_scanner = IndicatorScanner(
+                data_storage=data_storage,
+                asset_service=asset_service,
+                alert_service=alert_service,
+                mt5_service=mt5_service
+            )
+            
+            # Register Divergence Indicators for multiple timeframes (M15, H1, H4)
+            divergence_m15 = DivergenceIndicator(DivergenceConfig(
+                oscillator='rsi',
+                oscillator_length=14,
+                zigzag_length=13,
+                timeframe=mt5.TIMEFRAME_M15,
+                timeframe_label='M15'
+            ))
+            indicator_scanner.register(divergence_m15)
+            
+            divergence_h1 = DivergenceIndicator(DivergenceConfig(
+                oscillator='rsi',
+                oscillator_length=14,
+                zigzag_length=13,
+                timeframe=mt5.TIMEFRAME_H1,
+                timeframe_label='H1'
+            ))
+            indicator_scanner.register(divergence_h1)
+            
+            divergence_h4 = DivergenceIndicator(DivergenceConfig(
+                oscillator='rsi',
+                oscillator_length=14,
+                zigzag_length=13,
+                timeframe=mt5.TIMEFRAME_H4,
+                timeframe_label='H4'
+            ))
+            indicator_scanner.register(divergence_h4)
+            
+            st.session_state.indicator_scanner = indicator_scanner
     
     # Initialize UI state variables with defaults
     init_session_state_value('selected_positions', [])

@@ -33,6 +33,11 @@ NTFY_SERVER = os.getenv("NTFY_SERVER", "https://ntfy.sh")  # Can self-host
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")  # Your unique topic name
 NTFY_PRIORITY = os.getenv("NTFY_PRIORITY", "default")  # min, low, default, high, urgent
 
+# Signal/Backtest Feature Toggle
+# DISABLED by default - feature deprecated due to poor backtest results
+# To re-enable, set ENABLE_SIGNALS=true in .env file
+ENABLE_SIGNALS = os.getenv("ENABLE_SIGNALS", "false").lower() == "true"
+
 # Profit Management
 DEFAULT_TAKE_PROFIT_TARGET = float(os.getenv("DEFAULT_TAKE_PROFIT_TARGET", "0.0"))
 AUTO_CLOSE_ON_TARGET = os.getenv("AUTO_CLOSE_ON_TARGET", "false").lower() == "true"

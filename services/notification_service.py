@@ -402,6 +402,9 @@ class NotificationService:
 
     def _run_signal_scan_safe(self):
         """Run multi-strategy signal scan using RealtimeScanner."""
+        from config import ENABLE_SIGNALS
+        if not ENABLE_SIGNALS:
+            return  # Signal scanning disabled
         if time.time() - self._last_signal_scan_time < self._signal_scan_interval:
             return
         
@@ -431,6 +434,9 @@ class NotificationService:
                 logger.error(f"Legacy signal scan failed: {e}", exc_info=True)
 
     def _run_indicator_scan_safe(self):
+        from config import ENABLE_SIGNALS
+        if not ENABLE_SIGNALS:
+            return  # Indicator scanning disabled
         if not self._indicator_scanner: return
         if not self._data_storage: return
         if time.time() - self._last_indicator_scan_time < self._indicator_scan_interval: return

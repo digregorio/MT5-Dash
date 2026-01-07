@@ -20,6 +20,12 @@ PAGE_SIZE = 20
 
 def render_signals_tab():
     """Render the Signals tab with active and completed signals."""
+    from config import ENABLE_SIGNALS
+    if not ENABLE_SIGNALS:
+        st.info("📡 Sistema de sinais desabilitado. Foque nas features de automação na aba Overview.")
+        st.caption("Para reativar, defina `ENABLE_SIGNALS=true` no arquivo `.env`")
+        return
+    
     st.header("📊 Trading Signals")
     st.caption("Smart Money signals generated from watchlist analysis")
     
