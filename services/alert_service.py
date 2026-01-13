@@ -666,6 +666,6 @@ class AlertService:
         self.data_storage.save_alert_history(self.alert_history, max_items=10)
     
     def _get_timestamp(self) -> str:
-        """Get current timestamp as string."""
-        from datetime import datetime
-        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        """Get current timestamp as string (NY time)."""
+        from core.time_service import TimeService
+        return TimeService.get_ny_time_from_mt5().strftime("%Y-%m-%d %H:%M:%S")

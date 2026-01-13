@@ -266,6 +266,7 @@ class MT5Service:
                     'profit': pos.profit,
                     'swap': pos.swap,
                     'comment': pos.comment,
+                    # MT5 timestamps are already in server time (not UTC!)
                     'time': datetime.fromtimestamp(pos.time),
                     'magic': pos.magic,
                 })

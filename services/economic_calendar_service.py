@@ -3,6 +3,8 @@
 Fetches high-impact economic events for display in the dashboard.
 Updates are cached locally and can be refreshed manually.
 
+IMPORTANT: All times are in NY timezone. We use TimeService for consistency.
+
 Author: AI Quant Developer
 """
 
@@ -14,6 +16,8 @@ from typing import Optional, List, Dict, Any
 import threading
 
 import pandas as pd
+
+from core.time_service import TimeService
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +70,8 @@ class EconomicCalendarService:
             
             df = self._cache.copy()
             
-            # Filter by date
-            today = datetime.now().strftime('%d/%m/%Y')
+            # Filter by date (use NY time, not local)
+            today = TimeService.get_ny_time_from_mt5().strftime('%d/%m/%Y')
             if date_filter == 'today':
                 df = df[df['date'] == today]
             # 'week' returns all cached data (already weekly)
@@ -89,17 +93,18 @@ class EconomicCalendarService:
         with self._lock:
             try:
                 # Get date range: today until end of next week
-                # This ensures we always have fresh upcoming events
-                today = datetime.now()
+                # Use NY time (not local!) for consistency with trading logic
+                today = TimeService.get_ny_time_from_mt5()
                 end_date = today + timedelta(days=14)  # 2 weeks ahead for safety
                 
                 from_date = today.strftime('%d/%m/%Y')
                 to_date = end_date.strftime('%d/%m/%Y')
                 
-                logger.info(f"Fetching calendar from {from_date} to {to_date}")
+                logger.info(f"Fetching calendar from {from_date} to {to_date} (NY time)")
                 
+                # Fetch events in NY timezone (events from Investing are already NY time)
                 calendar = investpy.economic_calendar(
-                    time_zone='GMT -3:00',  # Brazil timezone
+                    time_zone='GMT -5:00',  # NY timezone (EST)
                     countries=self.countries,
                     importances=['high', 'medium'],
                     from_date=from_date,
@@ -113,7 +118,7 @@ class EconomicCalendarService:
                 # Keep relevant columns
                 columns_to_keep = ['id', 'date', 'time', 'currency', 'importance', 'event', 'actual', 'forecast', 'previous']
                 self._cache = calendar[columns_to_keep].copy()
-                self._cache_time = datetime.now()
+                self._cache_time = TimeService.get_ny_time_from_mt5()
                 
                 # Save to file
                 self._save_cache()
@@ -151,6 +156,7 @@ class EconomicCalendarService:
                 if cache_data.get('events'):
                     self._cache = pd.DataFrame(cache_data['events'])
                     if cache_data.get('updated_at'):
+                        # Parse cache time (stored in ISO format with TZ)
                         self._cache_time = datetime.fromisoformat(cache_data['updated_at'])
                     logger.info(f"Cache loaded: {len(self._cache)} events")
         except Exception as e:
@@ -184,7 +190,8 @@ class EconomicCalendarService:
                 return []
             
             alerts = []
-            now = datetime.now()
+            # CRITICAL: Use NY time from MT5, not local computer time
+            now = TimeService.get_ny_time_from_mt5()
             today_str = now.strftime('%d/%m/%Y')
             
             # Filter for today's high impact events
@@ -200,6 +207,9 @@ class EconomicCalendarService:
                     try:
                         event_time_str = f"{event['date']} {event['time']}"
                         event_dt = datetime.strptime(event_time_str, '%d/%m/%Y %H:%M')
+                        # Events are in NY time, make timezone-aware
+                        from core.time_service import NY_TZ
+                        event_dt = NY_TZ.localize(event_dt)
                         
                         # Calculate time diff in minutes
                         diff = (event_dt - now).total_seconds() / 60

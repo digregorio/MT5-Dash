@@ -35,8 +35,10 @@ class HistoryService:
         """
         try:
             # Default to last 30 days if not specified
+            # Use UTC for MT5 history queries (MT5 stores timestamps in server/UTC time)
             if date_to is None:
-                date_to = datetime.now()
+                from core.time_service import TimeService
+                date_to = TimeService.get_current_utc()
             if date_from is None:
                 date_from = date_to - timedelta(days=30)
             
@@ -67,6 +69,7 @@ class HistoryService:
                 deal_dict = {
                     'ticket': deal.ticket,
                     'order': deal.order,
+                    # MT5 timestamps are in server time (not UTC!)
                     'time': datetime.fromtimestamp(deal.time),
                     'time_msc': datetime.fromtimestamp(deal.time_msc / 1000) if deal.time_msc else None,
                     'type': deal.type,

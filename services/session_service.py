@@ -99,14 +99,10 @@ class SessionService:
     def _get_current_mt5_time() -> datetime:
         """Get current time in MT5 server timezone (UTC+2).
         
-        Note: In production, this should ideally read from MT5 tick time.
-        For now, we calculate from system time assuming UTC+2.
+        Delegates to TimeService (single source of truth).
         """
-        import pytz
-        # MT5 server is typically UTC+2 (EET) or UTC+3 (EEST)
-        # Using EET (winter time) as base
-        mt5_tz = pytz.timezone('EET')  # Eastern European Time = UTC+2
-        return datetime.now(mt5_tz)
+        from core.time_service import TimeService
+        return TimeService.get_mt5_server_time()
     
     @staticmethod
     def _time_in_session(current_minutes: int, session: SessionInfo) -> bool:

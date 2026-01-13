@@ -342,10 +342,10 @@ class NotificationService:
         if not self._history_service: return
         
         try:
-            from datetime import datetime, timedelta
-            end = datetime.now()
-            start = end - timedelta(minutes=5)
-            end = datetime.now()
+            from datetime import timedelta
+            from core.time_service import TimeService
+            # Use UTC for MT5 history queries (MT5 stores in server time)
+            end = TimeService.get_current_utc()
             start = end - timedelta(minutes=5)
             # Fix: get_deals returns DataFrame, convert to records for iteration
             deals_df = self._history_service.get_deals(date_from=start, date_to=end)
@@ -508,8 +508,9 @@ class NotificationService:
                 transition_type = t['type']
                 
                 # Create unique key to avoid duplicate alerts
-                # Include date to reset daily
-                today = datetime.now().strftime('%Y-%m-%d')
+                # Include date to reset daily (use NY time for consistency)
+                from core.time_service import TimeService
+                today = TimeService.get_ny_time_from_mt5().strftime('%Y-%m-%d')
                 alert_key = f"{today}_{t['session']}_{transition_type}_{t['mt5_hour']}"
                 
                 if alert_key in self._alerted_session_transitions:
@@ -543,7 +544,8 @@ class NotificationService:
                     logger.info(f"Session transition alert: {message}")
             
             # Cleanup old alert keys (keep only today's)
-            today = datetime.now().strftime('%Y-%m-%d')
+            from core.time_service import TimeService
+            today = TimeService.get_ny_time_from_mt5().strftime('%Y-%m-%d')
             self._alerted_session_transitions = {
                 k for k in self._alerted_session_transitions 
                 if k.startswith(today)

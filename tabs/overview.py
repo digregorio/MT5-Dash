@@ -257,14 +257,19 @@ def _render_session_indicator():
     """
     try:
         from services.session_service import SessionService, TradingSession
+        from core.time_service import TimeService
         
         status = SessionService.get_session_status()
         sessions = status['active_sessions']
         is_overlap = status['is_overlap']
         mt5_time = status['current_mt5_time']
         
+        # Get NY time for display
+        ny_time = TimeService.get_ny_time_from_mt5().strftime('%H:%M')
+        time_display = f"{mt5_time} MT5 | {ny_time} NY"
+        
         if not sessions:
-            st.caption(f"⚪ **Markets Closed** (MT5: {mt5_time})")
+            st.caption(f"⚪ **Markets Closed** ({time_display})")
             return
         
         # Build session pills
@@ -281,9 +286,9 @@ def _render_session_indicator():
         with cols[0]:
             if is_overlap:
                 # Highlight killzone prominently
-                st.success(f"⚔️ **KILLZONE ATIVO** ({mt5_time} MT5) — {' | '.join(session_pills)}")
+                st.success(f"⚔️ **KILLZONE ATIVO** ({time_display}) — {' | '.join(session_pills)}")
             else:
-                st.info(f"🕐 **{' | '.join(session_pills)}** ({mt5_time} MT5)")
+                st.info(f"🕐 **{' | '.join(session_pills)}** ({time_display})")
         
         with cols[1]:
             # Show market status
@@ -370,17 +375,19 @@ def _render_economic_calendar():
     display_df['importance'] = display_df['importance'].apply(format_importance)
     display_df['Flag'] = display_df['currency'].apply(get_flag_url)
     
-    # Mark past events
-    from datetime import datetime
-    now = datetime.now()
-    today_str = now.strftime('%d/%m/%Y')
-    current_time = now.strftime('%H:%M')
+    # Mark past events - CRITICAL: Use NY time, not local computer time!
+    # Events from Investing are in NY timezone
+    from core.time_service import TimeService
+    now_ny = TimeService.get_ny_time_from_mt5()
+    today_str = now_ny.strftime('%d/%m/%Y')
+    current_time_ny = now_ny.strftime('%H:%M')
     
     def is_past_event(row):
+        """Check if event has already passed (using NY time)."""
         try:
             if row['date'] < today_str:
                 return True
-            elif row['date'] == today_str and row['time'] < current_time:
+            elif row['date'] == today_str and row['time'] < current_time_ny:
                 return True
         except:
             pass

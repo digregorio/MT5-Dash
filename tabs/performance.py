@@ -65,7 +65,9 @@ def _render_period_selector():
             selected = st.selectbox("Period", periods, index=current_idx, key="perf_period_sel")
             st.session_state.perf_period = selected
             
-            today = datetime.now().date()
+            # Use NY time for date, not local computer time
+            from core.time_service import TimeService
+            today = TimeService.get_ny_time_from_mt5().date()
             
             if selected == "Today":
                 date_from, date_to = today, today

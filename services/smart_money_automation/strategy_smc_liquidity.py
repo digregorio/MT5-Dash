@@ -420,41 +420,14 @@ class SMCLiquidityRaidsStrategy:
         
         
         # --- 1. Convert to NY Time (DST-Aware) ---
-        # CRITICAL: MT5 server timezone varies by broker!
-        # DO NOT hardcode GMT-2 - detect dynamically
+        # Use TimeService as single source of truth for MT5 server timezone
         
         try:
-            import MetaTrader5 as mt5
+            from core.time_service import TimeService, MT5_TZ
             from zoneinfo import ZoneInfo
             
-            # Detect MT5 server timezone offset from UTC
-            tick = mt5.symbol_info_tick("EURUSD")
-            if tick and tick.time > 0:
-                # Calculate offset between server time and UTC
-                server_time = datetime.fromtimestamp(tick.time, tz=timezone.utc)
-                # Use timezone-aware UTC for accurate subtraction
-                utc_time = TimeService.get_current_utc() 
-                
-                # server_time is aware (UTC), utc_time is aware (UTC).
-                # Difference is the offset.
-                offset_seconds = (server_time - utc_time).total_seconds()
-                offset_hours = round(offset_seconds / 3600)
-                
-                # CRITICAL: Validate offset is within valid range (-12 to +14 hours)
-                # Invalid offsets can occur when tick is stale or clock drift exists
-                if -12 <= offset_hours <= 14:
-                    import pytz
-                    mt5_tz = pytz.FixedOffset(offset_hours * 60)  # Convert hours to minutes
-                else:
-                    # Offset is invalid (e.g., stale tick), fallback to UTC+2
-                    import pytz
-                    mt5_tz = pytz.FixedOffset(2 * 60)
-                    logger.warning(f"Invalid MT5 timezone offset ({offset_hours}h), using UTC+2 fallback")
-            else:
-                # Fallback: assume UTC+2 (most common)
-                import pytz
-                mt5_tz = pytz.FixedOffset(2 * 60)
-                logger.warning("Could not detect MT5 timezone, assuming UTC+2")
+            # MT5 timezone from TimeService (already handles the tick.time quirk)
+            mt5_tz = MT5_TZ
             
             # Convert to NY time (handles DST automatically)
             ny_tz = ZoneInfo("America/New_York")

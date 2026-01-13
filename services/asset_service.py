@@ -448,6 +448,7 @@ class AssetService:
                 'ask': tick.ask,
                 'last': tick.last,
                 'volume': tick.volume,
+                # MT5 timestamps are in server time (not UTC!)
                 'time': datetime.fromtimestamp(tick.time),
                 'time_msc': tick.time_msc,
                 'flags': tick.flags,
@@ -520,12 +521,16 @@ class AssetService:
             
             if date_from is None:
                 # Get rates from current time backwards
-                date_to = datetime.now()
+                # CRITICAL: Use MT5 server time, not local computer time!
+                from core.time_service import TimeService
+                date_to = TimeService.get_mt5_server_time().replace(tzinfo=None)  # MT5 expects naive datetime
                 rates = mt5.copy_rates_from(symbol, timeframe, date_to, count)
             else:
                 # For historical data, use copy_rates_range if we have end date
                 # Otherwise use copy_rates_from which gets data forward from date_from
-                date_to = datetime.now() if date_from < datetime.now() else date_from + timedelta(days=365)
+                from core.time_service import TimeService
+                now_mt5 = TimeService.get_mt5_server_time().replace(tzinfo=None)
+                date_to = now_mt5 if date_from < now_mt5 else date_from + timedelta(days=365)
                 # Try copy_rates_range first (more reliable for ranges)
                 rates = mt5.copy_rates_range(symbol, timeframe, date_from, date_to)
                 if rates is None or len(rates) == 0:
@@ -567,7 +572,9 @@ class AssetService:
         
         try:
             if date_from is None:
-                date_from = datetime.now() - timedelta(minutes=1)
+                # CRITICAL: Use MT5 server time, not local computer time!
+                from core.time_service import TimeService
+                date_from = TimeService.get_mt5_server_time().replace(tzinfo=None) - timedelta(minutes=1)
             
             ticks = mt5.copy_ticks_from(symbol, date_from, count, mt5.COPY_TICKS_ALL)
             
