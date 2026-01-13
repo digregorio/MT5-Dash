@@ -266,25 +266,62 @@ class AlertService:
         self.last_negative_margin_alert = time.time()
     
     def check_negative_margin(self, free_margin: float) -> bool:
-        """Check if free margin is negative with state transition logic.
+        """Check if free margin is negative with transition alerts.
         
-        Only alerts ONCE when margin transitions from positive to negative.
-        Resets when margin returns to positive, allowing a new alert on next negative event.
+        Alerts on state transitions:
+        - When margin transitions from positive to negative (critical alert)
+        - When margin transitions from negative to positive (recovery alert)
+        
+        A 60-second cooldown between any alert prevents spam when price oscillates near zero.
+        Verification is real-time (every call), but alerts are throttled.
         """
         is_negative = free_margin < 0
+        current_time = time.time()
+        cooldown_seconds = 60.0
         
-        # Transition: Positive -> Negative (alert once)
-        if is_negative and not self.is_margin_negative:
-            self.is_margin_negative = True
-            self.alert_negative_margin(free_margin)
+        time_since_last_alert = current_time - self.last_negative_margin_alert
+        cooldown_elapsed = time_since_last_alert >= cooldown_seconds
+        
+        # Detect state transition
+        state_changed = is_negative != self.is_margin_negative
+        
+        if state_changed and cooldown_elapsed:
+            # Update state
+            self.is_margin_negative = is_negative
+            self.last_negative_margin_alert = current_time
+            
+            if is_negative:
+                # Transition: Positive -> Negative (critical alert)
+                self.alert_negative_margin(free_margin)
+            else:
+                # Transition: Negative -> Positive (recovery alert)
+                self._alert_margin_recovered(free_margin)
+            
             return True
         
-        # Transition: Negative -> Positive (reset for next event)
-        if not is_negative and self.is_margin_negative:
-            self.is_margin_negative = False
-            logger.info("Margin recovered from negative - alert reset")
-        
         return False
+    
+    def _alert_margin_recovered(self, free_margin: float):
+        """Alert when Free Margin recovers to positive."""
+        title = "✅ MARGIN RECOVERED"
+        message = f"Free Margin is positive again: {format_currency(free_margin)}"
+        
+        self.send_desktop_notification(title, message)
+        self.send_sound_alert(1200, 500, alert_type='margin_warning')
+        self.send_ntfy_notification(
+            "✅ MARGIN OK",
+            f"📈 Margem recuperada!\n💵 Free Margin: {format_currency(free_margin)}",
+            priority="high",
+            tags=["white_check_mark", "chart_with_upwards_trend"]
+        )
+        
+        self._add_to_history({
+            'type': 'margin_recovered',
+            'title': title,
+            'message': message,
+            'timestamp': self._get_timestamp(),
+        })
+        logger.info(f"Margin recovered to positive: {free_margin}")
     
     def alert_new_position(self, ticket: int, symbol: str, position_type: str, volume: float):
         """Alert when a new position is opened."""
