@@ -1,7 +1,13 @@
 """Core Mode Configurations"""
 from dataclasses import dataclass, field, asdict
 from typing import Dict, Any, Optional
-import MetaTrader5 as mt5
+try:
+    import MetaTrader5 as mt5
+    _TF_H1 = mt5.TIMEFRAME_H1; _TF_H4 = mt5.TIMEFRAME_H4; _TF_M1 = mt5.TIMEFRAME_M1; _TF_M15 = mt5.TIMEFRAME_M15
+except ImportError:
+    mt5 = None  # type: ignore[assignment]
+    # MT5 timeframe constants as plain ints — stable across broker builds
+    _TF_H1 = 16385; _TF_H4 = 16386; _TF_M1 = 16388; _TF_M15 = 15
 
 @dataclass
 class ModeConfig:
@@ -55,9 +61,9 @@ class ModeConfig:
 
 STANDARD_IVR_MODE = ModeConfig(
     name="Standard (H4/M15)",
-    context_timeframe=mt5.TIMEFRAME_H4,
+    context_timeframe=_TF_H4,
     context_tf_label="H4",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=20,
     rsi_length=14,
@@ -74,9 +80,9 @@ STANDARD_IVR_MODE = ModeConfig(
 
 SCALPING_IVR_MODE = ModeConfig(
     name="Scalping (M15/M1)",
-    context_timeframe=mt5.TIMEFRAME_M15,
+    context_timeframe=_TF_M15,
     context_tf_label="M15",
-    entry_timeframe=mt5.TIMEFRAME_M1,
+    entry_timeframe=_TF_M1,
     entry_tf_label="M1",
     swing_length=10,
     rsi_length=7,
@@ -93,9 +99,9 @@ SCALPING_IVR_MODE = ModeConfig(
 
 SMC_LIQUIDITY_MODE = ModeConfig(
     name="SMC Liquidity Raids (4H/M15)",
-    context_timeframe=mt5.TIMEFRAME_H4,
+    context_timeframe=_TF_H4,
     context_tf_label="H4",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=50,          # Major swing (matches LuxAlgo)
     rsi_length=14,            # Not used
@@ -114,9 +120,9 @@ SMC_LIQUIDITY_MODE = ModeConfig(
 # Warmup: 200 H4 bars × 16 M15/H4 × 3 (convergence) = 9600 ≈ 10000
 BTC_LIQUIDATION_RAID_MODE = ModeConfig(
     name="BTC Liquidation Raids (Crypto)",
-    context_timeframe=mt5.TIMEFRAME_H4,
+    context_timeframe=_TF_H4,
     context_tf_label="H4",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=5,           # Fast local structure (5-bar rolling)
     rsi_length=14,            # Not used
@@ -135,9 +141,9 @@ BTC_LIQUIDATION_RAID_MODE = ModeConfig(
 # Uses 4H EMA 200 for macro bias (calculated internally from M15 data)
 LMV_PROTOCOL_MODE = ModeConfig(
     name="LMV Protocol (4H/M15)",
-    context_timeframe=mt5.TIMEFRAME_H4,  # Internal resampling
+    context_timeframe=_TF_H4,  # Internal resampling
     context_tf_label="4H",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=10,           # 10-bar swing for SL
     rsi_length=14,             # RSI divergence detection
@@ -156,9 +162,9 @@ LMV_PROTOCOL_MODE = ModeConfig(
 # Uses NY Open Range (09:30-09:45 EST) instead of Asia session
 ORB_INSTITUTIONAL_MODE = ModeConfig(
     name="ORB Institutional (4H/M15)",
-    context_timeframe=mt5.TIMEFRAME_H4,
+    context_timeframe=_TF_H4,
     context_tf_label="H4",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=5,            # Fast swing for rapid entries
     rsi_length=14,             # Not used
@@ -177,9 +183,9 @@ ORB_INSTITUTIONAL_MODE = ModeConfig(
 # Counter-trend strategy for ranging markets
 MEAN_REVERSION_MODE = ModeConfig(
     name="Mean Reversion (M15)",
-    context_timeframe=mt5.TIMEFRAME_M15,  # Single TF
+    context_timeframe=_TF_M15,  # Single TF
     context_tf_label="M15",
-    entry_timeframe=mt5.TIMEFRAME_M15,
+    entry_timeframe=_TF_M15,
     entry_tf_label="M15",
     swing_length=20,            # BB period
     rsi_length=2,               # Connors RSI
@@ -197,9 +203,9 @@ MEAN_REVERSION_MODE = ModeConfig(
 # Momentum strategy that exploits compression-expansion cycles
 VOLATILITY_BREAKOUT_MODE = ModeConfig(
     name="Volatility Breakout (H1)",
-    context_timeframe=mt5.TIMEFRAME_H1,
+    context_timeframe=_TF_H1,
     context_tf_label="H1",
-    entry_timeframe=mt5.TIMEFRAME_H1,
+    entry_timeframe=_TF_H1,
     entry_tf_label="H1",
     swing_length=20,            # BB/KC period
     rsi_length=12,              # Momentum period

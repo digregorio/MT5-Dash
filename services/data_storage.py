@@ -17,11 +17,16 @@ DATA_DIR = _PROJECT_ROOT / "data"
 HISTORY_FILE = DATA_DIR / "trading_history.json"
 ALERTS_FILE = DATA_DIR / "alerts_config.json"
 PROFIT_TRACKING_FILE = DATA_DIR / "profit_tracking.json"
+ACCOUNT_RECORDS_FILE = DATA_DIR / "account_records.json"
 ALERT_HISTORY_FILE = DATA_DIR / "alert_history.json"
 WATCHLIST_FILE = DATA_DIR / "watchlist.json"
 PRICE_ALERTS_FILE = DATA_DIR / "price_alerts.json"
 SMART_MONEY_CONFIG_FILE = DATA_DIR / "smart_money_config.json"
 SMART_MONEY_SIGNALS_FILE = DATA_DIR / "smart_money_signals.json"
+TRADE_JOURNAL_FILE = DATA_DIR / "trade_journal.json"
+TRADE_HISTORY_FILE = DATA_DIR / "trade_history.json"
+TRADE_HISTORY_SYNC_FILE = DATA_DIR / "trade_history_sync.json"
+OPERATION_CYCLE_FILE = DATA_DIR / "operation_cycle.json"
 
 class FileLock:
     """Cross-platform File Locking using atomic file creation
@@ -29,7 +34,9 @@ class FileLock:
     Features stale lock detection - if a lock file is older than STALE_THRESHOLD
     seconds, it's assumed to be from a crashed process and is removed.
     """
-    STALE_THRESHOLD = 10.0  # Seconds before a lock is considered stale (reduced from 30)
+    # A legitimate JSON write may include fsync and serialization of a large
+    # journal. Never steal a lock after only a few seconds.
+    STALE_THRESHOLD = 60.0
     
     def __init__(self, lock_file: Path, timeout: float = 1.0, check_interval: float = 0.05):
         self.lock_file = str(lock_file) + ".lock"
@@ -60,6 +67,7 @@ class FileLock:
         return False
         
     def acquire(self):
+        import errno
         start_time = time.time()
         while True:
             try:
@@ -69,20 +77,28 @@ class FileLock:
                 self._is_locked = True
                 return True
             except FileExistsError:
-                # Lock exists - check if it's stale
-                if self._is_lock_stale():
-                    self._force_remove_stale_lock()
-                    continue  # Try again
-                
-                # Lock is fresh, wait
-                if time.time() - start_time > self.timeout:
-                    logger.warning(f"Timeout acquiring lock for {self.lock_file}")
-                    raise TimeoutError(f"Could not acquire lock for {self.lock_file}")
-                
-                time.sleep(self.check_interval)
+                pass  # handled below as contention
+            except OSError as exc:
+                # Windows raises PermissionError (EACCES) instead of
+                # FileExistsError when another process holds the lock file
+                # open (or an AV scan has it). Treat as contention, not fatal.
+                if exc.errno not in (errno.EACCES,):
+                    logger.error(f"Error acquiring lock: {exc}")
+                    raise
             except Exception as e:
                 logger.error(f"Error acquiring lock: {e}")
                 raise
+            # Lock exists - check if it's stale
+            if self._is_lock_stale():
+                self._force_remove_stale_lock()
+                continue  # Try again
+
+            # Lock is fresh, wait
+            if time.time() - start_time > self.timeout:
+                logger.warning(f"Timeout acquiring lock for {self.lock_file}")
+                raise TimeoutError(f"Could not acquire lock for {self.lock_file}")
+
+            time.sleep(self.check_interval)
 
     def release(self):
         if self._is_locked:
@@ -106,6 +122,24 @@ class DataStorage:
     def __init__(self):
         # Ensure data directory exists
         DATA_DIR.mkdir(exist_ok=True)
+        # In-memory ring of recent trade snapshots so the operational snapshot
+        # never re-reads the whole history file every poll cycle.
+        from collections import deque
+        self._recent_trade_snapshots = deque(maxlen=30)
+        # High-frequency data (snapshots, historical trades) lives in SQLite WAL;
+        # small configuration files stay in JSON. Legacy JSON is imported once.
+        self._sql = None
+
+    @property
+    def sql(self):
+        if self._sql is None:
+            from services.storage.sqlite_store import get_store
+            self._sql = get_store()
+            try:
+                self._sql.import_legacy_json(HISTORY_FILE, TRADE_HISTORY_FILE)
+            except Exception as exc:  # noqa: BLE001 - import is best effort, never blocks startup
+                logger.warning(f"Legacy import failed: {exc}")
+        return self._sql
     
     # --- Internal Raw IO (No Locking) ---
     def _read_json_raw(self, filepath: Path, default: Any = None) -> Any:
@@ -116,8 +150,11 @@ class DataStorage:
                 with open(filepath, 'r', encoding='utf-8') as f:
                     return json.load(f)
             return default
+        except (json.JSONDecodeError, OSError, IOError) as e:
+            logger.error(f"Corrupted or unreadable {filepath}: {e} — returning default", exc_info=True)
+            return default
         except Exception as e:
-            logger.error(f"Error reading raw {filepath}: {e}")
+            logger.error(f"Unexpected error reading {filepath}: {e}", exc_info=True)
             return default
             
     def _write_json_raw(self, filepath: Path, data: Any):
@@ -125,7 +162,7 @@ class DataStorage:
         try:
             tmp_path = f"{filepath}.{uuid.uuid4()}.tmp"
             with open(tmp_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+                json.dump(data, f, indent=2, ensure_ascii=False, default=str)
                 f.flush()
                 os.fsync(f.fileno())
             
@@ -146,8 +183,8 @@ class DataStorage:
                 try:
                     os.remove(tmp_path)
                 except OSError:
-                    # Best-effort cleanup of temp file
                     pass
+            raise
 
 
     # --- Public Locking Methods ---
@@ -168,6 +205,7 @@ class DataStorage:
                 self._write_json_raw(filepath, data)
         except Exception as e:
             logger.error(f"Error saving {filepath}: {e}")
+            raise
 
     def _update_json_transaction(self, filepath: Path, update_func, default: Any = None):
         """Atomic Read-Modify-Write Transaction"""
@@ -258,37 +296,78 @@ class DataStorage:
     def save_trade_snapshot(self, account_info: Dict, positions: List[Dict], profit: float):
         """Save a snapshot of current trading state"""
         snapshot = {
-            'timestamp': datetime.now().isoformat(),
+            'timestamp': self._unique_snapshot_timestamp(),
             'account': account_info,
             'positions': positions,
             'profit': profit,
             'equity': account_info.get('equity', 0),
+            'balance': account_info.get('balance', 0),
         }
         
-        return self._atomic_list_append(HISTORY_FILE, snapshot, limit=10000, default=[])
+        self._recent_trade_snapshots.append(snapshot)
+        # Append-only insert (no read-modify-write of a 10k-item JSON file).
+        self.sql.append_snapshot(snapshot, keep=10000)
         return snapshot
+
+    def _unique_snapshot_timestamp(self) -> str:
+        """Return a monotonic, ISO-parseable timestamp.
+
+        Windows ``datetime.now()`` has ~15ms clock resolution, so two snapshots
+        written in the same tick would share a timestamp and break ordering.
+        The previous timestamp is bumped by 1 microsecond when the clock has
+        not advanced, keeping the value valid ISO (parseable by the UI).
+        """
+        from datetime import timedelta as _timedelta
+        if not hasattr(self, '_snapshot_ts_last'):
+            self._snapshot_ts_last = ""
+        ts = datetime.now().isoformat(timespec='microseconds')
+        if self._snapshot_ts_last and ts <= self._snapshot_ts_last:
+            bumped = datetime.fromisoformat(self._snapshot_ts_last) + _timedelta(microseconds=1)
+            ts = bumped.isoformat(timespec='microseconds')
+        self._snapshot_ts_last = ts
+        return ts
+
+    def get_recent_trade_snapshots(self, limit: int = 15) -> List[Dict]:
+        """Return the most recent trade snapshots from memory (no disk read)."""
+        items = list(self._recent_trade_snapshots)
+        items.reverse()
+        return items[:limit]
     
     def get_trade_history(self, 
                          start_date: Optional[str] = None,
                          end_date: Optional[str] = None,
                          symbol: Optional[str] = None,
                          limit: int = 1000) -> List[Dict]:
-        """Get trading history with filters"""
-        history = self._load_json(HISTORY_FILE, [])
-        filtered = history
-        if start_date:
-            filtered = [h for h in filtered if h.get('timestamp', '') >= start_date]
-        if end_date:
-            filtered = [h for h in filtered if h.get('timestamp', '') <= end_date]
-        if symbol:
-            filtered = [h for h in filtered if any(pos.get('symbol') == symbol for pos in h.get('positions', []))]
-        filtered.sort(key=lambda x: x.get('timestamp', ''), reverse=True)
-        return filtered[:limit]
+        """Get trading history with filters (newest first)"""
+        return self.sql.list_snapshots(limit=limit, start=start_date, end=end_date, symbol=symbol)
     
+    # Persistent Trade Journal
+    def save_trade_journal(self, data: Dict[str, Any]) -> None:
+        """Atomically persist the complete per-ticket trade diary."""
+        self._save_json(TRADE_JOURNAL_FILE, data)
+
+    def load_trade_journal(self) -> Dict[str, Any]:
+        """Load the trade diary, returning an empty schema for first use."""
+        return self._load_json(
+            TRADE_JOURNAL_FILE,
+            {'schema_version': 1, 'updated_at': None, 'trades': []},
+        )
+
+    def get_trade_journal(self, limit: int = 50, status: Optional[str] = None, symbol: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Read journal entries for API/reporting consumers."""
+        payload = self.load_trade_journal()
+        trades = payload.get('trades', []) if isinstance(payload, dict) else []
+        if status and status.lower() != 'all':
+            trades = [item for item in trades if item.get('status') == status.lower()]
+        if symbol:
+            trades = [item for item in trades if str(item.get('symbol', '')).upper() == symbol.upper()]
+        trades.sort(key=lambda item: item.get('exit', {}).get('time') or item.get('updated_at') or item.get('created_at') or '', reverse=True)
+        return trades[:max(1, min(int(limit), 200))]
+
     def get_daily_summary(self, date: Optional[str] = None) -> Dict:
         if not date: date = datetime.now().strftime("%Y-%m-%d")
-        history = self._load_json(HISTORY_FILE, [])
-        day_history = [h for h in history if h.get('timestamp', '').startswith(date)]
+        # Snapshots live in SQLite now (newest first); restore chronological order for the day.
+        day_history = list(reversed(self.sql.list_snapshots(limit=20000, start=f"{date}T00:00:00", end=f"{date}T23:59:59.999999")))
         if not day_history: return {}
         profits = [h.get('profit', 0) for h in day_history]
         equities = [h.get('equity', 0) for h in day_history]
@@ -313,14 +392,23 @@ class DataStorage:
                 'margin_warning': {'enabled': True, 'frequency': 2000, 'duration': 1000},
                 'new_position': {'enabled': True, 'frequency': 800, 'duration': 300},
             },
-            'automation': {
-                'stop_loss_enabled': False, 'stop_loss_value': 0.0, 'stop_loss_percentage': None,
-                'take_profit_enabled': False, 'take_profit_value': 0.0, 'take_profit_percentage': None,
-            }
         }
-        return self._load_json(ALERTS_FILE, default)
+        config = self._load_json(ALERTS_FILE, default)
+        if not isinstance(config, dict):
+            config = dict(default)
+        # Lightweight schema normalization keeps legacy files readable while
+        # making the persisted contract explicit for future migrations.
+        config.setdefault("schema_version", 1)
+        config.setdefault("financial_alerts", [])
+        config.setdefault("alert_settings", {})
+        config.setdefault("sound_settings", {})
+        return config
     
     def save_alerts_config(self, config: Dict):
+        if not isinstance(config, dict):
+            raise ValueError("alerts config must be an object")
+        config = dict(config)
+        config.setdefault("schema_version", 1)
         self._save_json(ALERTS_FILE, config)
     
     def add_financial_alert(self, alert_type: str, value: float, sound_config: Dict):
@@ -354,7 +442,8 @@ class DataStorage:
         self._atomic_dict_update(ALERTS_FILE, {'financial_alerts': []}, default={})
     
     # Profit Tracking
-    def save_profit_tracking(self, max_profit, min_profit, profit_history, equity_history):
+    def save_profit_tracking(self, max_profit, min_profit, profit_history, equity_history,
+                             max_profit_at=None, min_profit_at=None, force_flush: bool = False):
         """Save profit tracking with Throttled Write (Async flush pattern)"""
         # Lazy init cache
         if not hasattr(self, '_profit_flush_last_time'):
@@ -365,17 +454,19 @@ class DataStorage:
         current_data = {
             'max_profit': max_profit,
             'min_profit': min_profit,
+            'max_profit_at': max_profit_at,
+            'min_profit_at': min_profit_at,
             'profit_history': profit_history[-1000:],
             'equity_history': equity_history[-1000:],
             'last_updated': datetime.now().isoformat(),
         }
         self._profit_cache = current_data
         
-        # Throttle writes to every 5.0 seconds to reduce I/O lock contention
+        # Throttle writes to every 5.0 seconds to reduce I/O lock contention unless forced
         FLUSH_INTERVAL = 5.0
         now = time.time()
         
-        if now - self._profit_flush_last_time > FLUSH_INTERVAL:
+        if force_flush or (now - self._profit_flush_last_time > FLUSH_INTERVAL):
             try:
                 self._save_json(PROFIT_TRACKING_FILE, current_data)
                 self._profit_flush_last_time = now
@@ -392,25 +483,55 @@ class DataStorage:
                 logger.error(f"Error flushing profit cache: {e}")
     
     def load_profit_tracking(self) -> Dict:
-        default = {'max_profit': None, 'min_profit': None, 'profit_history': [], 'equity_history': []}
+        default = {'max_profit': None, 'min_profit': None, 'max_profit_at': None, 'min_profit_at': None,
+                   'profit_history': [], 'equity_history': []}
         return self._load_json(PROFIT_TRACKING_FILE, default)
+
+    # Account Records (balance/equity extremes with timestamps)
+    def save_account_records(self, data: Dict) -> None:
+        """Persist balance/equity extremes and the account history ring."""
+        self._save_json(ACCOUNT_RECORDS_FILE, data)
+
+    def load_account_records(self) -> Dict:
+        default = {
+            'max_balance': None,
+            'max_balance_at': None,
+            'min_balance': None,
+            'min_balance_at': None,
+            'max_equity': None,
+            'max_equity_at': None,
+            'min_equity': None,
+            'min_equity_at': None,
+            'time_stats': {
+                'profit_seconds': 0.0,
+                'loss_seconds': 0.0,
+                'flat_seconds': 0.0,
+                'observed_seconds': 0.0,
+                'profit_percentage': 0.0,
+                'loss_percentage': 0.0,
+                'flat_percentage': 0.0,
+                'last_profit_at': None,
+                'last_loss_at': None,
+            },
+            'records': [],
+        }
+        return self._load_json(ACCOUNT_RECORDS_FILE, default)
     
     # Alert History
-    def save_alert_history(self, alert_history: List[Dict], max_items: int = 10):
-        # Usually we want to APPEND alerts, not overwrite history passed from memory
-        # But existing API takes the whole list.
-        # We'll assume overwrite is intended for now, but safer to use transaction if we only wanted to add.
-        # Given usage in AlertService, it appends to local list then saves.
-        # To be safe against race conditions (two alerts firing at once), we should use transaction logic here too.
-        # The argument `alert_history` passed in serves as the "new state".
-        # If we trust the caller's state is mostly fresh...
-        # BUT concurrent alerts will have different local states.
-        # It's better to implement `add_alert` method instead of `save_history`.
-        # However, to preserve API compatibility:
-        self._save_json(ALERT_HISTORY_FILE, alert_history[-max_items:])
+    def save_alert_history(self, alert_history: List[Dict], max_items: int = 200):
+        """Persist the complete recent alert history, not only ten entries."""
+        normalized = [item for item in alert_history if isinstance(item, dict)]
+        normalized.sort(key=lambda item: str(item.get('timestamp') or item.get('created_at') or ''))
+        self._save_json(ALERT_HISTORY_FILE, normalized[-max_items:])
     
     def load_alert_history(self) -> List[Dict]:
-        return self._load_json(ALERT_HISTORY_FILE, [])
+        history = self._load_json(ALERT_HISTORY_FILE, [])
+        if not isinstance(history, list):
+            return []
+        return sorted(
+            [item for item in history if isinstance(item, dict)],
+            key=lambda item: str(item.get('timestamp') or item.get('created_at') or '')
+        )
     
     def clear_alert_history(self):
         self._save_json(ALERT_HISTORY_FILE, [])
@@ -490,13 +611,16 @@ class DataStorage:
     def clear_smart_money_signals(self):
         self._save_json(SMART_MONEY_SIGNALS_FILE, [])
     
-    # Archived Signals
-    ARCHIVED_SIGNALS_FILE = DATA_DIR / "archived_smart_money_signals.json"
+    # Archived Signals. Resolve from the current storage directory rather than
+    # freezing the module-level DATA_DIR at import time.
+    @property
+    def archived_signals_file(self) -> Path:
+        return DATA_DIR / "archived_smart_money_signals.json"
     
     def archive_smart_money_signal(self, signal: Dict):
         # Transaction 1: Add to archive
         signal['archived_at'] = datetime.now().isoformat()
-        self._atomic_list_append(self.ARCHIVED_SIGNALS_FILE, signal, limit=500, default=[])
+        self._atomic_list_append(self.archived_signals_file, signal, limit=500, default=[])
         
         # Transaction 2: Remove from active
         signal_id = signal.get('id')
@@ -504,13 +628,13 @@ class DataStorage:
             self._atomic_list_remove(SMART_MONEY_SIGNALS_FILE, lambda s: s.get('id') == signal_id, default=[])
             
     def get_archived_smart_money_signals(self, limit: int = 200, symbol: Optional[str] = None) -> List[Dict]:
-        archived = self._load_json(self.ARCHIVED_SIGNALS_FILE, [])
+        archived = self._load_json(self.archived_signals_file, [])
         if symbol: archived = [s for s in archived if s.get('symbol') == symbol]
         archived.sort(key=lambda x: x.get('archived_at', x.get('timestamp', '')), reverse=True)
         return archived[:limit]
         
     def clear_archived_signals(self):
-        self._save_json(self.ARCHIVED_SIGNALS_FILE, [])
+        self._save_json(self.archived_signals_file, [])
         
     # Optimization Results
     def save_optimization_results(self, results: dict):
@@ -526,4 +650,45 @@ class DataStorage:
             results.sort(key=lambda x: x.get('saved_at', ''), reverse=True)
             return results
         return []
+
+    # Consolidated historical trade store ---------------------------------
+    def save_historical_trades(self, trades: List[Dict[str, Any]], max_items: int = 50000) -> None:
+        """Merge historical trades idempotently by trade_id (UPSERT)."""
+        self.sql.upsert_trades([item for item in trades if isinstance(item, dict)])
+
+    def load_historical_trades(self, limit: int = 50000) -> List[Dict[str, Any]]:
+        return self.sql.list_trades(limit=max(1, min(int(limit), 50000)))
+
+    def export_trade_history_contract(self, path: Optional[Path] = None) -> Path:
+        from config import SHARED_CONTRACTS_DIR
+        return self.sql.export_trades_contract(Path(path) if path else Path(SHARED_CONTRACTS_DIR) / "trade_history.v1.json")
+
+    def storage_health(self) -> Dict[str, Any]:
+        return self.sql.health()
+
+    def save_history_sync_metadata(self, metadata: Dict[str, Any]) -> None:
+        self._save_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, **metadata})
+
+    def load_history_sync_metadata(self) -> Dict[str, Any]:
+        return self._load_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, "status": "never_synced"})
+
+    # ------------------------------------------------------- operation cycle
+    # The active-operation baseline: every new trade operation (flat->open,
+    # all tickets replaced, or manual reset) starts a cycle. Extremes AND the
+    # operational chart are scoped to it, so the curve always follows the
+    # current trade instead of accumulating eternal history.
+    def save_operation_cycle(self, reason: str, tickets: Optional[list] = None,
+                             symbols: Optional[list] = None) -> Dict[str, Any]:
+        cycle = {
+            "schema_version": 1,
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "reason": reason,
+            "tickets": sorted(tickets or [])[:50],
+            "symbols": sorted(symbols or [])[:20],
+        }
+        self._save_json(OPERATION_CYCLE_FILE, cycle)
+        return cycle
+
+    def load_operation_cycle(self) -> Dict[str, Any]:
+        return self._load_json(OPERATION_CYCLE_FILE, {"schema_version": 1, "started_at": None, "reason": "none"})
 

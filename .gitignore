@@ -38,16 +38,22 @@ wheels/
 .DS_Store
 Thumbs.db
 
-# Streamlit
-.streamlit/
-
 # Logs
 *.log
 
 # Data storage
 data/
+node_modules/
+dist/
 *.json
 !package.json
 !package-lock.json
+
+# Temp/local vite configs
+vite.tmp.config.js
+# Legacy Streamlit tabs (migrated to src/ React) — do not re-add
+tabs/
+# Generated ICT contract — SQLite is source of truth, file is export
+shared-contracts/zones.v1.json
 
 

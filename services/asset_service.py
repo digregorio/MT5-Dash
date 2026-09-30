@@ -1,5 +1,8 @@
 """Asset Service - Market data retrieval from MT5 and external APIs"""
-import MetaTrader5 as mt5
+try:
+    import MetaTrader5 as mt5
+except ImportError:  # CI / EdgeFinder clone without MT5
+    mt5 = None  # type: ignore[assignment]
 import pandas as pd
 import logging
 from typing import Optional, List, Dict, Any, Tuple
@@ -31,10 +34,12 @@ class AssetService:
         if self.mt5_service:
             return self.mt5_service.connected
         # Fallback: try to check MT5 directly
+        if mt5 is None:
+            return False
         try:
             account_info = mt5.account_info()
             return account_info is not None
-        except:
+        except (AttributeError, RuntimeError, OSError):
             return False
     
     def _ensure_symbol_visible(self, symbol: str) -> Tuple[bool, str]:

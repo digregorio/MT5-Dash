@@ -120,12 +120,12 @@ class SmartMoneyVisualizer:
                                         else:
                                             x0_idx = df[df['time'] == pivot_time].index
                                             x0 = x0_idx[0] if len(x0_idx) > 0 else len(df) - 20
-                                    except:
+                                    except (ValueError, TypeError, KeyError, IndexError):
                                         x0 = len(df) - 20
                                 else:
                                     # Default: recent bar
                                     x0 = max(0, len(df) - 20)
-                            except:
+                            except (ValueError, TypeError, KeyError, IndexError):
                                 x0 = max(0, len(df) - 20)
                             
                             x1 = len(df) - 1  # Extend to current bar
@@ -204,11 +204,11 @@ class SmartMoneyVisualizer:
                                         else:
                                             x0_idx = df[df['time'] == pivot_time].index
                                             x0 = x0_idx[0] if len(x0_idx) > 0 else len(df) - 10
-                                    except:
+                                    except (ValueError, TypeError, KeyError, IndexError):
                                         x0 = max(0, len(df) - 10)
                                 else:
                                     x0 = max(0, len(df) - 10)
-                            except:
+                            except (ValueError, TypeError, KeyError, IndexError):
                                 x0 = max(0, len(df) - 10)
                             
                             x1 = len(df) - 1
@@ -274,7 +274,7 @@ class SmartMoneyVisualizer:
                                     from datetime import datetime
                                     try:
                                         x_pos = datetime.fromisoformat(ob_time).timestamp()
-                                    except:
+                                    except (ValueError, TypeError):
                                         x_pos = 0
                                 else:
                                     x_pos = 0
@@ -301,7 +301,7 @@ class SmartMoneyVisualizer:
                                         x0 = x0_idx[0] if len(x0_idx) > 0 else len(df) - 20
                                 else:
                                     x0 = len(df) - 20
-                            except:
+                            except (ValueError, TypeError, KeyError, IndexError):
                                 x0 = len(df) - 20
                             
                             x1 = len(df) - 1  # Extend to right
@@ -347,7 +347,7 @@ class SmartMoneyVisualizer:
                                     from datetime import datetime
                                     try:
                                         x_pos = datetime.fromisoformat(fvg_time).timestamp()
-                                    except:
+                                    except (ValueError, TypeError):
                                         x_pos = 0
                                 else:
                                     x_pos = 0
@@ -370,7 +370,7 @@ class SmartMoneyVisualizer:
                                         x0 = x0_idx[0] if len(x0_idx) > 0 else len(df) - 20
                                 else:
                                     x0 = len(df) - 20
-                            except:
+                            except (ValueError, TypeError, KeyError, IndexError):
                                 x0 = len(df) - 20
                             
                             x1 = len(df) - 1

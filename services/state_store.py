@@ -3,7 +3,7 @@
 Provides a single source of truth for profit-related state that can be
 safely accessed from both the background thread and UI thread.
 
-This replaces direct st.session_state access for profit data, ensuring
+This provides a thread-safe state cache for profit data, ensuring
 thread safety and enabling the UI to read data updated by the background service.
 """
 
@@ -47,17 +47,6 @@ class AccountData:
     leverage: int = 1
     server: str = ""
     last_update_time: float = 0.0
-
-
-@dataclass
-class AutomationState:
-    """State of SL/TP automation."""
-    stop_loss_enabled: bool = False
-    stop_loss_value: float = 0.0
-    stop_loss_triggered: bool = False
-    take_profit_enabled: bool = False
-    take_profit_value: float = 0.0
-    take_profit_triggered: bool = False
 
 
 @dataclass
@@ -121,7 +110,6 @@ class StateStore:
         self._lock = threading.RLock()
         self._profit_data = ProfitData()
         self._account_data = AccountData()
-        self._automation_state = AutomationState()
         self._positions_data = PositionsData()
         self._prices_data = PricesData()
         self._observers: List[StateObserver] = []
@@ -259,63 +247,19 @@ class StateStore:
             self._notify_observers('account_data', old_data, self.get_account_data())
     
     # -------------------------------------------------------------------------
-    # Automation State
-    # -------------------------------------------------------------------------
-    
-    def get_automation_state(self) -> AutomationState:
-        """Get current automation state."""
-        with self._lock:
-            return AutomationState(
-                stop_loss_enabled=self._automation_state.stop_loss_enabled,
-                stop_loss_value=self._automation_state.stop_loss_value,
-                stop_loss_triggered=self._automation_state.stop_loss_triggered,
-                take_profit_enabled=self._automation_state.take_profit_enabled,
-                take_profit_value=self._automation_state.take_profit_value,
-                take_profit_triggered=self._automation_state.take_profit_triggered
-            )
-    
-    def update_automation_state(
-        self,
-        stop_loss_enabled: Optional[bool] = None,
-        stop_loss_value: Optional[float] = None,
-        stop_loss_triggered: Optional[bool] = None,
-        take_profit_enabled: Optional[bool] = None,
-        take_profit_value: Optional[float] = None,
-        take_profit_triggered: Optional[bool] = None
-    ) -> None:
-        """Update automation state atomically."""
-        with self._lock:
-            old_state = self.get_automation_state()
-            
-            if stop_loss_enabled is not None:
-                self._automation_state.stop_loss_enabled = stop_loss_enabled
-            if stop_loss_value is not None:
-                self._automation_state.stop_loss_value = stop_loss_value
-            if stop_loss_triggered is not None:
-                self._automation_state.stop_loss_triggered = stop_loss_triggered
-            if take_profit_enabled is not None:
-                self._automation_state.take_profit_enabled = take_profit_enabled
-            if take_profit_value is not None:
-                self._automation_state.take_profit_value = take_profit_value
-            if take_profit_triggered is not None:
-                self._automation_state.take_profit_triggered = take_profit_triggered
-            
-            self._increment_update_count('automation_state')
-            self._notify_observers('automation_state', old_state, self.get_automation_state())
-    
-    # -------------------------------------------------------------------------
     # Observers
     # -------------------------------------------------------------------------
     
     def add_observer(self, observer: StateObserver) -> None:
         """Add an observer for state changes.
-        
+
         Observer will be called with (key, old_value, new_value).
+        Preserved for backward compat — currently no production caller.
         """
         with self._lock:
             if observer not in self._observers:
                 self._observers.append(observer)
-    
+
     def remove_observer(self, observer: StateObserver) -> None:
         """Remove a state observer."""
         with self._lock:
@@ -323,11 +267,13 @@ class StateStore:
                 self._observers.remove(observer)
             except ValueError:
                 pass
-    
+
     def _notify_observers(self, key: str, old_value: Any, new_value: Any) -> None:
         """Notify all observers of a state change."""
+        if not self._observers:
+            return
         observers = list(self._observers)
-        
+
         for observer in observers:
             try:
                 observer(key, old_value, new_value)
@@ -343,12 +289,12 @@ class StateStore:
         self._update_counts[key] = self._update_counts.get(key, 0) + 1
     
     def get_update_count(self, key: str) -> int:
-        """Get the number of times a key has been updated."""
+        """Get the number of times a key has been updated (diagnostics)."""
         with self._lock:
             return self._update_counts.get(key, 0)
-    
+
     def get_all_update_counts(self) -> Dict[str, int]:
-        """Get all update counts."""
+        """Get all update counts (diagnostics)."""
         with self._lock:
             return dict(self._update_counts)
     
@@ -451,7 +397,6 @@ class StateStore:
         with self._lock:
             self._profit_data = ProfitData()
             self._account_data = AccountData()
-            self._automation_state = AutomationState()
             self._positions_data = PositionsData()
             self._prices_data = PricesData()
             self._update_counts.clear()
