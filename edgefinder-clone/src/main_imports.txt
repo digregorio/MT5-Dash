@@ -1,0 +1,31 @@
+import { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  API, timeframes, REPORT_PAGES, pages, PCR_FALLBACK_COVERAGE, readTheme, readUrl, getJson,
+  fmt, fmtPct, fmtDate, directionLabel, directionTone, statusLabel, classLabels,
+} from './components/utils.js';
+import { ErrorBoundary } from './components/ui.js';
+import { ReportSidebar, Sidebar } from './components/Sidebar.jsx';
+import { ReportRankingVariant } from './components/ReportRankingVariant.jsx';
+import { EconomicHeatmap } from './components/EconomicHeatmap.jsx';
+import { CalendarPage } from './components/CalendarPage.jsx';
+import { MacroPage } from './components/MacroPage.jsx';
+import { Methodology } from './components/Methodology.jsx';
+import { HealthPage } from './components/HealthPage.jsx';
+import { PriceChart, OfflineState } from './components/PriceChart.jsx';
+import { SeasonalityPage } from './components/SeasonalityPage.jsx';
+import { ScoreHistoryPage } from './components/ScoreHistoryPage.jsx';
+import { UpdatesPage } from './components/UpdatesPage.jsx';
+import { IdeasPage } from './components/IdeasPage.jsx';
+import { MarketHeatmapPage } from './components/MarketHeatmapPage.jsx';
+import { ReportDataPage } from './components/ReportDataPage.jsx';
+import { ForexScorecard } from './components/ForexScorecardWrapper.jsx';
+import Scorecard from './Scorecard.jsx';
+import ForexScorecardCanvas from './ForexScorecard.jsx';
+import TopSetupsCanvas from './TopSetups.jsx';
+import TopSetupsCompact from './TopSetupsCompact.jsx';
+import { CpiYearXYearPage } from './CpiPages.jsx';
+import { CotHistoryPage, CotTrendsPage, CotVelocityPage, LatestCotReport } from './CotPages.jsx';
+import ScenarioBacktestsPage, { Control, REFERENCE_DISCLAIMER } from './ScenarioBacktests.jsx';
+import { NetOptionsVolumePage, PutCallWallsPage, PcrPage } from './OptionsPages.jsx';
+import './styles.css';

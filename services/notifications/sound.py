@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 SOUND_DEFAULT = "default"
 SOUND_PROFIT_CROSS_0 = "profit_cross_0"
 SOUND_TP_HIT = "tp_hit"
+SOUND_SL_HIT = "sl_hit"
 SOUND_MAX_PROFIT = "max_profit"
 SOUND_MIN_PROFIT = "min_profit"
 SOUND_CROSS_ZERO_UP = "zero_cross_up"
@@ -63,6 +64,9 @@ class SoundNotificationProvider(NotificationProvider):
         if not self.enabled:
             logger.debug("Sound alerts are disabled")
             return False
+        if not kwargs.get('alert_type'):
+            logger.warning("Blocked sound request without an event type")
+            return False
         
         # Throttle check
         current_time = time.time()
@@ -71,7 +75,8 @@ class SoundNotificationProvider(NotificationProvider):
             logger.debug(f"Sound throttled: {time_since_last:.2f}s since last (min: {self._throttle_seconds}s)")
             return False
         
-        # Update last sound time before playing
+        # Update last sound time before playing. Patterns are synchronous, so
+        # this also prevents overlapping sounds from concurrent alert paths.
         self._last_sound_time = current_time
         
         alert_type = kwargs.get('alert_type', SOUND_DEFAULT)
@@ -115,7 +120,14 @@ class SoundNotificationProvider(NotificationProvider):
                 time.sleep(0.05)
                 winsound.Beep(2000, 300)
                 return True
-                
+
+            elif alert_type == SOUND_SL_HIT:
+                # Stop hit / descending double beep (mirrors TP, downward)
+                winsound.Beep(900, 150)
+                time.sleep(0.05)
+                winsound.Beep(500, 300)
+                return True
+
             elif alert_type == SOUND_MAX_PROFIT:
                 # Celebratory ascending triad
                 winsound.Beep(523, 100)  # C5

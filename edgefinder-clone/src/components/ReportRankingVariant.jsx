@@ -1,0 +1,5 @@
+import { fmt, fmtPct, directionLabel } from './utils.js';
+
+export function ReportRankingVariant({ config, rows, selected, onSelect }) {
+  return <div className="report-page"><div className="report-heading"><div><h1>{config.label}</h1><span>Updated from the scanner API</span></div><span>Source: {rows.length ? 'scanner' : 'missing'}</span></div><section className="report-widget"><h2>{config.label}</h2><table><thead><tr><th>Asset</th><th>Class</th><th>Last</th><th>1D</th><th>Score</th><th>Context</th><th>Coverage</th></tr></thead><tbody>{rows.map(row => <tr key={row.instrument.symbol} onClick={() => onSelect(row.instrument.symbol)}><td>{row.instrument.symbol}<small>{row.instrument.name}</small></td><td>{row.instrument.asset_class}</td><td>{fmt(row.last_price)}</td><td className={row.change_pct >= 0 ? 'positive' : 'negative'}>{fmtPct(row.change_pct)}</td><td>{fmt(row.score, 1)}</td><td>{directionLabel(row.direction)}</td><td>{Math.round((row.completeness || 0) * 100)}%</td></tr>)}</tbody></table>{config.note && <div className="report-missing">{config.note} · Source unavailable</div>}</section></div>;
+}

@@ -431,7 +431,9 @@ class SMCEngine:
             candle_0_close = df.iloc[i]['close']
             
             # Bullish FVG: gap between candle[2] high and candle[0] low
-            if candle_0_low > candle_2_high and candle_0_close > candle_2_high:
+            # Note: low > high[2] already implies close > high[2] for valid OHLC (low <= close),
+            # so the close check is redundant — kept only as a guard for corrupt bars.
+            if candle_0_low > candle_2_high:  # and candle_0_close > candle_2_high  (B-06 redundant)
                 fvg = FairValueGap(
                     top=candle_0_low,
                     bottom=candle_2_high,
@@ -440,9 +442,9 @@ class SMCEngine:
                 )
                 new_fvgs.append(fvg)
                 state.fair_value_gaps.insert(0, fvg)
-            
+
             # Bearish FVG: gap between candle[2] low and candle[0] high
-            elif candle_0_high < candle_2_low and candle_0_close < candle_2_low:
+            elif candle_0_high < candle_2_low:  # and candle_0_close < candle_2_low  (B-06 redundant)
                 fvg = FairValueGap(
                     top=candle_2_low,
                     bottom=candle_0_high,

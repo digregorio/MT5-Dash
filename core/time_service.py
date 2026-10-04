@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 # Constants
 NY_TZ = pytz.timezone('America/New_York')
 UTC_TZ = pytz.utc
-MT5_TZ = pytz.FixedOffset(2 * 60)  # MT5 server is UTC+2
+MT5_TZ = pytz.FixedOffset(2 * 60)  # legacy default; ICT path must use bridge-derived offset via services.trade_enrichment.server_now()
 
 class TimeService:
     """Centralized time handling service."""

@@ -45,7 +45,8 @@ class TradeExecutor:
             min_score = self.min_confluence_score
         
         # Check confluence score
-        if signal.confluence_score < min_score:
+        score = getattr(signal, 'confluence_score', self.min_confluence_score)
+        if score < min_score:
             return False
             
         return True
@@ -81,22 +82,49 @@ class TradeExecutor:
         }
         
     def execute_trade_suggestion(self, signal: TradingSignal) -> Dict:
-        """Execute trade based on signal"""
-        if not self.mt5_service or not self.mt5_service.connected:
+        """Execute trade based on signal.
+
+        Proposals are never sent as orders. When auto-execution is disabled
+        (default) or MT5 is unavailable, returns a proposal-only result
+        without calling mt5.order_send.
+        """
+        proposal = {
+            'symbol': signal.symbol,
+            'action': signal.action,
+            'entry_price': signal.entry_price,
+            'stop_loss': signal.stop_loss,
+            'take_profit': signal.take_profit,
+            'volume': getattr(signal, 'volume', 0.01),
+            'confluence_score': getattr(signal, 'confluence_score', 0),
+        }
+
+        if not self.auto_execution_enabled:
             return {
                 'success': False,
-                'error': 'MT5 not connected'
+                'executed': False,
+                'error': 'AUTO_EXECUTION_DISABLED: auto_execution_enabled is False',
+                'proposal': proposal,
             }
-        
+
+        if not self.mt5_service or not getattr(self.mt5_service, 'connected', False) or not self.should_execute_auto(signal):
+            return {
+                'success': False,
+                'executed': False,
+                'error': 'AUTO_EXECUTION_DISABLED: proposal not executed (MT5 unavailable or confluence below threshold)',
+                'proposal': proposal,
+            }
+
         try:
             import MetaTrader5 as mt5
-            
+
             # Get symbol info for point size
             symbol_info = mt5.symbol_info(signal.symbol)
             if symbol_info is None:
                 return {
                     'success': False,
-                    'error': f'Symbol {signal.symbol} not found'
+                    'executed': False,
+                    'error': 'AUTO_EXECUTION_DISABLED: Symbol not found in Market Watch (proposal not executed)',
+                    'proposal': proposal,
                 }
             
             # Map action to MT5 order type

@@ -1,5 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { money, dateTime, Panel } from '../lib.jsx';
+import React, { useMemo, useRef, useState } from 'react';
+import { money, dateTime, shortDate, Panel } from '../lib.jsx';
+import { springBouncy, springDefault } from '../motion.js';
+import { animate } from 'framer-motion';
+
+// Apple rubber-band: progressive resistance past a bound (Designing Fluid Interfaces)
+function rubberband(overshoot, dimension, constant = 0.55) {
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
 const GREEN = '#62e2a2';
 const RED = '#ff7777';
 
@@ -7,6 +14,9 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
   const [mode, setMode] = useState('profit');
   const [tip, setTip] = useState(null);
   const [showFull, setShowFull] = useState(false);
+  const pointerHistory = useRef([]); // {x,t} for velocity at release
+  const rafRef = useRef(0);
+  const tipAnim = useRef(null);
 
   const points = useMemo(() => {
     const src = (!showFull && cycle?.started_at)
@@ -17,15 +27,21 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
           return String(ts) >= String(cycle.started_at);
         })
       : history;
+    // /api/history returns newest-first; the curve must read oldest→newest, left→right.
     return src.map(x => ({ value: Number(x[mode] || x.profit || 0), time: x.timestamp || x.at }))
-      .filter(x => Number.isFinite(x.value));
+      .filter(x => Number.isFinite(x.value) && Number.isFinite(Date.parse(x.time)))
+      .reverse();
   }, [history, mode, cycle, showFull]);
 
-  if (!history.length) return null;
+  if (!points.length) return null;
 
   const max = Math.max(1, ...points.map(x => Math.abs(x.value)));
   const w = 1600, h = 470, p = { l: 78, r: 28, t: 24, b: 42 };
-  const px = i => p.l + (i / Math.max(1, points.length - 1)) * (w - p.l - p.r);
+  // Snapshots arrive at an irregular cadence (~6s live, hours between cycles):
+  // x proportional to time keeps idle gaps from masquerading as activity.
+  const t0 = Date.parse(points[0].time), t1 = Date.parse(points.at(-1).time);
+  const span = Math.max(1, t1 - t0);
+  const px = time => p.l + ((Date.parse(time) - t0) / span) * (w - p.l - p.r);
   const py = v => h / 2 - (v / max) * (h / 2 - p.t - p.b);
   const zero = h / 2;
 
@@ -33,7 +49,7 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
   points.slice(0, -1).forEach((point, i) => {
     const next = points[i + 1];
     if (!next) return;
-    const x1 = px(i), y1 = py(point.value), x2 = px(i + 1), y2 = py(next.value);
+    const x1 = px(point.time), y1 = py(point.value), x2 = px(next.time), y2 = py(next.value);
     const color = point.value >= 0 && next.value >= 0
       ? GREEN
       : point.value < 0 && next.value < 0
@@ -68,8 +84,12 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
           <line x1={p.l} x2={w - p.r} y1={p.t} y2={p.t} stroke="#293640" />
           <line x1={p.l} x2={w - p.r} y1={h - p.b} y2={h - p.b} stroke="#293640" />
           <text x="10" y={p.t + 4} className="axis-label">+{money(max, currency)}</text>
+          <text x="10" y={py(max / 2) + 4} className="axis-label">+{money(max / 2, currency)}</text>
           <text x="44" y={zero + 4} className="axis-label">0</text>
+          <text x="10" y={py(-max / 2) + 4} className="axis-label">-{money(max / 2, currency)}</text>
           <text x="10" y={h - p.b + 4} className="axis-label">-{money(max, currency)}</text>
+          <text x={p.l} y={h - 10} className="axis-label">{shortDate(points[0].time)}</text>
+          <text x={w - p.r} y={h - 10} textAnchor="end" className="axis-label">{shortDate(points.at(-1).time)}</text>
           {segments}
           {tip && (
             <g className="chart-tip">
@@ -89,12 +109,50 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
             width={w - p.l - p.r}
             height={h - p.t - p.b}
             fill="transparent"
-            onMouseMove={e => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const i = Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - rect.left) / rect.width) * (points.length - 1))));
-              if (points[i]) setTip({ x: px(i), y: py(points[i].value), ...points[i] });
+            style={{ touchAction: 'none' }}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              pointerHistory.current = [{ x: e.clientX, t: performance.now() }];
+              tipAnim.current?.stop?.();
             }}
-            onMouseLeave={() => setTip(null)}
+            onPointerMove={e => {
+              const now = performance.now();
+              pointerHistory.current.push({ x: e.clientX, t: now });
+              if (pointerHistory.current.length > 6) pointerHistory.current.shift();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const rel = (e.clientX - rect.left) / Math.max(1, rect.width);
+              // Rubber-band past edges instead of hard clamp
+              const clamped = Math.max(0, Math.min(1, rel));
+              const overshoot = rel < 0 ? rel : rel > 1 ? rel - 1 : 0;
+              const eased = overshoot ? rubberband(overshoot * rect.width, rect.width) / rect.width : 0;
+              const ratio = Math.max(-0.05, Math.min(1.05, clamped + eased));
+              // x is time-proportional: snap to the reading nearest in time, not nearest in index
+              const target = t0 + ratio * span;
+              let i = points.findIndex(pt => Date.parse(pt.time) >= target);
+              if (i === -1) i = points.length - 1;
+              else if (i > 0 && target - Date.parse(points[i - 1].time) < Date.parse(points[i].time) - target) i -= 1;
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = requestAnimationFrame(() => {
+                if (points[i]) setTip({ x: px(points[i].time), y: py(points[i].value), ...points[i] });
+              });
+            }}
+            onPointerUp={() => {
+              const hist = pointerHistory.current;
+              if (hist.length >= 2) {
+                const a = hist[0], b = hist[hist.length - 1];
+                const dt = Math.max(1, b.t - a.t) / 1000;
+                const velocity = (b.x - a.x) / dt; // px/s
+                // Hand off velocity to spring — no seam between drag and settle
+                const from = tip?.x ?? px(points[0].time);
+                tipAnim.current = animate(from, from + velocity * 0.08, {
+                  ...springBouncy,
+                  velocity,
+                  onUpdate: x => setTip(prev => prev ? { ...prev, x } : prev),
+                });
+              }
+              pointerHistory.current = [];
+            }}
+            onPointerLeave={() => { cancelAnimationFrame(rafRef.current); setTip(null); }}
           />
         </svg>
       </div>

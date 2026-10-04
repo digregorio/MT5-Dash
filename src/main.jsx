@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AnimatePresence, motion } from 'framer-motion';
 import { api, money, Panel, Table } from './lib.jsx';
+import { springDefault } from './motion.js';
 import AutomationConsole from './components/AutomationConsole.jsx';
 import ProfitChart from './components/ProfitChart.jsx';
 import Analysis from './pages/Analysis.jsx';
 import IctAlerts from './pages/IctAlerts.jsx';
 import Context from './pages/Context.jsx';
+import './tokens.css';
 import './styles.css';
 
 const GREEN = '#62e2a2';
@@ -135,7 +138,18 @@ function App() {
       </header>
       {error && <div className="error" role="alert">{error}</div>}
       {snapshot?.stale_data && <div className="warning" role="status">Última leitura válida preservada{snapshot.last_ok_age != null ? ` há ${Math.round(snapshot.last_ok_age)}s` : ''}. Nenhuma proteção foi armada por esta tela.</div>}
-      {renderTab()}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 8, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -8, scale: 0.98 }}
+          transition={springDefault}
+          style={{ transformOrigin: 'top center', willChange: 'transform, opacity' }}
+        >
+          {renderTab()}
+        </motion.div>
+      </AnimatePresence>
     </main>
   </div>;
 }

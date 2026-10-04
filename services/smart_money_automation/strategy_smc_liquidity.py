@@ -177,6 +177,7 @@ class SMCLiquidityRaidsStrategy:
         self._sweep_long_active = False
         self._sweep_short_active = False
         self._sweep_start_idx = 0
+        self._last_symbol: str = ""
         
 
         
@@ -759,7 +760,9 @@ class SMCLiquidityRaidsStrategy:
         # Warmup check
         if idx < self.config.warmup_bars:
             return None
-            
+
+        if symbol:
+            self._last_symbol = str(symbol)
         bar = df_entry.iloc[idx]
         ts = pd.to_datetime(bar['time'])
         
@@ -824,17 +827,24 @@ class SMCLiquidityRaidsStrategy:
             # Market too dead
             return None
             
-        # B) Spread Check (If spread column available)
-        # If spread eats > 15% of the volatility opportunity, don't trade.
-        if 'spread' in bar.index:
-            current_spread = bar['spread']
-            # Convert points/pips to price difference if needed, but assuming 'spread' is in price units here
-            # Note: MT5 often gives spread in points. 
-            # Ideally strategies should receive spread in price units or point_value.
-            # SAFEGUARD: For now, if 'spread' > current_atr * 0.15, we skip.
-            # We assume 'spread' in the DF is normalized to price difference. 
-            # If unknown, we skip this check to avoid false positives.
-            pass # Placeholder until spread normalization is confirmed
+        # B) Spread Check (points -> price via utils.spread_normalizer)
+        # Rejects when spread consumes > MAX_SPREAD_ATR_RATIO of ATR; disabled
+        # only when atr/spread/point are unavailable — never silently passes.
+        if 'spread' in bar.index and current_atr and current_atr > 0:
+            try:
+                from utils.spread_normalizer import check_spread_filter
+
+                # bar may carry broker_symbol or symbol; fall back to entry symbol when needed.
+                spread_symbol = str(bar.get('symbol') or bar.get('broker_symbol') or getattr(self, '_last_symbol', '') or 'UNKNOWN')
+                raw_spread = bar['spread']
+                # spread in MT5 is in points; check_spread_filter normalizes via point.
+                passes, _reason = check_spread_filter(float(raw_spread), spread_symbol, float(current_atr), self.MAX_SPREAD_ATR_RATIO)
+                if not passes:
+                    return None
+            except Exception:
+                # Fail-closed: if we cannot normalize, do not trade this bar.
+                # Legacy silently passed; that is the bug B-02.
+                return None
         # -----------------------------------------------------------
         
         # Filter 2: ChoCH Cooldown - Prevent rapid bias flips
@@ -941,11 +951,6 @@ class SMCLiquidityRaidsStrategy:
             self._sweep_short_active = True
             self._sweep_start_idx = idx
             
-        # --- 5. MSS TRIGGER (with BOS/ChoCH classification) ---
-        # Entry allowed only in Killzone
-        if not in_killzone:
-            return None
-
         # --- 5. MSS TRIGGER (Vectorized Lookup) ---
         # Entry allowed only in Killzone
         if not in_killzone:

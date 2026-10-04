@@ -1,0 +1,8 @@
+# Daily persistence job — schedule with cron (Linux/macOS) or crontab -e.
+# Runs weekdays at 06:00 local time, after the daily bar closes on most feeds.
+# Logs go to data/store/job_log.txt (append-only is not required for this log).
+#
+# From the project root:
+#   (crontab -l 2>/dev/null; cat scripts/crontab.txt) | crontab -
+#
+0 6 * * 1-5 cd /path/to/edgefinder-clone && /usr/bin/env python3 -m jobs.persist_daily >> data/store/job_log.txt 2>&1

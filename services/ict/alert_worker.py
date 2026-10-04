@@ -86,7 +86,12 @@ class ContractReader:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        return payload if isinstance(payload, dict) else None
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("schema_version") != 1:
+            logger.warning("contract %s has unexpected schema_version %r — refusing", name, payload.get("schema_version"))
+            return None
+        return payload
 
     @staticmethod
     def _age(payload: dict[str, Any]) -> Optional[float]:
@@ -100,6 +105,10 @@ class ContractReader:
     def universe(self) -> list[str]:
         payload = self._load("universe.v1.json")
         if not payload or payload.get("status") not in {"live", "delayed"}:
+            return []
+        age = self._age(payload)
+        if age is None or age > self.max_age:
+            logger.warning("universe contract stale (age %s) — refusing", age)
             return []
         return [str(item.get("symbol")).upper() for item in payload.get("items", []) if item.get("symbol")]
 

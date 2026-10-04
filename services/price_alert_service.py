@@ -187,8 +187,8 @@ class PriceAlertService:
         # Send desktop notification
         self.alert_service.send_desktop_notification(title, message)
         
-        # Send sound alert
-        self.alert_service.send_sound_alert(frequency=1500, duration=800)
+        # Send sound alert (typed: untyped requests are blocked by the guard)
+        self.alert_service.send_sound_alert(frequency=1500, duration=800, alert_type='price_alert')
         
         # Add to alert history
         self.alert_service._add_to_history({

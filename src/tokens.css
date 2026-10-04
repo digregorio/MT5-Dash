@@ -1,0 +1,23 @@
+/* Design tokens — Apple Design F0. Minimal, expand only when pain appears. */
+:root {
+  /* Motion: Apple damping/response → web duration/bounce */
+  --spring-default: 400ms; /* response 0.4, damping 1.0 */
+  --spring-snappy: 300ms;  /* response 0.3, drawers */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Materials */
+  --blur-panel: blur(12px);
+  --blur-chrome: blur(20px) saturate(180%);
+  --shadow-float: 0 8px 32px rgba(0, 0, 0, 0.38);
+  --shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.22);
+
+  /* Shape */
+  --radius-panel: 12px;
+  --radius-pill: 999px;
+
+  /* Tracking — size-specific, never one value */
+  --tracking-display: -0.02em;
+  --tracking-body: 0;
+  --tracking-eyebrow: 0.12em;
+  --tracking-small: 0.06em;
+}

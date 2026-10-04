@@ -1,0 +1,27 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+data/
+.pytest_cache/
+
+# Logs
+*.log
+*.log.*
+
+# Temp files
+*.tmp
+
+# Scratch artifacts from debug sessions (audit-safe: dry-run cleanup script)
+_*
+
+# Chrome test profiles
+.chrome-*/
+chrome-profile-/
+chromedriver-/
+
+# Build/runtime directories
+logs/

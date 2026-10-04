@@ -235,14 +235,29 @@ class NotificationService:
 
                 # Critical Safety Check: Negative Margin
                 if self._alert_service:
-                    self._alert_service.check_negative_margin(account_info.get('free_margin', 0.0))
+                    # Pass raw readings (None when missing): the checks ignore
+                    # unknown data instead of treating it as 0.0, which fired
+                    # phantom beeps on transient MT5 gaps.
+                    self._alert_service.check_negative_margin(account_info.get('free_margin'))
                     now = time.time()
                     if now - self._last_margin_warning_at >= self._margin_warning_cooldown:
-                        if self._alert_service.check_margin_warning(account_info.get('margin_level', 0.0) or 0.0):
+                        if self._alert_service.check_margin_warning(
+                            account_info.get('margin_level'),
+                            positions_open=positions is not None and not positions.empty,
+                        ):
                             self._last_margin_warning_at = now
                     self._alert_service.check_financial_alerts(current_profit, float(account_info.get('equity', 0.0) or 0.0))
                 
-            # 3. Check Price Alerts (Throttled 2s)
+            # 3. Check Price Alerts (Throttled 2s) + new-position beep.
+            # check_new_positions was dead code (defined, never wired): new
+            # trades opened silently. It diffs counts against last seen, so a
+            # worker restart replays at most one beep per genuinely new ticket.
+            if account_info and self._is_valid_positions_snapshot():
+                try:
+                    count = 0 if positions is None or getattr(positions, 'empty', True) else len(positions)
+                    self._alert_service.check_new_positions(count, positions)
+                except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                    logger.debug("New-position check skipped: %s", exc)
             self._check_price_alerts_safe()
             
             # 4. Check Special Profit Alerts (Cross 0)
@@ -535,20 +550,25 @@ class NotificationService:
             for deal in deals:
                 ticket = deal.get('ticket')
                 if ticket in self._processed_tp_tickets: continue
-                
+
                 comment = str(deal.get('comment', '')).lower()
                 reason = deal.get('reason', 0)
-                is_tp = reason == 3 or 'tp' in comment or 'take profit' in comment
-                
+                is_tp = 'tp' in comment or 'take profit' in comment
+                # reason 3 == DEAL_REASON_EXPERT (EA/automation close), NOT a
+                # take-profit; anything closed at a loss is an SL-class fill.
+                is_sl = 'sl' in comment or 'stop loss' in comment or 'stop out' in comment or 'stopout' in comment
+
                 if is_tp and deal.get('profit', 0) > 0:
                     symbol = deal.get('symbol')
                     profit = deal.get('profit')
                     if self._alert_service:
-                        self._alert_service.add_alert(
-                            'profit_threshold',
-                            f"Take Profit hit on {symbol}: +${profit:.2f}",
-                            {'symbol': symbol, 'profit': profit, 'ticket': ticket}
-                        )
+                        self._alert_service.alert_tp_hit(ticket, symbol, profit)
+                    self._processed_tp_tickets.add(ticket)
+                elif (is_sl or reason == 3) and deal.get('profit', 0) < 0:
+                    symbol = deal.get('symbol')
+                    profit = deal.get('profit')
+                    if self._alert_service:
+                        self._alert_service.alert_sl_hit(ticket, symbol, profit)
                     self._processed_tp_tickets.add(ticket)
                     
             if len(self._processed_tp_tickets) > 100:

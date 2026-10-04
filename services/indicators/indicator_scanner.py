@@ -186,8 +186,8 @@ class IndicatorScanner:
             
             bar_count = indicator.warmup_bars + 100
             
-            # Fetch OHLCV data
-            df = self.asset_service.get_ohlcv(symbol, timeframe, count=bar_count)
+            # Fetch OHLCV data (get_historical_rates is the actual method on AssetService)
+            df = self.asset_service.get_historical_rates(symbol, timeframe, count=bar_count)
             
             if df is None or len(df) < indicator.warmup_bars:
                 logger.debug(f"Insufficient data for {symbol} with {indicator.name}")
@@ -264,13 +264,13 @@ class IndicatorScanner:
         try:
             self.alert_service.send_desktop_notification(title, message)
             
-            # Sound based on severity
+            # Sound based on severity (typed: untyped requests are blocked by the guard)
             if alert.severity == "CRITICAL":
-                self.alert_service.send_sound_alert(frequency=1500, duration=500)
+                self.alert_service.send_sound_alert(frequency=1500, duration=500, alert_type='indicator_critical')
             elif alert.severity == "WARNING":
-                self.alert_service.send_sound_alert(frequency=1200, duration=300)
+                self.alert_service.send_sound_alert(frequency=1200, duration=300, alert_type='indicator_warning')
             else:
-                self.alert_service.send_sound_alert(frequency=1000, duration=200)
+                self.alert_service.send_sound_alert(frequency=1000, duration=200, alert_type='indicator_info')
                 
         except Exception as e:
             logger.warning(f"Failed to send alert notification: {e}")

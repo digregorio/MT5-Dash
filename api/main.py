@@ -777,6 +777,11 @@ def _context_payload(summary_only: bool = False) -> dict[str, Any]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"status": "unavailable", "path": str(path)}
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        logger.warning("context contract has unexpected schema_version %r — treating as unavailable",
+                       payload.get("schema_version") if isinstance(payload, dict) else None)
+        return {"status": "unavailable", "path": str(path),
+                "reason": "unexpected schema_version"}
     generated = payload.get("generated_at")
     age = None
     try:
@@ -817,7 +822,53 @@ def context():
 
 @app.get("/api/storage")
 def storage_health():
-    return {"sqlite": storage.storage_health(), "aliases": alias_health(), "contracts_dir": str(SHARED_CONTRACTS_DIR)}
+    worker_status: dict[str, Any] | None = None
+    worker_status_error: str | None = None
+    try:
+        import json as _json
+        from pathlib import Path as _Path
+
+        candidates = [
+            SHARED_CONTRACTS_DIR.parent / "edgefinder-clone" / "data" / "store" / "refresh_worker_status.json",
+            _Path("edgefinder-clone") / "data" / "store" / "refresh_worker_status.json",
+        ]
+        for candidate in candidates:
+            try:
+                worker_status = _json.loads(candidate.read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                continue
+        if worker_status is None:
+            worker_status_error = "refresh_worker_status.json unavailable — EdgeFinder worker may be down"
+    except Exception as exc:  # noqa: BLE001 - health endpoint must never 500
+        worker_status_error = str(exc)
+    payload: dict[str, Any] = {"sqlite": storage.storage_health(), "aliases": alias_health(),
+                               "contracts_dir": str(SHARED_CONTRACTS_DIR),
+                               "edgefinder_worker": worker_status, "edgefinder_worker_error": worker_status_error}
+    try:
+        jobs = (worker_status or {}).get("jobs") if isinstance(worker_status, dict) else None
+        items = jobs.items() if isinstance(jobs, dict) else (
+            [(job.get("name"), job) for job in jobs] if isinstance(jobs, list) else [])
+        failures = []
+        for name, job in items:
+            if isinstance(job, dict) and job.get("last_error"):
+                failures.append({"job": name, "last_error": job.get("last_error"),
+                                 "last_run_at": job.get("last_run_at")})
+        if failures:
+            payload["edgefinder_failures"] = failures
+        updated = (worker_status or {}).get("updated_at") if isinstance(worker_status, dict) else None
+        if updated:
+            try:
+                from datetime import datetime, timezone
+                age = (datetime.now(tz=timezone.utc) - datetime.fromisoformat(str(updated).replace("Z", "+00:00"))).total_seconds()
+                payload["edgefinder_worker_age_seconds"] = age
+                if age > 300:
+                    payload["edgefinder_worker_stale"] = True
+            except (TypeError, ValueError):
+                pass
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
 
 
 @app.post("/api/trade-history/export")

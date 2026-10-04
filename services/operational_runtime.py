@@ -244,39 +244,59 @@ class OperationalRuntime:
                 self._publish_status()
 
     def _start_operation_cycle(self, reason: str, tickets: Optional[set] = None, symbols: Optional[set] = None,
-                               account: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        """Persist a new operation cycle and reset session metrics (extremes + curve baseline)."""
+                               account: Optional[dict[str, Any]] = None, reset_metrics: bool = True) -> dict[str, Any]:
+        """Persist a new operation cycle; reset session metrics only on a new trade.
+
+        ``reset_metrics=True`` (flat -> open, tickets replaced, manual reset)
+        clears extremes and the curve. ``reset_metrics=False`` (open -> flat,
+        the operation just ended) advances the cycle timestamp but PRESERVES
+        the closed operation's extremes and curve for the operator's review.
+        """
         try:
             cycle = self.storage.save_operation_cycle(reason, sorted(tickets or set()), sorted(symbols or set()))
         except Exception:
             logger.debug("Operation cycle persist failed", exc_info=True)
             from datetime import datetime as _dt
             cycle = {"started_at": _dt.now().isoformat(timespec="seconds"), "reason": reason}
-        try:
-            self.profit.reset_tracking(account_info=account if account is not None else getattr(self, "_last_good_account", None), force_flush=True)
-        except Exception:
-            logger.debug("Cycle profit reset failed", exc_info=True)
-        # Start the new cycle with a clean persisted curve; the baseline snapshot
-        # represents the post-reset state so /api/history?cycle=true is coherent.
-        try:
-            sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
-            if sql_store is not None and hasattr(sql_store, "clear_snapshots"):
-                sql_store.clear_snapshots()
-        except Exception:
-            logger.debug("Cycle snapshot clear failed", exc_info=True)
-        try:
-            baseline_account = dict(account) if isinstance(account, dict) else dict(self._last_good_account or {})
-            # snapshot() with an explicit account avoids re-reading MT5; keep
-            # positions empty (the just-closed operation is over).
-            baseline = self.snapshot(account=baseline_account, positions=[], valid_override=True)
-            baseline["timestamp"] = cycle["started_at"]
-            sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
-            if sql_store is not None and hasattr(sql_store, "append_snapshot"):
-                sql_store.append_snapshot(baseline)
-            elif hasattr(self.storage, "append_snapshot"):
-                self.storage.append_snapshot(baseline)
-        except Exception:
-            logger.debug("Cycle snapshot baseline failed", exc_info=True)
+        if reset_metrics:
+            try:
+                self.profit.reset_tracking(account_info=account if account is not None else getattr(self, "_last_good_account", None), force_flush=True)
+            except Exception:
+                logger.debug("Cycle profit reset failed", exc_info=True)
+            # Start the new cycle with a clean persisted curve; the baseline
+            # snapshot represents the post-reset state so /api/history?cycle=true
+            # is coherent.
+            try:
+                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
+                if sql_store is not None and hasattr(sql_store, "clear_snapshots"):
+                    sql_store.clear_snapshots()
+            except Exception:
+                logger.debug("Cycle snapshot clear failed", exc_info=True)
+            try:
+                baseline_account = dict(account) if isinstance(account, dict) else dict(self._last_good_account or {})
+                # snapshot() with an explicit account avoids re-reading MT5; keep
+                # positions empty (the just-closed operation is over).
+                baseline = self.snapshot(account=baseline_account, positions=[], valid_override=True)
+                baseline["timestamp"] = cycle["started_at"]
+                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
+                if sql_store is not None and hasattr(sql_store, "append_snapshot"):
+                    sql_store.append_snapshot(baseline)
+                elif hasattr(self.storage, "append_snapshot"):
+                    self.storage.append_snapshot(baseline)
+            except Exception:
+                logger.debug("Cycle snapshot baseline failed", exc_info=True)
+        else:
+            # Curve persists across the closed operation: re-baseline the cycle
+            # window so /api/history?cycle=true keeps the full closed operation.
+            try:
+                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
+                if sql_store is not None and hasattr(sql_store, "append_snapshot"):
+                    baseline_account = dict(account) if isinstance(account, dict) else dict(self._last_good_account or {})
+                    baseline = self.snapshot(account=baseline_account, positions=[], valid_override=True)
+                    baseline["timestamp"] = cycle["started_at"]
+                    sql_store.append_snapshot(baseline)
+            except Exception:
+                logger.debug("Cycle close baseline failed", exc_info=True)
         return cycle
 
     def _check_new_trade_cycle(self, positions: Any, account: Optional[dict[str, Any]] = None) -> bool:
@@ -305,31 +325,43 @@ class OperationalRuntime:
             return False
 
         reason = ""
-        # Condition 1: Flat to open transition (a new financial operation began)
+        reset_metrics = False
+        # Condition 1: Flat to open transition (a new financial operation began).
+        # This is the ONLY transition that resets the extremes/curve: the
+        # previous operation's record must stay visible until a new trade starts.
         if self._cycle_positions_count == 0 and count > 0:
             reason = f"flat -> open ({count} posições: {', '.join(sorted(symbols))})"
+            reset_metrics = True
             logger.info("New trade operation detected (%s): resetting session metrics", reason)
         # Condition 2: Active positions completely replaced by new tickets (no overlap with old tickets)
         elif self._cycle_positions_count > 0 and count > 0:
             if self._cycle_position_tickets and tickets and not (tickets & self._cycle_position_tickets):
                 reason = "tickets substituídos (operação anterior fechada, nova aberta)"
+                reset_metrics = True
                 logger.info("New trade tickets detected (from %s to %s): resetting session metrics",
                             self._cycle_position_tickets, tickets)
             # Condition 3: Different assets being operated (symbols changed)
             elif self._cycle_position_symbols and symbols and symbols != self._cycle_position_symbols:
                 reason = f"ativos trocados ({', '.join(sorted(self._cycle_position_symbols))} → {', '.join(sorted(symbols))})"
+                reset_metrics = True
                 logger.info("New assets being operated (from %s to %s): resetting session metrics",
                             self._cycle_position_symbols, symbols)
         elif self._cycle_positions_count > 0 and count == 0:
+            # Open -> flat: the operation ENDED. The record of what happened in
+            # it (max/min profit, extremes, curve) persists — it is the operator's
+            # review of the closed operation. Only a NEW trade (flat -> open)
+            # clears it.
             reason = "ciclo encerrado (todas as posições fechadas)"
-            logger.info("Trade cycle closed (open -> flat): all positions closed")
+            logger.info("Trade cycle closed (open -> flat): extremes preserved for review")
 
         self._cycle_positions_count = count
         self._cycle_position_tickets = tickets
         self._cycle_position_symbols = symbols
 
         if reason:
-            self._start_operation_cycle(reason, tickets, symbols, account=account)
+            # reset_metrics=False keeps the closed operation's extremes/curve; the
+            # cycle timestamp still advances so the next flat->open starts clean.
+            self._start_operation_cycle(reason, tickets, symbols, account=account, reset_metrics=reset_metrics)
             return True
         return False
 

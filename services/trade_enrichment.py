@@ -1,0 +1,117 @@
+"""Pure time/session enrichment shared by history, journal and analytics.
+
+MT5 timestamps are *server time* encoded as if they were UTC epochs. We keep
+both representations: ``*_time`` (server clock, what the operator sees in the
+terminal) and ``*_time_utc`` (true UTC, for cross-broker consolidation).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from services.session_service import SESSION_DEFINITIONS, TradingSession
+
+UTC = timezone.utc
+
+# ICT killzones in MT5 server time (single source; session_service.OVERLAP
+# uses the same wall clock). Ranges are [start, end) in minutes from midnight
+# on the server clock (UTC+offset derived from MT5 tick; see server_now()).
+KILLZONES: dict[str, tuple[int, int]] = {
+    "asia_kz": (1 * 60, 4 * 60),          # 01:00-04:00
+    "london_kz": (9 * 60, 12 * 60),       # 09:00-12:00
+    "ny_am_kz": (15 * 60 + 30, 18 * 60),  # 15:30-18:00 (overlap)
+    "ny_pm_kz": (20 * 60, 22 * 60),       # 20:00-22:00
+}
+
+# Pool session buckets inside the current *day* for PDH/PDL-style levels.
+# Kept distinct from KILLZONES (ICT concept) — see engine._session_of.
+SESSION_POOL_RANGES: dict[str, tuple[int, int]] = {
+    "ASIA": (1 * 60, 8 * 60),
+    "LONDON": (9 * 60, 15 * 60 + 30),
+    "NY": (15 * 60 + 30, 22 * 60),
+}
+
+
+def server_time_from_epoch(epoch: Any) -> Optional[datetime]:
+    """MT5 ``deal.time``/``rates.time`` -> naive server-clock datetime."""
+    try:
+        value = float(epoch)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return datetime.fromtimestamp(value, tz=UTC).replace(tzinfo=None)
+
+
+def server_to_utc(server_dt: Optional[datetime], offset_hours: float) -> Optional[datetime]:
+    if server_dt is None:
+        return None
+    return (server_dt - timedelta(hours=float(offset_hours))).replace(tzinfo=UTC)
+
+
+def server_now(offset_hours: float) -> datetime:
+    """Current MT5 server clock (naive) from UTC + broker offset.
+
+    Single source for ICT ``now``: ``UTC now + offset`` where ``offset`` is
+    the value returned by ``GET_RATES.server_utc_offset_hours`` with fallback
+    to ``MT5_SERVER_UTC_OFFSET_HOURS``. Keeps the wall clock out of
+    ``killzone_label`` / ``SESSION_DEFINITIONS`` decisions.
+    """
+    return (datetime.now(tz=UTC).replace(tzinfo=None) + timedelta(hours=float(offset_hours)))
+
+
+def parse_time(value: Any) -> Optional[datetime]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def naive(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    return value.replace(tzinfo=None) if value.tzinfo is not None else value
+
+
+def session_label(server_dt: Optional[datetime]) -> str:
+    """Primary session for a server-clock datetime: overlap > ny > london > asia > off."""
+    if server_dt is None:
+        return "unknown"
+    minutes = server_dt.hour * 60 + server_dt.minute
+    active = []
+    for session, info in SESSION_DEFINITIONS.items():
+        start, end = info.start_minutes, info.end_minutes
+        inside = start <= minutes < end if start < end else (minutes >= start or minutes < end)
+        if inside:
+            active.append(session)
+    for preferred in (TradingSession.OVERLAP, TradingSession.NEW_YORK, TradingSession.LONDON, TradingSession.ASIA):
+        if preferred in active:
+            return preferred.value
+    return "off_hours"
+
+
+def killzone_label(server_dt: Optional[datetime]) -> Optional[str]:
+    if server_dt is None:
+        return None
+    minutes = server_dt.hour * 60 + server_dt.minute
+    for name, (start, end) in KILLZONES.items():
+        if start <= minutes < end:
+            return name
+    return None
+
+
+def time_context(server_dt: Optional[datetime], offset_hours: float) -> dict[str, Any]:
+    """Everything analytics needs about a moment, computed once."""
+    utc_dt = server_to_utc(server_dt, offset_hours)
+    return {
+        "time": server_dt.isoformat(timespec="seconds") if server_dt else None,
+        "time_utc": utc_dt.isoformat(timespec="seconds") if utc_dt else None,
+        "hour_server": server_dt.hour if server_dt else None,
+        "weekday": server_dt.strftime("%A") if server_dt else None,
+        "session": session_label(server_dt),
+        "killzone": killzone_label(server_dt),
+    }

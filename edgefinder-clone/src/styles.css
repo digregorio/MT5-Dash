@@ -1,0 +1,798 @@
+/* EdgeFinder clone — light Google-report theme calibrated against the reference
+   snapshots in pages/ (Looker Studio shell: white tiles, 1px #dadce0 borders,
+   Google blue accent, Roboto + Roboto Mono, dense analytic tables).
+   Tokens below were re-derived on 10/09/2026 by extracting inline CSS from the
+   32 HTML snapshots: body text #202124, secondary text #5f6368, tick text
+   #80868b, surfaces #fff / #f8f9fa / #f1f3f4, dividers #dadce0 / #e8eaed /
+   #d8d8d8, accent #1a73e8 (hover #0b57d0, dark #174ea6), red #d93025;
+   divergent bar pairs in the reference use blue #3f48cc vs soft red #ef6261
+   (Top Setups) and #ff8989 / #878bc1 cells (Economic Calendar). Type: Roboto
+   400 at 14px body / 24px widget titles, 500/700 reserved for emphasis,
+   border-radius 0 dominant (pill radii only on buttons). A dark variant
+   reuses the SAME semantic tokens; the toggle only flips them. */
+:root{
+  font-family:Roboto,RobotoDraft,Helvetica,Arial,sans-serif;color:#202124;background:#f8f9fa;color-scheme:light;
+  --bg:#f8f9fa;--surface:#ffffff;--surface-2:#f1f3f4;--line:#dadce0;--line-soft:#e8eaed;--line-strong:#d8d8d8;
+  --muted:#5f6368;--text:#202124;--text-2:#3c4043;--tick:#80868b;
+  --blue:#1a73e8;--blue-dark:#174ea6;--blue-soft:#e8f0fe;--blue-hover:#0b57d0;
+  --green:#188038;--green-soft:#e6f4ea;--red:#d93025;--red-soft:#fce8e6;
+  --amber:#b06000;--amber-soft:#fef7e0;
+  --pos:#3f48cc;--neg:#ef6261;--impact-high:#ff8989;--impact-med:#878bc1;
+  /* Phase 7 PCR reference chart (prints/put-callratio.png): translucent red
+     gradient zone on top, blue/purple gradient zone at the bottom. */
+  --pcr-zone-top:#5e292e;--pcr-zone-bottom:#53364f;--pcr-bull-top:#4a4375;--pcr-bull-bottom:#3d3a6e;
+  --mono:'Roboto Mono',ui-monospace,SFMono-Regular,monospace;
+  --heat-low:#e8f0fe;--heat-high:#1a73e8;--axis:#e8eaed;--ink:#202124;
+  /* Ink of a heat cell, chosen by how strong that cell's fill is: a weak fill
+     is a light tint (dark text), a strong fill is the saturated tone (white
+     text). Both flip with the theme, which is what keeps a dark-theme cell from
+     ending up white-on-white. */
+  --heat-ink-soft:#202124;--heat-ink-strong:#ffffff;
+}
+/* Dark theme: all component styles are token-driven, so only tokens change. */
+[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#131314;--surface:#1e1f20;--surface-2:#2d2e30;--line:#3c4043;--line-soft:#2a2b2d;--line-strong:#3c4043;
+  --muted:#9aa0a6;--text:#e8eaed;--text-2:#d2d5da;--tick:#9aa0a6;
+  --blue:#8ab4f8;--blue-dark:#aecbfa;--blue-soft:#283142;--blue-hover:#8ab4f8;
+  --green:#81c995;--green-soft:#1e3528;--red:#f28b82;--red-soft:#3b2426;
+  --amber:#fdd663;--amber-soft:#3c331d;
+  --pos:#8ab4f8;--neg:#f28b82;--impact-high:#f28b82;--impact-med:#aecbfa;
+  --pcr-zone-top:#5c2d36;--pcr-zone-bottom:#4d3352;--pcr-bull-top:#4a4375;--pcr-bull-bottom:#41406e;
+  --heat-low:#283142;--heat-high:#8ab4f8;--axis:#3c4043;--ink:#e8eaed;
+  /* Dark theme flips the ramp's direction (dark navy → light blue), so the ink
+     flips with it. */
+  --heat-ink-soft:#e8eaed;--heat-ink-strong:#0b0c0d;
+}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;background:var(--bg);letter-spacing:.01em;font-size:14px;line-height:1.5}
+button,input{font:inherit}
+button{cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+
+/* ---------- Shell ---------- */
+.app-shell{min-height:100vh;display:grid;grid-template-columns:256px 1fr}
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;overflow-y:auto;border-right:1px solid var(--line);background:var(--surface)}
+.brand{display:flex;align-items:center;gap:12px;padding:18px 16px;border-bottom:1px solid var(--line-soft)}
+.brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--blue);color:#fff;font:500 13px var(--mono)}
+.brand strong{display:block;font-size:15px;letter-spacing:-.01em;color:var(--text)}
+.brand small{display:block;margin-top:1px;color:var(--muted);font-size:11px}
+.mobile-brand{display:none}
+.nav-group{margin-top:2px}
+.nav-group-header{display:flex;width:100%;align-items:center;justify-content:space-between;padding:10px 16px 6px;border:0;background:none;color:var(--text-2);font-size:12px;font-weight:500}
+.nav-group-header .caret{color:var(--muted);font-size:10px}
+.nav-group-header:hover{color:var(--blue)}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 16px 8px 24px;border:0;border-radius:0 24px 24px 0;text-align:left;background:transparent;color:var(--text-2);font-size:14px}
+.nav-item:hover{background:var(--surface-2)}
+.nav-item.active{background:var(--blue-soft);color:var(--blue-dark);font-weight:500}
+.nav-item:disabled{opacity:.45;cursor:not-allowed}
+.nav-item .status-dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--amber)}
+.nav-item .status-dot.ok{background:var(--green)}
+.sidebar-foot{margin-top:auto;padding:14px 16px;border-top:1px solid var(--line-soft);color:var(--muted);font-size:11px}
+.sidebar-foot small{display:block;margin-top:3px;color:var(--tick)}
+
+.main-content{min-width:0}
+.topbar{position:sticky;top:0;z-index:20;height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--surface)}
+.topbar-title{display:flex;align-items:center;gap:10px;font-size:18px;color:#5f6368}
+.topbar-title strong{color:var(--text);font-weight:400}
+.global-search{display:flex;align-items:center;gap:10px;width:min(420px,100%);padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--muted)}
+.global-search span{font-size:16px;line-height:1}
+.global-search input{width:100%;border:0;outline:0;background:transparent;color:var(--text);font-size:13px}
+.top-meta{display:flex;align-items:center;gap:10px}
+.asof-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:16px;background:var(--surface-2);color:var(--muted);font-size:11px}
+.asof-chip i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+
+.page{max-width:1240px;margin:0 auto;padding:24px 24px 64px}
+.page-header{margin:6px 0 18px}
+.eyebrow{margin:0 0 6px;color:var(--muted);font-size:12px}
+/* Looker widget titles are 24px weight 400; page H1 stays slightly larger. */
+.page h1{margin:0;font-size:26px;font-weight:400;letter-spacing:0;color:var(--text)}
+.page-description{max-width:760px;margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
+.page-header-row{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+
+/* ---------- Cards & grids ---------- */
+.grid{display:grid;gap:16px}
+.grid.cols-2{grid-template-columns:repeat(2,1fr)}
+.grid.cols-3{grid-template-columns:repeat(3,1fr)}
+.grid.cols-4{grid-template-columns:repeat(4,1fr)}
+.grid.score-grid{grid-template-columns:2.2fr 1fr}
+.card{border:1px solid var(--line);border-radius:0;background:var(--surface)}
+.card-pad{padding:16px 20px}
+.card-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line-soft)}
+.card-header h2{margin:0;font-size:14px;font-weight:500;color:var(--text)}
+.card-header .caption{color:var(--muted);font-size:11px}
+.section-title{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:26px 0 10px}
+.section-title h2{margin:0;font-size:24px;font-weight:400;color:var(--text)}
+.section-title .caption{color:var(--muted);font-size:12px}
+
+/* ---------- KPI stat ---------- */
+.stat{padding:16px 20px}
+.stat .stat-label{color:var(--muted);font-size:12px}
+.stat .stat-value{margin-top:6px;font:500 26px var(--mono);color:var(--text);font-variant-numeric:tabular-nums}
+.stat .stat-sub{margin-top:4px;color:var(--muted);font-size:11px}
+
+/* ---------- Tables ---------- */
+.table-wrap{overflow-x:auto}
+.data-table{width:100%;border-collapse:collapse;font-size:12px}
+.data-table th{position:sticky;top:0;padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:11px;font-weight:500;white-space:nowrap}
+.data-table th.sortable{cursor:pointer;user-select:none}
+.data-table th .sort-arrow{margin-left:4px;color:var(--blue);font-size:9px}
+.data-table td{padding:11px 14px;border-bottom:1px solid var(--line-soft);color:var(--text-2);white-space:nowrap}
+.data-table td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.data-table th.num{text-align:right}
+.data-table tbody tr{cursor:pointer;transition:background .12s ease}
+.data-table tbody tr:hover{background:var(--surface-2)}
+.data-table tbody tr.selected-row{background:var(--blue-soft)}
+.asset-cell strong{display:block;color:var(--text);font-weight:500}
+.asset-cell span{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.table-foot{padding:10px 20px;color:var(--tick);font-size:11px;border-top:1px solid var(--line-soft)}
+
+/* ---------- Chips & badges ---------- */
+.chip{display:inline-block;width:max-content;padding:3px 10px;border-radius:12px;font-size:11px}
+.chip.fixture{background:var(--surface-2);color:var(--muted)}
+.chip.live{background:var(--green-soft);color:var(--green)}
+.chip.healthy,.chip.available{background:var(--green-soft);color:var(--green)}
+.chip.partial,.chip.delayed{background:var(--amber-soft);color:var(--amber)}
+.chip.stale,.chip.error{background:var(--red-soft);color:var(--red)}
+.chip.missing,.chip.disabled{background:var(--surface-2);color:var(--tick)}
+.chip.bullish{background:var(--green-soft);color:var(--green)}
+.chip.bearish{background:var(--red-soft);color:var(--red)}
+.chip.neutral{background:var(--surface-2);color:var(--text-2)}
+.positive{color:var(--green)!important}
+.negative{color:var(--red)!important}
+.neutral{color:var(--amber)!important}
+.pill-btn{padding:8px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text-2);font-size:12px}
+.pill-btn:hover{border-color:var(--blue);color:var(--blue)}
+.pill-btn.active{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-dark);font-weight:500}
+.text-btn{border:0;padding:4px 0;background:none;color:var(--blue);font-size:14px;font-weight:400}
+.text-btn:hover{color:var(--blue-hover);text-decoration:underline}
+
+/* ---------- Filters ---------- */
+.filter-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:14px 0 12px;flex-wrap:wrap}
+.search-input{width:260px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;outline:0;background:var(--surface);color:var(--text);font-size:13px}
+.search-input:focus{border-color:var(--blue)}
+.filter-tabs{display:flex;flex-wrap:wrap;gap:6px}
+
+/* ---------- Factor bars ---------- */
+.factor-list{display:grid;gap:2px;padding:6px 0}
+.factor-row{display:grid;grid-template-columns:1.4fr 1.6fr 64px;align-items:center;gap:16px;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.factor-row:last-child{border-bottom:0}
+.factor-name strong{display:block;font-size:12.5px;font-weight:500;color:var(--text)}
+.factor-name span{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.factor-bar{position:relative;height:14px;background:var(--surface-2);border-radius:2px;overflow:hidden}
+.factor-bar i{position:absolute;top:0;bottom:0;border-radius:2px}
+/* Reference divergent bars use blue (positive) vs soft red (negative) — the
+   Looker material-blue ramp, not green/red (Top Setups inline CSS evidence). */
+.bar-pos{background:var(--pos)}
+.bar-neg{background:var(--neg)}
+.factor-row>strong{text-align:right;font:500 12px var(--mono)}
+.contribution-axis{display:flex;justify-content:space-between;margin-top:6px;color:var(--tick);font-size:10px}
+
+/* ---------- Heatmap ---------- */
+.heat-table{border-collapse:separate;border-spacing:2px;width:100%}
+.heat-table th{padding:8px 6px;color:var(--muted);font-size:11px;font-weight:400;text-align:center;white-space:nowrap}
+.heat-table th.row-label{text-align:left;padding-left:14px;min-width:210px}
+.heat-table td{padding:0}
+/* Fill and ink come from the component as --heat-bg/--heat-ink (a color-mix of
+   the theme's own heat tokens), so no page can paint a tint and then print the
+   theme's light ink on it. Falls back to a plain surface + body text. */
+.heat-cell{display:flex;align-items:center;justify-content:center;min-width:64px;height:44px;border-radius:4px;font:500 12px var(--mono);background:var(--heat-bg,var(--surface-2));color:var(--heat-ink,var(--text))}
+.heat-cell .cell-period{display:none}
+.heat-legend{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line-soft);color:#80868b;font-size:11px}
+.heat-legend i{width:60px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--heat-low),var(--heat-high))}
+
+/* ---------- Calendar ---------- */
+/* Reference impact cells: #ff8989 (high) and #878bc1 (medium) from the
+   Economic Calendar snapshot; amber is reserved for textual emphasis only. */
+.event-dot{display:inline-block;width:8px;height:8px;border-radius:50%}
+.event-dot.high{background:var(--impact-high)}
+.event-dot.medium{background:var(--impact-med)}
+.event-dot.low{background:var(--tick)}
+
+/* ---------- Notes ---------- */
+.note{display:grid;gap:6px;margin-top:14px;padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:6px;background:var(--surface);color:var(--text-2);font-size:12px;line-height:1.55}
+.note.amber{border-left-color:var(--amber)}
+.note strong{color:var(--text)}
+
+/* ---------- Chart ---------- */
+.chart-box{padding:8px 12px 4px}
+.chart-box svg{display:block;width:100%;height:auto}
+.chart-labels{display:flex;justify-content:space-between;padding:6px 8px;color:var(--tick);font:11px var(--mono)}
+.chart-source{display:flex;align-items:center;gap:8px;padding:8px 16px 14px;color:var(--tick);font-size:11px}
+.tf-tabs{display:flex;gap:4px}
+.tf-tab{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--muted);font:11px var(--mono)}
+.tf-tab:hover{border-color:var(--blue-hover);color:var(--blue-hover)}
+.tf-tab.active{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-dark)}
+
+/* ---------- Modules / placeholders ---------- */
+.module-row{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line-soft);font-size:12.5px;color:var(--text-2)}
+.module-row:last-child{border-bottom:0}
+.placeholder{padding:14px 16px;border:1px dashed var(--line);border-radius:8px;background:var(--surface-2);color:var(--muted);font-size:12px;line-height:1.55}
+
+/* ---------- States ---------- */
+.notice{margin:12px 24px 0;padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:6px;background:var(--red-soft);color:var(--red);font-size:12px}
+.offline{max-width:640px;margin:10vh auto;padding:28px;border:1px solid var(--line);border-radius:0;background:var(--surface)}
+.offline h1{margin:12px 0;font-size:24px;font-weight:400}
+.offline p{color:var(--muted);line-height:1.6}
+.offline code{display:block;margin:16px 0;padding:12px;border-radius:6px;background:var(--surface-2);color:var(--blue-dark);font:12px var(--mono);overflow:auto}
+.loading{display:grid;gap:10px}
+.loading div{height:72px;border-radius:8px;background:linear-gradient(90deg,var(--surface-2),#e4e7ea,var(--surface-2));background-size:200% 100%;animation:sheen 1.4s infinite}
+@keyframes sheen{to{background-position:-200% 0}}
+.empty-state{padding:32px;text-align:center;color:var(--muted);font-size:12px}
+.disclaimer{padding:0 24px 22px;color:var(--tick);text-align:center;font-size:11px}
+
+/* ---------- Theme toggle ---------- */
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--text-2);font-size:15px}
+.theme-toggle:hover{border-color:var(--blue);color:var(--blue)}
+
+/* ---------- Responsive ---------- */
+@media(max-width:1100px){.grid.cols-4{grid-template-columns:repeat(2,1fr)}.grid.score-grid{grid-template-columns:1fr}.asset-header{grid-template-columns:1fr 1fr}}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:100;background:var(--surface);color:var(--blue);border:1px solid var(--line);padding:10px 16px;border-radius:0 0 6px 0}
+.skip-link:focus{left:0}
+@media(max-width:860px){
+  .app-shell{display:block}
+  .sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .brand{display:none}.mobile-brand{display:flex}
+  .topbar{height:56px;padding:0 16px}
+  .topbar-title{display:none}.global-search{width:100%}
+  .page{padding:18px 16px 56px}
+  .grid.cols-2,.grid.cols-3,.grid.cols-4{grid-template-columns:1fr}
+  .asset-header{grid-template-columns:1fr;padding:16px}
+  .page-header-row{display:block}
+  .factor-row{grid-template-columns:1fr 1fr 52px;gap:8px}
+  .heat-table{font-size:11px}
+}
+@media(max-width:560px){
+  body{font-size:12.5px}
+  .topbar{padding:0 10px;gap:8px}
+  .filter-bar{flex-direction:column;align-items:stretch}
+  .filter-tabs{flex-wrap:wrap}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .data-table th,.data-table td{padding:6px 8px}
+  .asset-header{padding:12px}
+  .gauge-wrap{flex-direction:column;align-items:center}
+  .grid{gap:12px}
+  .page{padding:14px 10px 48px}
+  .stat-value{font-size:20px}
+}
+/* ---------- Phase 7: put-call ratio ---------- */
+.pcr-chart{padding:12px 8px 4px}
+.pcr-legend{display:flex;gap:18px;padding:8px 12px 12px;color:var(--muted);font-size:11px}
+.pcr-legend .swatch{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border-radius:2px}
+.pcr-legend .swatch.line{height:3px;border-radius:1px}
+
+
+/* ---------- Asset Scorecard report canvas (Looker Studio replica) ----------
+   Palette and structure extracted from pages/ Asset Scorecard snapshot and
+   prints/standartforassetscorecard.png: canvas #2e2d33, panel header band
+   #4b4952, panel background #3b3941, borders #55535b, primary text #fff,
+   secondary text #bdbdbd, blue accents #669df6/#3f48cc, red accents #ef6261. */
+.report-app{--report-bg:#2e2d33;--report-surface:#4b4952;--report-panel:#3b3941;--report-border:#55535b;--report-row-line:#46444c;--report-text:#fff;--report-muted:#bdbdbd;--report-blue:#669df6;--report-positive:#3f48cc;--report-negative:#ef6261;display:grid;grid-template-columns:257px 1fr;background:var(--report-bg);color:var(--report-muted)}
+.report-app .report-sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;background:#2e2d33;border-right:1px solid var(--report-border);color:var(--report-muted);z-index:30}
+.report-title{padding:18px 20px 16px;color:#fff;font:500 14px/1.35 Roboto,sans-serif;border-bottom:1px solid var(--report-border)}
+.report-nav{padding:8px 0}
+.report-nav-item{display:flex;align-items:center;width:100%;min-height:34px;padding:7px 18px;border:0;background:transparent;color:#bdbdbd;text-align:left;font:400 14px/1.3 Roboto,sans-serif}
+.report-nav-item:hover,.report-nav-item.active{background:#403e46;color:#fff}
+.report-nav-item.active{box-shadow:inset 3px 0 #669df6}
+.report-nav-item.disabled{opacity:.4;cursor:default}
+.report-nav-group{margin:2px 0}
+.report-nav-item.group{color:#fff;font-weight:500}
+.report-nav-item.group.group-active{color:#669df6}
+.report-nav-item.child{padding-left:36px}
+/* Long reference labels are clipped by the rail, exactly as the captured
+   sidebar shows ("EdgeFinder Score Histo…"), instead of wrapping rows. */
+.report-nav-item{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+.report-caret{display:inline-block;width:12px;margin-right:8px;font-size:10px;color:#9aa0a6}
+.report-source{position:sticky;bottom:0;padding:16px 20px;background:#2e2d33;color:#bdbdbd;font:italic 12px Roboto,sans-serif}
+.report-app .main-content{background:var(--report-bg);min-width:0}
+.report-app .report-topbar{position:sticky;top:0;height:54px;padding:0 18px;border-bottom:1px solid var(--report-border);background:#2e2d33;color:#bdbdbd;z-index:20}
+.report-app .report-topbar .topbar-title{font-size:14px;color:#fff}
+.report-app .report-topbar .topbar-title strong{color:#fff}
+.report-app .report-topbar .global-search{display:none}
+.report-app .report-topbar .asof-chip{background:transparent;color:#bdbdbd;padding:0}
+.report-app .report-topbar .theme-toggle{border-color:#77747d;background:transparent;color:#fff}
+.report-page{width:min(1554px,100%);min-height:calc(100vh - 54px);padding:24px 28px 48px;background:var(--report-bg);color:var(--report-text);font-family:Roboto,Arial,sans-serif}
+.report-heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--report-border)}
+.report-heading h1{margin:0;font:500 26px/1.2 Roboto,sans-serif;color:#fff}
+.report-heading span{color:#bdbdbd;font-size:12px}
+.report-controls{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;margin-bottom:14px}
+.report-controls>span,.report-controls>label{display:flex;align-items:center;gap:8px;min-height:40px;padding:7px 12px;border:1px solid #77747d;background:var(--report-panel);color:#bdbdbd;font-size:13px}
+.report-controls select{border:0;background:transparent;color:#fff;font:inherit}
+.report-controls b,.report-controls label span{color:#fff;font-weight:500}
+.report-controls i{font-style:normal;color:#bdbdbd;font-size:12px}
+.report-widget{min-width:0;margin-bottom:0;border:1px solid var(--report-border);background:var(--report-panel);overflow:hidden}
+.report-widget + .report-widget,section.report-widget{margin-bottom:16px}
+.report-widget h2{margin:0;padding:10px 14px;background:var(--report-surface);color:#fff;font:500 16px/1.35 Roboto,sans-serif}
+.report-widget table{width:100%;border-collapse:collapse;font-size:12.5px}
+.report-widget th{padding:9px 14px;border-bottom:1px solid var(--report-border);color:#bdbdbd;text-align:left;font-weight:400;white-space:nowrap}
+.report-widget td{padding:9px 14px;border-bottom:1px solid var(--report-row-line);color:#e8e8e8;white-space:normal;font-variant-numeric:tabular-nums}
+.report-widget tr:last-child td{border-bottom:0}
+.report-widget td:nth-child(n+3),.report-widget th:nth-child(n+3){text-align:right;font-family:'Roboto Mono',monospace}
+.report-widget td:first-child{color:#fff}
+.report-missing{padding:16px;color:#bdbdbd;background:#3b3941;font-size:12px}
+.report-disclaimer{max-width:900px;margin-top:10px;color:#bdbdbd;font-size:11px;line-height:1.5}
+.report-page p{padding:12px 14px;color:#bdbdbd}
+@media(max-width:1100px){.report-app{grid-template-columns:220px 1fr}}
+@media(max-width:760px){.report-app{display:block}.report-app .report-sidebar{position:static;height:auto;max-height:none}.report-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.report-page{padding:16px 12px 36px}.report-heading{display:block}.report-heading span{display:block;margin-top:8px}.report-widget td{white-space:normal}}
+
+/* ---------- Asset Scorecard canvas — 1:1 replica of the reference ----------
+   The reference (pages/ … Asset Scorecard ….html) paints the whole report
+   inside a fixed 1600x1100 canvas and down-scales it to the viewport, so every
+   reading is on screen at once and nothing scrolls. Widget geometry, order,
+   labels and palette were extracted from that snapshot and confirmed against
+   prints/standartforassetscorecard.png:
+   canvas #2e2d33 · panels #4b4952 · text #bdbdbd · value text #c8d5e9
+   bullish blue #3f48cc / #669df6 · bearish red #ef6261 */
+.ef-report{height:calc(100vh - 54px);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#2e2d33}
+.ef-canvas{position:relative;flex:0 0 auto}
+.ef-stage{position:absolute;top:0;left:0;transform-origin:top left;background:#2e2d33;color:#bdbdbd;font-family:Roboto,Arial,sans-serif;font-size:14px;line-height:1.2}
+/* Every widget is sized in reference pixels: padding must be part of the box
+   or the table columns drift and the last one leaves the canvas. */
+.ef-stage *{box-sizing:border-box}
+/* Loading / failure panel: the report area always says what it is doing, so a
+   slow pack shows progress instead of an empty dark canvas. */
+.ef-status{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;max-width:520px;padding:28px 24px;border:3px solid #4b4952;background:#333138;color:#bdbdbd;text-align:center}
+.ef-status-title{font-size:18px;color:#fff}
+.ef-status-detail{font-size:13px;line-height:1.5;color:#bdbdbd}
+.ef-status-error{border-color:#ef6261}
+.ef-status-btn{margin-top:6px;padding:8px 18px;border:1px solid #77747d;background:#4b4952;color:#fff;font-size:13px;cursor:pointer}
+.ef-status-btn:hover{background:#585560}
+
+.ef-brand{display:grid;place-items:center;border:3px solid #4b4952;color:#fff;font:500 19px/1.15 Roboto,sans-serif;text-align:center;padding:6px}
+
+/* ---- Scenario Backtests (reference recreation) ---- */
+/* Chrome, banner and controls reproduce the reference page; the matrix below the
+   banner is one table with the reference's own conditional colour scale (see
+   src/ScenarioBacktests.jsx for the scale values read off the saved page). */
+.sb-page{width:min(1554px,100%);min-height:calc(100vh - 54px);padding-bottom:48px;background:var(--report-bg);color:var(--report-muted);font-family:Roboto,Arial,sans-serif}
+.sb-disclaimer{margin:0;padding:10px 28px;border-bottom:1px solid var(--report-border);color:#bdbdbd;font-size:11px;line-height:1.5}
+/* Options pages (Put-Call Ratio / Net Options Volume / Put & Call Walls). The
+   plot panel is dark in every reference print, so the chart's own theme
+   variables are re-pointed inside it: the app theme can no longer leak into a
+   panel that the reference always draws dark. */
+.op-page{width:min(1554px,100%);min-height:calc(100vh - 54px);padding-bottom:48px;background:var(--report-bg);color:var(--report-muted);font-family:Roboto,Arial,sans-serif}
+.op-banner{padding:12px 28px;background:var(--report-panel);border-bottom:1px solid var(--report-border)}
+.op-banner-row{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.op-info{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:10px;border-radius:50%;background:#f2a33c;color:#3a2a10;font:600 11px/1 Roboto,Arial,sans-serif;cursor:help}
+.op-note{margin:8px 0 0;color:#bdbdbd;font-size:11px;text-align:right}
+.op-panel{margin:18px 28px 0;padding:18px 0 6px;background:#1f1e23;border:1px solid var(--report-border);overflow:hidden;--ink:#f4f2f7;--axis:#5f5d66;--tick:#bdbdbd;--muted:#bdbdbd;--red:#ef6261;--blue:#669df6;--pcr-zone-top:#5c2d36;--pcr-zone-mid:#3d2f42;--pcr-bull-top:#3a3a6b;--pcr-bull-bottom:#3b3a72}
+.op-empty{padding:70px 20px;text-align:center;color:#bdbdbd;font-size:13px}
+.sb-select-static{cursor:default;padding-right:14px}
+.op-walls{padding-bottom:8px}
+.op-foot{display:flex;gap:14px;align-items:center;padding:10px 28px 0;color:#8a8892;font-size:11px}
+.op-foot a{color:#8a8892}
+.op-details{margin:14px 28px 0}
+.op-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:12px 0}
+.op-stat-value{margin-top:4px;color:#fff;font:500 15px/1.3 Roboto,Arial,sans-serif}
+.sb-banner{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 28px;background:var(--report-panel);border-bottom:1px solid var(--report-border);flex-wrap:wrap}
+.sb-brand{display:flex;align-items:center;gap:12px}
+.sb-brand-mark{width:38px;height:38px;font-size:15px}
+.sb-brand-text{display:flex;flex-direction:column;gap:3px}
+.sb-brand-text .ef-title{font-size:20px;color:#fff;line-height:1.15}
+.sb-brand-text .ef-subtitle{font-size:10px;line-height:1.2}
+.sb-controls{display:flex;gap:14px;align-items:stretch}
+.sb-select{position:relative;display:flex;align-items:center;gap:10px;min-width:236px;padding:10px 30px 10px 14px;background:var(--report-surface);color:#fff;font:400 13px/1.3 Roboto,Arial,sans-serif}
+.sb-select-label{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sb-select .sb-caret{color:#bdbdbd;font-size:10px}
+.sb-select select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;background:transparent;font:inherit}
+.sb-table-wrap{padding:18px 28px 0}
+.sb-table{width:100%;border-collapse:collapse;background:var(--report-panel);font-size:13px}
+.sb-table th{padding:8px 10px;background:#434149;border-bottom:1px solid var(--report-border);color:#bdbdbd;font-weight:400;line-height:1.35;text-align:center;vertical-align:middle}
+.sb-table td{padding:7px 10px;border-bottom:1px solid var(--report-row-line);color:#bdbdbd}
+.sb-table .sb-scenario-col{width:40%;text-align:left}
+.sb-sort{margin-right:7px;color:#bdbdbd;font-size:9px;vertical-align:middle}
+.sb-num{text-align:center;font-variant-numeric:tabular-nums}
+.sb-row-missing td{color:#8a8892}
+.sb-note{color:#8a8892;font-size:11px}
+.sb-loading{padding:40px 28px;color:#bdbdbd}
+.sb-foot{padding:10px 28px 0;color:#8a8892;font-size:11px;line-height:1.6}
+.sb-parity{margin:14px 28px 0;border:1px solid var(--report-border);background:var(--report-panel)}
+.sb-parity>summary{cursor:pointer;padding:9px 14px;color:#bdbdbd;font-size:12px}
+.sb-parity-body{padding:0 14px 14px;color:#bdbdbd;font-size:12px;line-height:1.6}
+.sb-parity-table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:11.5px}
+.sb-parity-table th{padding:6px 8px;border-bottom:1px solid var(--report-border);color:#bdbdbd;font-weight:400;text-align:left}
+.sb-parity-table td{padding:6px 8px;border-bottom:1px solid var(--report-row-line);color:#e8e8e8;vertical-align:top}
+.sb-parity-table .sb-num{text-align:center}
+.sb-why{color:#bdbdbd}
+.sb-limits{margin:8px 0 0;padding-left:18px}
+.sb-limits li{margin-bottom:4px}
+@media(max-width:900px){.sb-select{min-width:180px}.sb-table .sb-scenario-col{width:34%}.sb-table th,.sb-table td{padding:6px 8px;font-size:12px}}
+.ef-title{display:flex;align-items:center;color:#bdbdbd;font-size:28px}
+.ef-subtitle{display:flex;align-items:center;color:#bdbdbd;font-size:14px;font-style:italic}
+
+.ef-chip{display:flex;align-items:center;padding:0 14px;background:#4b4952;color:#fff;font:400 22px/1 Roboto,sans-serif;border:0;border-radius:0;overflow:hidden;white-space:nowrap}
+.ef-chip-sm{padding:0 8px;font-size:13px}
+.ef-select{appearance:none;cursor:pointer}
+.ef-shadowless{background:transparent;color:#bdbdbd;font-size:12px;padding:0 2px}
+
+.ef-box{position:absolute;border:3px solid #4b4952;border-radius:0;background:transparent;pointer-events:none}
+/* Inline symbol pickers on report pages (Score History, market heatmaps):
+   dark chip like the canvas selects, clickable above decorative frames. */
+.ef-select-inline{background:#4b4952;color:#fff;border:1px solid #5a5863;border-radius:4px;padding:4px 10px;font:400 13px/1.4 Roboto,sans-serif;cursor:pointer}
+.ef-select-inline:hover{background:#5a5863}
+.report-symbol-control{display:inline-flex;align-items:center;gap:8px}
+/* Decorative frames must never sit above the interactive controls they
+   visually wrap: the symbol <select> lives inside the first box's region and
+   a clickable frame swallowed its clicks (dropdown would not open). */
+.ef-stage select.ef-chip{pointer-events:auto}
+.ef-label{display:flex;align-items:center;color:#bdbdbd;font-size:16px;overflow:hidden;white-space:nowrap}
+.ef-band{display:flex;align-items:center;padding:0 12px;background:#4b4952;color:#bdbdbd;font:italic 19px/1 Roboto,sans-serif;overflow:hidden;white-space:nowrap}
+
+/* Score panel — the reference's blue-intensity / solid-red value boxes. */
+.ef-score-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ef-score-label{flex:1 1 auto;color:#bdbdbd;font-size:16px;overflow:hidden;white-space:nowrap}
+.ef-score-value{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:132px;height:34px;color:#fff;font:500 23px/1 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+/* The score chip the reference prints: a solid tone bar with the number in
+   white. The generic tone rules below carry !important, so these two have to as
+   well — without it the value came out red-on-red / blue-on-blue. */
+.ef-score-value.ef-bull{color:#fff!important}
+.ef-score-value.ef-bear{color:#fff!important}
+.ef-score-value.ef-neutral{color:#bdbdbd!important}
+.ef-score-value.ef-missing{color:#bdbdbd}
+/* The sum row carries no fill while its verdict is Neutral (the reference prints
+   the number on the panel): white on the canvas' own dark surface. */
+.ef-score-value.ef-score-total{color:#fff!important}
+
+/* Headline widget: [name][reading][verdict]. */
+.ef-panel-headline{display:flex;align-items:center;justify-content:center;background:#4b4952;color:#bdbdbd;font-size:20px;overflow:hidden}
+/* The reference prints only the verdict word on this bar; the "No data" value
+   cell an earlier revision added is not part of the page. */
+.ef-ph-verdict{flex:0 0 auto;padding:0 12px;font-size:20px;overflow:hidden;white-space:nowrap}
+
+/* Section bar: the reference's band title, the section's reading and its
+   verdict in one row. The reference paints the band over the headline widget
+   beside it, which is why its own name never showed and the texts collided. */
+.ef-bar{display:flex;align-items:center;background:#4b4952;color:#bdbdbd;overflow:hidden}
+/* Verdict chip first, exactly where the reference paints it (the coloured block
+   carries the word, so tone is never the only signal). */
+.ef-bar-chip{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:126px;height:100%;color:#fff;font:400 17px/1 Roboto,sans-serif;overflow:hidden;white-space:nowrap}
+/* !important on purpose: the generic tone rules further down carry it, so a
+   filled chip whose word is not forced reads red-on-red / blue-on-blue — the
+   section bars came out as blank coloured blocks. */
+.ef-bar-chip.ef-bull{background:#3f48cc;color:#fff!important}
+.ef-bar-chip.ef-bear{background:#ef6261;color:#fff!important}
+.ef-bar-chip.ef-neutral{background:#4b4952;color:#bdbdbd!important}
+.ef-bar-chip.ef-missing{background:#4b4952;color:#8a8890!important}
+.ef-bar-name{flex:0 0 auto;min-width:0;padding:0 12px;color:#bdbdbd;font:italic 18px/1 Roboto,sans-serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ef-bar-fill{flex:1 1 auto;height:100%}
+/* Price-provenance chip: shown when the reading comes from a named stand-in
+   instrument instead of the instrument itself (see api/provider_registry.py). */
+.ef-bar-note{flex:0 0 auto;margin-right:10px;padding:2px 7px;border:1px solid #6f6d77;border-radius:9px;color:#bdbdbd;font:400 12px/1.2 Roboto,sans-serif;letter-spacing:.02em;white-space:nowrap;text-transform:lowercase;cursor:help}
+
+/* Macro tables. */
+.ef-macro-header{display:grid;align-items:center;border-bottom:1px solid #55535b;color:#bdbdbd;font-size:14px}
+.ef-macro-header span{text-align:right;padding-right:10px;overflow:hidden;white-space:nowrap}
+.ef-macro-header span:last-child{text-align:center;padding-right:0}
+/* Column titles with a source/veracity note carry a dotted underline. */
+.ef-macro-header .ef-col-tip{border-bottom:1px dotted #6f6d77;cursor:help}
+/* Fixed grid tracks: every reading stays inside the column its header names. */
+.ef-row{display:grid;align-items:center;border-bottom:1px solid #46444c}
+.ef-row-label{display:flex;align-items:center;gap:6px;padding-left:8px;color:#bdbdbd;font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Truthfulness marks: fixture / stale / missing readings are never dressed up
+   as live observations. */
+.ef-flag{flex:0 0 auto;padding:0 5px;border-radius:2px;font-style:normal;font-size:10px;line-height:14px;letter-spacing:.04em;text-transform:uppercase}
+.ef-flag-fixture{background:#5a4a2a;color:#f0c674}
+.ef-flag-stale{background:#4a3a3a;color:#ef9c9c}
+.ef-flag-missing{background:#3b3941;color:#8a8890}
+.ef-cell{text-align:right;padding-right:10px;color:#c8d5e9;font:400 17px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums;overflow:hidden;white-space:nowrap}
+.ef-cell-date{text-align:center;padding-right:0}
+/* A forecast whose release has not been published yet is marked, so it is never
+   read as the pair of the reading next to it. */
+.ef-cell-forecast{position:relative}
+.ef-basis{margin-left:5px;padding:0 3px;border-radius:2px;background:#33415c;color:#9fb4d8;font:400 9px Roboto,sans-serif;font-style:normal;letter-spacing:.05em;text-transform:uppercase;vertical-align:1px}
+.ef-sentiment{text-align:center;padding-right:0;font-family:Roboto,sans-serif;font-size:16px}
+/* Reference signal marks: the reading's Bullish/Bearish cell is a solid blue or
+   red block with white text, exactly as the reference table paints it. */
+.ef-cell.ef-sentiment.ef-bull{background:#3f48cc;color:#fff!important}
+.ef-cell.ef-sentiment.ef-bear{background:#ef6261;color:#fff!important}
+.ef-cell.ef-sentiment.ef-neutral{background:#4b4952;color:#bdbdbd!important}
+.ef-cell.ef-sentiment.ef-missing{background:#4b4952;color:#8a8890!important}
+
+.ef-bull{color:#669df6!important}
+.ef-bear{color:#ef6261!important}
+.ef-neutral{color:#bdbdbd!important}
+.ef-missing{color:#8a8890!important}
+
+/* Technical and COT definition lists: caption left, reading right, verdict
+   after it. One row per reading, so nothing prints over anything else. */
+.ef-defs{display:flex;flex-direction:column;justify-content:center}
+.ef-def{display:flex;align-items:center;gap:10px;padding:3px 10px;border-bottom:1px solid #46444c}
+.ef-def span{flex:1 1 auto;min-width:0;color:#bdbdbd;font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ef-def b{flex:0 0 auto;font:400 15px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+/* The reading of a Technicals / Institutional activity row is a filled chip on
+   the print — "4H / Daily Chart Trend [Bearish]", "COT - Latest Change
+   [Bullish]" —: solid tone block, white bold word, the same language the macro
+   table's chip column uses. Plain coloured text was unreadable next to the
+   token that produced it and did not match the reference. */
+.ef-def-verdict{flex:0 0 auto;display:flex;align-items:center;justify-content:center;min-width:96px;padding:3px 8px;font-style:normal;font-size:14px;text-align:center}
+.ef-def-verdict.ef-bull{background:#3f48cc;color:#fff!important}
+.ef-def-verdict.ef-bear{background:#ef6261;color:#fff!important}
+.ef-def-verdict.ef-neutral{background:#4b4952;color:#bdbdbd!important}
+.ef-def-verdict.ef-missing{background:#3b3941;color:#8a8890!important}
+/* Long % / Short % / Change %: captions over readings, as the reference shows. */
+.ef-cot-table{display:grid;grid-template-columns:repeat(4,1fr);row-gap:8px;align-content:center;text-align:center}
+.ef-cot-table span{color:#bdbdbd;font-size:14px}
+.ef-cot-table b{font:400 16px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+
+/* Charts. */
+.ef-chart{display:flex;flex-direction:column}
+.ef-chart svg{display:block;width:100%;height:auto}
+.ef-legend{display:flex;gap:18px;padding:4px 12px 0;color:#bdbdbd;font-size:13px}
+.ef-legend i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.ef-chart-empty{display:flex;flex-direction:column;gap:6px;padding:6px 12px 0;color:#8a8890;font-size:13px;line-height:1.45}
+.ef-chart-empty strong{color:#bdbdbd;font-size:15px;font-weight:400;font-style:italic}
+.ef-chart-blank{align-items:center;justify-content:center;border:1px dashed #4b4952}
+/* Score panel vote split (reference chart widget). */
+/* Compass of the score panel: the three-zone arc is drawn inside the SVG, so
+   the box only has to place it. */
+.ef-gauge{display:flex;align-items:flex-end;justify-content:center}
+.ef-gauge svg{display:block;width:100%;height:auto;overflow:visible}
+.ef-votes{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 10px}
+.ef-vote{display:grid;grid-template-columns:74px 34px 1fr;align-items:center;gap:8px}
+.ef-vote-label{color:#bdbdbd;font-size:14px}
+.ef-vote b{text-align:right;font:400 15px 'Roboto Mono',monospace}
+.ef-vote-track{display:block;height:12px;background:#46444c}
+.ef-vote-track i{display:block;height:100%}
+.ef-split-block{display:flex;flex-direction:column;justify-content:center;gap:6px}
+.ef-split{display:flex;justify-content:space-between;padding:0 8px;color:#bdbdbd;font-size:14px}
+.ef-split-values{display:flex;justify-content:space-between;padding:0 8px;font:500 16px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+.ef-split-track{display:flex;height:22px;margin:0 8px;background:#46444c}
+.ef-split-track i{display:block;height:100%}
+.ef-split-bull{background:#3f48cc}
+.ef-split-bear{background:#ef6261}
+/* Pending-release mark of a macro row (the reference's "*"): the platform's
+   hourglass, tinted by the row's own mark — Neutral rows carry a grey glyph so
+   the mark never reads as a call it did not make. */
+.ef-hourglass{flex:0 0 auto;display:inline-flex;align-items:center;line-height:1;cursor:help}
+/* The reference's "*" rides on the release date cell itself ("Aug 14*"). */
+.ef-pending-star{color:#f0c674;font-weight:400;margin-left:1px}
+.ef-hourglass.ef-bull{color:#669df6!important}
+.ef-hourglass.ef-bear{color:#ef6261!important}
+.ef-hourglass.ef-neutral{color:#bdbdbd!important}
+.ef-hourglass.ef-missing{color:#8a8890!important}
+/* Sentence row of the macro table (the 2yr-yield reading), spanning the value
+   columns exactly as the reference prints it. */
+.ef-statement{text-align:left;padding-left:6px;color:#bdbdbd;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.ef-disclaimer{margin:0;color:#bdbdbd;font-size:14px;line-height:1.4}
+
+/* ---- Forex Scorecard (src/ForexScorecard.jsx) ----
+   Same canvas language as the Asset Scorecard: fixed reference geometry scaled
+   to the viewport, solid red/blue verdict blocks, no invented readings. */
+.fx-stage{font-size:13px}
+/* Headline card: caption line (name + reading cell) over the verdict block. */
+.fx-head{display:flex;flex-direction:column;overflow:hidden}
+.fx-head-cap{display:flex;align-items:center;gap:8px;flex:0 0 auto;height:40px;padding:0 10px;background:#4b4952;color:#bdbdbd;font-size:16px;overflow:hidden;white-space:nowrap}
+.fx-head-cap span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fx-head-cap b{flex:0 0 auto;color:#c8d5e9;font:400 14px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+/* The reference's solid verdict block: blue bullish, red bearish, grey neutral. */
+.fx-vcell{display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:22px;padding:0 8px;background:transparent;color:#8a8890;font-style:italic;font-size:15px;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fx-vcell.ef-bull{background:#3f48cc;color:#fff!important}
+.fx-vcell.ef-bear{background:#ef6261;color:#fff!important}
+.fx-vcell.ef-neutral{background:#4b4952;color:#fff!important}
+.fx-vcell.ef-missing{background:#3b3941;color:#8a8890!important}
+/* Caption + readings block: the reference's caption widget and its table
+   merged into one block so nothing prints over anything else. */
+.fx-block{display:flex;flex-direction:column;overflow:hidden}
+.fx-block-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px;background:#46444c;color:#bdbdbd;font-size:13px;font-style:italic;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fx-block-title>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.fx-block-title .fx-vcell{flex:0 0 auto;min-width:78px;min-height:0;padding:2px 8px;font-size:12px;font-style:normal}
+.fx-block-row{display:flex;align-items:stretch;gap:6px;overflow:hidden}
+.fx-block-label{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;padding:0 8px;color:#bdbdbd;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fx-block-value{display:flex;align-items:center;flex:0 0 auto;padding:0 6px;color:#c8d5e9;font:400 13px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+.fx-block-row .fx-vcell{flex:0 0 auto;min-width:86px;font-size:12px}
+/* Caption line of the reference's metric widgets. */
+.fx-caption{display:flex;flex-direction:column;justify-content:center;padding:0 10px;background:#4b4952;color:#bdbdbd;font-size:15px;overflow:hidden}
+.fx-caption small{color:#8a8890;font-size:12px}
+/* Gauge widgets (reference Looker lighthouse-gauge). */
+.fx-gauge svg{display:block;width:100%;height:100%}
+/* UTC-time control, above the four panels in the reference. */
+.fx-utc{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;font-size:14px}
+.fx-utc-label{color:#fff;font-weight:500}
+.fx-utc-value{color:#c8d5e9;font:400 13px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+/* Reference target table: three caption cells over three readings. */
+.fx-targets{display:grid;grid-template-columns:repeat(3,1fr);row-gap:10px;align-content:center;text-align:center}
+.fx-targets span{color:#bdbdbd;font-size:14px}
+.fx-targets b{color:#8a8890;font:400 14px 'Roboto Mono',monospace}
+.fx-targets .fx-targets-note{grid-column:1 / -1;color:#6f6d77;font-size:12px;font-style:italic}
+
+/* ---------------- Top Setups (reference canvas clone) ----------------
+   One cross-asset ranking table. The grid tracks are the reference's own
+   headerCell widths, so the columns, the group spans and the scrolling row
+   pane keep the exact proportions of the canvas. Colours are the reference's
+   heat-map: blue #3f48cc positive, grey #4b4952 zero, red #ef6261 negative. */
+.ef-tset-stage{font-size:14px}
+.ef-tset-title{position:absolute;display:flex;flex-direction:column;gap:3px;color:#bdbdbd;font-size:28px;line-height:1}
+.ef-tset-title small{color:#6f6d77;font-size:12px;font-style:italic}
+.ef-tset-filters{position:absolute;display:flex;gap:8px;height:32px}
+.ef-tset-input,.ef-tset-select{height:32px;padding:0 10px;border:1px solid #55535b;border-radius:0;background:#3b3941;color:#bdbdbd;font:400 14px Roboto,Arial,sans-serif;outline:none}
+.ef-tset-input{flex:0 0 200px}
+.ef-tset-select{flex:1 1 auto;min-width:0;appearance:none;cursor:pointer}
+.ef-tset-input:focus,.ef-tset-select:focus{border-color:#669df6}
+.ef-tset-band{position:absolute;left:0;display:grid;width:100%;height:26px}
+.ef-tset-band-cell{display:flex;align-items:center;justify-content:center;gap:5px;background:#46444c;border-right:1px solid #55535b;color:#bdbdbd;font-size:13px;font-style:italic;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 4px}
+.ef-tset-band-output{background:#3b3941;color:#8a8890;font-style:normal;letter-spacing:.08em;text-transform:uppercase}
+.ef-tset-head{position:absolute;left:0;display:grid;width:100%;height:30px;border-bottom:1px solid #55535b}
+.ef-tset-head-cell{display:flex;align-items:center;justify-content:center;padding:0 4px;color:#bdbdbd;font-size:12px;line-height:1.1;text-align:center;overflow:hidden;overflow-wrap:break-word;border-right:1px solid #46444c;cursor:help}
+.ef-tset-head-cell.ef-tset-left{justify-content:flex-start;padding-left:8px}
+.ef-tset-body{position:absolute;left:0;width:100%;overflow-y:auto;overflow-x:hidden;background:#332f36}
+.ef-tset-grid{display:grid;width:100%}
+.ef-tset-row{display:grid;grid-column:1 / -1;grid-template-columns:inherit;border-bottom:1px solid #3b3941}
+.ef-tset-row>*{display:flex;align-items:center;justify-content:center;height:25px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ef-tset-symbol{justify-content:flex-start;padding:0 8px;border:0;border-radius:0;color:#fff;font:500 14px Roboto,Arial,sans-serif;cursor:pointer;text-align:left}
+.ef-tset-symbol:hover{text-decoration:underline}
+.ef-tset-bias{color:#fff;font-size:13px;font-style:italic}
+.ef-tset-score{color:#fff;font:400 14px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+.ef-tset-cell{font:400 13px 'Roboto Mono',monospace;font-variant-numeric:tabular-nums}
+.ef-tset-cell.ef-tset-bull{background:#3f48cc;color:#fff}
+.ef-tset-cell.ef-tset-bear{background:#ef6261;color:#fff}
+.ef-tset-cell.ef-tset-neutral{background:#4b4952;color:#bdbdbd}
+.ef-tset-cell.ef-tset-missing{background:transparent;color:#6f6d77;font-family:Roboto,Arial,sans-serif;font-size:11px;font-style:italic}
+.ef-tset-empty{grid-column:1 / -1;padding:18px;color:#8a8890;font-style:italic}
+.ef-tset-note{position:absolute;left:0;display:flex;flex-direction:column;gap:3px;color:#8a8890;font-size:11px;line-height:1.3;overflow:hidden}
+.ef-tset-legend{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ef-tset-legend i{display:inline-block;width:11px;height:11px;margin-left:4px}
+.ef-tset-scope{color:#6f6d77;font-style:italic;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:help}
+
+/* ---------------- Top Setups — Compact ----------------
+   Colours and geometry copied from prints/NEW prints/TOPSETUPS-compact*.png:
+   canvas #2e2d33, table header row #4b4952, hairline column separators #ffffff24,
+   the whole row tinted on the same blue→grey→red ramp by its Score. */
+.ef-tsc-page{background:#2e2d33;color:#bdbdbd;font-family:Roboto,Arial,sans-serif;display:flex;flex-direction:column;min-height:calc(100vh - 54px);padding:14px 18px 18px;box-sizing:border-box}
+.ef-tsc-head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ef-tsc-title{display:flex;flex-direction:column;gap:3px;color:#bdbdbd;font-size:22px;line-height:1.1}
+.ef-tsc-title small{color:#6f6d77;font-size:11px;font-style:italic}
+.ef-tsc-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ef-tsc-input,.ef-tsc-select{height:30px;padding:0 10px;border:1px solid #55535b;border-radius:0;background:#3b3941;color:#bdbdbd;font:400 13px Roboto,Arial,sans-serif;outline:none}
+.ef-tsc-input{width:130px}
+.ef-tsc-select{appearance:none;cursor:pointer;max-width:220px}
+.ef-tsc-input:focus,.ef-tsc-select:focus{border-color:#669df6}
+.ef-tsc-source{text-align:right;color:#6f6d77;font-size:12px;font-style:italic;margin:6px 0 8px}
+.ef-tsc-head{display:grid;background:#4b4952;border-bottom:1px solid #55535b}
+.ef-tsc-head-cell{display:flex;align-items:center;padding:6px 10px;color:#bdbdbd;font-size:13px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #ffffff24}
+.ef-tsc-head-cell.ef-tsc-left{justify-content:flex-start}
+.ef-tsc-head-cell.ef-tsc-center{justify-content:center}
+.ef-tsc-body{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;background:#332f36;border:1px solid #55535b;border-top:0}
+.ef-tsc-grid{display:grid;width:100%}
+.ef-tsc-row{display:grid;grid-column:1 / -1;grid-template-columns:inherit;min-height:30px;border-bottom:1px solid #2e2d33}
+.ef-tsc-row>*{display:flex;align-items:center;padding:5px 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #ffffff24;font-variant-numeric:tabular-nums}
+.ef-tsc-asset{justify-content:flex-start;border:0;border-radius:0;font:400 15px Roboto,Arial,sans-serif;text-decoration:underline;cursor:pointer;text-align:left}
+.ef-tsc-asset:hover{text-decoration:none}
+.ef-tsc-bias{justify-content:flex-start;font:400 15px Roboto,Arial,sans-serif}
+.ef-tsc-score,.ef-tsc-tech,.ef-tsc-sent,.ef-tsc-eco{justify-content:center;font:400 15px 'Roboto Mono',monospace}
+.ef-tsc-empty{grid-column:1 / -1;padding:18px;color:#8a8890;font-style:italic}
+
+/* ---------------- Reference COT pages ----------------
+   Canvas colours come from the snapshots: canvas #2e2d33, header row #4b4952,
+   text #bdbdbd, blue rgb(63,72,204), red rgb(238,98,98), Roboto. The pages keep
+   that canvas in either theme, exactly like the Asset Scorecard does. */
+.cot-page{background:#2e2d33;color:#bdbdbd;font-family:Roboto,var(--sans,system-ui);width:100%;align-self:flex-start;display:flex;flex-direction:column;gap:14px;padding:14px 16px 20px;min-height:calc(100vh - 54px);box-sizing:border-box}
+.cot-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cot-head-main{display:flex;flex-direction:column;gap:4px}
+.cot-head h1{margin:0;font-size:24px;font-weight:400;color:#e8eaed;letter-spacing:.2px}
+.cot-sub{font-size:13px;color:#8f8d96}
+.cot-stamps{display:flex;gap:10px}
+.cot-stamp{display:flex;flex-direction:column;gap:2px;background:#3a3840;border:1px solid #4b4952;border-radius:3px;padding:6px 12px;min-width:132px}
+.cot-stamp span{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#8f8d96}
+.cot-stamp strong{font-size:17px;color:#c8d5e9;font-weight:400;font-variant-numeric:tabular-nums}
+.cot-loading{padding:60px 0;text-align:center;color:#8f8d96;font-size:15px}
+.cot-foot{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:#7f7d86;border-top:1px solid #3f3d45;padding-top:8px}
+
+.cot-table-wrap{overflow:auto;border:1px solid #3f3d45}
+/* The reference board is eleven fixed 134.818px columns (1483px total) inside
+   its own horizontal scroller, so a narrower viewport scrolls the table rather
+   than squeezing a value out of its cell — which is what clipped "ETHEREUM"
+   at 1366px when the columns were allowed to shrink. */
+.cot-table{border-collapse:collapse;width:100%;min-width:1483px;table-layout:fixed;font-size:18px;line-height:18px;font-variant-numeric:tabular-nums}
+/* Header cells wrap like the reference's own `colName word-wrap`: at 18px
+   "Δ Long Contracts" is wider than its 134px column and nowrap would clip it. */
+.cot-table thead th{background:#4b4952;color:#fff;font-weight:400;font-size:18px;padding:6px 8px;text-align:center;white-space:normal;overflow-wrap:break-word;line-height:18px;vertical-align:middle;position:sticky;top:0;z-index:1}
+.cot-table tbody td{text-align:center;padding:8px 6px;color:#bdbdbd;white-space:nowrap;border-bottom:1px solid #38363d}
+.cot-table tbody tr:hover td{outline:1px solid #6f6d77;outline-offset:-1px}
+.cot-cell.on-fill{color:#f9f9f9}
+.cot-symbol{font-weight:500;letter-spacing:.3px}
+
+.cot-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+.cot-panel{background:#33323a;border:1px solid #3f3d45;display:flex;flex-direction:column}
+.cot-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid #3f3d45}
+.cot-panel-title{font-size:16px;color:#e8eaed}
+.cot-panel-note{font-size:11px;color:#8f8d96}
+.cot-bars{display:grid;grid-template-columns:repeat(var(--bars,23),minmax(0,1fr));align-items:end;gap:4px;height:360px;padding:10px 12px 0}
+.cot-bar-slot{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;min-width:0}
+.cot-bar-value{font-size:10px;color:#bdbdbd;font-variant-numeric:tabular-nums;transform:rotate(-90deg);white-space:nowrap;height:44px;display:flex;align-items:flex-end}
+.cot-bar-track{width:100%;flex:1;display:flex;align-items:flex-end;background:#2e2d33}
+.cot-bar{width:100%;display:block}
+.cot-bar.cot-pos{background:rgb(63,72,204)}
+.cot-bar.cot-neg{background:rgb(238,98,98)}
+.cot-bar.cot-zero{background:#6f6d77}
+.cot-pos{color:#8ea8f5}
+.cot-neg{color:#ef8f8e}
+.cot-bar-label{font-size:10px;color:#bdbdbd;transform:rotate(-55deg);transform-origin:center;white-space:nowrap;height:46px;padding-top:6px}
+
+.cot-legend{display:flex;flex-wrap:wrap;gap:6px}
+.cot-legend-chip{display:inline-flex;align-items:center;gap:6px;background:#3a3840;border:1px solid #4b4952;color:#bdbdbd;font-size:13px;padding:4px 10px;border-radius:2px;cursor:pointer}
+.cot-legend-chip.on{color:#e8eaed}
+.cot-legend-chip i{width:10px;height:10px;display:inline-block}
+.cot-chart{background:#33323a;border:1px solid #3f3d45;padding:8px}
+.cot-chart svg{display:block;width:100%;height:auto}
+.cot-symbol-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.cot-picker{display:inline-flex;align-items:center;gap:8px;font-size:15px;color:#bdbdbd}
+.cot-picker select{background:#3a3840;color:#e8eaed;border:1px solid #4b4952;border-radius:2px;padding:6px 10px;font:inherit;font-size:15px}
+.cot-mini-cards{display:flex;gap:10px;flex-wrap:wrap}
+.cot-mini{display:flex;flex-direction:column;gap:2px;background:#3a3840;border:1px solid #4b4952;border-radius:3px;padding:6px 12px;min-width:132px}
+.cot-mini span{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#8f8d96}
+.cot-mini strong{font-size:17px;color:#c8d5e9;font-weight:400;font-variant-numeric:tabular-nums}
+.cot-series-key{display:flex;gap:18px;font-size:12px;color:#bdbdbd}
+.cot-series-key i{display:inline-block;width:11px;height:11px;margin-right:6px}
+
+@media(max-width:860px){.cot-page{min-height:0;padding:12px}
+.cot-bars{grid-template-columns:repeat(8,minmax(0,1fr));height:auto}
+.cot-bar-slot{height:150px}
+.cot-bar-value,.cot-bar-label{transform:none;height:auto;padding-top:0}
+.cot-table{font-size:14px}
+.cot-table thead th{font-size:13px}
+.cot-stamps,.cot-mini-cards{width:100%}}
+
+@media(max-width:860px){.ef-report{height:auto;min-height:calc(100vh - 54px)}}
+
+/* ---------------- CPI Year x Year ----------------
+   Colours from prints/NEW prints/CPI_yearxyear*.png: canvas #2e2d33, blue bars
+   rgb(47,111,235), red forecast line #e5534b, white dashed target. */
+.cpi-page{background:#2e2d33;color:#bdbdbd;font-family:Roboto,Arial,sans-serif;width:100%;align-self:flex-start;display:flex;flex-direction:column;gap:12px;padding:14px 18px 20px;min-height:calc(100vh - 54px);box-sizing:border-box}
+.cpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cpi-title h1{margin:0;font-size:22px;font-weight:400;color:#e8eaed}
+.cpi-title small{color:#6f6d77;font-size:12px;font-style:italic}
+.cpi-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cpi-select-label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#bdbdbd}
+.cpi-select{background:#3a3840;color:#e8eaed;border:1px solid #4b4952;border-radius:2px;padding:6px 10px;font:inherit;font-size:14px}
+.cpi-range{font-size:13px;color:#8f8d96}
+.cpi-chart-wrap{background:#33323a;border:1px solid #3f3d45;padding:10px}
+.cpi-chart-wrap svg{display:block;width:100%;height:auto}
+.cpi-legend{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:12px;color:#bdbdbd}
+.cpi-legend i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:middle}
+.cpi-legend i.cpi-dash{width:20px;height:0;border-top:2px dashed #ffffff}
+.cpi-source{color:#6f6d77;font-style:italic;margin-left:auto}
+.cpi-loading{padding:24px;color:#8f8d96;font-style:italic}
+
+@media(max-width:860px){.cpi-page{min-height:0;padding:12px}}
+
+/* ---- Hedging Pressure (file 055) ---- */
+.hp-page .cot-head{align-items:flex-start}
+.hp-mechanism{margin:0;font-size:14px;line-height:1.55;color:#bdbdbd;max-width:1160px}
+.hp-mechanism b{color:#f9f9f9;font-weight:500}
+.hp-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:14px}
+.hp-card{background:#34333a;border:1px solid #4b4952;border-radius:3px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.hp-card h3{margin:0;font-size:15px;font-weight:500;color:#f9f9f9;letter-spacing:.2px}
+.hp-stamp{display:flex;flex-direction:column;gap:2px;background:#3a3840;border:1px solid #4b4952;border-radius:3px;padding:6px 12px;min-width:140px}
+.hp-stamp span{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#8f8d96}
+.hp-stamp strong{font:400 15px 'Roboto Mono',monospace}
+.hp-stamp.ok strong{color:#8ea8f5}.hp-stamp.warn strong{color:#f4c430}.hp-stamp.bad strong{color:#ee6262}
+.hp-book{display:grid;gap:10px}
+.hp-book>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;background:#2e2d33;border:1px solid #3f3d45}
+.hp-book span{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#8f8d96;min-width:260px}
+.hp-book b{font:400 15px 'Roboto Mono',monospace;color:#f9f9f9;padding:3px 8px;background:#3a3840;border-radius:2px}
+.hp-book em{color:#6f6d77;font-style:italic}
+.hp-long{color:#8ea8f5}.hp-short{color:#ee6262}
+.hp-facts{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:#bdbdbd}
+.hp-facts b{color:#f9f9f9;font-weight:500}.hp-facts .ok{color:#8ea8f5}.hp-facts .bad{color:#ee6262}.hp-facts .warn{color:#f4c430}
+.hp-kill ul{margin:0;padding-left:18px;font-size:13px;line-height:1.5}
+.hp-kill.triggered{border-color:rgba(238,98,98,.8);box-shadow:inset 0 0 0 1px rgba(238,98,98,.35)}
+.hp-kill.triggered h3:first-child{color:#ee6262}
+.hp-gates{list-style:none;padding:0!important;display:grid;gap:8px}
+.hp-gates li{display:grid;gap:2px;padding:8px 10px;background:#2e2d33;border-left:3px solid #6f6d77}
+.hp-gates li.ok{border-left-color:rgb(63,72,204)}.hp-gates li.bad{border-left-color:rgb(238,98,98)}
+.hp-gates b{font-weight:500;color:#f9f9f9}.hp-gates span{color:#8f8d96;font-size:12px}
+.hp-table{min-width:1483px;font-size:15px}
+.hp-table tbody tr.hp-long td:first-child{box-shadow:inset 3px 0 0 rgb(63,72,204)}
+.hp-table tbody tr.hp-short td:first-child{box-shadow:inset 3px 0 0 rgb(238,98,98)}
+.hp-table small{display:block;color:#8f8d96;font-size:11px}
+.hp-cell{display:flex;align-items:center;gap:8px;justify-content:center}
+.hp-gauge{width:120px;height:10px;flex:none}
+.hp-svg{width:100%;height:auto;display:block;background:#2e2d33;border:1px solid #3f3d45}
+.hp-recent{min-width:1160px;font-size:13px}
+.hp-recent td{white-space:normal!important}
+.hp-note{margin:0;font-size:12px;color:#8f8d96;font-style:italic}
+.hp-legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:#8f8d96}
+.hp-legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}
+.hp-empty{padding:24px;color:#8f8d96;font-style:italic;text-align:center}
+@media(max-width:1100px){.hp-grid{grid-template-columns:1fr}}

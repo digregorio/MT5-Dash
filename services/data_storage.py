@@ -391,6 +391,10 @@ class DataStorage:
                 'loss_threshold': {'enabled': True, 'frequency': 500, 'duration': 1000},
                 'margin_warning': {'enabled': True, 'frequency': 2000, 'duration': 1000},
                 'new_position': {'enabled': True, 'frequency': 800, 'duration': 300},
+                'price_alert': {'enabled': True, 'frequency': 1500, 'duration': 800},
+                'indicator_critical': {'enabled': True, 'frequency': 1500, 'duration': 500},
+                'indicator_warning': {'enabled': True, 'frequency': 1200, 'duration': 300},
+                'indicator_info': {'enabled': True, 'frequency': 1000, 'duration': 200},
             },
         }
         config = self._load_json(ALERTS_FILE, default)

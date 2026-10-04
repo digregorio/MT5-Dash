@@ -25,6 +25,7 @@ from services.notifications.sound import (
     SOUND_DEFAULT,
     SOUND_PROFIT_CROSS_0,
     SOUND_TP_HIT,
+    SOUND_SL_HIT,
     SOUND_MAX_PROFIT,
     SOUND_MIN_PROFIT,
     SOUND_CROSS_ZERO_UP,
@@ -82,6 +83,7 @@ class AlertService:
         
         # Alert history
         self.alert_history: list = self.data_storage.load_alert_history()
+        self._history_lock = __import__('threading').RLock()
         
         # Account monitoring state
         self.last_position_count = 0
@@ -141,6 +143,10 @@ class AlertService:
     
     def send_sound_alert(self, frequency: int = 1000, duration: int = 500,
                          alert_type: str = "default") -> bool:
+        """Play one event sound; never allow an untyped default sound in the monitor."""
+        if not alert_type or alert_type == SOUND_DEFAULT:
+            logger.warning("Ignored untyped/default sound request")
+            return False
         """Send sound alert with configurable frequency and duration."""
         # Load custom sound settings
         config = self.data_storage.load_alerts_config()
@@ -171,7 +177,7 @@ class AlertService:
         message = f"Global profit {threshold_type} threshold: {current_profit} (Target: {threshold})"
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(1000, 500)
+        self.send_sound_alert(1000, 500, alert_type='profit_threshold')
         self.send_ntfy_notification(
             "💰 Profit Target!",
             f"🎯 Lucro atingiu {current_profit:.2f} USD (Meta: {threshold:.2f} USD)",
@@ -265,16 +271,21 @@ class AlertService:
         })
         self.last_negative_margin_alert = time.time()
     
-    def check_negative_margin(self, free_margin: float) -> bool:
+    def check_negative_margin(self, free_margin: float | None) -> bool:
         """Check if free margin is negative with transition alerts.
-        
+
         Alerts on state transitions:
         - When margin transitions from positive to negative (critical alert)
         - When margin transitions from negative to positive (recovery alert)
-        
+
         A 60-second cooldown between any alert prevents spam when price oscillates near zero.
         Verification is real-time (every call), but alerts are throttled.
+
+        None (unknown reading) is ignored WITHOUT touching the latched state:
+        treating missing data as 0.0 fired phantom recovered/negative beeps.
         """
+        if free_margin is None:
+            return False
         is_negative = free_margin < 0
         current_time = time.time()
         cooldown_seconds = 60.0
@@ -443,7 +454,7 @@ class AlertService:
         """Alert when a Take Profit is hit."""
         title = "🎯 Take Profit Hit!"
         message = f"Trade {ticket} ({symbol}) closed with profit: {profit:.2f}"
-        
+
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_TP_HIT)
         self.send_ntfy_notification(
@@ -452,9 +463,32 @@ class AlertService:
             priority="high",
             tags=["dart", "moneybag"]
         )
-        
+
         self._add_to_history({
             'type': 'tp_hit',
+            'title': title,
+            'message': message,
+            'profit': profit,
+            'symbol': symbol,
+            'timestamp': self._get_timestamp(),
+        })
+
+    def alert_sl_hit(self, ticket: int, symbol: str, profit: float):
+        """Alert when a Stop Loss is hit (any close at a loss: SL, stop-out, automation)."""
+        title = "🛑 Stop Loss Hit!"
+        message = f"Trade {ticket} ({symbol}) closed with loss: {profit:.2f}"
+
+        self.send_desktop_notification(title, message)
+        self.send_sound_alert(alert_type=SOUND_SL_HIT)
+        self.send_ntfy_notification(
+            "🛑 SL Hit!",
+            f"🛑 Stop Loss executado!\n📉 {symbol}\n💸 Resultado: ${profit:.2f}",
+            priority="high",
+            tags=["octagonal_sign", "chart_with_downwards_trend"]
+        )
+
+        self._add_to_history({
+            'type': 'sl_hit',
             'title': title,
             'message': message,
             'profit': profit,
@@ -489,11 +523,33 @@ class AlertService:
     # Account Monitoring Methods
     # =========================================================================
     
-    def check_margin_warning(self, margin_level: float) -> bool:
-        """Check if margin level is below threshold and alert if needed."""
-        if margin_level > 0 and margin_level < self.margin_warning_threshold:
+    # Hysteresis band: enter the warning zone below the threshold, leave it
+    # only clearly above. Without this, margin hovering at the line re-entered
+    # every poll and beeped with no new information.
+    _MARGIN_WARNING_EXIT_OFFSET = 10.0
+
+    def check_margin_warning(self, margin_level: float | None, *, positions_open: bool = True) -> bool:
+        """Alert only when margin enters the warning zone, not on every poll.
+
+        - None (unknown reading) is ignored without touching the latch.
+        - margin_level <= 0 with open positions is a transient bad read: ignored.
+        - margin_level <= 0 flat is "no risk": clears the latch, no alert.
+        - Hysteresis: re-alert only after the level recovers above
+          threshold + offset and dips back under.
+        """
+        if margin_level is None:
+            return False
+        if margin_level <= 0:
+            if not positions_open:
+                self._margin_warning_active = False
+            return False
+        warning = margin_level < self.margin_warning_threshold
+        if warning and not getattr(self, '_margin_warning_active', False):
+            self._margin_warning_active = True
             self.alert_margin_warning(margin_level)
             return True
+        if not warning and margin_level > self.margin_warning_threshold + self._MARGIN_WARNING_EXIT_OFFSET:
+            self._margin_warning_active = False
         return False
     
     def check_new_positions(self, current_position_count: int, positions_df):
@@ -612,9 +668,16 @@ class AlertService:
             alert.update(data)
         self._add_to_history(alert)
     
-    def get_alert_history(self, limit: int = 50) -> list:
-        """Get recent alert history."""
-        return self.alert_history[-limit:] if len(self.alert_history) > limit else self.alert_history
+    def get_alert_history(self, limit: int = 200) -> list:
+        """Get the newest persisted alert events in chronological order."""
+        # Reload on every API read so alerts created by worker threads or a
+        # previous runtime instance are visible immediately after persistence.
+        persisted = self.data_storage.load_alert_history()
+        with self._history_lock:
+            # The persisted file is authoritative, including an intentionally
+            # empty file after the operator clears the history.
+            self.alert_history = persisted
+            return list(self.alert_history[-max(1, min(int(limit), 1000)):])
     
     def clear_alert_history(self):
         """Clear alert history."""
@@ -696,11 +759,11 @@ class AlertService:
     # =========================================================================
     
     def _add_to_history(self, alert: Dict):
-        """Add alert to history and save (keeps last 10)."""
-        self.alert_history.append(alert)
-        if len(self.alert_history) > 10:
-            self.alert_history = self.alert_history[-10:]
-        self.data_storage.save_alert_history(self.alert_history, max_items=10)
+        """Add an event, persist it atomically, and retain recent history."""
+        with self._history_lock:
+            self.alert_history.append(alert)
+            self.alert_history = self.alert_history[-200:]
+            self.data_storage.save_alert_history(self.alert_history, max_items=200)
     
     def _get_timestamp(self) -> str:
         """Get current timestamp as string (NY time)."""

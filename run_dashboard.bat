@@ -1,6 +1,65 @@
 @echo off
-echo Starting MetaTrader 5 Dashboard...
-echo.
-py -m streamlit run app.py
-pause
+setlocal
+cd /d "%~dp0"
+where py >nul 2>&1 || (echo Python launcher not found.&pause&exit /b 1)
+where npm >nul 2>&1 || (echo npm not found.&pause&exit /b 1)
+if not exist "node_modules" call npm install
+if errorlevel 1 goto failed
 
+rem Single-instance guard: double-clicking this file used to start a second MT5
+rem worker that fought the first one over the bridge (blinking snapshots).
+rem Exit codes: 0 = owner alive (skip), 1 = no owner file (start), 2 = stale (start).
+py -c "import os,sys; p=r'data/operational_bridge/worker.owner'; pid=int(open(p,encoding='utf-8').read().strip()); import ctypes; k=ctypes.WinDLL('kernel32',use_last_error=True); h=k.OpenProcess(0x1000,False,pid); e=ctypes.c_ulong(); alive=bool(h and k.GetExitCodeProcess(h,ctypes.byref(e)) and e.value==259); (k.CloseHandle(h) if h else None); sys.exit(0 if alive else 2)" >nul 2>&1
+if errorlevel 2 goto worker_start
+if errorlevel 1 goto worker_start
+goto worker_running
+:worker_start
+start "MT5 Operational Worker" /min cmd /c "cd /d "%~dp0" && py -u -m services.operational_worker 1>worker.log 2>&1"
+goto worker_started
+:worker_running
+echo MT5 Operational Worker already running (worker.owner is alive) - skipping duplicate worker.
+:worker_started
+for /l %%N in (1,1,60) do (
+  py -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
+  timeout /t 1 /nobreak >nul
+)
+echo Worker failed to publish a snapshot. See worker.log.
+start "Worker log" notepad "%~dp0worker.log"
+pause
+exit /b 1
+
+:worker_ready
+start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && py -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 1>api.log 2>&1"
+for /l %%N in (1,1,30) do (
+  py -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
+  timeout /t 1 /nobreak >nul
+)
+echo API failed to become ready. See api.log.
+start "API log" notepad "%~dp0api.log"
+pause
+exit /b 1
+
+:api_ready
+rem ICT/SMC alert worker: separate process, read-only against the MT5 worker (GET_RATES/GET_TICKS).
+if not exist "logs" mkdir logs
+start "ICT Alert Worker" /min cmd /c "cd /d "%~dp0" && py -u -m services.ict.alert_worker 1>logs\ict_alerts.log 2>&1"
+rem Economic calendar: dedicated MT5-free job (weekly TTL + backoff). Never in the 60s hot loop.
+start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && py -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
+rem React/Vite dashboard - single source of truth (operacional, ICT/SMC, analise, contexto).
+start "MT5 Dashboard Web" /min cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173 1>web.log 2>&1"
+timeout /t 3 /nobreak >nul
+start "" "http://127.0.0.1:5173"
+echo.
+echo MT5 Dashboard is running:
+echo   Worker MT5 (unico dono do MT5)      - log: worker.log
+echo   API bridge-only  http://127.0.0.1:8000 - log: api.log
+echo   ICT Alert Worker (read-only)         - log: logs\ict_alerts.log
+echo   Calendar Refresh (MT5-free, semanal)  - log: logs\calendar.log
+echo   React Dashboard  http://127.0.0.1:5173 - log: web.log
+timeout /t 4 >nul
+exit /b 0
+
+:failed
+echo Failed to install frontend dependencies.
+pause
+exit /b 1

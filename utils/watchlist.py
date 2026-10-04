@@ -8,7 +8,7 @@ from utils.symbols import validate_symbol
 
 
 def validate_watchlist(watchlist: List[str], available_symbols: List[str]) -> Tuple[List[str], List[str]]:
-    """Return (valid_symbols, invalid_symbols) from an existing watchlist."""
+    """Return valid and invalid symbols from the configured watchlist."""
     valid = []
     invalid = []
 

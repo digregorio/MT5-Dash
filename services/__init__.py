@@ -1,15 +1,7 @@
-"""Services package for MetaTrader Dashboard"""
-from .mt5_service import MT5Service
-from .position_manager import PositionManager
-from .profit_manager import ProfitManager
-from .alert_service import AlertService
-from .data_storage import DataStorage
-from .trade_automation import TradeAutomation
-from .history_service import HistoryService
-from .asset_service import AssetService
-from .price_alert_service import PriceAlertService
-from .smart_money_service import SmartMoneyService
+"""Services package for MetaTrader Dashboard.
 
-# Import from subpackages (they have their own __init__.py)
-from .smart_money_automation import SmartMoneyAutomation, TradingSignal
-from .backtest import BacktestService
+Keep this initializer lightweight: importing file-backed/API-only services must
+not require the optional Windows-only MetaTrader5 package.
+"""
+
+__all__ = []

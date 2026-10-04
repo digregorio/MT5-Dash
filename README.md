@@ -1,237 +1,93 @@
-<<<<<<< HEAD
-# MetaTrader 5 Dashboard
+# MT5 Operational Console
 
-A comprehensive web-based dashboard for MetaTrader 5 trading platform built with Python and Streamlit. Monitor your account, manage positions, set profit targets, and receive alerts - all from a modern, intuitive interface.
+Dashboard operacional para MetaTrader 5, composto por:
 
-## Features
+- **Operational Worker** (`services.operational_worker`): único processo autorizado a acessar o MT5; publica snapshots atômicos, executa comandos idempotentes, sincroniza histórico de deals e responde a comandos read-only de barras/ticks.
+- **FastAPI bridge-only** (`api.main`): não importa nem acessa o MT5; lê snapshots, enfileira comandos e lê o store SQLite.
+- **ICT Alert Worker** (`services.ict.alert_worker`): processo próprio, sem `MetaTrader5`, que identifica estruturas ICT/SMC (OB, breaker, FVG/CE, liquidez, sweeps, displacement, dealing range/OTE, killzones) no universo do EdgeFinder e emite alertas de proximidade. **Não executa ordens.**
+- **React + Vite**: interface oficial em `http://127.0.0.1:5173` com as páginas Dashboard operacional, Análise de trades, Alertas ICT/SMC, Contexto EdgeFinder e Calendário.
+- **SQLite WAL** (`data/ops.sqlite`): snapshots, histórico de trades, zonas, setups, alertas e auditoria. JSON permanece apenas para configuração.
+- **EdgeFinder clone** (`edgefinder-clone/`): sistema separado. A integração é feita por contratos JSON versionados em `shared-contracts/` (aliases, universo, contexto, zonas, histórico de trades) — nenhum import cruzado.
 
-### 📊 Dashboard Overview
-- **Real-time Account Metrics**: Balance, Equity, Profit/Loss, Margin Level, and more
-- **Account Statistics**: Track maximum/minimum profits and balances
-- **Visual Charts**: Profit history and profit distribution by asset
+## Estado atual da resiliência e telemetria
 
-### 💼 Position Management
-- **View All Positions**: Comprehensive table with all open positions
-- **Advanced Filtering**: 
-  - Filter by asset symbol (EURUSD, GBPUSD, etc.)
-  - Filter by position type (Buy/Sell)
-  - Filter by profit status (Profitable/Losing)
-- **Bulk Actions**:
-  - Close all positions
-  - Close profitable positions only
-  - Close losing positions only
-  - Close positions by specific asset symbol
+- Se o MT5 cair, o worker mantém o processo ativo e a API entrega o último snapshot com `stale_data`, `last_ok_age` e `per_section_age`. Falhas do poll preservam as últimas seções de diário, alertas e estatísticas, além de conta/posições last-good.
+- `/health` diferencia disponibilidade do worker e conexão do MT5. `mt5_queues` divulga profundidade high/bulk, volume de descartes bulk e médias de tempo de espera e execução (`queue_wait_ms`/`execution_ms`). Como chamadas nativas já iniciadas não são preemptíveis, acompanhe estes números durante varreduras ICT.
+- Alertas ICT são leitura/observação; decisões de execução seguem o worker único e o gate explícito `OPERATIONAL_ALLOW_COMMANDS`.
+- O EdgeFinder funciona isoladamente; seus contratos de contexto podem ficar desatualizados quando o worker de refresh próprio estiver offline. Consulte o estado em `edgefinder-clone/README.md`.
+- `legacy/streamlit-dashboard/` é arquivo histórico e não pertence ao runtime. Não executar nem importar.
+- `recovered-worktrees/` contém cópias de recuperação e não pertence ao runtime. Não usar como fonte de código ou validação.
 
-### 💰 Profit Management
-- **Global Profit Tracking**: Real-time monitoring of total profit/loss
-- **Take Profit Automation**: Set a target profit value and automatically close positions when reached
-- **Profit Statistics**: Track maximum and minimum profit values
-- **Profit by Asset**: Visual breakdown of profit by each traded asset
+## Inicialização
 
-### 🔔 Enhanced Alert System
-- **Desktop Notifications**: Native OS notifications
-- **Sound Alerts**: System beep sounds for important events
-- **Email Alerts**: Optional email notifications (configurable)
-- **Profit Threshold Alerts**: Get notified when profit targets are reached
-- **Position Alerts**: Alerts when positions are closed
+No Windows, com o MetaTrader 5 aberto e conectado:
 
-## Installation
-
-### Prerequisites
-- Python 3.8 or higher
-- MetaTrader 5 installed on your system
-- Active MT5 account (demo or real)
-
-### Setup Steps
-
-1. **Clone or download this repository**
-
-2. **Install Python dependencies**:
-   ```bash
-   # Windows (if pip is not in PATH, use py -m pip)
-   py -m pip install -r requirements.txt
-   
-   # Linux/Mac
-   pip install -r requirements.txt
-   ```
-
-3. **Configure environment variables** (optional):
-   Create a `.env` file in the project root (you can copy from `.env.example`):
-   ```env
-   # MetaTrader 5 Configuration
-   MT5_PATH=                    # Path to MT5 terminal (leave empty for default)
-   MT5_LOGIN=                   # Optional: MT5 login (leave empty to use logged-in account)
-   MT5_PASSWORD=                # Optional: MT5 password
-   MT5_SERVER=                  # Optional: MT5 server
-   
-   # Dashboard Configuration
-   REFRESH_INTERVAL=2           # Auto-refresh interval in seconds
-   
-   # Alert Configuration
-   ENABLE_DESKTOP_NOTIFICATIONS=true
-   ENABLE_SOUND_ALERTS=true
-   
-   # Email Configuration (Optional)
-   EMAIL_ENABLED=false
-   EMAIL_SMTP_SERVER=smtp.gmail.com
-   EMAIL_SMTP_PORT=587
-   EMAIL_USERNAME=your_email@gmail.com
-   EMAIL_PASSWORD=your_app_password
-   EMAIL_TO=recipient@gmail.com
-   
-   # Profit Management
-   DEFAULT_TAKE_PROFIT_TARGET=0.0
-   AUTO_CLOSE_ON_TARGET=false
-   ```
-
-4. **Run the dashboard**:
-   
-   **Windows (Easier)**:
-   - Double-click `run_dashboard.bat`
-   - Or in PowerShell/CMD:
-     ```bash
-     py -m streamlit run app.py
-     ```
-   
-   **Linux/Mac**:
-   ```bash
-   streamlit run app.py
-   ```
-
-   The dashboard will open automatically in your default web browser at `http://localhost:8501`
-
-## Usage
-
-### Basic Usage
-
-1. **Start the dashboard**: Run `streamlit run app.py`
-2. **View account information**: The dashboard displays your account metrics at the top
-3. **Monitor positions**: View all open positions in the Positions section
-4. **Filter positions**: Use the filter dropdowns to filter by symbol, type, or profit status
-5. **Close positions**: Use the action buttons to close positions individually or in bulk
-
-### Setting Take Profit Target
-
-1. In the sidebar, find "Take Profit Settings"
-2. Enter your target profit value
-3. Enable "Auto Close on Target" if you want automatic closing
-4. The dashboard will monitor your profit and close positions when the target is reached
-
-### Filtering Positions
-
-- **By Symbol**: Select one or more asset symbols from the dropdown
-- **By Type**: Filter to show only Buy or Sell positions
-- **By Profit**: Show only profitable or losing positions
-
-### Closing Positions
-
-- **Close All**: Closes all open positions
-- **Close Profitable**: Closes only positions with positive profit
-- **Close Losing**: Closes only positions with negative profit
-- **Close by Symbol**: Select a specific asset and close all its positions
-
-## Project Structure
-
-```
-MetaTrader_Dash/
-│
-├── app.py                      # Main Streamlit application
-├── main.py                     # Original script (legacy)
-├── config.py                   # Configuration management
-├── requirements.txt            # Python dependencies
-├── README.md                   # This file
-│
-├── services/
-│   ├── __init__.py
-│   ├── mt5_service.py         # MT5 connection and operations
-│   ├── position_manager.py    # Position filtering and management
-│   ├── profit_manager.py      # Profit tracking and automation
-│   └── alert_service.py       # Alert and notification system
-│
-├── utils/
-│   ├── __init__.py
-│   ├── formatters.py          # Data formatting utilities
-│   └── validators.py          # Input validation
-│
-└── static/                    # Static assets (if needed)
+```text
+run_dashboard.bat
 ```
 
-## Configuration
+Ordem: worker MT5 → API → ICT alert worker → frontend. Logs: `worker.log`, `api.log`, `logs/ict_alerts.log`, `web.log`.
 
-### MetaTrader 5 Connection
+Para o contexto do EdgeFinder (scores, calendário, aliases), inicie também `edgefinder-clone/run_edgefinder.bat`; o worker de refresh dele exporta os contratos para `shared-contracts/` a cada 15 min.
 
-By default, the dashboard uses the MetaTrader 5 terminal that's currently running and logged in. If you need to specify credentials or path:
+## Execução manual
 
-1. Set `MT5_PATH` in `.env` if MT5 is not in the default location
-2. Set `MT5_LOGIN`, `MT5_PASSWORD`, and `MT5_SERVER` if connecting to a specific account
+```bash
+py -m services.operational_worker          # 1) único dono do MT5
+py -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+py -m services.ict.alert_worker            # opcional: --once para um ciclo
+npm install && npm run dev -- --host 127.0.0.1
+```
 
-### Alerts
+Não execute dois workers MT5 para o mesmo diretório de bridge (o lock `worker.owner` rejeita o segundo e recupera locks de processos mortos).
 
-- **Desktop Notifications**: Enabled by default (Windows/Mac/Linux)
-- **Sound Alerts**: Enabled by default (Windows only)
-- **Email Alerts**: Requires SMTP configuration in `.env`
+## Diário automático e histórico
 
-### Auto-Refresh
+- Cada posição é registrada na abertura, acompanhada e finalizada com deals MT5 (resultado líquido, MFE/MAE, sessão/killzone de entrada e saída).
+- `SYNC_HISTORY` (botão “Sincronizar histórico MT5” na página Análise) importa `history_deals_get` e normaliza por `account_key = broker:login:server`, `broker_symbol` e `canonical_symbol` (GOLD / XAUUSDm / XAUUSD.pro → XAUUSD). Idempotente; horários em hora do servidor e UTC.
+- A página **Análise** consolida contas e corretoras: P/L por ativo, hora de entrada/saída, sessão, killzone, dia da semana, direção, duração, mês; heatmap; curva acumulada com drawdown; candidatos a edge e clusters de perda (com aviso de amostra pequena).
 
-The dashboard automatically refreshes at the interval specified in `REFRESH_INTERVAL` (default: 2 seconds). You can:
-- Disable auto-refresh in the sidebar
-- Adjust the refresh interval with the slider
-- Click "Refresh Now" for manual refresh
+## Alertas ICT/SMC
 
-## Security Considerations
+Configuração em `.env` (`ICT_*`). Universo = `shared-contracts/universe.v1.json` ∩ símbolos da corretora (resolvidos por alias) ∪ watchlist. Alertas: `ZONE_CREATED`, `SETUP_READY`, `PRICE_APPROACHING`, `PRICE_IN_ZONE`, `PRICE_AT_CE`, `SWEEP_DETECTED`, `MSS_CONFIRMED`, `ZONE_INVALIDATED`, `KILLZONE_OPEN`; dedupe e cooldown por zona; alertas `PRICE_*` exigem tick fresco e snapshot válido; dados `fixture`/`stale` nunca alimentam alertas. Notificações usam os providers existentes (desktop / ntfy).
 
-⚠️ **Important**: This dashboard has the ability to close your trading positions. Always:
+## Endpoints principais
 
-1. Test thoroughly in a demo account first
-2. Double-check settings before enabling auto-close features
-3. Monitor the dashboard when using automated features
-4. Keep your `.env` file secure and never commit it to version control
+- `GET /health`, `GET /api/snapshot`, `GET /api/positions`, `POST /api/commands`
+- `GET /api/trade-journal`, `GET /api/trade-history`, `GET /api/trade-analytics`, `GET /api/trade-analytics/filters`, `POST /api/trade-history/sync`, `POST /api/trade-history/export`
+- `GET /api/ict/health`, `GET /api/ict/setups`, `GET /api/ict/zones`, `GET /api/ict/alerts`, `GET /api/ict/chart`, `GET /api/ict/hit-rate`
+- `GET /api/context`, `GET /api/storage`
 
-## Troubleshooting
+## Configuração
 
-### MT5 Connection Issues
+Copie `.env.example` para `.env`:
 
-- Ensure MetaTrader 5 is installed and running
-- Make sure you're logged into your MT5 account
-- Check that the `MT5_PATH` in `.env` is correct (if specified)
+```env
+MT5_PATH=
+MT5_LOGIN=
+MT5_PASSWORD=
+MT5_SERVER=
+OPERATIONAL_ALLOW_COMMANDS=false        # fail-closed; habilite só para operar
+OPERATIONAL_SNAPSHOT_MAX_AGE=5
+OPERATIONAL_COMMAND_TIMEOUT=30
+MT5_SERVER_UTC_OFFSET_HOURS=2           # corrigido por tick (DST) quando possível
+SHARED_CONTRACTS_DIR=                   # default: ./shared-contracts
+ICT_ALERTS_ENABLED=true
+ICT_TIMEFRAMES=H4,H1,M15
+ICT_HTF_TIMEFRAME=H4
+ICT_MIN_SETUP_SCORE=60
+ICT_PROXIMITY_ATR=0.5
+ICT_ALERT_COOLDOWN_SECONDS=1800
+OPS_SQLITE_PATH=                        # default: data/ops.sqlite
+```
 
-### Import Errors
+Automações iniciam sempre **desarmadas** após restart. Ao salvar um plano habilitado, o worker obtém uma amostra fresca e tenta armá-lo; a UI só informa proteção ativa após confirmação do worker. O botão de armamento permanece disponível para rearmamento explícito.
 
-- Make sure all dependencies are installed: `pip install -r requirements.txt`
-- Ensure you're using Python 3.8 or higher
+## Desenvolvimento
 
-### Notification Issues
+```bash
+npm run build
+py -m pytest -q            # pytest.ini isola tests/ do edgefinder-clone
+```
 
-- Desktop notifications require `plyer` library (included in requirements)
-- Sound alerts work on Windows by default
-- Email alerts require proper SMTP configuration
-
-## Development
-
-### Adding New Features
-
-The project is structured modularly:
-
-- **Services**: Core business logic (MT5 operations, position management, etc.)
-- **Utils**: Helper functions for formatting and validation
-- **App**: Streamlit UI components
-
-To add new features:
-1. Add business logic in the appropriate service file
-2. Create UI components in `app.py`
-3. Add configuration options in `config.py` if needed
-
-## License
-
-This project is provided as-is for educational and personal use.
-
-## Support
-
-For issues or questions:
-1. Check the troubleshooting section
-2. Review MetaTrader 5 Python API documentation
-3. Check Streamlit documentation for UI-related issues
-
----
-
-**Disclaimer**: Trading involves risk. This tool is for informational and educational purposes. Always use proper risk management and test thoroughly before using with real money.
+Regras verificadas por teste: nenhum processo além do worker importa `MetaTrader5`; API, alert worker e analytics não importam `operational_runtime`; nenhum import cruzado com `edgefinder-clone`.
