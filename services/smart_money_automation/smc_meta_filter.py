@@ -124,22 +124,43 @@ class SMCMetaFilter:
         return df
     
     def _calculate_structure(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Calculate swing structure and break of structure signals."""
-        lookback = self.structure_lookback
-        
-        # Swing High/Low with shift(1) to prevent lookahead
-        df['swing_high_smc'] = df['high'].shift(1).rolling(
-            window=lookback, min_periods=lookback
-        ).max()
-        
-        df['swing_low_smc'] = df['low'].shift(1).rolling(
-            window=lookback, min_periods=lookback
-        ).min()
-        
+        """Swing structure and break-of-structure from the shared concepts module (#11).
+
+        Levels are the last *confirmed* swing pivots (no lookahead: a pivot is
+        adopted only after ``right`` closed bars), replacing the unconfirmed
+        rolling extremes. ``structure_lookback`` maps to the pivot left window.
+        Column contract (``swing_high_smc`` … ``bos_bars_ago``) is unchanged.
+        """
+        from services.smc_concepts import bars_from_df, swings
+
+        lookback = max(4, int(self.structure_lookback))
+        left, right = max(3, lookback // 4), 2
+        bars = bars_from_df(df)
+        pivots = swings(bars, left, right)
+
+        n = len(df)
+        close = df['close'].to_numpy()
+        high_lv = np.full(n, np.nan)
+        low_lv = np.full(n, np.nan)
+        ptr = 0
+        last_high, last_low = np.nan, np.nan
+        for i in range(n):
+            while ptr < len(pivots) and pivots[ptr]["confirmed_index"] <= i:
+                if pivots[ptr]["kind"] == "high":
+                    last_high = pivots[ptr]["price"]
+                else:
+                    last_low = pivots[ptr]["price"]
+                ptr += 1
+            high_lv[i] = last_high
+            low_lv[i] = last_low
+
+        df['swing_high_smc'] = high_lv
+        df['swing_low_smc'] = low_lv
+
         # Break of Structure Detection
         # BOS Bearish: Close breaks below swing low (bearish structure break)
         df['bos_bearish'] = df['close'] < df['swing_low_smc']
-        
+
         # BOS Bullish: Close breaks above swing high (bullish structure break)
         df['bos_bullish'] = df['close'] > df['swing_high_smc']
         
@@ -196,15 +217,20 @@ class SMCMetaFilter:
         return df
     
     def _calculate_volatility_spike(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Calculate volatility spike detection."""
-        
-        # Use existing ATR if available, otherwise calculate
-        if 'atr' not in df.columns:
-            high_low = df['high'] - df['low']
-            high_close = (df['high'] - df['close'].shift(1)).abs()
-            low_close = (df['low'] - df['close'].shift(1)).abs()
-            tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-            df['atr'] = tr.rolling(window=VOLATILITY_ATR_PERIOD).mean()
+        """Volatility spike on the canonical Wilder ATR (#11).
+
+        Always (re)computed from the shared series so the filter shares one
+        volatility basis with the ICT engine; a pre-existing SMA ``atr``
+        column is replaced.
+        """
+        from services.smc_concepts import atr_series, bars_from_df
+
+        bars = bars_from_df(df)
+        series = atr_series(bars, VOLATILITY_ATR_PERIOD)
+        vals = np.full(len(df), np.nan)
+        valid = df['time'].notna().to_numpy() if 'time' in df.columns else np.ones(len(df), dtype=bool)
+        vals[valid] = np.asarray(series, dtype=float)[: int(valid.sum())]
+        df['atr'] = vals
         
         # Average ATR over longer period
         df['atr_avg'] = df['atr'].rolling(

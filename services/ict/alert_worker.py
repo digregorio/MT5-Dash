@@ -43,8 +43,29 @@ logger = logging.getLogger("ict_alert_worker")
 UTC = timezone.utc
 
 TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400}
-SEVERITY = {"ZONE_CREATED": "info", "PRICE_APPROACHING": "warning", "PRICE_IN_ZONE": "high", "PRICE_AT_CE": "high", "SWEEP_DETECTED": "info",
+SEVERITY = {"ZONE_CREATED": "info", "PRICE_APPROACHING": "info", "PRICE_IN_ZONE": "high", "PRICE_AT_CE": "high", "SWEEP_DETECTED": "info",
             "MSS_CONFIRMED": "warning", "ZONE_INVALIDATED": "info", "KILLZONE_OPEN": "info", "SETUP_READY": "warning"}
+# U2: PRICE_APPROACHING e info sem push (feed vira transicao de estado, nao spam).
+
+
+def _score_band(score: int) -> tuple[int, str]:
+    """Alert band (tier) for transition-based alerting.
+
+    An id re-alerts only when it climbs into a *higher* band (low -> watch ->
+    A -> A+); a setup that is born below the threshold and matures later is
+    announced exactly when it crosses it (never on every cycle).
+    """
+    if score >= 80:
+        return 3, "A+"
+    if score >= 70:
+        return 2, "A"
+    if score >= 55:
+        return 1, "watch"
+    return 0, "low"
+
+
+def _band_name(rank: Optional[int]) -> str:
+    return {3: "A+", 2: "A", 1: "watch", 0: "low"}.get(rank or 0, "low")
 
 
 class Notifier:
@@ -137,7 +158,40 @@ class ContractReader:
                 "age_seconds": age, "suppressed_fixture": suppressed}
 
 
-def minutes_to_next_event(events: list[dict[str, Any]], currencies: Optional[set[str]] = None, now: Optional[datetime] = None) -> Optional[int]:
+def relevant_currencies(canonical: str) -> Optional[set[str]]:
+    """F14: moedas que movem o ativo (blackout de noticia sem over-suppression).
+
+    FX de 6 letras -> as duas moedas. Indices/commodities/crypto -> moeda(s)
+    da regiao driver. Fallback {"USD"} (nunca None = qualquer evento).
+    """
+    sym = str(canonical or "").upper().split(".")[0].split("-")[0].rstrip("M")
+    if len(sym) == 6 and sym.isalpha():
+        return {sym[:3], sym[3:6]}
+    rules = (
+        (("XAU", "GOLD", "XAG", "SILVER", "OIL", "BRENT", "WTI", "USOIL", "UKOIL", "NGAS", "GAS"), {"USD"}),
+        (("US30", "US500", "SPX", "NAS100", "USTEC", "DJ30", "SP500", "VIX", "BTC", "ETH"), {"USD"}),
+        (("GER", "DE40", "DAX", "EU50", "STOXX", "CAC", "EUR"), {"EUR", "USD"}),
+        (("UK100", "FTSE", "GBP"), {"GBP", "USD"}),
+        (("JP225", "NIKKEI", "JPY"), {"JPY", "USD"}),
+        (("AUD",), {"AUD", "USD"}),
+        (("NZD",), {"NZD", "USD"}),
+        (("CAD",), {"CAD", "USD"}),
+        (("CHF",), {"CHF", "USD"}),
+    )
+    for keys, currs in rules:
+        if any(k in sym for k in keys):
+            return set(currs)
+    return {"USD"}
+
+
+def minutes_to_next_event(events: list[dict[str, Any]], currencies: Optional[set[str]] = None, now: Optional[datetime] = None,
+                          after_min: float = 30) -> Optional[int]:
+    """Minutes to the next relevant event (negative = recent past).
+
+    ``after_min`` keeps the blackout symmetric: an event up to ``after_min``
+    minutes in the past still counts, so setups are suppressed both before
+    and after high-impact releases.
+    """
     now = now or datetime.now(tz=UTC)
     best: Optional[float] = None
     for event in events:
@@ -149,7 +203,7 @@ def minutes_to_next_event(events: list[dict[str, Any]], currencies: Optional[set
         if when.tzinfo is None:
             when = when.replace(tzinfo=UTC)
         delta = (when - now).total_seconds() / 60.0
-        if -5 <= delta and (best is None or delta < best):
+        if -after_min <= delta and (best is None or delta < best):
             best = delta
     return int(best) if best is not None else None
 
@@ -176,6 +230,9 @@ class IctAlertWorker:
         self.errors: list[str] = []
         self.cycles = 0
         self.stats = {"alerts": 0, "zones": 0, "setups": 0}
+        self.server_offset_hours: Optional[float] = None   # tick-derived broker offset (single source)
+        self._price_day = ""
+        self._price_counts: dict[str, int] = {}            # per-symbol PRICE_* daily cap
 
     # --------------------------------------------------------------- bridge
     def _command(self, action: str, payload: dict[str, Any], timeout: float = 20.0) -> Any:
@@ -243,9 +300,11 @@ class IctAlertWorker:
     # ------------------------------------------------------------ structure
     def _context_for(self, canonical: str, context: dict[str, Any]) -> dict[str, Any]:
         score = context.get("scores", {}).get(canonical)
-        currencies = {canonical[:3], canonical[3:6]} if len(canonical) == 6 and canonical.isalpha() else None
+        currencies = relevant_currencies(canonical)
         return {"edgefinder_direction": (score or {}).get("direction"), "edgefinder_score": (score or {}).get("score"),
-                "minutes_to_high_impact_event": minutes_to_next_event(context.get("events", []), currencies) if context.get("status") in {"live", "delayed"} else None}
+                "minutes_to_high_impact_event": minutes_to_next_event(context.get("events", []), currencies,
+
+                                                                    after_min=config.ICT_NEWS_BLACKOUT_AFTER_MIN) if context.get("status") in {"live", "delayed"} else None}
 
     def analyze_symbol(self, symbol: str, context: dict[str, Any], force: bool = False) -> None:
         canonical = self.symbols.get(symbol, canonical_symbol(symbol))
@@ -267,11 +326,17 @@ class IctAlertWorker:
             server_offset = data.get("server_utc_offset_hours", server_offset)
             seconds = TIMEFRAME_SECONDS[tf]
             last_closed = naive(parse_time(data.get("last_closed_time")))
+            # F3: alinha pelo relogio do servidor (suporta broker +5:30 etc.), nao epoch UTC.
+            known_offset = float(server_offset if server_offset is not None else (self.server_offset_hours if self.server_offset_hours is not None else config.MT5_SERVER_UTC_OFFSET_HOURS))
+            server_ts = now + known_offset * 3600
             # next closed bar = last_closed + 2*tf (last_closed is the open time of the closed bar); +10s grace.
-            self.next_structure_run[(symbol, tf)] = now + (seconds if last_closed is None else max(30.0, seconds - (now % seconds) + 10))
+            self.next_structure_run[(symbol, tf)] = now + (seconds if last_closed is None else max(30.0, seconds - (server_ts % seconds) + 10))
         offset = float(server_offset if server_offset is not None else config.MT5_SERVER_UTC_OFFSET_HOURS)
+        if server_offset is not None:
+            self.server_offset_hours = float(server_offset)
         computed_server_now = server_now_from_offset(offset)
-        result = engine.analyze_symbol(symbol, bars_by_tf, htf=self.htf, now=computed_server_now, context=self._context_for(canonical, context))
+        result = engine.analyze_symbol(symbol, bars_by_tf, htf=self.htf, now=computed_server_now,
+                                       context={**self._context_for(canonical, context), "server_utc_offset_hours": offset})
         for tf, tf_result in result["timeframes"].items():
             if tf not in due:
                 continue
@@ -283,7 +348,11 @@ class IctAlertWorker:
 
     def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str]) -> None:
         key = (symbol, tf)
-        seen = self.seen.setdefault(key, {"event_time": None, "sweep_time": None, "zone_ids": set(), "setup_ids": set(), "initialized": False})
+        seen = self.seen.setdefault(key, {"event_times": set(), "sweep_times": set(), "zone_ids": set(), "setup_ids": set(),
+
+                                       "zone_band": {}, "setup_band": {}, "announced_zone_ids": set(), "zone_geom": {}, "initialized": False})
+        seen.setdefault("announced_zone_ids", set())
+        seen.setdefault("zone_geom", {})
         if result.get("status") != "ok":
             return
         zones = [{**z, "canonical_symbol": canonical, "broker_symbol": symbol, "atr_hint": result.get("atr")} for z in result["zones"]]
@@ -307,28 +376,62 @@ class IctAlertWorker:
         self.stats["setups"] += len(setups)
 
         events = result["structure"]["events"]
-        last_event = events[-1] if events else None
-        last_sweep = result["sweeps"][-1] if result["sweeps"] else None
+        sweeps = result["sweeps"]
+        zone_band = {z["zone_id"]: _score_band(int(z.get("score") or 0)) for z in zones}
+        setup_band = {s["setup_id"]: _score_band(int(s.get("score") or 0)) for s in setups}
         if seen["initialized"]:
             for zone in zones:
-                if zone["zone_id"] not in seen["zone_ids"] and zone.get("score", 0) >= config.ICT_MIN_SETUP_SCORE:
-                    self._alert("ZONE_CREATED", symbol, canonical, tf, zone=zone, message=f"{zone['kind']} {zone['bias']} {zone['bottom']:.5g}-{zone['top']:.5g} score {zone['score']}",
+                zid, score = zone["zone_id"], int(zone.get("score") or 0)
+                rank, name = zone_band[zid]
+                prev = seen["zone_band"].get(zid)
+                if score >= config.ICT_MIN_SETUP_SCORE and (prev is None or rank > prev):
+                    upgrade = f" (upgrade {_band_name(prev)}->{name})" if prev is not None else ""
+                    self._alert("ZONE_CREATED", symbol, canonical, tf, zone=zone,
+                                message=f"{zone['kind']} {zone['bias']} {zone['bottom']:.5g}-{zone['top']:.5g} score {score} [{name}]{upgrade}",
                                 explanation=zone.get("confluences", []))
-            for zone_id in invalidated_now:
-                self._alert("ZONE_INVALIDATED", symbol, canonical, tf, zone={"zone_id": zone_id, "kind": "zone", "bias": bias, "score": 0}, message="Zone closed through by price", explanation=["close beyond the zone extreme"])
-            if last_event and last_event["time"] != seen["event_time"]:
-                self._alert("MSS_CONFIRMED", symbol, canonical, tf, zone={"zone_id": f"mss:{last_event['time']}", "kind": last_event["type"], "bias": last_event["direction"], "score": 50},
-                            message=f"{last_event['type']} {last_event['direction']} @ {last_event['price']:.5g}", explanation=[f"close beyond swing {last_event['swing_time']}"])
-            if last_sweep and last_sweep["time"] != seen["sweep_time"]:
-                self._alert("SWEEP_DETECTED", symbol, canonical, tf, zone={"zone_id": f"sweep:{last_sweep['time']}", "kind": last_sweep["pool"], "bias": last_sweep["direction"], "score": 60 if last_sweep["major"] else 30},
-                            message=f"Sweep of {last_sweep['pool']} @ {last_sweep['pool_price']:.5g}", explanation=["wick beyond pool, close back inside"])
+                    seen["announced_zone_ids"].add(zid)
+            # F17: gate simetrico — so invalida o que foi anunciado (evita obitos de zonas nunca vistas).
+            for zone_id in sorted(invalidated_now):
+                if zone_id not in seen["announced_zone_ids"]:
+                    continue
+                geom = seen["zone_geom"].get(zone_id, {})
+                kind, zbias = geom.get("kind", "zone"), geom.get("bias", bias)
+                top, bottom = geom.get("top"), geom.get("bottom")
+                levels = f" {bottom:.5g}-{top:.5g}" if top is not None and bottom is not None else ""
+                self._alert("ZONE_INVALIDATED", symbol, canonical, tf, zone={"zone_id": zone_id, "kind": kind, "bias": zbias, "score": 0},
+                            message=f"{kind} {zbias or ''}{levels} invalidated by close through", explanation=["close beyond the zone extreme"])
+                seen["announced_zone_ids"].discard(zone_id)
+            for ev in events:
+                if ev["time"] in seen["event_times"]:
+                    continue
+                self._alert("MSS_CONFIRMED", symbol, canonical, tf, zone={"zone_id": f"mss:{ev['time']}", "kind": ev["type"], "bias": ev["direction"], "score": 50},
+                            message=f"{ev['type']} {ev['direction']} @ {ev['price']:.5g}", explanation=[f"close beyond swing {ev['swing_time']}"])
+            for sw in sweeps:
+                if sw["time"] in seen["sweep_times"]:
+                    continue
+                self._alert("SWEEP_DETECTED", symbol, canonical, tf, zone={"zone_id": f"sweep:{sw['time']}", "kind": sw["pool"], "bias": sw["direction"], "score": 60 if sw["major"] else 30},
+                            message=f"Sweep of {sw['pool']} @ {sw['pool_price']:.5g} ({sw.get('raid_bars', 1)} bar(s))",
+                            explanation=["wick beyond pool, close back inside"])
             for setup in setups:
-                if setup["setup_id"] not in seen["setup_ids"] and setup["score"] >= config.ICT_MIN_SETUP_SCORE:
-                    self._alert("SETUP_READY", symbol, canonical, tf, zone={"zone_id": setup["zone_id"], "kind": setup["zone_kind"], "bias": setup["bias"], "score": setup["score"]},
-                                message=f"{setup['direction'].upper()} setup score {setup['score']} · zone {setup['zone_bottom']:.5g}-{setup['zone_top']:.5g}", explanation=setup["confluences"],
-                                extra={"setup_id": setup["setup_id"], "invalidation": setup["invalidation"], "targets": setup["targets"]})
-        seen.update({"event_time": last_event["time"] if last_event else None, "sweep_time": last_sweep["time"] if last_sweep else None,
-                     "zone_ids": current_ids, "setup_ids": {s["setup_id"] for s in setups}, "initialized": True})
+                sid, score = setup["setup_id"], int(setup.get("score") or 0)
+                rank, name = setup_band[sid]
+                prev = seen["setup_band"].get(sid)
+                if score >= config.ICT_MIN_SETUP_SCORE and (prev is None or rank > prev):
+                    upgrade = f" · upgrade {_band_name(prev)}->{name}" if prev is not None else ""
+                    self._alert("SETUP_READY", symbol, canonical, tf, zone={"zone_id": setup["zone_id"], "kind": setup["zone_kind"], "bias": setup["bias"], "score": score},
+                                message=f"{setup['direction'].upper()} setup score {score} [{name}] · zone {setup['zone_bottom']:.5g}-{setup['zone_top']:.5g}{upgrade}",
+                                explanation=setup["confluences"],
+                                extra={"setup_id": setup["setup_id"], "invalidation": setup["invalidation"], "targets": setup["targets"], "tier": name})
+        for z in zones:
+            seen["zone_geom"][z["zone_id"]] = {"kind": z.get("kind"), "bias": z.get("bias"), "top": z.get("top"), "bottom": z.get("bottom")}
+        for zid in list(seen["zone_geom"]):
+            if zid not in current_ids and zid not in invalidated_now:
+                seen["zone_geom"].pop(zid, None)
+        seen.update({"event_times": {e["time"] for e in events}, "sweep_times": {s["time"] for s in sweeps},
+                     "zone_ids": current_ids, "setup_ids": {s["setup_id"] for s in setups},
+                     "zone_band": {zid: max(r for r in (seen["zone_band"].get(zid), rank) if r is not None) for zid, (rank, _) in zone_band.items()},
+                     "setup_band": {sid: max(r for r in (seen["setup_band"].get(sid), rank) if r is not None) for sid, (rank, _) in setup_band.items()},
+                     "initialized": True})
         if expired:
             logger.debug("%s %s: %d zones expired", symbol, tf, expired)
 
@@ -349,9 +452,11 @@ class IctAlertWorker:
         if not symbols:
             return
         ticks = (self._command("GET_TICKS", {"symbols": symbols[:200]}) or {}).get("ticks", {})
-        offset = float(config.MT5_SERVER_UTC_OFFSET_HOURS)
+        # Single source of truth for the broker clock: the tick-derived offset
+        # captured in analyze_symbol (config value is only the fallback).
+        offset = float(self.server_offset_hours if self.server_offset_hours is not None else config.MT5_SERVER_UTC_OFFSET_HOURS)
         computed_server_now = server_now_from_offset(offset)
-        current_kz = killzone_label(computed_server_now)
+        current_kz = killzone_label(computed_server_now, offset)
         if not self._killzone_initialized:
             # Starting inside a killzone is not an "open" transition.
             self._killzone_initialized = True
@@ -365,8 +470,11 @@ class IctAlertWorker:
             if not tick or not tick.get("bid"):
                 continue
             tick_time = naive(parse_time(tick.get("time")))
-            if tick_time is None or (computed_server_now - tick_time) > timedelta(minutes=15):
-                continue  # stale tick (closed market) -> no proximity alerts
+            if tick_time is None:
+                continue
+            age = computed_server_now - tick_time
+            if age > timedelta(minutes=15) or age < -timedelta(minutes=2):
+                continue  # stale tick (closed market) or clock-skewed future tick -> no proximity alerts
             price = (float(tick["bid"]) + float(tick["ask"])) / 2 if tick.get("ask") else float(tick["bid"])
             zones = zones_by_symbol.get(symbol, [])
             for tf in {z.get("timeframe") for z in zones}:
@@ -395,9 +503,19 @@ class IctAlertWorker:
             "explanation": list(explanation), "chart_ref": {"symbol": symbol, "timeframe": tf, "zone_id": zone.get("zone_id")}, "created_at": datetime.now().isoformat(timespec="seconds"),
             **(extra or {}),
         }
+        price_kind = kind in {"PRICE_APPROACHING", "PRICE_IN_ZONE", "PRICE_AT_CE"}
+        if price_kind:
+            day = datetime.now().date().isoformat()
+            if self._price_day != day:
+                self._price_day, self._price_counts = day, {}
+            cap = int(getattr(config, "ICT_PRICE_ALERTS_PER_DAY", 0) or 0)
+            if cap > 0 and self._price_counts.get(symbol, 0) >= cap:
+                return  # teto diário por símbolo: proximidade nunca deve virar spam
         cooldown = 0 if kind in {"ZONE_CREATED", "ZONE_INVALIDATED", "MSS_CONFIRMED", "SWEEP_DETECTED", "SETUP_READY"} else config.ICT_ALERT_COOLDOWN_SECONDS
         if not self.store.append_alert(alert, cooldown_seconds=cooldown):
             return
+        if price_kind:
+            self._price_counts[symbol] = self._price_counts.get(symbol, 0) + 1
         self.stats["alerts"] += 1
         self._append_jsonl(alert)
         title = f"ICT {kind.replace('_', ' ').title()} · {symbol} {tf}"
@@ -406,11 +524,19 @@ class IctAlertWorker:
         logger.info("%s %s", title, message)
 
     def _append_jsonl(self, alert: dict[str, Any]) -> None:
+        # F6: rotacao diaria (evita append-only infinito de 14MB+/15d).
         try:
-            path = Path(config.DATA_DIR) / "ict" / "alerts.v1.jsonl"
+            day = datetime.now().date().isoformat()
+            path = Path(config.DATA_DIR) / "ict" / f"alerts-{day}.v1.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(alert, ensure_ascii=False, default=str) + "\n")
+            legacy = Path(config.DATA_DIR) / "ict" / "alerts.v1.jsonl"
+            try:
+                with legacy.open("a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(alert, ensure_ascii=False, default=str) + "\n")
+            except OSError:
+                pass
         except OSError:
             logger.debug("alerts.jsonl append failed", exc_info=True)
 
@@ -420,9 +546,15 @@ class IctAlertWorker:
             return
         self.last_contract_export = now
         try:
-            zones = self.store.list_zones(status="active", limit=2000)
+            # F7: exporta top-2000 por score mas declara total + truncamento.
+            all_open = self.store.list_zones(status="active", limit=5000)
+            total_open = len(all_open)
+            if total_open == 5000:
+                total_open = self.store.count_zones(status="active")
+            zones = all_open[:2000]
+            truncated = total_open > len(zones)
             payload = {"schema_version": 1, "contract": "zones", "generated_at": datetime.now(tz=UTC).isoformat(timespec="seconds"), "source": "metatrader-dash/ict_alert_worker",
-                       "status": "live", "count": len(zones), "zones": zones,
+                       "status": "live", "count": len(zones), "total_open": total_open, "truncated": truncated, "limit": 2000, "zones": zones,
                        "note": "Derivado de SQLite (source of truth). A API /api/ict/zones lê do SQLite; este arquivo é export."}
             path = Path(config.SHARED_CONTRACTS_DIR) / "zones.v1.json"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -471,6 +603,18 @@ class IctAlertWorker:
             self.errors.append(f"ticks: {exc}")
         self.export_zones_contract()
         self.cycles += 1
+        # F5: expurgo diario (1x/dia, nunca no hot loop de 20s).
+        try:
+            last_prune = float(getattr(self, "_last_prune_at", 0.0))
+        except (TypeError, ValueError):
+            last_prune = 0.0
+        if now_start := time.time():
+            if now_start - last_prune > 86400:
+                try:
+                    self.store.prune_retention(days=int(getattr(config, "ICT_RETENTION_DAYS", 90) or 90))
+                except Exception:
+                    logger.debug("retention prune failed", exc_info=True)
+                self._last_prune_at = now_start
         self.errors = self.errors[-50:]
         # D1: surface degraded mode so the UI can explain suppressed PRICE_*.
         self.publish_status("RUNNING" if mode == "full" else "DEGRADED",

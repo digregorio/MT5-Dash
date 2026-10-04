@@ -156,3 +156,75 @@ def test_proximity_events_classify_distance():
 def test_insufficient_bars_is_explicit():
     result = engine.analyze_timeframe("TEST", "M15", _range_bars(datetime(2026, 3, 2), 5))
     assert result["status"] == "insufficient_bars" and result["zones"] == [] and result["setups"] == []
+
+
+# ------------------------------------------- improvements ported from smc_alerts.py
+def test_atr_is_wilder_rma_not_plain_average():
+    flat = [_bar(datetime(2026, 3, 2, 1, 0) + timedelta(minutes=15 * i), 100, 101, 99, 100) for i in range(40)]
+    assert abs(engine.atr(flat) - 2.0) < 1e-9
+    bars = [dict(b) for b in flat]
+    bars[15] = _bar(datetime(2026, 3, 2, 1, 0) + timedelta(minutes=15 * 15), 100, 115, 99, 100)   # one violent true range
+    wilder = engine.atr(bars)
+    # Wilder keeps a decaying memory of the spike; a plain last-14 average would be 2.0
+    assert 2.02 < wilder < 2.5
+
+
+def test_displacement_requires_close_in_extreme_third():
+    t = datetime(2026, 3, 2, 1, 0)
+    mid_close = [_bar(t, 100, 104, 100, 102)]              # body 2.0 >= 1.5 ATR, close in the middle
+    assert engine.displacements(mid_close, 1.0, [], k=1.5) == []
+    extreme_close = [_bar(t, 100, 104, 100, 103.6)]        # close in the top third
+    out = engine.displacements(extreme_close, 1.0, [], k=1.5)
+    assert out and out[0]["direction"] == "bullish" and out[0]["close_frac"] >= 2 / 3
+    assert engine.displacements(mid_close, 1.0, [], k=1.5, close_frac=0)   # gate disabled
+
+
+def test_order_block_search_is_bounded_by_lookback():
+    bars = []
+    for i in range(10):
+        o, c = 100.0 + i, 100.5 + i                        # bullish every bar
+        bars.append(_bar(datetime(2026, 3, 2, 1, 0) + timedelta(minutes=15 * i), o, c + 0.2, o - 0.2, c))
+    bars[3] = _bar(datetime(2026, 3, 2, 1, 0) + timedelta(minutes=15 * 3), 101.0, 101.2, 100.4, 100.6)   # unica vela de baixa
+    event = {"index": 8, "direction": "bullish", "type": "CHOCH", "swing_index": 0,
+             "price": 101.5, "time": bars[8]["time"]}
+    assert engine.order_blocks(bars, [event], lookback=3) == []          # janela 5..7 sem vela contraria
+    found = engine.order_blocks(bars, [event], lookback=6)               # alcanca a barra 3
+    assert [b["index"] for b in found] == [3]
+
+
+def test_multi_bar_sweep_raid_and_break():
+    t0 = datetime(2026, 3, 2, 1, 0)
+    pool = {"kind": "EQH", "side": "buy_side", "price": 100.0, "index": 0,
+            "time": t0.isoformat(timespec="seconds"), "source": "swings"}
+
+    def mk(i, o, h, l, c):
+        return _bar(t0 + timedelta(minutes=15 * i), o, h, l, c)
+
+    base = [mk(i, 99.5, 99.8, 99.2, 99.5) for i in range(8)]
+    # raid multi-barra: barra 2 atravessa, barra 3 fecha de volta -> sweep na barra 3
+    bars = [dict(b) for b in base]
+    bars[2] = mk(2, 99.5, 100.3, 99.4, 100.2)
+    bars[3] = mk(3, 100.2, 100.35, 99.4, 99.6)
+    sweeps = engine.liquidity_sweeps(bars, [pool], lookback=80, raid_max_bars=3)
+    assert sweeps and sweeps[0]["index"] == 3 and sweeps[0]["raid_bars"] == 2 and sweeps[0]["extreme"] == 100.35
+    # sweep de barra unica continua igual
+    bars = [dict(b) for b in base]
+    bars[2] = mk(2, 99.5, 100.3, 99.4, 99.6)
+    sweeps = engine.liquidity_sweeps(bars, [pool], lookback=80, raid_max_bars=3)
+    assert sweeps and sweeps[0]["index"] == 2 and sweeps[0]["raid_bars"] == 1
+    # rompimento (BOS): fecha acima por mais de 3 barras -> nenhum sweep
+    bars = [dict(b) for b in base]
+    for i in (2, 3, 4, 5):
+        bars[i] = mk(i, 100.1, 100.5, 100.0, 100.3)
+    bars[6] = mk(6, 100.3, 100.4, 99.4, 99.6)
+    assert engine.liquidity_sweeps(bars, [pool], lookback=80, raid_max_bars=3) == []
+
+
+def test_killzone_label_is_new_york_anchored_when_offset_known():
+    from services.trade_enrichment import killzone_label
+    # mesmo instante UTC em janeiro (servidor +2) e julho (servidor +3): mesmo rotulo NY
+    assert killzone_label(datetime(2026, 1, 15, 10, 30), 2.0) == "london_kz"
+    assert killzone_label(datetime(2026, 7, 15, 10, 30), 3.0) == "london_kz"
+    # broker fora do padrao UTC+2/+3: ancorado em NY ainda acerta (legado erraria)
+    assert killzone_label(datetime(2026, 1, 15, 14, 0), 0.0) == "ny_am_kz"
+    assert killzone_label(datetime(2026, 1, 15, 14, 0)) is None

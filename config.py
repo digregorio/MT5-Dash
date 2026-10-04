@@ -75,6 +75,21 @@ ICT_MIN_SETUP_SCORE = int(os.getenv("ICT_MIN_SETUP_SCORE", "70"))
 ICT_ALERT_COOLDOWN_SECONDS = int(os.getenv("ICT_ALERT_COOLDOWN_SECONDS", "1800"))
 ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 ICT_UNIVERSE_LIMIT = int(os.getenv("ICT_UNIVERSE_LIMIT", "80"))
+
+# Per-symbol daily cap on PRICE_* proximity alerts (0 = unlimited). Keeps the
+
+# alert feed/notification channel usable; structural alerts are not capped.
+
+ICT_PRICE_ALERTS_PER_DAY = int(os.getenv("ICT_PRICE_ALERTS_PER_DAY", "24"))
+
+# Symmetric news blackout: setups are suppressed this many minutes AFTER a
+
+# high-impact release as well (the before-window is 30 min in the engine).
+
+ICT_NEWS_BLACKOUT_AFTER_MIN = int(os.getenv("ICT_NEWS_BLACKOUT_AFTER_MIN", "30"))
+
+# F5: retencao das tabelas de maior crescimento (alerts, commands_audit, JSONL diario).
+ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "90"))
 # Auto-disarm protections when an authoritative account sample shows zero
 # positions. This is the fail-safe default: thresholds are scoped to the
 # operation that armed them, so an armed plan from a previous cycle must

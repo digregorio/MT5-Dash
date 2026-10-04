@@ -109,11 +109,14 @@ def _process_commands(runtime: OperationalRuntime) -> None:
             logger.exception("Unhandled command failure: %s", action)
             response = bridge.complete_command(command, success=False, error="Worker command failure")
             bridge.append_audit({"id": command_id, "action": action, "success": False, "error": repr(exc)})
-        try:
-            runtime.storage.sql.append_audit({"id": command_id, "action": action, "success": bool(response.get("success")), "error": response.get("error"),
-                                              "request_id": command.get("request_id"), "payload": command.get("payload") if action != "GET_TICKS" else None})
-        except Exception:  # noqa: BLE001 - the JSON audit above is the primary record
-            logger.debug("SQLite audit mirror failed", exc_info=True)
+        # F4: leituras bulk de alta frequencia (GET_RATES/GET_TICKS) nao poluem
+        # commands_audit (62k linhas/15d); o audit.json do bridge (cap 1000) basta.
+        if action not in {"GET_RATES", "GET_TICKS"}:
+            try:
+                runtime.storage.sql.append_audit({"id": command_id, "action": action, "success": bool(response.get("success")), "error": response.get("error"),
+                                                  "request_id": command.get("request_id"), "payload": command.get("payload")})
+            except Exception:  # noqa: BLE001 - the JSON audit above is the primary record
+                logger.debug("SQLite audit mirror failed", exc_info=True)
         if action not in {"GET_RATES", "GET_TICKS"}:
             logger.info("Command %s completed: %s", command_id, response.get("success"))
 

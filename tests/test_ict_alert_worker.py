@@ -210,3 +210,92 @@ def test_alert_worker_and_api_never_import_mt5_or_runtime():
         assert not any(n.startswith("MetaTrader5") for n in names), rel
         assert "services.operational_runtime" not in names, rel
         assert not any("edgefinder" in n.lower() for n in names), rel
+
+
+# ------------------------------------------- improvements ported from smc_alerts.py
+def _minimal_result(zones, setups, events=None, sweeps=None):
+    return {"status": "ok", "zones": zones, "setups": setups, "structure": {"events": events or []},
+            "sweeps": sweeps or [], "retired_zone_ids": [], "atr": 1.0}
+
+
+def _zone(zid, score, t):
+    return {"zone_id": zid, "kind": "OB", "bias": "bullish", "status": "active", "top": 100.2,
+            "bottom": 99.9, "ce": 100.05, "score": score, "time": t, "symbol": "GOLD",
+            "canonical_symbol": "XAUUSD", "timeframe": "M15", "confluences": ["c"]}
+
+
+def _setup(sid, zid, score, t):
+    return {"setup_id": sid, "zone_id": zid, "zone_kind": "OB", "bias": "bullish", "direction": "long",
+            "score": score, "zone_bottom": 99.9, "zone_top": 100.2, "symbol": "GOLD",
+            "canonical_symbol": "XAUUSD", "timeframe": "M15", "confluences": ["c"],
+            "invalidation": 99.9, "targets": [101.0, 102.0]}
+
+
+def test_structural_alerts_fire_on_score_band_transitions(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    t = bars[-1]["time"]
+    bridge = FakeBridge(bars, tick_time="2020-01-01T00:00:00")   # stale tick -> so estrutural
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    ev = {"time": bars[-5]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0,
+          "swing_time": bars[-8]["time"], "index": 1}
+    # ciclo 1 (baseline, silencioso): zona 50 e setup 55 abaixo do limiar / amadurecendo
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
+                              _minimal_result([_zone("z1", 50, t)], [_setup("s1", "z1", 55, t)], events=[ev]), "bullish")
+    assert store.list_alerts() == []
+    # ciclo 2: amadurecem e cruzam o limiar -> alertas de transicao (F11)
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
+                              _minimal_result([_zone("z1", 75, t)], [_setup("s1", "z1", 75, t)], events=[ev]), "bullish")
+    types = [a["type"] for a in store.list_alerts()]
+    assert types.count("ZONE_CREATED") == 1 and types.count("SETUP_READY") == 1
+    # ciclo 3: mesma banda -> silencio (nao repete por ciclo)
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
+                              _minimal_result([_zone("z1", 78, t)], [_setup("s1", "z1", 78, t)], events=[ev]), "bullish")
+    assert len(store.list_alerts()) == 2
+    # ciclo 4: sobe para a banda A+ -> exatamente um upgrade
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
+                              _minimal_result([_zone("z1", 85, t)], [_setup("s1", "z1", 85, t)], events=[ev]), "bullish")
+    types = [a["type"] for a in store.list_alerts()]
+    assert types.count("ZONE_CREATED") == 2 and types.count("SETUP_READY") == 2
+    assert any("upgrade" in a["message"] for a in store.list_alerts())
+
+
+def test_all_new_structural_events_alert_not_only_the_last(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    bridge = FakeBridge(bars, tick_time="2020-01-01T00:00:00")
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    ev1 = {"time": bars[-6]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0,
+           "swing_time": bars[-8]["time"], "index": 1}
+    ev2 = {"time": bars[-3]["time"], "type": "BOS", "direction": "bullish", "price": 101.0,
+           "swing_time": bars[-5]["time"], "index": 2}
+    sw = {"time": bars[-4]["time"], "pool": "EQL", "pool_price": 99.0, "direction": "bullish",
+          "major": True, "raid_bars": 2}
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], []), "bullish")
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1, ev2], sweeps=[sw]), "bullish")
+    types = [a["type"] for a in store.list_alerts()]
+    assert types.count("MSS_CONFIRMED") == 2 and types.count("SWEEP_DETECTED") == 1
+
+
+def test_price_alerts_have_per_symbol_daily_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ICT_PRICE_ALERTS_PER_DAY", 2)
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time="2020-01-01T00:00:00")
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    for i in range(5):
+        worker._alert("PRICE_IN_ZONE", "GOLD", "XAUUSD", "M15",
+                      zone={"zone_id": f"pz{i}", "kind": "OB", "bias": "bullish", "score": 80},
+                      message="m", explanation=[])
+    assert len([a for a in store.list_alerts() if a["type"] == "PRICE_IN_ZONE"]) == 2
+    # cota e por simbolo; alertas estruturais nunca sao limitados
+    worker._alert("PRICE_IN_ZONE", "US30.cash", "US30", "M15",
+                  zone={"zone_id": "pz9", "kind": "OB", "bias": "bullish", "score": 80}, message="m", explanation=[])
+    worker._alert("ZONE_CREATED", "GOLD", "XAUUSD", "M15",
+                  zone={"zone_id": "zc", "kind": "OB", "bias": "bullish", "score": 80}, message="m", explanation=[])
+    types = [a["type"] for a in store.list_alerts()]
+    assert types.count("PRICE_IN_ZONE") == 3 and types.count("ZONE_CREATED") == 1
+
+
+def test_news_blackout_is_symmetric():
+    now = datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc)
+    recent = [{"currency": "USD", "scheduled_at": "2026-03-02T11:40:00+00:00"}]
+    old = [{"currency": "USD", "scheduled_at": "2026-03-02T11:20:00+00:00"}]
+    assert aw.minutes_to_next_event(recent, {"USD"}, now) == -20   # ainda no blackout pos-evento
+    assert aw.minutes_to_next_event(old, {"USD"}, now) is None     # fora da janela

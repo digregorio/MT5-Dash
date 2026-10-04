@@ -291,6 +291,69 @@ class SQLiteStore:
             self._write_many("UPDATE zones SET status = ?, updated_at = ? WHERE zone_id = ?", [(status, _now(), zid) for zid in missing])
         return len(missing)
 
+    def count_zones(self, status: Optional[str] = "active") -> int:
+        # F7: total real de zonas abertas (o export declara truncamento contra este total).
+        if status and status != "all":
+            if status == "active":
+                rows = self._rows("SELECT COUNT(*) AS n FROM zones WHERE status IN ('active','mitigated','partial')")
+            else:
+                rows = self._rows("SELECT COUNT(*) AS n FROM zones WHERE status = ?", (status,))
+        else:
+            rows = self._rows("SELECT COUNT(*) AS n FROM zones")
+        return int(rows[0]["n"]) if rows else 0
+
+    def prune_retention(self, days: int = 90) -> dict[str, int]:
+        """F5: expurgo das tabelas de maior crescimento (alerts, commands_audit).
+
+        Cutoff em ISO-8601 (comparacao lexicografica valida). Zonas/setups
+        expiram por estado no worker, nao por idade — nao sao tocadas aqui.
+        """
+        from datetime import timedelta
+        cutoff = (datetime.now() - timedelta(days=int(days))).isoformat(timespec="seconds")
+        out = {}
+        with self._lock, closing(self._connect()) as conn:
+            for table in ("alerts", "commands_audit"):
+                try:
+                    cur = conn.execute(f"DELETE FROM {table} WHERE created_at < ?", (cutoff,))
+                    out[table] = cur.rowcount or 0
+                except Exception:
+                    out[table] = 0
+            try:
+                conn.execute("VACUUM")
+            except Exception:
+                pass
+        try:
+            # F6/F8: JSONL diarios antigos + .tmp orfaos (restos de crash).
+            from config import DATA_DIR
+            import time as _time
+            ict_dir = DATA_DIR / "ict"
+            if ict_dir.exists():
+                for path in ict_dir.glob("alerts-*.v1.jsonl"):
+                    try:
+                        if path.stat().st_mtime < _time.time() - int(days) * 86400:
+                            path.unlink()
+                            out["jsonl_files"] = out.get("jsonl_files", 0) + 1
+                    except OSError:
+                        pass
+            # So o padrao da escrita atomica (<nome>.json.<uuid>.tmp), com teto
+            # por rodada: nunca varre .tmp generico (blast radius).
+            removed = 0
+            for path in DATA_DIR.glob("*.json.*.tmp"):
+                if removed >= 100:
+                    break
+                try:
+                    if path.stat().st_mtime < _time.time() - 86400:
+                        path.unlink()
+                        removed += 1
+                except OSError:
+                    pass
+            if removed:
+                out["tmp_files"] = removed
+        except Exception:
+            pass
+        logger.info("Retention prune (>%sd): %s", days, out)
+        return out
+
     def list_zones(self, symbol: Optional[str] = None, timeframe: Optional[str] = None, status: Optional[str] = "active", limit: int = 500, min_score: int = 0) -> list[dict[str, Any]]:
         clauses, params = [], []
         if symbol:

@@ -40,11 +40,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "swing_right": 3,
     "atr_period": 14,
     "displacement_atr": 1.5,
+    "displacement_close_frac": 2 / 3,   # displacement: fechamento no terço extremo da vela
     "fvg_min_atr": 0.15,
     "equal_level_atr": 0.15,
     "ob_lookback": 12,
     "range_lookback": 120,
     "setup_lookback": 80,
+    "sweep_max_bars": 3,               # raid multi-barra: fechar de volta em até N barras
     "ote_low": 0.62,
     "ote_high": 0.79,
     "max_zones": 30,
@@ -101,14 +103,58 @@ def zone_id(symbol: str, timeframe: str, kind: str, created: str, top: float, bo
 
 
 def atr(bars: list[Bar], period: int = 14) -> float:
+    """Wilder's ATR (RMA of true range) — the standard ICT/SMC volatility basis.
+
+    Seeded with the mean of the first ``period`` true ranges and smoothed with
+    alpha = 1/period afterwards, so a single violent bar keeps influencing the
+    displacement/FVG thresholds with a controlled decay instead of either
+    vanishing (plain last-N average) or dominating (last value).
+    """
     if len(bars) < 2:
         return 0.0
     trs = []
     for i in range(1, len(bars)):
         h, l, pc = _f(bars[i]["high"]), _f(bars[i]["low"]), _f(bars[i - 1]["close"])
         trs.append(max(h - l, abs(h - pc), abs(l - pc)))
-    window = trs[-period:] if len(trs) >= period else trs
-    return sum(window) / len(window) if window else 0.0
+    if not trs:
+        return 0.0
+    seed = min(period, len(trs))
+    value = sum(trs[:seed]) / seed
+    for tr in trs[seed:]:
+        value = (value * (period - 1) + tr) / period
+    return value
+
+
+def _atr_series(bars: list[Bar], period: int = 14) -> list[float]:
+    """F13: ATR local por barra (Wilder ate cada barra) — threshold adapta-se ao regime.
+
+    ``atr()`` global segue existindo (volatilidade da janela, ranking, proximidade);
+    FVG/displacement usam o valor local para nao super-detectar em calmaria nem
+    sub-detectar em volatilidade.
+    """
+    n = len(bars)
+    out = [0.0] * n
+    if n < 2:
+        return out
+    trs = [0.0] * n
+    for i in range(1, n):
+        h, l, pc = _f(bars[i]["high"]), _f(bars[i]["low"]), _f(bars[i - 1]["close"])
+        trs[i] = max(h - l, abs(h - pc), abs(l - pc))
+    seed = min(period, n - 1)
+    value = sum(trs[1:seed + 1]) / seed if seed else 0.0
+    for i in range(1, n):
+        if i <= seed:
+            out[i] = sum(trs[1:i + 1]) / i
+        else:
+            value = (value * (period - 1) + trs[i]) / period
+            out[i] = value
+    out[0] = out[1]
+    return out
+
+
+def atr_series(bars: list[Bar], period: int = 14) -> list[float]:
+    """Public alias for the per-bar Wilder ATR (shared via smc_concepts)."""
+    return _atr_series(bars, period)
 
 
 # --------------------------------------------------------------------- swings
@@ -168,8 +214,10 @@ def market_structure(bars: list[Bar], swings: list[dict[str, Any]]) -> dict[str,
 # --------------------------------------------------------------- imbalance
 def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15) -> list[dict[str, Any]]:
     gaps: list[dict[str, Any]] = []
-    threshold = atr_value * min_atr
+    local = _atr_series(bars)
     for i in range(2, len(bars)):
+        ref = local[i] if i < len(local) and local[i] > 0 else atr_value
+        threshold = ref * min_atr
         h2, l2 = _f(bars[i - 2]["high"]), _f(bars[i - 2]["low"])
         h0, l0 = _f(bars[i]["high"]), _f(bars[i]["low"])
         if l0 > h2 and (l0 - h2) >= threshold:
@@ -199,18 +247,35 @@ def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15) ->
     return gaps
 
 
-def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]], k: float = 1.5) -> list[dict[str, Any]]:
+def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]], k: float = 1.5,
+                  close_frac: float = 2 / 3) -> list[dict[str, Any]]:
+    """Displacement candles: body >= k*ATR *and* close in the extreme third.
+
+    The close-location gate (ICT: displacement must close near its extreme) is
+    what separates real institutional expansion from a large two-way candle;
+    ``close_frac=0`` disables it. Setups still grade displacement with/without
+    FVG downstream.
+    """
     fvg_middle = {g["index"]: g for g in gaps}
     out = []
     if atr_value <= 0:
         return out
+    local = _atr_series(bars)
     for i, bar in enumerate(bars):
-        body = abs(_f(bar["close"]) - _f(bar["open"]))
-        if body >= k * atr_value:
-            gap = fvg_middle.get(i)
-            out.append({"index": i, "time": bar["time"], "direction": "bullish" if _f(bar["close"]) > _f(bar["open"]) else "bearish",
-                        "body": body, "atr_multiple": round(body / atr_value, 2), "with_fvg": gap is not None,
-                        "fvg_time": gap["time"] if gap else None})
+        o, c = _f(bar["open"]), _f(bar["close"])
+        hi, lo = _f(bar["high"]), _f(bar["low"])
+        body = abs(c - o)
+        rng = hi - lo
+        ref = local[i] if i < len(local) and local[i] > 0 else atr_value
+        if body < k * ref or rng <= 0:
+            continue
+        frac = (c - lo) / rng if c >= o else (hi - c) / rng
+        if close_frac > 0 and frac < close_frac:
+            continue
+        gap = fvg_middle.get(i)
+        out.append({"index": i, "time": bar["time"], "direction": "bullish" if c > o else "bearish",
+                    "body": body, "atr_multiple": round(body / ref, 2) if ref else 0.0, "close_frac": round(frac, 3),
+                    "with_fvg": gap is not None, "fvg_time": gap["time"] if gap else None})
     return out
 
 
@@ -220,7 +285,13 @@ def order_blocks(bars: list[Bar], events: list[dict[str, Any]], lookback: int = 
     blocks: list[dict[str, Any]] = []
     for event in events:
         i = event["index"]
-        start = max(0, event.get("swing_index", i - lookback))
+        # ICT: the OB is the last opposite candle *immediately before* the
+        # displacement — bounded by ``ob_lookback``, never arbitrarily far back
+        # toward the swing that started the leg.
+        start = max(0, i - lookback)
+        swing_index = event.get("swing_index")
+        if swing_index is not None:
+            start = max(start, swing_index)
         candidate = None
         for j in range(i - 1, start - 1, -1):
             o, c = _f(bars[j]["open"]), _f(bars[j]["close"])
@@ -338,24 +409,63 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
     return pools
 
 
-def liquidity_sweeps(bars: list[Bar], pools: list[dict[str, Any]], lookback: int = 80) -> list[dict[str, Any]]:
-    """Wick beyond the pool and close back inside = sweep (raid)."""
+def liquidity_sweeps(bars: list[Bar], pools: list[dict[str, Any]], lookback: int = 80,
+                     raid_max_bars: int = 3) -> list[dict[str, Any]]:
+    """Sweep (raid) = wick beyond the pool with close back inside.
+
+    A raid may span up to ``raid_max_bars`` bars: price pierces the level and
+    only reclaims it one or two bars later. If the close stays beyond the level
+    past the window it is a *break* (BOS), not a sweep, and the pool is retired
+    without firing. One event per pool (liquidity taken).
+    """
     sweeps = []
     start = max(1, len(bars) - lookback)
     for pool in pools:
         first = max(start, int(pool.get("index", 0)) + 1)
+        level = pool["price"]
+        pierced: Optional[dict[str, Any]] = None   # {bar, ext} while the raid is open
         for j in range(first, len(bars)):
             hi, lo, close = _f(bars[j]["high"]), _f(bars[j]["low"]), _f(bars[j]["close"])
-            if pool["side"] == "buy_side" and hi > pool["price"] and close < pool["price"]:
-                sweeps.append({"index": j, "time": bars[j]["time"], "pool": pool["kind"], "pool_price": pool["price"], "side": "buy_side",
-                               "direction": "bearish", "wick": hi - pool["price"], "major": pool["kind"] in MAJOR_POOLS})
-                break
-            if pool["side"] == "sell_side" and lo < pool["price"] and close > pool["price"]:
-                sweeps.append({"index": j, "time": bars[j]["time"], "pool": pool["kind"], "pool_price": pool["price"], "side": "sell_side",
-                               "direction": "bullish", "wick": pool["price"] - lo, "major": pool["kind"] in MAJOR_POOLS})
-                break
+            if pool["side"] == "buy_side":
+                if pierced is None:
+                    if hi > level:
+                        if close < level:
+                            sweeps.append(_sweep_event(bars[j], j, pool, "buy_side", hi, 1))
+                            break
+                        pierced = {"bar": j, "ext": hi}
+                else:
+                    pierced["ext"] = max(pierced["ext"], hi)
+                    if close < level:
+                        if j - pierced["bar"] + 1 <= raid_max_bars:
+                            sweeps.append(_sweep_event(bars[j], j, pool, "buy_side", pierced["ext"], j - pierced["bar"] + 1))
+                        break
+                    if j - pierced["bar"] + 1 > raid_max_bars:
+                        break                       # rompimento (BOS), não sweep
+            else:
+                if pierced is None:
+                    if lo < level:
+                        if close > level:
+                            sweeps.append(_sweep_event(bars[j], j, pool, "sell_side", lo, 1))
+                            break
+                        pierced = {"bar": j, "ext": lo}
+                else:
+                    pierced["ext"] = min(pierced["ext"], lo)
+                    if close > level:
+                        if j - pierced["bar"] + 1 <= raid_max_bars:
+                            sweeps.append(_sweep_event(bars[j], j, pool, "sell_side", pierced["ext"], j - pierced["bar"] + 1))
+                        break
+                    if j - pierced["bar"] + 1 > raid_max_bars:
+                        break
     sweeps.sort(key=lambda s: s["index"])
     return sweeps
+
+
+def _sweep_event(bar: Bar, index: int, pool: dict[str, Any], side: str, extreme: float, raid_bars: int) -> dict[str, Any]:
+    direction = "bearish" if side == "buy_side" else "bullish"
+    wick = (extreme - pool["price"]) if side == "buy_side" else (pool["price"] - extreme)
+    return {"index": index, "time": bar["time"], "pool": pool["kind"], "pool_price": pool["price"],
+            "side": side, "direction": direction, "wick": wick, "extreme": extreme,
+            "raid_bars": raid_bars, "major": pool["kind"] in MAJOR_POOLS}
 
 
 # ------------------------------------------------------------ dealing range
@@ -399,13 +509,13 @@ def zone_location(zone: dict[str, Any], rng: Optional[dict[str, Any]]) -> dict[s
 
 
 # ------------------------------------------------------------------ setups
-def _killzone_now(now: Optional[datetime]) -> tuple[Optional[str], bool]:
+def _killzone_now(now: Optional[datetime], offset_hours: Optional[float] = None) -> tuple[Optional[str], bool]:
     if now is None:
         return None, False
-    current = killzone_label(now)
+    current = killzone_label(now, offset_hours)
     if current:
         return current, True
-    upcoming = killzone_label(now + timedelta(minutes=30))
+    upcoming = killzone_label(now + timedelta(minutes=30), offset_hours)
     return upcoming, upcoming is not None
 
 
@@ -427,8 +537,8 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
     candidate_sweeps = [s for s in sweeps if s["index"] >= lookback_start and s["side"] == want_side]
     if not candidate_sweeps:
         return []
-    kz, kz_active = _killzone_now(now)
     context = context or {}
+    kz, kz_active = _killzone_now(now, context.get("server_utc_offset_hours"))
     setups: list[dict[str, Any]] = []
     for sweep in candidate_sweeps:
         mss = next((e for e in structure["events"] if e["index"] > sweep["index"] and e["direction"] == bias), None)
@@ -561,11 +671,11 @@ def analyze_timeframe(symbol: str, timeframe: str, bars: list[Bar], *, bias: Opt
     swings = find_swings(bars, cfg["swing_left"], cfg["swing_right"])
     structure = market_structure(bars, swings)
     gaps = fair_value_gaps(bars, atr_value, cfg["fvg_min_atr"])
-    disp = displacements(bars, atr_value, gaps, cfg["displacement_atr"])
+    disp = displacements(bars, atr_value, gaps, cfg["displacement_atr"], cfg["displacement_close_frac"])
     blocks = order_blocks(bars, structure["events"], cfg["ob_lookback"])
     breakers = breaker_blocks(bars, blocks)
     pools = liquidity_pools(bars, swings, atr_value, cfg["equal_level_atr"])
-    sweeps = liquidity_sweeps(bars, pools, cfg["setup_lookback"])
+    sweeps = liquidity_sweeps(bars, pools, cfg["setup_lookback"], cfg["sweep_max_bars"])
     rng = dealing_range(bars, swings, cfg["range_lookback"], cfg["ote_low"], cfg["ote_high"])
     effective_bias = bias or structure["trend"]
 
@@ -628,7 +738,7 @@ def analyze_timeframe(symbol: str, timeframe: str, bars: list[Bar], *, bias: Opt
         "sweeps": sweeps[-12:],
         "displacements": disp[-12:],
         "dealing_range": rng,
-        "killzone": killzone_label(last_time) if last_time else None,
+        "killzone": killzone_label(last_time, (context or {}).get("server_utc_offset_hours")) if last_time else None,
         "zones": zones,
         "retired_zone_ids": retired,
         "setups": setups,

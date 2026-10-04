@@ -572,57 +572,36 @@ class SMCEngine:
                 eql.swept = True
     
     def _calculate_atr(self, df: pd.DataFrame, period: int = 14) -> float:
-        """Calculate Average True Range (ATR)"""
-        if df.empty or len(df) < period + 1:
+        """Canonical Wilder ATR via the shared concepts module (#11).
+
+        Replaces the local SMA-of-TR copy so both engines share one volatility basis.
+        """
+        from services.smc_concepts import atr_wilder, bars_from_df
+
+        try:
+            return float(atr_wilder(bars_from_df(df), period))
+        except Exception:
+            logger.debug("shared ATR failed, falling back to 0.0", exc_info=True)
             return 0.0
-        
-        df = df.copy()
-        df['prev_close'] = df['close'].shift(1)
-        
-        df['tr1'] = df['high'] - df['low']
-        df['tr2'] = abs(df['high'] - df['prev_close'])
-        df['tr3'] = abs(df['low'] - df['prev_close'])
-        df['true_range'] = df[['tr1', 'tr2', 'tr3']].max(axis=1)
-        
-        atr = df['true_range'].rolling(window=period, min_periods=period).mean()
-        current_atr = atr.iloc[-1] if not pd.isna(atr.iloc[-1]) else 0.0
-        
-        return float(current_atr)
     
     def _calculate_premium_discount_zones(self, state: SMCState) -> Dict:
-        """Calculate Premium/Discount zones based on trailing extremes"""
-        if state.trailing_top == 0 or state.trailing_bottom == 0:
+        """ICT dealing-range zones from trailing extremes (audit D-05).
+
+        Equilibrium = 50 % of the range (not a 5 % band); premium above,
+        discount below, both OTE pockets. Same dict keys as before.
+        """
+        from services.smc_concepts import equilibrium_bands
+
+        bands = equilibrium_bands(state.trailing_top, state.trailing_bottom)
+        if not bands:
             return {}
-        
-        range_size = state.trailing_top - state.trailing_bottom
-        if range_size == 0:
-            return {}
-        
-        # Premium zone: top 5% of range
-        premium_top = state.trailing_top
-        premium_bottom = 0.95 * state.trailing_top + 0.05 * state.trailing_bottom
-        
-        # Discount zone: bottom 5% of range
-        discount_bottom = state.trailing_bottom
-        discount_top = 0.95 * state.trailing_bottom + 0.05 * state.trailing_top
-        
-        # Equilibrium zone: middle region
-        equilibrium_top = 0.525 * state.trailing_top + 0.475 * state.trailing_bottom
-        equilibrium_bottom = 0.525 * state.trailing_bottom + 0.475 * state.trailing_top
-        
         return {
-            'premium': {
-                'top': premium_top,
-                'bottom': premium_bottom
-            },
-            'discount': {
-                'top': discount_top,
-                'bottom': discount_bottom
-            },
-            'equilibrium': {
-                'top': equilibrium_top,
-                'bottom': equilibrium_bottom
-            },
+            'premium': bands['premium'],
+            'discount': bands['discount'],
+            'equilibrium': bands['equilibrium_band'],
+            'equilibrium_price': bands['equilibrium'],
+            'ote_long': bands['ote_long'],
+            'ote_short': bands['ote_short'],
             'trailing_top': state.trailing_top,
             'trailing_bottom': state.trailing_bottom,
             'trailing_time': state.trailing_time

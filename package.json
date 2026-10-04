@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.0.5",
+    "lightweight-charts": "^5.2.1",
     "motion": "^13.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8",

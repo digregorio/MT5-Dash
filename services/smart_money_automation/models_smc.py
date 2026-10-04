@@ -14,16 +14,16 @@ class Bias(IntEnum):
 
 @dataclass
 class Pivot:
-    """Represents a pivot point (swing high/low)"""
+    """Represents a pivot point (swing high/low).
+
+    ``time`` stays ``None`` until a bar assigns it (audit D-03): structure
+    timestamps always come from the bar, never from the wall clock.
+    """
     price: float = 0.0
     last_price: float = 0.0
     time: Optional[datetime] = None
     bar_index: int = 0
     crossed: bool = False
-    
-    def __post_init__(self):
-        if self.time is None:
-            self.time = datetime.now()
 
 
 @dataclass
@@ -35,10 +35,6 @@ class OrderBlock:
     bias: Bias = Bias.NEUTRAL
     mitigated: bool = False
     is_internal: bool = False
-    
-    def __post_init__(self):
-        if self.time is None:
-            self.time = datetime.now()
 
 
 @dataclass
@@ -49,10 +45,6 @@ class FairValueGap:
     time: Optional[datetime] = None
     bias: Bias = Bias.NEUTRAL
     mitigated: bool = False
-    
-    def __post_init__(self):
-        if self.time is None:
-            self.time = datetime.now()
 
 
 @dataclass
@@ -63,12 +55,10 @@ class Structure:
     time: Optional[datetime] = None
     is_internal: bool = False
     bias: Bias = Bias.NEUTRAL
-    
+
     def __post_init__(self):
         if self.pivot is None:
             self.pivot = Pivot()
-        if self.time is None:
-            self.time = datetime.now()
 
 
 @dataclass
@@ -79,12 +69,6 @@ class EqualHighLow:
     pivot2_time: Optional[datetime] = None
     is_high: bool = True  # True for EQH, False for EQL
     swept: bool = False  # True if liquidity has been taken
-    
-    def __post_init__(self):
-        if self.pivot1_time is None:
-            self.pivot1_time = datetime.now()
-        if self.pivot2_time is None:
-            self.pivot2_time = datetime.now()
 
 
 

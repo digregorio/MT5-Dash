@@ -6,10 +6,13 @@ terminal) and ``*_time_utc`` (true UTC, for cross-broker consolidation).
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from services.session_service import SESSION_DEFINITIONS, TradingSession
+
+logger = logging.getLogger(__name__)
 
 UTC = timezone.utc
 
@@ -22,6 +25,36 @@ KILLZONES: dict[str, tuple[int, int]] = {
     "ny_am_kz": (15 * 60 + 30, 18 * 60),  # 15:30-18:00 (overlap)
     "ny_pm_kz": (20 * 60, 22 * 60),       # 20:00-22:00
 }
+
+# The same ICT killzones anchored in America/New_York wall clock — the
+# canonical definition (docs/TIMEZONE_STANDARDS.md). The server-time table
+# above is only an approximation that holds while the broker switches
+# UTC+2/+3 with EU DST; the NY table is correct for any broker offset.
+KILLZONES_NY: dict[str, tuple[int, int]] = {
+    "asia_kz": (18 * 60, 21 * 60),          # 18:00-21:00 NY
+    "london_kz": (2 * 60, 5 * 60),          # 02:00-05:00 NY
+    "ny_am_kz": (8 * 60 + 30, 11 * 60),     # 08:30-11:00 NY
+    "ny_pm_kz": (13 * 60, 15 * 60),         # 13:00-15:00 NY
+}
+
+_ny_tz: Any = None
+_ny_tz_failed = False
+
+
+def _to_ny(server_dt: datetime, offset_hours: float) -> Optional[datetime]:
+    global _ny_tz, _ny_tz_failed
+    if _ny_tz_failed:
+        return None
+    try:
+        if _ny_tz is None:
+            from zoneinfo import ZoneInfo
+            _ny_tz = ZoneInfo("America/New_York")
+    except Exception:  # noqa: BLE001 - tz database missing: legacy fallback below
+        _ny_tz_failed = True
+        logger.warning("IANA tz database unavailable — killzones fall back to server wall clock")
+        return None
+    return server_to_utc(server_dt, offset_hours).astimezone(_ny_tz)
+
 
 # Pool session buckets inside the current *day* for PDH/PDL-style levels.
 # Kept distinct from KILLZONES (ICT concept) — see engine._session_of.
@@ -94,11 +127,27 @@ def session_label(server_dt: Optional[datetime]) -> str:
     return "off_hours"
 
 
-def killzone_label(server_dt: Optional[datetime]) -> Optional[str]:
+def killzone_label(server_dt: Optional[datetime], offset_hours: Optional[float] = None) -> Optional[str]:
+    """Killzone for a server-clock datetime.
+
+    With ``offset_hours`` (the tick-derived broker offset) the label is computed
+    in America/New_York — DST-safe and broker-offset-safe, the canonical ICT
+    definition. Without it, the legacy server-wall-clock windows are used
+    (kept for historical analytics labels).
+    """
     if server_dt is None:
         return None
+    windows = KILLZONES
+    if offset_hours is not None:
+        ny = _to_ny(server_dt, float(offset_hours))
+        if ny is not None:
+            minutes = ny.hour * 60 + ny.minute
+            for name, (start, end) in KILLZONES_NY.items():
+                if start <= minutes < end:
+                    return name
+            return None
     minutes = server_dt.hour * 60 + server_dt.minute
-    for name, (start, end) in KILLZONES.items():
+    for name, (start, end) in windows.items():
         if start <= minutes < end:
             return name
     return None

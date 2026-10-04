@@ -611,12 +611,15 @@ class SMCLiquidityRaidsStrategy:
         df['class_internal_bear'] = np.where(i_bear_break & (prev_trend_i == -1), "BOS",
                                     np.where(i_bear_break, "CHOCH", ""))
         
-        # --- 5. ATR for FVG filtering and SL ---
-        high_low = df['high'] - df['low']
-        high_close = (df['high'] - df['close'].shift()).abs()
-        low_close = (df['low'] - df['close'].shift()).abs()
-        true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        df['atr'] = true_range.rolling(window=self.config.atr_period, min_periods=self.config.atr_period).mean()
+        # --- 5. ATR for FVG filtering and SL (canonical Wilder via shared concepts, #11) ---
+        from services.smc_concepts import atr_series, bars_from_df
+
+        _bars = bars_from_df(df)
+        _series = atr_series(_bars, int(self.config.atr_period))
+        _vals = np.full(len(df), np.nan)
+        _n = min(len(_series), len(df))
+        _vals[:_n] = np.asarray(_series[:_n], dtype=float)
+        df['atr'] = _vals
         
         # --- 6. ROBUST FAIR VALUE GAPS (Multi-bar + ATR Filter) ---
         # Check FVG in 2-5 bar window, filter micro-gaps < 0.25 * ATR
