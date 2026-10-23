@@ -1,0 +1,153 @@
+{
+ "symbol": "GBPUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:09.993226+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 254060,
+   "noncommercial_long": 54228,
+   "noncommercial_short": 134648,
+   "commercial_long": 174081,
+   "net_noncommercial": -80420,
+   "net_change_pct": 24.82,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 268532,
+   "noncommercial_long": 44185,
+   "noncommercial_short": 151149,
+   "commercial_long": 199291,
+   "net_noncommercial": -106964,
+   "net_change_pct": -9.58,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 265890,
+   "noncommercial_long": 45259,
+   "noncommercial_short": 142870,
+   "commercial_long": 197105,
+   "net_noncommercial": -97611,
+   "net_change_pct": -7.18,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 251740,
+   "noncommercial_long": 41396,
+   "noncommercial_short": 132471,
+   "commercial_long": 183786,
+   "net_noncommercial": -91075,
+   "net_change_pct": -10.3,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 244925,
+   "noncommercial_long": 54455,
+   "noncommercial_short": 137023,
+   "commercial_long": 162042,
+   "net_noncommercial": -82568,
+   "net_change_pct": -40.63,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 314293,
+   "noncommercial_long": 69331,
+   "noncommercial_short": 128046,
+   "commercial_long": 129681,
+   "net_noncommercial": -58715,
+   "net_change_pct": 0.21,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 318608,
+   "noncommercial_long": 73520,
+   "noncommercial_short": 132356,
+   "commercial_long": 205647,
+   "net_noncommercial": -58836,
+   "net_change_pct": -18.68,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 317961,
+   "noncommercial_long": 85386,
+   "noncommercial_short": 134961,
+   "commercial_long": 195463,
+   "net_noncommercial": -49575,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 318468,
+   "noncommercial_long": 93612,
+   "noncommercial_short": 138136,
+   "commercial_long": 185715,
+   "net_noncommercial": -44524,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 286371,
+   "noncommercial_long": 77343,
+   "noncommercial_short": 131916,
+   "commercial_long": 172609,
+   "net_noncommercial": -54573,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 256447,
+   "noncommercial_long": 65268,
+   "noncommercial_short": 121489,
+   "commercial_long": 159342,
+   "net_noncommercial": -56221,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "096742",
+   "open_interest": 246577,
+   "noncommercial_long": 55012,
+   "noncommercial_short": 112826,
+   "commercial_long": 162731,
+   "net_noncommercial": -57814,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

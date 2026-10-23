@@ -1,0 +1,137 @@
+{
+ "symbol": "PLATINUM",
+ "updated_at": "2026-10-23T04:43:09.168811+00:00",
+ "previous_updated_at": "2026-10-22T04:40:22.691007+00:00",
+ "count": 11,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-09-16",
+   "put_volume": 12768,
+   "call_volume": 8245,
+   "expirations": 6,
+   "expirations_failed": 0,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-17",
+   "put_volume": 14462,
+   "call_volume": 9712,
+   "expirations": 6,
+   "expirations_failed": 0,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-18",
+   "put_volume": 10812,
+   "call_volume": 8706,
+   "expirations": 6,
+   "expirations_failed": 0,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-27",
+   "put_volume": 5788,
+   "call_volume": 3212,
+   "expirations": 4,
+   "expirations_failed": 0,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-16",
+   "put_volume": 5037,
+   "call_volume": 565,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-17",
+   "put_volume": 1056,
+   "call_volume": 570,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-18",
+   "put_volume": 1056,
+   "call_volume": 570,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-19",
+   "put_volume": 1347,
+   "call_volume": 570,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-20",
+   "put_volume": 331,
+   "call_volume": 653,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-22",
+   "put_volume": 313,
+   "call_volume": 240,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 569,
+   "call_volume": 285,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "PPLT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

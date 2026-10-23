@@ -48,8 +48,8 @@ COLUMNS = MATRIX["columns"]
 MACRO_KEYS = COLUMNS[4:]
 
 needs_store = pytest.mark.skipif(
-    not (ROOT / "data" / "store" / "daily_bars").exists(),
-    reason="the daily store is not present in this checkout",
+    not (ROOT / "fixtures" / "store_reference" / "daily_bars").exists(),
+    reason="the daily store snapshot is not present in this checkout",
 )
 
 # The session the capture describes: bars from this date on were written after

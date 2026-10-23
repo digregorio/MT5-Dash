@@ -1,0 +1,153 @@
+{
+ "symbol": "DXY",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:04:30.912165+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 49382,
+   "noncommercial_long": 32422,
+   "noncommercial_short": 17378,
+   "commercial_long": 11737,
+   "net_noncommercial": 15044,
+   "net_change_pct": 16.45,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 51816,
+   "noncommercial_long": 32596,
+   "noncommercial_short": 19677,
+   "commercial_long": 13889,
+   "net_noncommercial": 12919,
+   "net_change_pct": 7.56,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 51095,
+   "noncommercial_long": 30526,
+   "noncommercial_short": 18515,
+   "commercial_long": 14771,
+   "net_noncommercial": 12011,
+   "net_change_pct": 1.09,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 48342,
+   "noncommercial_long": 29742,
+   "noncommercial_short": 17861,
+   "commercial_long": 13524,
+   "net_noncommercial": 11881,
+   "net_change_pct": 15.01,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 46328,
+   "noncommercial_long": 27768,
+   "noncommercial_short": 17438,
+   "commercial_long": 13356,
+   "net_noncommercial": 10330,
+   "net_change_pct": -2.48,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 43744,
+   "noncommercial_long": 25971,
+   "noncommercial_short": 15378,
+   "commercial_long": 13186,
+   "net_noncommercial": 10593,
+   "net_change_pct": -39.83,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 57858,
+   "noncommercial_long": 28407,
+   "noncommercial_short": 10803,
+   "commercial_long": 18620,
+   "net_noncommercial": 17604,
+   "net_change_pct": 3.4,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 50020,
+   "noncommercial_long": 28240,
+   "noncommercial_short": 11215,
+   "commercial_long": 16303,
+   "net_noncommercial": 17025,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 47953,
+   "noncommercial_long": 29042,
+   "noncommercial_short": 10360,
+   "commercial_long": 13957,
+   "net_noncommercial": 18682,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 47928,
+   "noncommercial_long": 29582,
+   "noncommercial_short": 10503,
+   "commercial_long": 12803,
+   "net_noncommercial": 19079,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 49541,
+   "noncommercial_long": 32651,
+   "noncommercial_short": 11242,
+   "commercial_long": 11516,
+   "net_noncommercial": 21409,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "USD INDEX - ICE FUTURES U.S.",
+   "cftc_code": "098662",
+   "open_interest": 52154,
+   "noncommercial_long": 35247,
+   "noncommercial_short": 12748,
+   "commercial_long": 11665,
+   "net_noncommercial": 22499,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

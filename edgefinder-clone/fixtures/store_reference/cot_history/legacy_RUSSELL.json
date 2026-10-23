@@ -1,0 +1,117 @@
+{
+ "symbol": "RUSSELL",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:04:59.999388+00:00",
+ "count": 9,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 466789,
+   "noncommercial_long": 115794,
+   "noncommercial_short": 157703,
+   "commercial_long": 307789,
+   "net_noncommercial": -41909,
+   "net_change_pct": 31.3,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 444784,
+   "noncommercial_long": 112145,
+   "noncommercial_short": 173148,
+   "commercial_long": 287096,
+   "net_noncommercial": -61003,
+   "net_change_pct": 30.56,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 425152,
+   "noncommercial_long": 87450,
+   "noncommercial_short": 175295,
+   "commercial_long": 296071,
+   "net_noncommercial": -87845,
+   "net_change_pct": -13.44,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 428048,
+   "noncommercial_long": 88901,
+   "noncommercial_short": 166341,
+   "commercial_long": 298415,
+   "net_noncommercial": -77440,
+   "net_change_pct": -2.19,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 415047,
+   "noncommercial_long": 82065,
+   "noncommercial_short": 157848,
+   "commercial_long": 295049,
+   "net_noncommercial": -75783,
+   "net_change_pct": -4.74,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 496762,
+   "noncommercial_long": 78550,
+   "noncommercial_short": 150900,
+   "commercial_long": 362572,
+   "net_noncommercial": -72350,
+   "net_change_pct": 12.66,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 431147,
+   "noncommercial_long": 66362,
+   "noncommercial_short": 149197,
+   "commercial_long": 323043,
+   "net_noncommercial": -82835,
+   "net_change_pct": -15.59,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 424663,
+   "noncommercial_long": 63898,
+   "noncommercial_short": 135561,
+   "commercial_long": 318961,
+   "net_noncommercial": -71663,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "239742",
+   "open_interest": 413000,
+   "noncommercial_long": 65674,
+   "noncommercial_short": 117252,
+   "commercial_long": 305589,
+   "net_noncommercial": -51578,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

@@ -1,0 +1,153 @@
+{
+ "symbol": "BTCUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:04:38.643066+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 21040,
+   "noncommercial_long": 16962,
+   "noncommercial_short": 14544,
+   "commercial_long": 37,
+   "net_noncommercial": 2418,
+   "net_change_pct": -4.58,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 20752,
+   "noncommercial_long": 17320,
+   "noncommercial_short": 14786,
+   "commercial_long": 85,
+   "net_noncommercial": 2534,
+   "net_change_pct": -0.24,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 21432,
+   "noncommercial_long": 18313,
+   "noncommercial_short": 15773,
+   "commercial_long": 81,
+   "net_noncommercial": 2540,
+   "net_change_pct": 3.04,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 19596,
+   "noncommercial_long": 17188,
+   "noncommercial_short": 14723,
+   "commercial_long": 39,
+   "net_noncommercial": 2465,
+   "net_change_pct": -10.56,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 22315,
+   "noncommercial_long": 17658,
+   "noncommercial_short": 14902,
+   "commercial_long": 66,
+   "net_noncommercial": 2756,
+   "net_change_pct": 11.67,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 20773,
+   "noncommercial_long": 16744,
+   "noncommercial_short": 14276,
+   "commercial_long": 107,
+   "net_noncommercial": 2468,
+   "net_change_pct": 61.94,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 21083,
+   "noncommercial_long": 17600,
+   "noncommercial_short": 16076,
+   "commercial_long": 64,
+   "net_noncommercial": 1524,
+   "net_change_pct": 116.79,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 19697,
+   "noncommercial_long": 16530,
+   "noncommercial_short": 15827,
+   "commercial_long": 423,
+   "net_noncommercial": 703,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 22216,
+   "noncommercial_long": 16582,
+   "noncommercial_short": 14633,
+   "commercial_long": 380,
+   "net_noncommercial": 1949,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 21760,
+   "noncommercial_long": 17370,
+   "noncommercial_short": 14634,
+   "commercial_long": 209,
+   "net_noncommercial": 2736,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 21185,
+   "noncommercial_long": 18184,
+   "noncommercial_short": 14319,
+   "commercial_long": 38,
+   "net_noncommercial": 3865,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "133741",
+   "open_interest": 20143,
+   "noncommercial_long": 17559,
+   "noncommercial_short": 13807,
+   "commercial_long": 38,
+   "net_noncommercial": 3752,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

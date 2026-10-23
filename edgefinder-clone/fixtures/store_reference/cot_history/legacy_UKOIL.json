@@ -1,0 +1,153 @@
+{
+ "symbol": "UKOIL",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:02:44.812396+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 230693,
+   "noncommercial_long": 36381,
+   "noncommercial_short": 71224,
+   "commercial_long": 94459,
+   "net_noncommercial": -34843,
+   "net_change_pct": 10.82,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 228851,
+   "noncommercial_long": 37001,
+   "noncommercial_short": 76073,
+   "commercial_long": 95865,
+   "net_noncommercial": -39072,
+   "net_change_pct": -22.07,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 230626,
+   "noncommercial_long": 39922,
+   "noncommercial_short": 71931,
+   "commercial_long": 90548,
+   "net_noncommercial": -32009,
+   "net_change_pct": 10.25,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 243324,
+   "noncommercial_long": 41139,
+   "noncommercial_short": 76802,
+   "commercial_long": 97009,
+   "net_noncommercial": -35663,
+   "net_change_pct": 19.29,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 251518,
+   "noncommercial_long": 40522,
+   "noncommercial_short": 84707,
+   "commercial_long": 98970,
+   "net_noncommercial": -44185,
+   "net_change_pct": -8.75,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 260719,
+   "noncommercial_long": 43825,
+   "noncommercial_short": 84454,
+   "commercial_long": 96902,
+   "net_noncommercial": -40629,
+   "net_change_pct": 2.89,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 262500,
+   "noncommercial_long": 41530,
+   "noncommercial_short": 83366,
+   "commercial_long": 95175,
+   "net_noncommercial": -41836,
+   "net_change_pct": -6.19,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 253258,
+   "noncommercial_long": 41952,
+   "noncommercial_short": 81349,
+   "commercial_long": 92251,
+   "net_noncommercial": -39397,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 270144,
+   "noncommercial_long": 41968,
+   "noncommercial_short": 72967,
+   "commercial_long": 96174,
+   "net_noncommercial": -30999,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 253532,
+   "noncommercial_long": 41492,
+   "noncommercial_short": 73742,
+   "commercial_long": 88159,
+   "net_noncommercial": -32250,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 233972,
+   "noncommercial_long": 41655,
+   "noncommercial_short": 67509,
+   "commercial_long": 83806,
+   "net_noncommercial": -25854,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "BRENT LAST DAY - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "06765T",
+   "open_interest": 218894,
+   "noncommercial_long": 40459,
+   "noncommercial_short": 66298,
+   "commercial_long": 76638,
+   "net_noncommercial": -25839,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

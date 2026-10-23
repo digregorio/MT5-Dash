@@ -1,0 +1,153 @@
+{
+ "symbol": "VIX",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:55.666101+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 433778,
+   "noncommercial_long": 97047,
+   "noncommercial_short": 193556,
+   "commercial_long": 230971,
+   "net_noncommercial": -96509,
+   "net_change_pct": -0.06,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 448469,
+   "noncommercial_long": 93516,
+   "noncommercial_short": 189971,
+   "commercial_long": 232120,
+   "net_noncommercial": -96455,
+   "net_change_pct": -5.65,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 441261,
+   "noncommercial_long": 86555,
+   "noncommercial_short": 177849,
+   "commercial_long": 227749,
+   "net_noncommercial": -91294,
+   "net_change_pct": -14.68,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 421113,
+   "noncommercial_long": 88348,
+   "noncommercial_short": 167958,
+   "commercial_long": 218575,
+   "net_noncommercial": -79610,
+   "net_change_pct": -0.42,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 412323,
+   "noncommercial_long": 82776,
+   "noncommercial_short": 162056,
+   "commercial_long": 216672,
+   "net_noncommercial": -79280,
+   "net_change_pct": 8.44,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 446060,
+   "noncommercial_long": 93750,
+   "noncommercial_short": 180335,
+   "commercial_long": 234782,
+   "net_noncommercial": -86585,
+   "net_change_pct": 8.69,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 431671,
+   "noncommercial_long": 91116,
+   "noncommercial_short": 185945,
+   "commercial_long": 222758,
+   "net_noncommercial": -94829,
+   "net_change_pct": -12.64,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 410574,
+   "noncommercial_long": 91002,
+   "noncommercial_short": 175187,
+   "commercial_long": 204451,
+   "net_noncommercial": -84185,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 378681,
+   "noncommercial_long": 80331,
+   "noncommercial_short": 158495,
+   "commercial_long": 198460,
+   "net_noncommercial": -78164,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 417768,
+   "noncommercial_long": 87155,
+   "noncommercial_short": 176601,
+   "commercial_long": 226170,
+   "net_noncommercial": -89446,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 382010,
+   "noncommercial_long": 81749,
+   "noncommercial_short": 156683,
+   "commercial_long": 193170,
+   "net_noncommercial": -74934,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "VIX FUTURES - CBOE FUTURES EXCHANGE",
+   "cftc_code": "1170E1",
+   "open_interest": 369655,
+   "noncommercial_long": 89917,
+   "noncommercial_short": 151026,
+   "commercial_long": 179066,
+   "net_noncommercial": -61109,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

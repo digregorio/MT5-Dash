@@ -1,0 +1,148 @@
+{
+ "symbol": "BTCUSD",
+ "updated_at": "2026-10-23T04:43:15.255460+00:00",
+ "previous_updated_at": "2026-10-22T04:40:41.931535+00:00",
+ "count": 12,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-09-16",
+   "put_volume": 549377,
+   "call_volume": 462949,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-17",
+   "put_volume": 266990,
+   "call_volume": 245878,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-18",
+   "put_volume": 218955,
+   "call_volume": 295701,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-20",
+   "put_volume": 287533,
+   "call_volume": 747046,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-27",
+   "put_volume": 52860,
+   "call_volume": 133703,
+   "expirations": 4,
+   "expirations_failed": 0,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-16",
+   "put_volume": 94342,
+   "call_volume": 68029,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-17",
+   "put_volume": 55986,
+   "call_volume": 17934,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-18",
+   "put_volume": 55986,
+   "call_volume": 17934,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-19",
+   "put_volume": 55986,
+   "call_volume": 17936,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-20",
+   "put_volume": 14187,
+   "call_volume": 9410,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-22",
+   "put_volume": 18149,
+   "call_volume": 26944,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 61267,
+   "call_volume": 56761,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "IBIT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

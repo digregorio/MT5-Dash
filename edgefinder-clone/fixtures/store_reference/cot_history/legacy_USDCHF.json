@@ -1,0 +1,153 @@
+{
+ "symbol": "USDCHF",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:26.584257+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 136451,
+   "noncommercial_long": 29938,
+   "noncommercial_short": 48088,
+   "commercial_long": 90521,
+   "net_noncommercial": -18150,
+   "net_change_pct": 17.79,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 137185,
+   "noncommercial_long": 27447,
+   "noncommercial_short": 49525,
+   "commercial_long": 93557,
+   "net_noncommercial": -22078,
+   "net_change_pct": 7.0,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 137185,
+   "noncommercial_long": 27818,
+   "noncommercial_short": 51558,
+   "commercial_long": 92327,
+   "net_noncommercial": -23740,
+   "net_change_pct": 3.56,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 133872,
+   "noncommercial_long": 24828,
+   "noncommercial_short": 49445,
+   "commercial_long": 94396,
+   "net_noncommercial": -24617,
+   "net_change_pct": 7.98,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 133495,
+   "noncommercial_long": 22189,
+   "noncommercial_short": 48941,
+   "commercial_long": 96091,
+   "net_noncommercial": -26752,
+   "net_change_pct": 7.71,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 171313,
+   "noncommercial_long": 20263,
+   "noncommercial_short": 49251,
+   "commercial_long": 94719,
+   "net_noncommercial": -28988,
+   "net_change_pct": 3.32,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 153683,
+   "noncommercial_long": 17273,
+   "noncommercial_short": 47258,
+   "commercial_long": 112612,
+   "net_noncommercial": -29985,
+   "net_change_pct": -31.08,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 136962,
+   "noncommercial_long": 19912,
+   "noncommercial_short": 42788,
+   "commercial_long": 88240,
+   "net_noncommercial": -22876,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 108923,
+   "noncommercial_long": 19938,
+   "noncommercial_short": 39884,
+   "commercial_long": 68219,
+   "net_noncommercial": -19946,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 113749,
+   "noncommercial_long": 14041,
+   "noncommercial_short": 41319,
+   "commercial_long": 77081,
+   "net_noncommercial": -27278,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 109874,
+   "noncommercial_long": 9773,
+   "noncommercial_short": 42235,
+   "commercial_long": 81284,
+   "net_noncommercial": -32462,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "092741",
+   "open_interest": 109573,
+   "noncommercial_long": 11270,
+   "noncommercial_short": 44092,
+   "commercial_long": 82724,
+   "net_noncommercial": -32822,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

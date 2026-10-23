@@ -1,0 +1,137 @@
+{
+ "symbol": "AAPL",
+ "updated_at": "2026-10-23T04:43:17.056481+00:00",
+ "previous_updated_at": "2026-10-22T04:40:47.714056+00:00",
+ "count": 11,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-09-16",
+   "put_volume": 305937,
+   "call_volume": 433529,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-17",
+   "put_volume": 237544,
+   "call_volume": 370438,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-18",
+   "put_volume": 514640,
+   "call_volume": 782318,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-27",
+   "put_volume": 148118,
+   "call_volume": 226720,
+   "expirations": 4,
+   "expirations_failed": 0,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-16",
+   "put_volume": 441482,
+   "call_volume": 568695,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-17",
+   "put_volume": 140552,
+   "call_volume": 154540,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-18",
+   "put_volume": 140552,
+   "call_volume": 154540,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-19",
+   "put_volume": 140554,
+   "call_volume": 154557,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-20",
+   "put_volume": 70321,
+   "call_volume": 96605,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-22",
+   "put_volume": 154911,
+   "call_volume": 142527,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 357000,
+   "call_volume": 408364,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "AAPL",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

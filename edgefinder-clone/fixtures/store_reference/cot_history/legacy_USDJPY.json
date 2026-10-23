@@ -1,0 +1,153 @@
+{
+ "symbol": "USDJPY",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:11.721909+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 379141,
+   "noncommercial_long": 200186,
+   "noncommercial_short": 130308,
+   "commercial_long": 141812,
+   "net_noncommercial": 69878,
+   "net_change_pct": 39.18,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 373502,
+   "noncommercial_long": 191256,
+   "noncommercial_short": 141049,
+   "commercial_long": 143945,
+   "net_noncommercial": 50207,
+   "net_change_pct": -19.44,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 368138,
+   "noncommercial_long": 190368,
+   "noncommercial_short": 128043,
+   "commercial_long": 140231,
+   "net_noncommercial": 62325,
+   "net_change_pct": 12.42,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 360720,
+   "noncommercial_long": 176266,
+   "noncommercial_short": 120826,
+   "commercial_long": 144855,
+   "net_noncommercial": 55440,
+   "net_change_pct": -22.98,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 378701,
+   "noncommercial_long": 192274,
+   "noncommercial_short": 120292,
+   "commercial_long": 143954,
+   "net_noncommercial": 71982,
+   "net_change_pct": -40.19,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 542802,
+   "noncommercial_long": 237951,
+   "noncommercial_short": 117592,
+   "commercial_long": 149757,
+   "net_noncommercial": 120359,
+   "net_change_pct": 1014.85,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 499635,
+   "noncommercial_long": 178791,
+   "noncommercial_short": 167995,
+   "commercial_long": 249469,
+   "net_noncommercial": 10796,
+   "net_change_pct": 111.71,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 411882,
+   "noncommercial_long": 117169,
+   "noncommercial_short": 209396,
+   "commercial_long": 225189,
+   "net_noncommercial": -92227,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 384216,
+   "noncommercial_long": 128340,
+   "noncommercial_short": 191638,
+   "commercial_long": 197062,
+   "net_noncommercial": -63298,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 380811,
+   "noncommercial_long": 128932,
+   "noncommercial_short": 181825,
+   "commercial_long": 200835,
+   "net_noncommercial": -52893,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 391874,
+   "noncommercial_long": 134188,
+   "noncommercial_short": 176273,
+   "commercial_long": 208293,
+   "net_noncommercial": -42085,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "097741",
+   "open_interest": 419393,
+   "noncommercial_long": 147228,
+   "noncommercial_short": 192701,
+   "commercial_long": 222390,
+   "net_noncommercial": -45473,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

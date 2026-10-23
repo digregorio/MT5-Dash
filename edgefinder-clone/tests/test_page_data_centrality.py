@@ -26,8 +26,10 @@ from data import history as history_store
 
 UTC = timezone.utc
 ROOT = Path(__file__).resolve().parents[1]
-DAILY = ROOT / "data" / "store" / "daily_bars"
-COT = ROOT / "data" / "store" / "cot_history"
+# The gates test the versioned snapshots the suite actually reads (conftest
+# freezes every store seam onto ``fixtures/``), not the live worker store.
+DAILY = ROOT / "fixtures" / "store_reference" / "daily_bars"
+COT = ROOT / "fixtures" / "store_reference" / "cot_history"
 
 needs_daily = pytest.mark.skipif(not DAILY.exists(), reason="the daily store is not present in this checkout")
 needs_cot = pytest.mark.skipif(not COT.exists(), reason="the COT store is not present in this checkout")

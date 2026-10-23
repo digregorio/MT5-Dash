@@ -1,0 +1,153 @@
+{
+ "symbol": "WHEAT",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:01.942972+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 516379,
+   "noncommercial_long": 131534,
+   "noncommercial_short": 160804,
+   "commercial_long": 187969,
+   "net_noncommercial": -29270,
+   "net_change_pct": -66.25,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 506774,
+   "noncommercial_long": 124656,
+   "noncommercial_short": 142262,
+   "commercial_long": 190900,
+   "net_noncommercial": -17606,
+   "net_change_pct": -9.71,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 497181,
+   "noncommercial_long": 124167,
+   "noncommercial_short": 140215,
+   "commercial_long": 181339,
+   "net_noncommercial": -16048,
+   "net_change_pct": 2.51,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 483142,
+   "noncommercial_long": 115160,
+   "noncommercial_short": 131622,
+   "commercial_long": 176178,
+   "net_noncommercial": -16462,
+   "net_change_pct": -123.67,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 483279,
+   "noncommercial_long": 120127,
+   "noncommercial_short": 127487,
+   "commercial_long": 173065,
+   "net_noncommercial": -7360,
+   "net_change_pct": -699.35,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 485138,
+   "noncommercial_long": 126842,
+   "noncommercial_short": 125614,
+   "commercial_long": 166996,
+   "net_noncommercial": 1228,
+   "net_change_pct": -88.27,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 484680,
+   "noncommercial_long": 131898,
+   "noncommercial_short": 121428,
+   "commercial_long": 166524,
+   "net_noncommercial": 10470,
+   "net_change_pct": -57.62,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 470560,
+   "noncommercial_long": 146391,
+   "noncommercial_short": 121688,
+   "commercial_long": 146489,
+   "net_noncommercial": 24703,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 443531,
+   "noncommercial_long": 121212,
+   "noncommercial_short": 127991,
+   "commercial_long": 154565,
+   "net_noncommercial": -6779,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 457148,
+   "noncommercial_long": 114685,
+   "noncommercial_short": 133450,
+   "commercial_long": 162266,
+   "net_noncommercial": -18765,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 475566,
+   "noncommercial_long": 114979,
+   "noncommercial_short": 139889,
+   "commercial_long": 171852,
+   "net_noncommercial": -24910,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+   "cftc_code": "001602",
+   "open_interest": 466323,
+   "noncommercial_long": 117112,
+   "noncommercial_short": 131871,
+   "commercial_long": 166948,
+   "net_noncommercial": -14759,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

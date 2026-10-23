@@ -1,0 +1,153 @@
+{
+ "symbol": "AUDUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:13.728298+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 333010,
+   "noncommercial_long": 98419,
+   "noncommercial_short": 225711,
+   "commercial_long": 201947,
+   "net_noncommercial": -127292,
+   "net_change_pct": -8.52,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 339464,
+   "noncommercial_long": 98389,
+   "noncommercial_short": 215688,
+   "commercial_long": 207131,
+   "net_noncommercial": -117299,
+   "net_change_pct": -18.98,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 328682,
+   "noncommercial_long": 100138,
+   "noncommercial_short": 198726,
+   "commercial_long": 193742,
+   "net_noncommercial": -98588,
+   "net_change_pct": -55.9,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 309800,
+   "noncommercial_long": 109690,
+   "noncommercial_short": 172929,
+   "commercial_long": 165187,
+   "net_noncommercial": -63239,
+   "net_change_pct": -35.09,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 306488,
+   "noncommercial_long": 108533,
+   "noncommercial_short": 155347,
+   "commercial_long": 161396,
+   "net_noncommercial": -46814,
+   "net_change_pct": -20.33,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 493141,
+   "noncommercial_long": 114312,
+   "noncommercial_short": 153218,
+   "commercial_long": 169924,
+   "net_noncommercial": -38906,
+   "net_change_pct": -11.57,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 455468,
+   "noncommercial_long": 120532,
+   "noncommercial_short": 155402,
+   "commercial_long": 271564,
+   "net_noncommercial": -34870,
+   "net_change_pct": 11.51,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 391678,
+   "noncommercial_long": 114105,
+   "noncommercial_short": 153511,
+   "commercial_long": 235152,
+   "net_noncommercial": -39406,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 333906,
+   "noncommercial_long": 106864,
+   "noncommercial_short": 151319,
+   "commercial_long": 183852,
+   "net_noncommercial": -44455,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 288526,
+   "noncommercial_long": 88204,
+   "noncommercial_short": 132363,
+   "commercial_long": 158823,
+   "net_noncommercial": -44159,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 267222,
+   "noncommercial_long": 80538,
+   "noncommercial_short": 119761,
+   "commercial_long": 145363,
+   "net_noncommercial": -39223,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "232741",
+   "open_interest": 240482,
+   "noncommercial_long": 74385,
+   "noncommercial_short": 107575,
+   "commercial_long": 127695,
+   "net_noncommercial": -33190,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

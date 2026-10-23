@@ -582,6 +582,13 @@ def get_cot_history(symbol: str, report_count: int = 26) -> dict:
                 "mapping_note": None,
                 "license_scope": "public-government-data",
             }
+        # The snapshot tracks the 18 contracts the reference's board carries;
+        # a mapped symbol it does not cover (CORN, WHEAT, UKOIL, US02Y, US500,
+        # VIX) gets the labeled fixture outright. A frozen read must never fall
+        # through to the store or the keyless CFTC fetch below — that chain is
+        # exactly what the freeze exists to stop, and a fixture label is the
+        # honest answer for a contract the snapshot has no report for.
+        return _fixture_cot(symbol_upper, report_count)
     cache_key = f"{symbol_upper}:{int(report_count)}"
     with _COT_LOCK:
         cached = _COT_CACHE.get(cache_key)

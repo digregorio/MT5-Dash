@@ -1,0 +1,153 @@
+{
+ "symbol": "ETHUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:04:52.319217+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 28344,
+   "noncommercial_long": 22198,
+   "noncommercial_short": 20251,
+   "commercial_long": 358,
+   "net_noncommercial": 1947,
+   "net_change_pct": -19.11,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 25543,
+   "noncommercial_long": 22758,
+   "noncommercial_short": 20351,
+   "commercial_long": 213,
+   "net_noncommercial": 2407,
+   "net_change_pct": 5.71,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 27681,
+   "noncommercial_long": 24635,
+   "noncommercial_short": 22358,
+   "commercial_long": 199,
+   "net_noncommercial": 2277,
+   "net_change_pct": -16.78,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 27392,
+   "noncommercial_long": 25284,
+   "noncommercial_short": 22548,
+   "commercial_long": 52,
+   "net_noncommercial": 2736,
+   "net_change_pct": 15.98,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 29985,
+   "noncommercial_long": 26298,
+   "noncommercial_short": 23939,
+   "commercial_long": 166,
+   "net_noncommercial": 2359,
+   "net_change_pct": -25.23,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 28413,
+   "noncommercial_long": 24427,
+   "noncommercial_short": 21272,
+   "commercial_long": 30,
+   "net_noncommercial": 3155,
+   "net_change_pct": 18.16,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 26564,
+   "noncommercial_long": 24446,
+   "noncommercial_short": 21776,
+   "commercial_long": 75,
+   "net_noncommercial": 2670,
+   "net_change_pct": 65.53,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 24619,
+   "noncommercial_long": 22553,
+   "noncommercial_short": 20940,
+   "commercial_long": 201,
+   "net_noncommercial": 1613,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 26868,
+   "noncommercial_long": 22329,
+   "noncommercial_short": 19414,
+   "commercial_long": 445,
+   "net_noncommercial": 2915,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 22684,
+   "noncommercial_long": 19897,
+   "noncommercial_short": 15564,
+   "commercial_long": 82,
+   "net_noncommercial": 4333,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 21970,
+   "noncommercial_long": 20460,
+   "noncommercial_short": 15179,
+   "commercial_long": 115,
+   "net_noncommercial": 5281,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "146021",
+   "open_interest": 20431,
+   "noncommercial_long": 19194,
+   "noncommercial_short": 14121,
+   "commercial_long": 6,
+   "net_noncommercial": 5073,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

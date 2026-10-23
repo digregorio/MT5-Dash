@@ -1,0 +1,137 @@
+{
+ "symbol": "MSFT",
+ "updated_at": "2026-10-23T04:43:17.450270+00:00",
+ "previous_updated_at": "2026-10-22T04:40:49.319585+00:00",
+ "count": 11,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-09-16",
+   "put_volume": 87486,
+   "call_volume": 189033,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-17",
+   "put_volume": 81451,
+   "call_volume": 117210,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-18",
+   "put_volume": 93586,
+   "call_volume": 163565,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-27",
+   "put_volume": 95383,
+   "call_volume": 238038,
+   "expirations": 4,
+   "expirations_failed": 0,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-16",
+   "put_volume": 119550,
+   "call_volume": 179856,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-17",
+   "put_volume": 31725,
+   "call_volume": 32524,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-18",
+   "put_volume": 31725,
+   "call_volume": 32524,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-19",
+   "put_volume": 31725,
+   "call_volume": 32524,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-20",
+   "put_volume": 14478,
+   "call_volume": 18232,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-22",
+   "put_volume": 27351,
+   "call_volume": 39644,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 76815,
+   "call_volume": 84598,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "MSFT",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

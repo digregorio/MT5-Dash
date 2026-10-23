@@ -17,8 +17,10 @@ from providers import ai_commentary
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "data" / "store"
-HAS_DAILY = (STORE / "daily_bars").exists()
-HAS_RELEASES = (STORE / "releases").exists()
+# The gates test the versioned snapshots the suite actually reads (conftest
+# freezes every store seam onto ``fixtures/``), not the live worker store.
+HAS_DAILY = (ROOT / "fixtures" / "store_reference" / "daily_bars").exists()
+HAS_RELEASES = (ROOT / "fixtures" / "releases_reference" / "store").exists()
 
 needs_daily = pytest.mark.skipif(not HAS_DAILY, reason="the daily store is not present in this checkout")
 needs_releases = pytest.mark.skipif(not HAS_RELEASES, reason="the release store is not present in this checkout")

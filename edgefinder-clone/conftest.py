@@ -93,6 +93,29 @@ _COT_SNAPSHOT = json.loads(
 _enrichment_service.freeze_cot_history(_COT_SNAPSHOT)
 _cot_service.freeze_cot_series(_COT_SNAPSHOT)
 
+# The remaining stores have no key to blank either: the daily bars (the AS/TS/
+# Top Setups marks, market coverage, the heatmaps), the deep scenario archive
+# (the occurrence counts REF-57 pins), the score history (the indicator's
+# stored signal) and the PCR / CFTC / crowd snapshots are all written by the
+# live worker under data/store (git-ignored), so a checkout without that store
+# skipped the pinned modules -- and this machine's worker moved them (the
+# 24/10 broker-day bar reversed a trade-plan pin). The suite reads the
+# versioned snapshot instead (``scripts/snapshot_stores.py``, cut at the
+# captures' session like the release snapshot above). The harnesses that
+# MEASURE the live store do not call this freeze.
+from api import crowd_service as _crowd_service  # noqa: E402
+from api import others_service as _others_service  # noqa: E402
+from api import scenario_backtests_service as _scenario_service  # noqa: E402
+from data import history as _history  # noqa: E402
+
+_STORE_SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "store_reference"
+_history._DAILY_DIR = _STORE_SNAPSHOT / "daily_bars"
+_history._HISTORY_DIR = _STORE_SNAPSHOT / "score_history"
+_history._PCR_DIR = _STORE_SNAPSHOT / "pcr_history"
+_crowd_service._STORE_DIR = _STORE_SNAPSHOT / "crowd_history"
+_others_service.STORE = _STORE_SNAPSHOT
+_scenario_service._DEEP_DIR = _STORE_SNAPSHOT / "scenario_bars"
+
 config.MARKET_DATA_API_KEY = None
 config.LIVE_PROVIDER_ENABLED = False
 config.FRED_API_KEY = None

@@ -1,0 +1,153 @@
+{
+ "symbol": "NAS100",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:46.794367+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 272462,
+   "noncommercial_long": 86099,
+   "noncommercial_short": 35373,
+   "commercial_long": 136942,
+   "net_noncommercial": 50726,
+   "net_change_pct": 4.54,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 279515,
+   "noncommercial_long": 83525,
+   "noncommercial_short": 35002,
+   "commercial_long": 145360,
+   "net_noncommercial": 48523,
+   "net_change_pct": -16.52,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 283586,
+   "noncommercial_long": 86745,
+   "noncommercial_short": 28622,
+   "commercial_long": 148690,
+   "net_noncommercial": 58123,
+   "net_change_pct": 13.42,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 270554,
+   "noncommercial_long": 81430,
+   "noncommercial_short": 30183,
+   "commercial_long": 142377,
+   "net_noncommercial": 51247,
+   "net_change_pct": -8.73,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 286321,
+   "noncommercial_long": 88507,
+   "noncommercial_short": 32357,
+   "commercial_long": 152580,
+   "net_noncommercial": 56150,
+   "net_change_pct": 66.53,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 325784,
+   "noncommercial_long": 85062,
+   "noncommercial_short": 51344,
+   "commercial_long": 175896,
+   "net_noncommercial": 33718,
+   "net_change_pct": 61.37,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 295151,
+   "noncommercial_long": 85927,
+   "noncommercial_short": 65032,
+   "commercial_long": 154226,
+   "net_noncommercial": 20895,
+   "net_change_pct": -19.29,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 300140,
+   "noncommercial_long": 89434,
+   "noncommercial_short": 63544,
+   "commercial_long": 155766,
+   "net_noncommercial": 25890,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 301987,
+   "noncommercial_long": 88632,
+   "noncommercial_short": 78593,
+   "commercial_long": 156048,
+   "net_noncommercial": 10039,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 297931,
+   "noncommercial_long": 83526,
+   "noncommercial_short": 93942,
+   "commercial_long": 157951,
+   "net_noncommercial": -10416,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 282662,
+   "noncommercial_long": 70328,
+   "noncommercial_short": 109630,
+   "commercial_long": 155291,
+   "net_noncommercial": -39302,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "209742",
+   "open_interest": 303624,
+   "noncommercial_long": 82514,
+   "noncommercial_short": 97153,
+   "commercial_long": 169107,
+   "net_noncommercial": -14639,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

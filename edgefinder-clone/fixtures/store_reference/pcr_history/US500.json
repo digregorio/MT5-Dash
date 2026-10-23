@@ -1,0 +1,137 @@
+{
+ "symbol": "US500",
+ "updated_at": "2026-10-23T04:43:11.820287+00:00",
+ "previous_updated_at": "2026-10-22T04:40:31.029138+00:00",
+ "count": 11,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-09-16",
+   "put_volume": 1679893,
+   "call_volume": 1208613,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-17",
+   "put_volume": 2794595,
+   "call_volume": 1912518,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-18",
+   "put_volume": 1875025,
+   "call_volume": 2190610,
+   "expirations": 12,
+   "expirations_failed": 0,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-09-27",
+   "put_volume": 1159310,
+   "call_volume": 1162595,
+   "expirations": 4,
+   "expirations_failed": 0,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-16",
+   "put_volume": 4792802,
+   "call_volume": 3630576,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-17",
+   "put_volume": 985980,
+   "call_volume": 783891,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-18",
+   "put_volume": 985980,
+   "call_volume": 783891,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-19",
+   "put_volume": 826736,
+   "call_volume": 565638,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-20",
+   "put_volume": 621578,
+   "call_volume": 561510,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-22",
+   "put_volume": 632442,
+   "call_volume": 606427,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 839467,
+   "call_volume": 786343,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "SPY",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

@@ -1,0 +1,153 @@
+{
+ "symbol": "CORN",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:03.850488+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1835658,
+   "noncommercial_long": 482955,
+   "noncommercial_short": 196266,
+   "commercial_long": 778952,
+   "net_noncommercial": 286689,
+   "net_change_pct": -20.0,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1845260,
+   "noncommercial_long": 511857,
+   "noncommercial_short": 153490,
+   "commercial_long": 777219,
+   "net_noncommercial": 358367,
+   "net_change_pct": -20.8,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1859993,
+   "noncommercial_long": 581711,
+   "noncommercial_short": 129238,
+   "commercial_long": 724595,
+   "net_noncommercial": 452473,
+   "net_change_pct": -11.19,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1857317,
+   "noncommercial_long": 632852,
+   "noncommercial_short": 123351,
+   "commercial_long": 717634,
+   "net_noncommercial": 509501,
+   "net_change_pct": -4.91,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1854505,
+   "noncommercial_long": 665291,
+   "noncommercial_short": 129490,
+   "commercial_long": 689974,
+   "net_noncommercial": 535801,
+   "net_change_pct": -1.21,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1843824,
+   "noncommercial_long": 673517,
+   "noncommercial_short": 131133,
+   "commercial_long": 697538,
+   "net_noncommercial": 542384,
+   "net_change_pct": -0.11,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1803323,
+   "noncommercial_long": 684412,
+   "noncommercial_short": 141413,
+   "commercial_long": 661553,
+   "net_noncommercial": 542999,
+   "net_change_pct": 1.17,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1764182,
+   "noncommercial_long": 665299,
+   "noncommercial_short": 128556,
+   "commercial_long": 637619,
+   "net_noncommercial": 536743,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1707706,
+   "noncommercial_long": 593012,
+   "noncommercial_short": 152097,
+   "commercial_long": 669606,
+   "net_noncommercial": 440915,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1728003,
+   "noncommercial_long": 509795,
+   "noncommercial_short": 207653,
+   "commercial_long": 710588,
+   "net_noncommercial": 302142,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1684065,
+   "noncommercial_long": 486272,
+   "noncommercial_short": 241360,
+   "commercial_long": 701619,
+   "net_noncommercial": 244912,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "CORN - CHICAGO BOARD OF TRADE",
+   "cftc_code": "002602",
+   "open_interest": 1762573,
+   "noncommercial_long": 480857,
+   "noncommercial_short": 225789,
+   "commercial_long": 692874,
+   "net_noncommercial": 255068,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

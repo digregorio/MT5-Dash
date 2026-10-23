@@ -1,0 +1,153 @@
+{
+ "symbol": "COPPER",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:02:56.803887+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 327119,
+   "noncommercial_long": 98535,
+   "noncommercial_short": 41138,
+   "commercial_long": 116469,
+   "net_noncommercial": 57397,
+   "net_change_pct": -16.23,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 313832,
+   "noncommercial_long": 107559,
+   "noncommercial_short": 39039,
+   "commercial_long": 105636,
+   "net_noncommercial": 68520,
+   "net_change_pct": -1.32,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 304033,
+   "noncommercial_long": 108820,
+   "noncommercial_short": 39386,
+   "commercial_long": 103794,
+   "net_noncommercial": 69434,
+   "net_change_pct": -18.71,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 301201,
+   "noncommercial_long": 123305,
+   "noncommercial_short": 37894,
+   "commercial_long": 93132,
+   "net_noncommercial": 85411,
+   "net_change_pct": -5.65,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 301657,
+   "noncommercial_long": 129398,
+   "noncommercial_short": 38876,
+   "commercial_long": 92911,
+   "net_noncommercial": 90522,
+   "net_change_pct": 20.48,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 289463,
+   "noncommercial_long": 117165,
+   "noncommercial_short": 42031,
+   "commercial_long": 99634,
+   "net_noncommercial": 75134,
+   "net_change_pct": -18.75,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 297491,
+   "noncommercial_long": 129500,
+   "noncommercial_short": 37024,
+   "commercial_long": 89575,
+   "net_noncommercial": 92476,
+   "net_change_pct": 14.35,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 282640,
+   "noncommercial_long": 119686,
+   "noncommercial_short": 38817,
+   "commercial_long": 86045,
+   "net_noncommercial": 80869,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 283299,
+   "noncommercial_long": 121419,
+   "noncommercial_short": 36153,
+   "commercial_long": 88423,
+   "net_noncommercial": 85266,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 281563,
+   "noncommercial_long": 111399,
+   "noncommercial_short": 31651,
+   "commercial_long": 89723,
+   "net_noncommercial": 79748,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 297047,
+   "noncommercial_long": 114462,
+   "noncommercial_short": 34074,
+   "commercial_long": 92595,
+   "net_noncommercial": 80388,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+   "cftc_code": "085692",
+   "open_interest": 289395,
+   "noncommercial_long": 114304,
+   "noncommercial_short": 37181,
+   "commercial_long": 84671,
+   "net_noncommercial": 77123,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

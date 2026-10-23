@@ -1,0 +1,315 @@
+{
+ "symbol": "EURUSD",
+ "seeded_from": "2026-10-21T16:04:20",
+ "seeded_symbol": "EURUSD",
+ "points": [
+  {
+   "date": "2026-08-24",
+   "long_pct": 24.4,
+   "short_pct": 75.6,
+   "price": 1.1692,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-08-25",
+   "long_pct": 27.8,
+   "short_pct": 72.2,
+   "price": 1.1679,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-08-26",
+   "long_pct": 26.7,
+   "short_pct": 73.3,
+   "price": 1.1685,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-08-27",
+   "long_pct": 28.9,
+   "short_pct": 71.1,
+   "price": 1.1665,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-08-28",
+   "long_pct": 31.7,
+   "short_pct": 68.3,
+   "price": 1.1667,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-08-31",
+   "long_pct": 46.1,
+   "short_pct": 53.9,
+   "price": 1.1599,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-01",
+   "long_pct": 46.1,
+   "short_pct": 53.9,
+   "price": 1.1628,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-02",
+   "long_pct": 48.9,
+   "short_pct": 51.1,
+   "price": 1.1606,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-03",
+   "long_pct": 42.8,
+   "short_pct": 57.2,
+   "price": 1.1596,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-04",
+   "long_pct": 33.9,
+   "short_pct": 66.1,
+   "price": 1.1639,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-07",
+   "long_pct": 36.7,
+   "short_pct": 63.3,
+   "price": 1.1624,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-08",
+   "long_pct": 40.0,
+   "short_pct": 60.0,
+   "price": 1.1638,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-09",
+   "long_pct": 36.1,
+   "short_pct": 63.9,
+   "price": 1.1638,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-10",
+   "long_pct": 36.1,
+   "short_pct": 63.9,
+   "price": 1.1644,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-11",
+   "long_pct": 40.0,
+   "short_pct": 60.0,
+   "price": 1.162,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-14",
+   "long_pct": 53.9,
+   "short_pct": 46.1,
+   "price": 1.1604,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-15",
+   "long_pct": 55.0,
+   "short_pct": 45.0,
+   "price": 1.1559,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-16",
+   "long_pct": 52.2,
+   "short_pct": 47.8,
+   "price": 1.1548,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-17",
+   "long_pct": 62.2,
+   "short_pct": 37.8,
+   "price": 1.148,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-18",
+   "long_pct": 58.9,
+   "short_pct": 41.1,
+   "price": 1.1486,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-21",
+   "long_pct": 60.0,
+   "short_pct": 40.0,
+   "price": 1.149,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-22",
+   "long_pct": 63.9,
+   "short_pct": 36.1,
+   "price": 1.1475,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-23",
+   "long_pct": 67.2,
+   "short_pct": 32.8,
+   "price": 1.1458,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-24",
+   "long_pct": 71.1,
+   "short_pct": 28.9,
+   "price": 1.1392,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-25",
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "price": 1.1385,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-28",
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "price": 1.1388,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-29",
+   "long_pct": 72.2,
+   "short_pct": 27.8,
+   "price": 1.1383,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-09-30",
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "price": 1.1351,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-01",
+   "long_pct": 75.0,
+   "short_pct": 25.0,
+   "price": 1.1337,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-02",
+   "long_pct": 75.0,
+   "short_pct": 25.0,
+   "price": 1.126,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-05",
+   "long_pct": 77.2,
+   "short_pct": 22.8,
+   "price": 1.1265,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-06",
+   "long_pct": 73.3,
+   "short_pct": 26.7,
+   "price": 1.1227,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-07",
+   "long_pct": 76.1,
+   "short_pct": 23.9,
+   "price": 1.1264,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-08",
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "price": 1.1212,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-09",
+   "long_pct": 67.2,
+   "short_pct": 32.8,
+   "price": 1.1223,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-12",
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "price": 1.1215,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-13",
+   "long_pct": 72.2,
+   "short_pct": 27.8,
+   "price": 1.117,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-14",
+   "long_pct": 68.3,
+   "short_pct": 31.7,
+   "price": 1.1215,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-15",
+   "long_pct": 63.9,
+   "short_pct": 36.1,
+   "price": 1.1205,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-16",
+   "long_pct": 65.0,
+   "short_pct": 35.0,
+   "price": 1.1223,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-19",
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "price": 1.1236,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-20",
+   "long_pct": 65.0,
+   "short_pct": 35.0,
+   "price": 1.1242,
+   "source": "Reference dashboard snapshot (21/10/2026 16:03)"
+  },
+  {
+   "date": "2026-10-21",
+   "long_pct": 82.0,
+   "short_pct": 18.0,
+   "price": null,
+   "source": "FXSSI Current Ratio"
+  },
+  {
+   "date": "2026-10-22",
+   "long_pct": 81.0,
+   "short_pct": 19.0,
+   "price": null,
+   "source": "FXSSI Current Ratio"
+  }
+ ]
+}

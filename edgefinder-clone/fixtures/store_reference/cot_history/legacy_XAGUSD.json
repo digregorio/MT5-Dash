@@ -1,0 +1,153 @@
+{
+ "symbol": "XAGUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:02:50.463385+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 113992,
+   "noncommercial_long": 34575,
+   "noncommercial_short": 14780,
+   "commercial_long": 35323,
+   "net_noncommercial": 19795,
+   "net_change_pct": -12.53,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 108433,
+   "noncommercial_long": 34394,
+   "noncommercial_short": 11763,
+   "commercial_long": 33394,
+   "net_noncommercial": 22631,
+   "net_change_pct": -2.25,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 105130,
+   "noncommercial_long": 33648,
+   "noncommercial_short": 10495,
+   "commercial_long": 31745,
+   "net_noncommercial": 23153,
+   "net_change_pct": 4.85,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 107047,
+   "noncommercial_long": 33482,
+   "noncommercial_short": 11399,
+   "commercial_long": 34095,
+   "net_noncommercial": 22083,
+   "net_change_pct": -13.21,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 106474,
+   "noncommercial_long": 34701,
+   "noncommercial_short": 9257,
+   "commercial_long": 31176,
+   "net_noncommercial": 25444,
+   "net_change_pct": 0.47,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 103745,
+   "noncommercial_long": 35395,
+   "noncommercial_short": 10069,
+   "commercial_long": 31827,
+   "net_noncommercial": 25326,
+   "net_change_pct": -2.78,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 103250,
+   "noncommercial_long": 36245,
+   "noncommercial_short": 10196,
+   "commercial_long": 31064,
+   "net_noncommercial": 26049,
+   "net_change_pct": -2.58,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 104362,
+   "noncommercial_long": 35403,
+   "noncommercial_short": 8664,
+   "commercial_long": 31424,
+   "net_noncommercial": 26739,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 113801,
+   "noncommercial_long": 37871,
+   "noncommercial_short": 12610,
+   "commercial_long": 33970,
+   "net_noncommercial": 25261,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 120117,
+   "noncommercial_long": 38353,
+   "noncommercial_short": 14728,
+   "commercial_long": 34672,
+   "net_noncommercial": 23625,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 115127,
+   "noncommercial_long": 39275,
+   "noncommercial_short": 15629,
+   "commercial_long": 31801,
+   "net_noncommercial": 23646,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "SILVER - COMMODITY EXCHANGE INC.",
+   "cftc_code": "084691",
+   "open_interest": 111999,
+   "noncommercial_long": 36454,
+   "noncommercial_short": 14174,
+   "commercial_long": 33118,
+   "net_noncommercial": 22280,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

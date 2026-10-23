@@ -1,0 +1,153 @@
+{
+ "symbol": "NZDUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:33.295757+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 131413,
+   "noncommercial_long": 21725,
+   "noncommercial_short": 79874,
+   "commercial_long": 105028,
+   "net_noncommercial": -58149,
+   "net_change_pct": -23.72,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 125151,
+   "noncommercial_long": 24619,
+   "noncommercial_short": 71620,
+   "commercial_long": 94782,
+   "net_noncommercial": -47001,
+   "net_change_pct": -60.16,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 129883,
+   "noncommercial_long": 27821,
+   "noncommercial_short": 57167,
+   "commercial_long": 97032,
+   "net_noncommercial": -29346,
+   "net_change_pct": -69.48,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 114777,
+   "noncommercial_long": 23338,
+   "noncommercial_short": 40653,
+   "commercial_long": 83791,
+   "net_noncommercial": -17315,
+   "net_change_pct": -52.15,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 101377,
+   "noncommercial_long": 21571,
+   "noncommercial_short": 32951,
+   "commercial_long": 71430,
+   "net_noncommercial": -11380,
+   "net_change_pct": -208.2,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 135122,
+   "noncommercial_long": 32859,
+   "noncommercial_short": 22341,
+   "commercial_long": 51632,
+   "net_noncommercial": 10518,
+   "net_change_pct": 68.77,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 125978,
+   "noncommercial_long": 26110,
+   "noncommercial_short": 19878,
+   "commercial_long": 87479,
+   "net_noncommercial": 6232,
+   "net_change_pct": 177.7,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 107274,
+   "noncommercial_long": 11300,
+   "noncommercial_short": 19321,
+   "commercial_long": 90017,
+   "net_noncommercial": -8021,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 88964,
+   "noncommercial_long": 9545,
+   "noncommercial_short": 23784,
+   "commercial_long": 74400,
+   "net_noncommercial": -14239,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 89153,
+   "noncommercial_long": 6344,
+   "noncommercial_short": 38964,
+   "commercial_long": 78796,
+   "net_noncommercial": -32620,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 96840,
+   "noncommercial_long": 4949,
+   "noncommercial_short": 44535,
+   "commercial_long": 88296,
+   "net_noncommercial": -39586,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "112741",
+   "open_interest": 101908,
+   "noncommercial_long": 5577,
+   "noncommercial_short": 46780,
+   "commercial_long": 93208,
+   "net_noncommercial": -41203,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

@@ -1,0 +1,153 @@
+{
+ "symbol": "US02Y",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:04:16.511664+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4533571,
+   "noncommercial_long": 748437,
+   "noncommercial_short": 1605220,
+   "commercial_long": 3437596,
+   "net_noncommercial": -856783,
+   "net_change_pct": 6.01,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4554153,
+   "noncommercial_long": 711317,
+   "noncommercial_short": 1622896,
+   "commercial_long": 3474836,
+   "net_noncommercial": -911579,
+   "net_change_pct": -6.88,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4485811,
+   "noncommercial_long": 707098,
+   "noncommercial_short": 1560002,
+   "commercial_long": 3413094,
+   "net_noncommercial": -852904,
+   "net_change_pct": -7.69,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4530145,
+   "noncommercial_long": 778227,
+   "noncommercial_short": 1570251,
+   "commercial_long": 3374301,
+   "net_noncommercial": -792024,
+   "net_change_pct": 12.68,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4539374,
+   "noncommercial_long": 756817,
+   "noncommercial_short": 1663882,
+   "commercial_long": 3386427,
+   "net_noncommercial": -907065,
+   "net_change_pct": -6.05,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4433736,
+   "noncommercial_long": 704048,
+   "noncommercial_short": 1559401,
+   "commercial_long": 3302237,
+   "net_noncommercial": -855353,
+   "net_change_pct": 7.94,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4346314,
+   "noncommercial_long": 578957,
+   "noncommercial_short": 1508064,
+   "commercial_long": 3354050,
+   "net_noncommercial": -929107,
+   "net_change_pct": -5.28,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4348838,
+   "noncommercial_long": 601269,
+   "noncommercial_short": 1483787,
+   "commercial_long": 3332330,
+   "net_noncommercial": -882518,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4678195,
+   "noncommercial_long": 622867,
+   "noncommercial_short": 1484163,
+   "commercial_long": 3455416,
+   "net_noncommercial": -861296,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4432451,
+   "noncommercial_long": 626843,
+   "noncommercial_short": 1554180,
+   "commercial_long": 3400629,
+   "net_noncommercial": -927337,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4377812,
+   "noncommercial_long": 613301,
+   "noncommercial_short": 1634344,
+   "commercial_long": 3410970,
+   "net_noncommercial": -1021043,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+   "cftc_code": "042601",
+   "open_interest": 4400315,
+   "noncommercial_long": 623479,
+   "noncommercial_short": 1627707,
+   "commercial_long": 3391192,
+   "net_noncommercial": -1004228,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

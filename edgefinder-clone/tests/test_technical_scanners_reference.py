@@ -17,7 +17,9 @@ from api import technical_scanners_service as service
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures" / "technical_scanners_reference"
-STORE = ROOT / "data" / "store" / "daily_bars" / "NZDUSD.json"
+# The gate tests the versioned snapshot the suite actually reads (conftest
+# freezes every store seam onto ``fixtures/``), not the live worker store.
+STORE = ROOT / "fixtures" / "store_reference" / "daily_bars" / "NZDUSD.json"
 
 
 def _fixture(slug: str) -> dict:

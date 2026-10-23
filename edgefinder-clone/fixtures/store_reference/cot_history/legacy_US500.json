@@ -1,0 +1,153 @@
+{
+ "symbol": "US500",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:36.174685+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 1935470,
+   "noncommercial_long": 215885,
+   "noncommercial_short": 358556,
+   "commercial_long": 1425586,
+   "net_noncommercial": -142671,
+   "net_change_pct": -1.19,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 1931607,
+   "noncommercial_long": 224804,
+   "noncommercial_short": 365799,
+   "commercial_long": 1421756,
+   "net_noncommercial": -140995,
+   "net_change_pct": 8.49,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 1932227,
+   "noncommercial_long": 212009,
+   "noncommercial_short": 366079,
+   "commercial_long": 1437320,
+   "net_noncommercial": -154070,
+   "net_change_pct": -8.12,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 1895922,
+   "noncommercial_long": 209587,
+   "noncommercial_short": 352086,
+   "commercial_long": 1410900,
+   "net_noncommercial": -142499,
+   "net_change_pct": -6.96,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 1890653,
+   "noncommercial_long": 218043,
+   "noncommercial_short": 351271,
+   "commercial_long": 1388362,
+   "net_noncommercial": -133228,
+   "net_change_pct": -32.62,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2446519,
+   "noncommercial_long": 240290,
+   "noncommercial_short": 340751,
+   "commercial_long": 1825396,
+   "net_noncommercial": -100461,
+   "net_change_pct": -32.12,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2071836,
+   "noncommercial_long": 251864,
+   "noncommercial_short": 327900,
+   "commercial_long": 1506039,
+   "net_noncommercial": -76036,
+   "net_change_pct": -0.13,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2046914,
+   "noncommercial_long": 246459,
+   "noncommercial_short": 322400,
+   "commercial_long": 1496598,
+   "net_noncommercial": -75941,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2045669,
+   "noncommercial_long": 241495,
+   "noncommercial_short": 309489,
+   "commercial_long": 1493154,
+   "net_noncommercial": -67994,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2072358,
+   "noncommercial_long": 275315,
+   "noncommercial_short": 285875,
+   "commercial_long": 1482869,
+   "net_noncommercial": -10560,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2119506,
+   "noncommercial_long": 291707,
+   "noncommercial_short": 280427,
+   "commercial_long": 1504981,
+   "net_noncommercial": 11280,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "13874A",
+   "open_interest": 2116079,
+   "noncommercial_long": 282551,
+   "noncommercial_short": 309809,
+   "commercial_long": 1526082,
+   "net_noncommercial": -27258,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

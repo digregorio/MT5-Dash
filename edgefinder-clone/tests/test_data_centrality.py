@@ -18,7 +18,9 @@ from api import indicator_service, scenario_backtests_service, trade_plan_servic
 from data import history
 
 ROOT = Path(__file__).resolve().parents[1]
-STORE = ROOT / "data" / "store" / "daily_bars"
+# The gate tests the versioned snapshot the suite actually reads (conftest
+# freezes every store seam onto ``fixtures/``), not the live worker store.
+STORE = ROOT / "fixtures" / "store_reference" / "daily_bars"
 HAS_STORE = STORE.exists()
 
 needs_store = pytest.mark.skipif(not HAS_STORE, reason="the daily store is not present in this checkout")

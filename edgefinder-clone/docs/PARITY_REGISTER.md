@@ -421,6 +421,15 @@ fixture” foi superado pela captura de 21/10: o Carry Trade Scanner (REF-20) te
    PYTHONIOENCODING=utf-8 py -m pytest tests/test_parity_register.py -q
    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONIOENCODING=utf-8 py -m pytest -q
    ```
+6. **Re-snapshot de um congelamento é mudança medida.** As bases versionadas —
+   o livro FXSSI, os livros de opções, o release store
+   (`fixtures/releases_reference/`), a semana CFTC (`fixtures/cot_reference/`) e
+   o snapshot dos stores (`fixtures/store_reference/`,
+   `scripts/snapshot_stores.py`) — não são caches: regerar uma delas muda o que
+   a suíte mede. O caminho é sempre o mesmo: rodar o script, rodar a suíte
+   completa, ver o que moveu, registrar a causa e a data no §8 e só então
+   re-pin consciente. `tests/test_snapshot_integrity.py` trava recorte,
+   cobertura e profundidade de cada snapshot; a suíte vermelha é a medida.
 
 O verificador `scripts/check_parity_register.py` faz sete checagens:
 
@@ -468,15 +477,24 @@ testes de família citados em cada linha.
   `_top_setups_persisted` a ignora e a API reconstrói a tabela. Os widgets do
   Asset Scorecard e do Forex Scorecard só são servidos quando as marcas e o livro
   vêm do mesmo registro (D-44, D-53).
-- **Overlays dependem de `data/store`.** Data Updates Log, Economic Calendar, Market
-  Heatmap, Seasonality, Technical Scanners e a volatilidade do Forex Scorecard medem o
-  store desta máquina; os números citados são de 22/10 e os testes pulam sem store.
+- **Overlays dependiam de `data/store`.** Data Updates Log, Economic Calendar, Market
+  Heatmap, Seasonality, Technical Scanners e a volatilidade do Forex Scorecard mediam o
+  store desta máquina; os números citados são de 22/10 e os testes pulavam sem store.
   O **release store** saiu desse risco em 23/10: a suíte lê o snapshot versionado
   `fixtures/releases_reference/store/` (78 chaves; 6.307 linhas desde 2019-01-01 mais
   as 24 mais novas de cada chave; `scripts/snapshot_release_store.py`, via
   `investing_calendar.freeze_releases` no `conftest`), porque a varredura de 23/10
   03:10 UTC revisou o `previous` do JP CPI e moveu 11 células JPY do Top Setups entre
-  duas runs da suíte (D-27). As barras diárias continuam medindo o store desta máquina.
+  duas runs da suíte (D-27). Em 24/10 o restante saiu junto: a suíte lê
+  `fixtures/store_reference/` (`scripts/snapshot_stores.py`, via os seams
+  `data.history._DAILY_DIR/_HISTORY_DIR/_PCR_DIR`, `crowd_service._STORE_DIR`,
+  `others_service.STORE` e `scenario_backtests_service._DEEP_DIR` no `conftest`),
+  cortado na sessão da captura (`< 22/10`) como o release store. As barras diárias
+  mantêm a **profundidade inteira** (2.065-2.598 barras: a sazonalidade media o mês
+  corrente sobre todos os anos armazenados — `MAX_STORED_DAILY_BARS`);
+  `scenario_bars` guarda profundidade total só onde um pin mede a série (SPY, VIXCLS,
+  AAPL, XAUUSD, EURUSD — as contagens do REF-57 leem ~20 anos) e 40 sessões nas
+  demais. Os números medidos nestes overlays são os do snapshot, não os do store vivo.
 - **O feed do CFTC virava toda sexta.** A publicação semanal (sextas 15:30 ET) rolava os
   pins de modo fixture entre duas runs: o relatório de 20/10, publicado em 23/10 19:30
   UTC, moveu `cot_word` 24→11 e `cot_book` 22/23→0/23 no AS e 18 células do TS antes de
@@ -486,7 +504,10 @@ testes de família citados em cada linha.
   `cot_service.freeze_cot_series` no `conftest`). O Data Updates Log ganhou o corte
   análogo: a disponibilidade do COT passa a ser a **publicação** (a sexta de
   `providers.cot.published_date`), não o `report_date` — o relatório de 20/10, publicado
-  depois da captura de 22/10, não responde mais por aquela página.
+  depois da captura de 22/10, não responde mais por aquela página. Desde 24/10 nenhum
+  símbolo cai mais na cadeia viva: os códigos que o snapshot não rastreia (CORN, WHEAT,
+  UKOIL, US02Y, US500, VIX) recebem o fixture rotulado diretamente no
+  `get_cot_history` — 24/24 determinísticos, sem adapter nem store.
 - **A evidência não está versionada** (D-50): fixtures, corpus atual e este registro
   existem só nesta árvore de trabalho.
 - **`P1` de layout não é pixel-perfect.** É geometria transcrita + DOM medido

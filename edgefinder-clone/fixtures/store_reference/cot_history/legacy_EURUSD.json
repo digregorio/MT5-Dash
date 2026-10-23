@@ -1,0 +1,153 @@
+{
+ "symbol": "EURUSD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:07.751763+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 877940,
+   "noncommercial_long": 226421,
+   "noncommercial_short": 360945,
+   "commercial_long": 522461,
+   "net_noncommercial": -134524,
+   "net_change_pct": 2.22,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 874541,
+   "noncommercial_long": 222929,
+   "noncommercial_short": 360502,
+   "commercial_long": 521361,
+   "net_noncommercial": -137573,
+   "net_change_pct": -38.5,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 870291,
+   "noncommercial_long": 243020,
+   "noncommercial_short": 342352,
+   "commercial_long": 504296,
+   "net_noncommercial": -99332,
+   "net_change_pct": -57.03,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 853959,
+   "noncommercial_long": 238183,
+   "noncommercial_short": 301439,
+   "commercial_long": 503847,
+   "net_noncommercial": -63256,
+   "net_change_pct": -20.87,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 821689,
+   "noncommercial_long": 220708,
+   "noncommercial_short": 273042,
+   "commercial_long": 489579,
+   "net_noncommercial": -52334,
+   "net_change_pct": -93.88,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 920035,
+   "noncommercial_long": 209000,
+   "noncommercial_short": 235993,
+   "commercial_long": 485267,
+   "net_noncommercial": -26993,
+   "net_change_pct": 36.66,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 942464,
+   "noncommercial_long": 198509,
+   "noncommercial_short": 241125,
+   "commercial_long": 593162,
+   "net_noncommercial": -42616,
+   "net_change_pct": -70.98,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 865412,
+   "noncommercial_long": 203477,
+   "noncommercial_short": 228402,
+   "commercial_long": 533920,
+   "net_noncommercial": -24925,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 818524,
+   "noncommercial_long": 198919,
+   "noncommercial_short": 235271,
+   "commercial_long": 493442,
+   "net_noncommercial": -36352,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 804940,
+   "noncommercial_long": 196241,
+   "noncommercial_short": 255329,
+   "commercial_long": 486327,
+   "net_noncommercial": -59088,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 801884,
+   "noncommercial_long": 197186,
+   "noncommercial_short": 257196,
+   "commercial_long": 480008,
+   "net_noncommercial": -60010,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "099741",
+   "open_interest": 799909,
+   "noncommercial_long": 201847,
+   "noncommercial_short": 259938,
+   "commercial_long": 475669,
+   "net_noncommercial": -58091,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

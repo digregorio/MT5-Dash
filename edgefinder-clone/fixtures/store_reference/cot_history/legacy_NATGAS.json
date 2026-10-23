@@ -1,0 +1,153 @@
+{
+ "symbol": "NATGAS",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:02:46.740439+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1710685,
+   "noncommercial_long": 264475,
+   "noncommercial_short": 505747,
+   "commercial_long": 619833,
+   "net_noncommercial": -241272,
+   "net_change_pct": -3.29,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1741163,
+   "noncommercial_long": 277328,
+   "noncommercial_short": 510906,
+   "commercial_long": 610541,
+   "net_noncommercial": -233578,
+   "net_change_pct": 1.21,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1815990,
+   "noncommercial_long": 272279,
+   "noncommercial_short": 508718,
+   "commercial_long": 622339,
+   "net_noncommercial": -236439,
+   "net_change_pct": -2.35,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1782129,
+   "noncommercial_long": 276192,
+   "noncommercial_short": 507212,
+   "commercial_long": 609632,
+   "net_noncommercial": -231020,
+   "net_change_pct": -6.69,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1837146,
+   "noncommercial_long": 306362,
+   "noncommercial_short": 522892,
+   "commercial_long": 605834,
+   "net_noncommercial": -216530,
+   "net_change_pct": 2.28,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1820003,
+   "noncommercial_long": 307535,
+   "noncommercial_short": 529122,
+   "commercial_long": 595192,
+   "net_noncommercial": -221587,
+   "net_change_pct": -0.83,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1823243,
+   "noncommercial_long": 304203,
+   "noncommercial_short": 523970,
+   "commercial_long": 590217,
+   "net_noncommercial": -219767,
+   "net_change_pct": -5.2,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1807497,
+   "noncommercial_long": 301642,
+   "noncommercial_short": 510553,
+   "commercial_long": 576496,
+   "net_noncommercial": -208911,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1747730,
+   "noncommercial_long": 313777,
+   "noncommercial_short": 511709,
+   "commercial_long": 572041,
+   "net_noncommercial": -197932,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1727378,
+   "noncommercial_long": 310806,
+   "noncommercial_short": 514309,
+   "commercial_long": 564584,
+   "net_noncommercial": -203503,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1692411,
+   "noncommercial_long": 300711,
+   "noncommercial_short": 497846,
+   "commercial_long": 553481,
+   "net_noncommercial": -197135,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_code": "023651",
+   "open_interest": 1705908,
+   "noncommercial_long": 287918,
+   "noncommercial_short": 485464,
+   "commercial_long": 560488,
+   "net_noncommercial": -197546,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

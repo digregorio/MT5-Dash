@@ -19,7 +19,9 @@ from api import scenario_backtests_service as service
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_PATH = ROOT / "fixtures" / "scenario_backtests_reference" / "sp500.json"
-STORE = ROOT / "data" / "store" / "scenario_bars" / "SPY.json"
+# The gate tests the versioned snapshot the suite actually reads (conftest
+# freezes every store seam onto ``fixtures/``), not the live worker store.
+STORE = ROOT / "fixtures" / "store_reference" / "scenario_bars" / "SPY.json"
 
 
 def _fixture() -> dict:

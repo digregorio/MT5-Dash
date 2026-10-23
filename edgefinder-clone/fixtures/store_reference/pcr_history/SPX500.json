@@ -1,0 +1,33 @@
+{
+ "symbol": "SPX500",
+ "updated_at": "2026-10-23T04:43:07.823976+00:00",
+ "previous_updated_at": "2026-10-22T04:40:17.931236+00:00",
+ "count": 2,
+ "source": "provider",
+ "series": [
+  {
+   "date": "2026-10-22",
+   "put_volume": 63142,
+   "call_volume": 43056,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "^SPX",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  },
+  {
+   "date": "2026-10-23",
+   "put_volume": 63835,
+   "call_volume": 34982,
+   "expirations": 1,
+   "expirations_failed": 0,
+   "expirations_requested": 1,
+   "proxy_symbol": "^SPX",
+   "environment": "public",
+   "status": "delayed",
+   "source": "provider"
+  }
+ ]
+}

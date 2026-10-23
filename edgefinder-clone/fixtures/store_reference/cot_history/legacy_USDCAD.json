@@ -1,0 +1,153 @@
+{
+ "symbol": "USDCAD",
+ "source": "legacy",
+ "provider_source": "",
+ "updated_at": "2026-10-23T21:03:18.166734+00:00",
+ "count": 12,
+ "reports": [
+  {
+   "report_date": "2026-10-20",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 383635,
+   "noncommercial_long": 101653,
+   "noncommercial_short": 176362,
+   "commercial_long": 250673,
+   "net_noncommercial": -74709,
+   "net_change_pct": 21.16,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-13",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 378204,
+   "noncommercial_long": 89986,
+   "noncommercial_short": 184751,
+   "commercial_long": 254964,
+   "net_noncommercial": -94765,
+   "net_change_pct": -5.1,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-10-06",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 371048,
+   "noncommercial_long": 91109,
+   "noncommercial_short": 181272,
+   "commercial_long": 248311,
+   "net_noncommercial": -90163,
+   "net_change_pct": -14.61,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-29",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 347274,
+   "noncommercial_long": 85047,
+   "noncommercial_short": 163718,
+   "commercial_long": 229952,
+   "net_noncommercial": -78671,
+   "net_change_pct": -47.85,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-22",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 311085,
+   "noncommercial_long": 86030,
+   "noncommercial_short": 139240,
+   "commercial_long": 191370,
+   "net_noncommercial": -53210,
+   "net_change_pct": -41.6,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-15",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 358186,
+   "noncommercial_long": 73950,
+   "noncommercial_short": 111527,
+   "commercial_long": 250872,
+   "net_noncommercial": -37577,
+   "net_change_pct": 46.7,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-08",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 334861,
+   "noncommercial_long": 54444,
+   "noncommercial_short": 124943,
+   "commercial_long": 244052,
+   "net_noncommercial": -70499,
+   "net_change_pct": 34.81,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-09-01",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 334800,
+   "noncommercial_long": 36262,
+   "noncommercial_short": 144405,
+   "commercial_long": 266881,
+   "net_noncommercial": -108143,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-25",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 329544,
+   "noncommercial_long": 36266,
+   "noncommercial_short": 157788,
+   "commercial_long": 256449,
+   "net_noncommercial": -121522,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-18",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 359585,
+   "noncommercial_long": 22985,
+   "noncommercial_short": 181151,
+   "commercial_long": 292932,
+   "net_noncommercial": -158166,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-11",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 364104,
+   "noncommercial_long": 12854,
+   "noncommercial_short": 186216,
+   "commercial_long": 299975,
+   "net_noncommercial": -173362,
+   "net_change_pct": null,
+   "status": "live"
+  },
+  {
+   "report_date": "2026-08-04",
+   "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+   "cftc_code": "090741",
+   "open_interest": 365083,
+   "noncommercial_long": 13514,
+   "noncommercial_short": 192609,
+   "commercial_long": 305631,
+   "net_noncommercial": -179095,
+   "net_change_pct": null,
+   "status": "live"
+  }
+ ]
+}

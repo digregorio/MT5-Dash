@@ -1,0 +1,43 @@
+{
+ "cut": "2026-10-22",
+ "cut_rule": "bars with date < cut (the pins before= is strict)",
+ "stores": {
+  "daily_bars": {
+   "files": 66,
+   "rows": 170570
+  },
+  "scenario_bars": {
+   "files": 67,
+   "rows": 32230,
+   "tail": 40,
+   "full_depth": [
+    "AAPL",
+    "EURUSD",
+    "SPY",
+    "VIX",
+    "VIXCLS",
+    "XAUUSD"
+   ]
+  },
+  "score_history": {
+   "files": 73,
+   "rows": 1551
+  },
+  "pcr_history": {
+   "files": 31,
+   "rows": 335
+  },
+  "cot_history": {
+   "files": 56,
+   "rows": 4222
+  },
+  "crowd_history": {
+   "files": 1,
+   "rows": 0
+  },
+  "top_setups": {
+   "files": 1,
+   "rows": 0
+  }
+ }
+}
