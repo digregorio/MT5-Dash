@@ -1,0 +1,106 @@
+{
+ "source_page": "Put & Call Walls (Open interest - options)",
+ "snapshot": "2026-10-21T16:09:55",
+ "symbol": "SPY",
+ "call_wall": [
+  {
+   "strike": 800.0,
+   "open_interest": 171029
+  },
+  {
+   "strike": 810.0,
+   "open_interest": 148062
+  },
+  {
+   "strike": 820.0,
+   "open_interest": 97141
+  },
+  {
+   "strike": 780.0,
+   "open_interest": 81198
+  },
+  {
+   "strike": 770.0,
+   "open_interest": 73693
+  },
+  {
+   "strike": 790.0,
+   "open_interest": 67503
+  },
+  {
+   "strike": 830.0,
+   "open_interest": 65186
+  },
+  {
+   "strike": 805.0,
+   "open_interest": 59006
+  },
+  {
+   "strike": 815.0,
+   "open_interest": 57178
+  },
+  {
+   "strike": 775.0,
+   "open_interest": 55966
+  },
+  {
+   "strike": 825.0,
+   "open_interest": 53559
+  },
+  {
+   "strike": 785.0,
+   "open_interest": 51853
+  },
+  {
+   "strike": 795.0,
+   "open_interest": 45411
+  },
+  {
+   "strike": 835.0,
+   "open_interest": 38719
+  }
+ ],
+ "put_wall": [
+  {
+   "strike": 700.0,
+   "open_interest": 311691
+  },
+  {
+   "strike": 750.0,
+   "open_interest": 139678
+  },
+  {
+   "strike": 730.0,
+   "open_interest": 131530
+  },
+  {
+   "strike": 735.0,
+   "open_interest": 112477
+  },
+  {
+   "strike": 740.0,
+   "open_interest": 109345
+  },
+  {
+   "strike": 720.0,
+   "open_interest": 91647
+  },
+  {
+   "strike": 760.0,
+   "open_interest": 86615
+  },
+  {
+   "strike": 725.0,
+   "open_interest": 79114
+  },
+  {
+   "strike": 710.0,
+   "open_interest": 72729
+  },
+  {
+   "strike": 715.0,
+   "open_interest": 67265
+  }
+ ],
+ "chart": "_ngcontent-ng-c2326116440 stroke=none border-radius=0px fill=rgba(46,45,51,1) height=35px width=208px style=clip-path:url(#cd-sq1yos3j5d-clipPath)"
+}

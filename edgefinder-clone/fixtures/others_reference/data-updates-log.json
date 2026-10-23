@@ -1,0 +1,227 @@
+{
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "section": "Others",
+ "title": "Data Updates Log",
+ "slug": "data-updates-log",
+ "source": "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Data Updates Log (22_10_2026 05：05：58).html",
+ "captured_at": "2026-10-22T05:05:58",
+ "log_columns": [
+  "Metric",
+  "Last Update",
+  "Update frequency",
+  "Time since last update",
+  "Time until next update"
+ ],
+ "quote_columns": [
+  "Asset",
+  "Latest Quote",
+  "Price"
+ ],
+ "metrics": [
+  {
+   "metric": "US GDP growth QoQ",
+   "last_update": "Oct 21, 2026, 8:00:21 AM",
+   "frequency": "Daily",
+   "since": "15 H, 04 min. ago",
+   "until": "8:55:34"
+  },
+  {
+   "metric": "Seasonality scanners",
+   "last_update": "Oct 21, 2026, 6:31:29 AM",
+   "frequency": "24h",
+   "since": "16 H, 33 min. ago",
+   "until": "4:01:17"
+  },
+  {
+   "metric": "Scenario Backtests",
+   "last_update": "Oct 21, 2026, 6:32:45 PM",
+   "frequency": "Daily (except weekends)",
+   "since": "4 H, 32 min. ago",
+   "until": "19:27:57"
+  },
+  {
+   "metric": "Retail sentiment",
+   "last_update": "Oct 21, 2026, 11:01:39 PM",
+   "frequency": "30 Minutes",
+   "since": "0 H, 03 min. ago",
+   "until": "0:26:51"
+  },
+  {
+   "metric": "Retail sales",
+   "last_update": "Oct 21, 2026, 9:14:15 AM",
+   "frequency": "Daily",
+   "since": "13 H, 50 min. ago",
+   "until": "10:09:28"
+  },
+  {
+   "metric": "Put-call ratio",
+   "last_update": "Oct 21, 2026, 9:05:40 AM",
+   "frequency": "Daily",
+   "since": "13 H, 59 min. ago",
+   "until": "10:00:52"
+  },
+  {
+   "metric": "Price quotes (all symbols)",
+   "last_update": "Oct 21, 2026, 10:55:44 PM",
+   "frequency": "15 minutes",
+   "since": "0 H, 09 min. ago",
+   "until": "0:05:57"
+  },
+  {
+   "metric": "PPI data",
+   "last_update": "Oct 21, 2026, 8:45:15 AM",
+   "frequency": "Daily",
+   "since": "14 H, 19 min. ago",
+   "until": "9:40:28"
+  },
+  {
+   "metric": "PCE data",
+   "last_update": "Oct 21, 2026, 9:34:22 AM",
+   "frequency": "Daily",
+   "since": "13 H, 30 min. ago",
+   "until": "10:29:35"
+  },
+  {
+   "metric": "GDP data",
+   "last_update": "Oct 21, 2026, 10:57:52 PM",
+   "frequency": "Hourly",
+   "since": "0 H, 06 min. ago",
+   "until": "0:53:04"
+  },
+  {
+   "metric": "Employment data",
+   "last_update": "Oct 21, 2026, 10:48:59 PM",
+   "frequency": "Hourly",
+   "since": "0 H, 15 min. ago",
+   "until": "0:44:11"
+  },
+  {
+   "metric": "Economic calendar",
+   "last_update": "Oct 21, 2026, 11:01:44 PM",
+   "frequency": "30 minutes",
+   "since": "0 H, 03 min. ago",
+   "until": "0:11:56"
+  },
+  {
+   "metric": "Central bank interest rates",
+   "last_update": "Oct 21, 2026, 10:06:56 PM",
+   "frequency": "Daily",
+   "since": "0 H, 57 min. ago",
+   "until": "23:02:09"
+  },
+  {
+   "metric": "Carry trade scanner",
+   "last_update": "Oct 21, 2026, 10:06:56 PM",
+   "frequency": "3am, 8am, 2pm, 10pm",
+   "since": "0 H, 57 min. ago",
+   "until": "3:56:00"
+  },
+  {
+   "metric": "CPI data",
+   "last_update": "Oct 21, 2026, 10:48:59 PM",
+   "frequency": "Hourly",
+   "since": "0 H, 15 min. ago",
+   "until": "0:44:11"
+  },
+  {
+   "metric": "COT data",
+   "last_update": "Oct 16, 2026, 4:10:31 PM",
+   "frequency": "Weekly, checks every 12h",
+   "since": "126 H, 54 min. ago",
+   "until": "41:05:43"
+  },
+  {
+   "metric": "AI news feed",
+   "last_update": "Oct 21, 2026, 6:07:42 PM",
+   "frequency": "9am, 12 noon, 6pm EST",
+   "since": "4 H, 57 min. ago",
+   "until": "9:56:00"
+  },
+  {
+   "metric": "AAII investor sentiment",
+   "last_update": "Oct 8, 2026, 1:24:50 AM",
+   "frequency": "Weekly",
+   "since": "333 H, 39 min. ago",
+   "until": "It seems our script didn't work this time, please contact our staff"
+  }
+ ],
+ "quotes": [
+  {
+   "asset": "USOIL",
+   "latest_quote": "Oct 22, 2026, 2:45:41 AM",
+   "price": "98.3700",
+   "price_value": 98.37
+  },
+  {
+   "asset": "USDZAR",
+   "latest_quote": "Oct 22, 2026, 2:55:43 AM",
+   "price": "16.3837",
+   "price_value": 16.3837
+  },
+  {
+   "asset": "USDJPY",
+   "latest_quote": "Oct 22, 2026, 2:55:42 AM",
+   "price": "157.8990",
+   "price_value": 157.899
+  },
+  {
+   "asset": "USDCHF",
+   "latest_quote": "Oct 22, 2026, 2:55:42 AM",
+   "price": "0.8233",
+   "price_value": 0.8233
+  },
+  {
+   "asset": "USDCAD",
+   "latest_quote": "Oct 22, 2026, 2:55:42 AM",
+   "price": "1.4036",
+   "price_value": 1.4036
+  },
+  {
+   "asset": "US10T",
+   "latest_quote": "Oct 21, 2026, 6:59:54 PM",
+   "price": "5.1460",
+   "price_value": 5.146
+  },
+  {
+   "asset": "US-DOLLAR",
+   "latest_quote": "Oct 22, 2026, 2:45:42 AM",
+   "price": "101.6410",
+   "price_value": 101.641
+  },
+  {
+   "asset": "UK100",
+   "latest_quote": "Oct 21, 2026, 3:35:29 PM",
+   "price": "10,752.8800",
+   "price_value": 10752.88
+  },
+  {
+   "asset": "SPX500",
+   "latest_quote": "Oct 21, 2026, 8:31:21 PM",
+   "price": "7,757.1700",
+   "price_value": 7757.17
+  },
+  {
+   "asset": "SILVER",
+   "latest_quote": "Oct 22, 2026, 2:45:41 AM",
+   "price": "56.7100",
+   "price_value": 56.71
+  },
+  {
+   "asset": "RUSSELL",
+   "latest_quote": "Oct 21, 2026, 8:00:00 PM",
+   "price": "276.4800",
+   "price_value": 276.48
+  },
+  {
+   "asset": "PLATINUM",
+   "latest_quote": "Oct 22, 2026, 2:44:15 AM",
+   "price": "1,603.8000",
+   "price_value": 1603.8
+  }
+ ],
+ "quotes_total": 54,
+ "quotes_shown": 12,
+ "provider_error_row": "AAII investor sentiment",
+ "provider_error_text": "It seems our script didn't work this time, please contact our staff",
+ "note": "the AAII row's 'time until next update' is the provider's own sentence, not a duration; it is kept verbatim"
+}

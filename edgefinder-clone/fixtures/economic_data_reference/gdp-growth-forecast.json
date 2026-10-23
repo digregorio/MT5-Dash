@@ -1,0 +1,18 @@
+{
+ "slug": "gdp-growth-forecast",
+ "section": "Economic Growth Data",
+ "title": "GDP Growth Forecast",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › GDP Growth Forecast (21_10_2026 22：37：59).html",
+ "snapshot": "10/21/2026 10:35:49 PM",
+ "captured_at": "2026-10-21T22:37:59",
+ "kind": "notes",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [
+  "Indicates the ratio of a country's public debt to its GDP, reflecting its ability to repay debt.",
+  "GDP Annual Growth Rate: Tracks the year-over-year percentage change in GDP, indicating long-term economic performance.",
+  "Current Account to GDP: Represents the ratio of a country's current account balance to its GDP, reflecting trade and financial flows."
+ ],
+ "table": null,
+ "cross_section": null
+}

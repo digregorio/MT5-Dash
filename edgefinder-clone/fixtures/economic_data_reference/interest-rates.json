@@ -1,0 +1,219 @@
+{
+ "slug": "interest-rates",
+ "section": "Interest Rates Data",
+ "title": "Interest Rates",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Interest Rates (21_10_2026 22：51：29).html",
+ "snapshot": "10/21/2026 10:51:19 PM",
+ "captured_at": "2026-10-21T22:51:29",
+ "kind": "table",
+ "store_key": "Interest Rates (Fed Funds)",
+ "placeholder": false,
+ "notes": [],
+ "table": {
+  "columns": [
+   "Interest rate"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Jan 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Feb 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Mar 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Apr 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "May 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Jun 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Jul 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Aug 2024",
+    "values": [
+     "5.5%"
+    ]
+   },
+   {
+    "date": "Sep 2024",
+    "values": [
+     "5%"
+    ]
+   },
+   {
+    "date": "Oct 2024",
+    "values": [
+     "5%"
+    ]
+   },
+   {
+    "date": "Nov 2024",
+    "values": [
+     "4.75%"
+    ]
+   },
+   {
+    "date": "Dec 2024",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Jan 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Feb 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Mar 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Apr 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "May 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Jun 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Jul 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Aug 2025",
+    "values": [
+     "4.5%"
+    ]
+   },
+   {
+    "date": "Sep 2025",
+    "values": [
+     "4.25%"
+    ]
+   },
+   {
+    "date": "Oct 2025",
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": "Nov 2025",
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": "Dec 2025",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Jan 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Feb 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Mar 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Apr 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "May 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Jun 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Jul 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Aug 2026",
+    "values": [
+     "3.75%"
+    ]
+   },
+   {
+    "date": "Sep 2026",
+    "values": [
+     "4%"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

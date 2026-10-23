@@ -1,0 +1,854 @@
+{
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "section": "Others",
+ "title": "Economic Calendar",
+ "slug": "economic-calendar",
+ "source": "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Economic Calendar (22_10_2026 05：05：43).html",
+ "captured_at": "2026-10-22T05:05:43",
+ "weekday_headers": [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday"
+ ],
+ "date_range": "Oct 18, 2026 - Nov 30, 2026",
+ "days_total": 38,
+ "events_total": 44,
+ "today": "10/22",
+ "day_note": "38 weekday cards from 10/18 to 11/30; the export fills them alternately (#878bc1/#ff8989) and marks the current day (10/22) with a solid yellow 7px border",
+ "days": [
+  {
+   "index": 0,
+   "day": "10/18",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 1,
+   "day": "10/19",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "CAD",
+     "event": "CPI m/m",
+     "actual": "0.1%",
+     "actual_tone": "negative",
+     "expected": "0.2%",
+     "previous": "-0.1%"
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "day": "10/20",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 3,
+   "day": "10/21",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "2:00am",
+     "currency": "GBP",
+     "event": "CPI y/y",
+     "actual": "3.5%",
+     "actual_tone": "positive",
+     "expected": "3.4%",
+     "previous": "3.1%"
+    },
+    {
+     "time": "5:45pm",
+     "currency": "NZD",
+     "event": "CPI q/q",
+     "actual": "0.7%",
+     "actual_tone": "negative",
+     "expected": "0.8%",
+     "previous": "1.5%"
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "day": "10/22",
+   "fill": "#878bc1",
+   "border": {
+    "style": "solid",
+    "color": "yellow",
+    "width_px": 7
+   },
+   "events": []
+  },
+  {
+   "index": 5,
+   "day": "10/23",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 6,
+   "day": "10/25",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 7,
+   "day": "10/26",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 8,
+   "day": "10/27",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30pm",
+     "currency": "AUD",
+     "event": "CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "0.4%"
+    },
+    {
+     "time": "8:30pm",
+     "currency": "AUD",
+     "event": "CPI y/y",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "4.0%"
+    },
+    {
+     "time": "8:30pm",
+     "currency": "AUD",
+     "event": "Trimmed Mean CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "0.2%"
+    },
+    {
+     "time": "9:00pm",
+     "currency": "NZD",
+     "event": "Official Cash Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "2.75%"
+    }
+   ]
+  },
+  {
+   "index": 9,
+   "day": "10/28",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "GBP",
+     "event": "Annual Budget Release",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "9:45am",
+     "currency": "CAD",
+     "event": "Overnight Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "2.25%"
+    },
+    {
+     "time": "2:00pm",
+     "currency": "USD",
+     "event": "Federal Funds Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "4.00%"
+    }
+   ]
+  },
+  {
+   "index": 10,
+   "day": "10/29",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 11,
+   "day": "10/30",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 12,
+   "day": "11/1",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 13,
+   "day": "11/2",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "10:30pm",
+     "currency": "AUD",
+     "event": "Cash Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "10:30pm",
+     "currency": "AUD",
+     "event": "RBA Monetary Policy Statement",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "11:30pm",
+     "currency": "AUD",
+     "event": "RBA Press Conference",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 14,
+   "day": "11/3",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "All Day",
+     "currency": "USD",
+     "event": "Congressional Elections",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "4:45pm",
+     "currency": "NZD",
+     "event": "Employment Change q/q",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "4:45pm",
+     "currency": "NZD",
+     "event": "Unemployment Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 15,
+   "day": "11/4",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 16,
+   "day": "11/5",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "7:00am",
+     "currency": "GBP",
+     "event": "BOE Monetary Policy Report",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "7:00am",
+     "currency": "GBP",
+     "event": "Official Bank Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 17,
+   "day": "11/6",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "CAD",
+     "event": "Employment Change",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "CAD",
+     "event": "Unemployment Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Average Hourly Earnings m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Non-Farm Employment Change",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Unemployment Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "All Day",
+     "currency": "NZD",
+     "event": "Parliamentary Elections",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 18,
+   "day": "11/8",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 19,
+   "day": "11/9",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 20,
+   "day": "11/10",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Core CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Core CPI y/y",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "CPI y/y",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 21,
+   "day": "11/11",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 22,
+   "day": "11/12",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "2:00am",
+     "currency": "GBP",
+     "event": "GDP m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 23,
+   "day": "11/13",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Core PPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "PPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 24,
+   "day": "11/15",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 25,
+   "day": "11/16",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "CAD",
+     "event": "CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "9:00pm",
+     "currency": "NZD",
+     "event": "Inflation Expectations q/q",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 26,
+   "day": "11/17",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Core Retail Sales m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Retail Sales m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 27,
+   "day": "11/18",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "2:00pm",
+     "currency": "USD",
+     "event": "FOMC Meeting Minutes",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "7:30pm",
+     "currency": "AUD",
+     "event": "Employment Change",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "7:30pm",
+     "currency": "AUD",
+     "event": "Unemployment Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 28,
+   "day": "11/19",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 29,
+   "day": "11/20",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 30,
+   "day": "11/22",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 31,
+   "day": "11/23",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 32,
+   "day": "11/24",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "7:30pm",
+     "currency": "AUD",
+     "event": "CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "7:30pm",
+     "currency": "AUD",
+     "event": "CPI y/y",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "7:30pm",
+     "currency": "AUD",
+     "event": "Trimmed Mean CPI m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 33,
+   "day": "11/25",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Core PCE Price Index m/m",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    },
+    {
+     "time": "8:30am",
+     "currency": "USD",
+     "event": "Prelim GDP q/q",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  },
+  {
+   "index": 34,
+   "day": "11/26",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 35,
+   "day": "11/27",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 36,
+   "day": "11/29",
+   "fill": "#878bc1",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": []
+  },
+  {
+   "index": 37,
+   "day": "11/30",
+   "fill": "#ff8989",
+   "border": {
+    "style": "hidden",
+    "color": "green",
+    "width_px": 5
+   },
+   "events": [
+    {
+     "time": "10:30pm",
+     "currency": "AUD",
+     "event": "Cash Rate",
+     "actual": "-",
+     "actual_tone": null,
+     "expected": "-",
+     "previous": "-"
+    }
+   ]
+  }
+ ]
+}

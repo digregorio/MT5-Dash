@@ -17,10 +17,15 @@ Column derivations (confirmed against the reference snapshot's exact values):
     Δ Short Contracts   change in short against the previous week
     Long %              long / (long + short), the reference's own share
     Short %             short / (long + short)
-    Net % Change        (net − previous net) / |previous net|, the page's sort key
+    Net % Change        move of the long share, in p.p. (the page's sort key)
     Net Position        long − short
     Open Interest       the contract's open interest
     Δ Open Interest     change in open interest against the previous week
+
+Net % Change is *not* the percentage move of the net contract count: the
+reference print for NIKKEI (net 2,684 → 2,708) reads +10.91%, which is exactly
+its long share moving 54.71% → 65.62%. The net-based figure is kept under
+``net_pct_change_of_net`` so nothing is silently redefined.
 
 Nothing here is a vendor number: every cell is either read from the CFTC row or
 derived from two adjacent rows of the same contract. A contract the week's
@@ -30,7 +35,7 @@ a sibling contract (the rule that earlier turned ``GOLD`` into ``XAUUSD``).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 from typing import Any
 
@@ -40,20 +45,50 @@ from providers.cot import (
     REFERENCE_COT_CODES,
     REFERENCE_COT_NAMES,
     CotAdapter,
+    publication_stamp,
     published_date,
 )
 
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
 
-# The reference charts plot ~13 weeks (Jun 22 → Sep 2 on the Trends page) and
-# the Data History page reaches back far enough for a monthly/quarterly view.
-_TREND_WEEKS = 13
+# The reference Trends chart plots 12 weekly points (Jul 31 → Oct 16 2026) and
+# the Data History chart is filtered from Apr 1 2025, which is 80 points.
+_TREND_WEEKS = 12
 _HISTORY_WEEKS = 104
+HISTORY_START = date(2025, 4, 1)
 
-# CFTC publishes Friday ~15:30 ET for positions as of the preceding Tuesday.
-_CFTC_PUBLISH_UTC = (21, 30)  # 15:30 ET ≈ 19:30/20:30 UTC; the exact hour only
-#                               labels "next update", it never gates a value.
+# COT Velocity windows, in weekly reports. 1 / 4 / 11 are measured, not assumed:
+# the decoded panels fit the long-share delta at those lags with a mean error of
+# 0.04 / 0.16 / 0.09 p.p. (pixel resolution of the reference charts). The
+# "quarterly" panel is 11 reports, not 13 — 13 misses by 2.4 p.p. on average.
+WEEKLY_LAG = 1
+MONTHLY_LAG = 4
+QUARTERLY_LAG = 11
+
+# The reference's own series colours, one per Trends contract
+# (`docs/COT_PARITY_PLAN.md` §3). Fixed by contract, so a selection change never
+# recolours the lines.
+TREND_COLORS = {
+    "Gold": "#ffb300",
+    "USD": "#ffccbc",
+    "NASDAQ": "#ffecb3",
+    "JPY": "#c8e6c9",
+    "EUR": "#5c6bc0",
+    "SPX": "#e1bee7",
+    "GBP": "#e57373",
+}
+TREND_LEGEND_ORDER = tuple(TREND_COLORS)
+
+# The paragraph the reference prints above the Latest COT Report table.
+BOARD_NOTE = (
+    "This data comes from the commitment of traders report filed weekly by the "
+    "CFTC. We specifically use the non-commercial positions found in the legacy "
+    "report filed, as we believe these are the most useful to traders. The "
+    "non-commercial positions include that of large trading speculators. Note: we "
+    "ignore the commercial positions as they are not specifically speculating on "
+    "future prices, but instead often using the markets as a hedge."
+)
 
 
 def _adapter() -> CotAdapter:
@@ -205,22 +240,69 @@ def _latest_report_date(rows: list[dict[str, Any]]) -> str | None:
     return max(dates) if dates else None
 
 
+def _publication_instant(report_date: str | None) -> datetime | None:
+    """The reference's data stamp: publication Friday at 16:10:31 ET."""
+    stamp = publication_stamp(published_date(report_date) if report_date else None)
+    if not stamp:
+        return None
+    return datetime.fromisoformat(stamp)
+
+
 def _next_update(report_date: str | None) -> dict[str, Any]:
-    """When the CFTC is due to publish the next report (Friday after the week)."""
-    if not report_date:
+    """Countdown to the following week's publication stamp.
+
+    The reference pairs "Last Update 2026-10-16 4:10:31" with "Next update
+    64:30:46" on a page captured 2026-10-21 05:40 UTC: 2026-10-23 20:10 UTC is
+    exactly seven days after the stamp, so the countdown targets the same
+    16:10 ET instant one week later.
+    """
+    published = _publication_instant(report_date)
+    if published is None:
         return {"at": None, "hours_remaining": None}
-    try:
-        stamp = datetime.strptime(report_date[:10], "%Y-%m-%d").replace(tzinfo=UTC)
-    except ValueError:
-        return {"at": None, "hours_remaining": None}
-    # Positions are as of Tuesday; the report lands the following Friday.
-    days_ahead = (4 - stamp.weekday()) % 7  # Friday == 4
-    days_ahead = days_ahead if days_ahead > 3 else days_ahead + 7
-    publish = (stamp + timedelta(days=days_ahead)).replace(
-        hour=_CFTC_PUBLISH_UTC[0], minute=_CFTC_PUBLISH_UTC[1], second=0, microsecond=0
-    )
+    publish = published + timedelta(days=7)
     remaining = round((publish - datetime.now(tz=UTC)).total_seconds() / 3600, 2)
-    return {"at": publish.isoformat(), "hours_remaining": max(0.0, remaining)}
+    return {
+        "at": publish.isoformat(),
+        "hours_remaining": max(0.0, remaining),
+        "last_update": published.isoformat(),
+    }
+
+
+def _board_chart(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The reference's Long/Short chart, ordered by Long % ascending.
+
+    The board table is sorted by Net % Change; the chart above it is ordered by
+    the long share instead (GBP 22.62% first, Gold 86.76% last on the snapshot),
+    so the two orderings are computed separately rather than one reusing the
+    other's row order.
+
+    The chart is a **100 % stacked** bar per contract, not a grouped absolute
+    chart: every bar is exactly 356 px tall (the plot height) and the blue long
+    block is ``long_pct`` percent of it. US10T is the tallest *short* block, not
+    the tallest bar — there is no contract-count axis to scale.
+    """
+    ordered = sorted(
+        (row for row in rows if row["long_contracts"] is not None),
+        key=lambda row: row["long_pct"] if row["long_pct"] is not None else 0.0,
+    )
+    return {
+        "series": [
+            {"key": "long_contracts", "label": "Long", "color": "#3f48cc"},
+            {"key": "short_contracts", "label": "Short", "color": "#ee6262"},
+        ],
+        "rows": [
+            {"symbol": row["symbol"], "long": row["long_contracts"], "short": row["short_contracts"],
+             "long_pct": row["long_pct"], "short_pct": row["short_pct"]}
+            for row in ordered
+        ],
+    }
+
+
+def _axis_ceiling(value: float, step: int = 10_000) -> int:
+    """Round a contract count up to the next axis step (60K for a 52K book)."""
+    if not value or value <= 0:
+        return step
+    return int(-(-value // step) * step)
 
 
 def get_cot_board() -> dict[str, Any]:
@@ -228,13 +310,17 @@ def get_cot_board() -> dict[str, Any]:
     rows = _board_rows()
     report_date = _latest_report_date(rows)
     available = sum(1 for row in rows if row["status"] == "live")
+    stamps = _next_update(report_date)
     return {
         "page": "latest-cot-report",
         "status": "live" if available == len(rows) else ("partial" if available else "missing"),
         "source": "CFTC Commitments of Traders — Legacy Futures-Only, noncommercial positions",
+        "title": "Latest COT Report (Non-Commercial)",
+        "note": BOARD_NOTE,
         "report_date": report_date,
-        "last_update": report_date,
-        "next_update": _next_update(report_date),
+        "last_update": stamps["last_update"],
+        "next_update": stamps,
+        "chart": _board_chart(rows),
         "columns": [
             {"key": "symbol", "label": "Symbol", "align": "center", "tone": "sign-net-pct"},
             {"key": "long_contracts", "label": "Long Contracts", "align": "center", "tone": "blue-relative", "scale_max": "column"},
@@ -258,18 +344,63 @@ def get_cot_board() -> dict[str, Any]:
     }
 
 
-def _change(net_now: int | None, net_before: int | None) -> float | None:
-    if net_now is None or net_before in (None, 0):
+def _long_share(reports: list[dict[str, Any]], lag: int) -> float | None:
+    """Long share of the non-commercial book, ``lag`` reports back."""
+    if len(reports) <= lag:
         return None
-    return round((net_now - net_before) / abs(net_before) * 100, 2)
+    report = reports[lag]
+    total = report["noncommercial_long"] + report["noncommercial_short"]
+    return report["noncommercial_long"] / total * 100 if total else None
+
+
+def _share_change(reports: list[dict[str, Any]], lag: int) -> float | None:
+    """Move of the long share over ``lag`` reports, in percentage points.
+
+    This is the panel's metric, measured from the reference SVGs: the weekly
+    panel's NIKKEI bar is 10.91% and the monthly/quarterly panels fit lags 4 and
+    11 at pixel resolution. The net-contract percentage move is a different,
+    much larger number (NIKKEI +232.69%) and is not what the page plots.
+    """
+    now = _long_share(reports, 0)
+    before = _long_share(reports, lag)
+    if now is None or before is None:
+        return None
+    return round(now - before, 2)
+
+
+def nice_ticks(minimum: float, maximum: float, target: int = 5) -> list[float]:
+    """Axis ticks in the reference's style (``-10%, -5%, 0%, 5%, 10%, 15%``).
+
+    Looker picks a 1/2/5×10^k step that covers the data in ~5 intervals and
+    then snaps the ends outwards, which is what the three velocity panels show:
+    weekly −10…15 step 5, monthly −40…10 step 10, quarterly −20…30 step 10.
+    """
+    span = max(float(maximum) - float(minimum), 1e-9)
+    raw = span / max(1, target)
+    magnitude = 10 ** int(_floor_log10(raw))
+    step = next(mult * magnitude for mult in (1, 2, 5, 10) if mult * magnitude >= raw)
+    start = step * int(minimum // step)
+    end = step * int(-(-maximum // step))
+    if end <= start:
+        end = start + step
+    count = int(round((end - start) / step))
+    return [round(start + step * index, 4) for index in range(count + 1)]
+
+
+def _floor_log10(value: float) -> float:
+    import math
+
+    return math.floor(math.log10(value)) if value > 0 else 0
 
 
 def get_cot_velocity() -> dict[str, Any]:
-    """COT Velocity: weekly / monthly / quarterly change in net positioning.
+    """COT Velocity: weekly / monthly (4 reports) / quarterly (11 reports).
 
-    The reference draws the same 23 contracts three times — as a weekly, a
-    monthly (4 weeks) and a quarterly (13 weeks) percentage change of the net
-    position — and orders each panel by its own change.
+    The reference draws the same 23 contracts three times as the movement of the
+    long share of the book, in percentage points, and orders each panel by its
+    own change. Each panel is a single colour — `#ef6261` weekly, `#bdbdbd`
+    monthly, `#669df6` quarterly — with the symbol on the horizontal axis of a
+    horizontal bar chart, so the panel carries its colour and axis.
     """
     series = _series()
     rows: list[dict[str, Any]] = []
@@ -281,39 +412,44 @@ def get_cot_velocity() -> dict[str, Any]:
                 "weekly_change": None, "monthly_change": None, "quarterly_change": None,
             })
             continue
-        net = reports[0]["noncommercial_net"]
         rows.append({
             "symbol": name,
             "status": "live",
             "report_date": reports[0]["report_date"],
-            "weekly_change": _change(net, reports[1]["noncommercial_net"] if len(reports) > 1 else None),
-            "monthly_change": _change(net, reports[4]["noncommercial_net"] if len(reports) > 4 else None),
-            "quarterly_change": _change(net, reports[13]["noncommercial_net"] if len(reports) > 13 else None),
+            "weekly_change": _share_change(reports, WEEKLY_LAG),
+            "monthly_change": _share_change(reports, MONTHLY_LAG),
+            "quarterly_change": _share_change(reports, QUARTERLY_LAG),
         })
     report_date = _latest_report_date(rows)
+    stamps = _next_update(report_date)
     panels = []
-    for key, label in (
-        ("weekly_change", "Weekly change"),
-        ("monthly_change", "Monthly change"),
-        ("quarterly_change", "Quarterly change"),
+    for key, label, color in (
+        ("weekly_change", "Weekly change", "#ef6261"),
+        ("monthly_change", "Monthly change", "#bdbdbd"),
+        ("quarterly_change", "Quarterly change", "#669df6"),
     ):
         ordered = sorted(
             (row for row in rows if row.get(key) is not None),
             key=lambda row: row[key],
             reverse=True,
         )
+        values = [row[key] for row in ordered]
         panels.append({
             "key": key,
             "label": label,
+            "color": color,
+            "unit": "p.p.",
+            "ticks": nice_ticks(min(values), max(values)) if values else [],
             "values": [{"symbol": row["symbol"], "value": row[key]} for row in ordered],
         })
     return {
         "page": "cot-velocity",
         "status": "live" if rows else "missing",
-        "source": "CFTC Commitments of Traders — Legacy Futures-Only, noncommercial net",
+        "source": "CFTC Commitments of Traders — Legacy Futures-Only, noncommercial long share",
+        "title": "COT Velocity",
         "report_date": report_date,
-        "last_update": report_date,
-        "next_update": _next_update(report_date),
+        "last_update": stamps["last_update"],
+        "next_update": stamps,
         "panels": panels,
         "rows": rows,
     }
@@ -322,15 +458,19 @@ def get_cot_velocity() -> dict[str, Any]:
 def get_cot_trends(symbols: list[str] | None = None, weeks: int = _TREND_WEEKS) -> dict[str, Any]:
     """COT Trends: Long % over time for the selected contracts.
 
-    The reference chart title is literally "COT Trends (Long % over time)" and
-    its default selection is the 7 contracts its filter carries, so the default
-    here is the same set.
+    The reference chart title is literally "COT Trends (Long % over time)"; it
+    plots 12 weekly points (31/07 → 16/10 on the snapshot) for the 7 contracts
+    its filter carries. The legend order is the chart's series order (Gold, USD,
+    NASDAQ, JPY, EUR, SPX, GBP), which is *not* the order the filter lists them
+    in — so the series order is fixed here instead of following the selection.
     """
     selected = [name for name in (symbols or []) if name in REFERENCE_COT_CODES] or list(_DEFAULT_TREND_SYMBOLS)
     weeks = max(4, min(int(weeks), _HISTORY_WEEKS))
     series = _series()
+    order = [name for name in TREND_LEGEND_ORDER if name in selected]
+    order += [name for name in selected if name not in order]
     contracts = []
-    for name in selected:
+    for name in order:
         reports = series.get(REFERENCE_COT_CODES.get(name, ""), [])
         points = []
         for report in reports[:weeks]:
@@ -339,6 +479,7 @@ def get_cot_trends(symbols: list[str] | None = None, weeks: int = _TREND_WEEKS) 
             total = long_ + short
             points.append({
                 "date": report["report_date"],
+                "published_date": published_date(report["report_date"]),
                 "long_pct": round(long_ / total * 100, 2) if total else None,
                 "net": report["noncommercial_net"],
             })
@@ -346,20 +487,24 @@ def get_cot_trends(symbols: list[str] | None = None, weeks: int = _TREND_WEEKS) 
         contracts.append({
             "symbol": name,
             "status": "live" if points else "missing",
+            "color": TREND_COLORS.get(name),
             "points": points,
         })
     report_date = max(
         (point["date"] for contract in contracts for point in contract["points"]),
         default=None,
     )
+    stamps = _next_update(report_date)
     return {
         "page": "cot-trends",
         "status": "live" if any(contract["points"] for contract in contracts) else "missing",
         "source": "CFTC Commitments of Traders — Legacy Futures-Only, noncommercial long share",
+        "title": "COT Trends (Long % over time)",
         "metric": "Long % over time",
+        "weeks": weeks,
         "report_date": report_date,
-        "last_update": report_date,
-        "next_update": _next_update(report_date),
+        "last_update": stamps["last_update"],
+        "next_update": stamps,
         "available": list(REFERENCE_COT_NAMES),
         "selected": selected,
         "contracts": contracts,
@@ -371,12 +516,21 @@ _DEFAULT_TREND_SYMBOLS: tuple[str, ...] = ("Gold", "USD", "NASDAQ", "EUR", "SPX"
 
 
 def get_cot_history(symbol: str = "USD", weeks: int = _HISTORY_WEEKS) -> dict[str, Any]:
-    """COT Data History: one contract's weekly long / short / long%% series."""
+    """COT Data History: one contract's weekly long / short / long%% series.
+
+    The reference page filters its chart from **Apr 1, 2025** (the capture plots
+    4/4/25 → 10/16/26, 80 weekly points), so the clone starts at the first
+    publication on or after that date instead of returning a flat 2-year tail.
+    The table below the chart shows the same rows, newest first.
+    """
     if symbol not in REFERENCE_COT_CODES:
         raise KeyError(symbol)
     weeks = max(4, min(int(weeks), _HISTORY_WEEKS))
     series = _series()
-    reports = series.get(REFERENCE_COT_CODES[symbol], [])[:weeks]
+    reports = [
+        report for report in series.get(REFERENCE_COT_CODES[symbol], [])
+        if (published_date(report["report_date"]) or report["report_date"]) >= HISTORY_START.isoformat()
+    ][:weeks]
     points = []
     for report in reversed(reports):  # oldest → newest
         long_ = report["noncommercial_long"]
@@ -414,18 +568,35 @@ def get_cot_history(symbol: str = "USD", weeks: int = _HISTORY_WEEKS) -> dict[st
                 2,
             )
     report_date = points[-1]["date"] if points else None
-    # The reference header stamps "Last Update" with the publication Friday
-    # (print: 2026-09-11 4:12:02 for the 2026-09-08 report), not the week date.
-    last_published = points[-1]["published_date"] if points else None
+    # The reference header stamps "Last Update" with the publication Friday at
+    # 16:10:31 ET (print: 2026-10-16 4:10:31 for the 2026-10-13 report).
+    stamps = _next_update(report_date)
+    peak = max((point["long_contracts"] + point["short_contracts"]) for point in points) if points else 0
     return {
         "page": "cot-history",
         "status": "live" if points else "missing",
         "source": "CFTC Commitments of Traders — Legacy Futures-Only",
+        "title": "COT Data History",
         "symbol": symbol,
         "available": list(REFERENCE_COT_NAMES),
         "weeks": len(points),
+        "window": {
+            "start": points[0]["published_date"] if points else None,
+            "end": points[-1]["published_date"] if points else None,
+            "filter_start": HISTORY_START.isoformat(),
+            "filter_end": "2026-12-31",
+        },
+        "chart": {
+            "axis_max_contracts": _axis_ceiling(peak),
+            "share_axis": [0, 25, 50, 75, 100],
+            "series": [
+                {"key": "long_contracts", "label": "Long Positions", "color": "#3f48cc"},
+                {"key": "short_contracts", "label": "Short Positions", "color": "#ee6262"},
+                {"key": "long_pct", "label": "Long %", "color": "#ffff00"},
+            ],
+        },
         "report_date": report_date,
-        "last_update": last_published or report_date,
-        "next_update": _next_update(report_date),
+        "last_update": stamps["last_update"],
+        "next_update": stamps,
         "points": points,
     }

@@ -48,6 +48,11 @@ dist/
 *.json
 !package.json
 !package-lock.json
+# The evidence the parity suite replays: edgefinder-clone/fixtures/ is frozen
+# reference data (goldens, captures, books, manifests) — not runtime state —
+# and every P1 item in docs/PARITY_REGISTER.md depends on it, so every JSON
+# under it is versioned (D-50). Runtime stores (data/) stay ignored.
+!edgefinder-clone/fixtures/**/*.json
 
 # Temp/local vite configs
 vite.tmp.config.js

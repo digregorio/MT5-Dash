@@ -166,7 +166,10 @@ def test_scorecard_pack_reference_replica_structure():
     if crowd["value"] is None:
         assert crowd["status"] == crowd_block["status"] == "missing"
     else:
-        assert crowd["status"] == crowd_block["status"] == "live"
+        # GOLD is a Retail Sentiment row: the card reads that page's book (the
+        # labelled 21/10 futures-book capture), never FXSSI's spot XAUUSD (D-01).
+        assert crowd["status"] == crowd_block["status"] == "fixture"
+        assert crowd_block["page_symbol"] == "GOLD"
         assert crowd_block["bias"] in {"Bullish", "Bearish", "Neutral"}
         assert round(crowd_block["long_pct"] + crowd_block["short_pct"], 6) == 100.0
         assert crowd_block["source"]
@@ -183,6 +186,11 @@ def test_scorecard_pack_live_mode_keeps_reference_structure(monkeypatch):
     monkeypatch.setattr(service.macro_service, "macro_provider_enabled", lambda: True)
     monkeypatch.setattr(service, "_calendar_events", lambda: [])
     monkeypatch.setattr(service.investing_releases, "consensus_for_label", lambda label, unit: None)
+    # The detached worker publishes its own live table to the store; reading it
+    # here would replace these faked rows with that table's release evidence
+    # (the one-record rule) and pin the test to worker state instead of to the
+    # live-mode row construction it exists to verify.
+    monkeypatch.setattr(service, "_top_setups_persisted", lambda key: None)
 
     def fake_get_series(series_id, points=2):
         if series_id in {"UNRATE"}:

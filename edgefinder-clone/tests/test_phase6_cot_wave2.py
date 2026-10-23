@@ -182,12 +182,23 @@ def test_daily_sample_prefers_store_then_cache(tmp_path, monkeypatch):
 def test_persist_job_run_fixture_seeds_store(tmp_path, monkeypatch):
     monkeypatch.setattr(history_store, "_DAILY_DIR", tmp_path / "daily_bars")
     monkeypatch.setattr(history_store, "_HISTORY_DIR", tmp_path / "score_history")
+    # The COT snapshots and the ingest log are STORE_DIR-owned: redirect it too,
+    # or every suite run regraves data/store/cot_history/*_XAUUSD.json and appends
+    # a fixture_seed line to the real data/store/ingest_log.jsonl (one source of
+    # truth: a test never writes the store the product reads).
+    monkeypatch.setenv("STORE_DIR", str(tmp_path))
+    monkeypatch.setattr(history_store, "_PCR_DIR", tmp_path / "pcr_history")
     import jobs.persist_daily as job
 
     summary = job.run("XAUUSD", points=40, fixture=True)
     assert summary["ok"] is True
     assert summary["source"] == "fixture_seed"
     assert summary["stored_rows"] == 40
+    # The seed lands in the redirected store — including the COT snapshots and
+    # the job log that used to escape into the real one.
+    assert (tmp_path / "cot_history" / "legacy_XAUUSD.json").exists()
+    assert (tmp_path / "cot_history" / "disaggregated_XAUUSD.json").exists()
+    assert (tmp_path / "ingest_log.jsonl").exists()
 
 
 def test_persist_job_skips_without_provider(tmp_path, monkeypatch):

@@ -1,0 +1,19 @@
+{
+ "slug": "yield-curve",
+ "section": "Interest Rates Data",
+ "title": "US Treasury Yield Curve",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › US Treasury Yield Curve (21_10_2026 22：53：09).html",
+ "snapshot": "10/21/2026 10:51:53 PM",
+ "captured_at": "2026-10-21T22:53:09",
+ "kind": "notes",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [
+  "US Treasury Yield Curve  (10 year bond yield - 3 month note yield )",
+  "Yield curve inversion is usually a bearish sign for the stock market. In fact, every time since WWII, an inversion was followed by a recession between 6 and 18 months after. The yields that are used in the inversion chart are the 10 year and 3 month treasury yield spread. The spread is a simple subtraction of the 10 year minus the 3 month to get the spread. When the chart reads below the red line, it means the yields are currently inverted. It is structured this way to show that a lower negative number suggests the more overvalued the spread. As a leading indication of economic recessions, this chart is closely monitored by many investors.",
+  "You can adjust these aggregations using the upward and downward arrows to get daily, weekly, monthly and yearly aggregations.",
+  "Drill up from Date (ISO Year Week) to Date (Day of Month)"
+ ],
+ "table": null,
+ "cross_section": null
+}

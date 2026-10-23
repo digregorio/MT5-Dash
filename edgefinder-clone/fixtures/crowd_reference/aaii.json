@@ -1,0 +1,162 @@
+{
+ "source_page": "AAII Sentiment",
+ "snapshot": "2026-10-21T16:10:12",
+ "title": "AAII Investor Sentiment Survey",
+ "description": "The American Association of Individual Investors (AAII) surveys a number of individual investors and asks where they think the market will go in the next 6 months. This survey is taken every 7 days to accumulate weekly data and history of the overall individual bias in the market. The survey ends and is updated by Wednesday at 11:59 p.m. EST",
+ "averages": {
+  "bullish": 37.5,
+  "neutral": 31.0,
+  "bearish": 31.5
+ },
+ "weeks": [
+  {
+   "week": "Jun 29, 2026 to Jul 5, 202…",
+   "week_start": "2026-06-29",
+   "bullish": 31.4,
+   "bearish": 42.3,
+   "neutral": 26.3
+  },
+  {
+   "week": "Jul 6, 2026 to Jul 12, 202…",
+   "week_start": "2026-07-06",
+   "bullish": 36.3,
+   "bearish": 37.2,
+   "neutral": 26.5
+  },
+  {
+   "week": "Jul 13, 2026 to Jul 19, 20…",
+   "week_start": "2026-07-13",
+   "bullish": 44.9,
+   "bearish": 32.9,
+   "neutral": 22.2
+  },
+  {
+   "week": "Jul 20, 2026 to Jul 26, 20…",
+   "week_start": "2026-07-20",
+   "bullish": 29.6,
+   "bearish": 42.3,
+   "neutral": 28.1
+  },
+  {
+   "week": "Jul 27, 2026 to Aug 2, 20…",
+   "week_start": "2026-07-27",
+   "bullish": 31.0,
+   "bearish": 42.1,
+   "neutral": 26.9
+  },
+  {
+   "week": "Aug 3, 2026 to Aug 9, 202…",
+   "week_start": "2026-08-03",
+   "bullish": 37.0,
+   "bearish": 38.0,
+   "neutral": 25.0
+  },
+  {
+   "week": "Aug 10, 2026 to Aug 16, 2…",
+   "week_start": "2026-08-10",
+   "bullish": 34.7,
+   "bearish": 37.9,
+   "neutral": 27.4
+  },
+  {
+   "week": "Aug 17, 2026 to Aug 23, 2…",
+   "week_start": "2026-08-17",
+   "bullish": 35.5,
+   "bearish": 39.9,
+   "neutral": 24.6
+  },
+  {
+   "week": "Aug 24, 2026 to Aug 30, 2…",
+   "week_start": "2026-08-24",
+   "bullish": 32.9,
+   "bearish": 44.4,
+   "neutral": 22.7
+  },
+  {
+   "week": "Aug 31, 2026 to Sep 6, 20…",
+   "week_start": "2026-08-31",
+   "bullish": 39.7,
+   "bearish": 37.6,
+   "neutral": 22.7
+  },
+  {
+   "week": "Sep 7, 2026 to Sep 13, 20…",
+   "week_start": "2026-09-07",
+   "bullish": 38.0,
+   "bearish": 39.3,
+   "neutral": 22.7
+  },
+  {
+   "week": "Sep 14, 2026 to Sep 20, 2…",
+   "week_start": "2026-09-14",
+   "bullish": 28.8,
+   "bearish": 53.3,
+   "neutral": 17.9
+  },
+  {
+   "week": "Sep 21, 2026 to Sep 27, 2…",
+   "week_start": "2026-09-21",
+   "bullish": 32.7,
+   "bearish": 48.1,
+   "neutral": 19.2
+  },
+  {
+   "week": "Sep 28, 2026 to Oct 4, 20…",
+   "week_start": "2026-09-28",
+   "bullish": 34.6,
+   "bearish": 46.5,
+   "neutral": 18.9
+  },
+  {
+   "week": "Oct 5, 2026 to Oct 11, 20…",
+   "week_start": "2026-10-05",
+   "bullish": 40.3,
+   "bearish": 39.0,
+   "neutral": 20.7
+  },
+  {
+   "week": "Oct 12, 2026 to Oct 18, 2…",
+   "week_start": "2026-10-12",
+   "bullish": 38.7,
+   "bearish": 41.6,
+   "neutral": 19.7
+  }
+ ],
+ "week_labels_printed": 16,
+ "geometry": {
+  "stacked": {
+   "chart": "1376x725",
+   "plot": [
+    56,
+    62,
+    1320,
+    582
+   ],
+   "y_axis": [
+    0,
+    100,
+    10
+   ],
+   "label_x": 141,
+   "pitch": 78.2
+  },
+  "bullish": {
+   "chart": "1376x390",
+   "y_axis": [
+    20,
+    60,
+    10
+   ],
+   "pitch": 80.625
+  },
+  "bearish": {
+   "chart": "1376x426",
+   "y_axis": [
+    20,
+    70,
+    10
+   ],
+   "pitch": 80.625
+  }
+ }
+}

@@ -1,0 +1,175 @@
+{
+  "measured_at": "2026-10-22T19:31:10.425109+00:00",
+  "macro_mode": "live",
+  "crowd_book": "fixtures\\crowd_reference\\fxssi_book.json",
+  "reference": "fixtures\\asset_scorecard_reference\\asset_scorecard.json",
+  "snapshot": "fixtures\\contracts\\v1\\top_setups_reference_2026-10-22T0618.json",
+  "parity": {
+    "Total Score": {
+      "matches": 7,
+      "total": 25
+    },
+    "Technical Score": {
+      "matches": 14,
+      "total": 25
+    },
+    "Sentiment Score": {
+      "matches": 18,
+      "total": 25
+    },
+    "ECO Score": {
+      "matches": 3,
+      "total": 25
+    },
+    "growth_sum": {
+      "matches": 18,
+      "total": 25
+    },
+    "growth_word": {
+      "matches": 19,
+      "total": 25
+    },
+    "inflation_sum": {
+      "matches": 22,
+      "total": 25
+    },
+    "inflation_word": {
+      "matches": 22,
+      "total": 25
+    },
+    "jobs_sum": {
+      "matches": 10,
+      "total": 25
+    },
+    "jobs_word": {
+      "matches": 10,
+      "total": 25
+    },
+    "trend_word": {
+      "matches": 22,
+      "total": 25
+    },
+    "trend_mark": {
+      "matches": 7,
+      "total": 25
+    },
+    "seasonality_word": {
+      "matches": 22,
+      "total": 25
+    },
+    "cot_word": {
+      "matches": 24,
+      "total": 25
+    },
+    "cot_net": {
+      "matches": 24,
+      "total": 25
+    },
+    "cot_change": {
+      "matches": 23,
+      "total": 25
+    },
+    "crowd_mark": {
+      "matches": 19,
+      "total": 25
+    },
+    "cot_book": {
+      "matches": 22,
+      "total": 23
+    },
+    "crowd_book": {
+      "matches": 0,
+      "total": 22
+    },
+    "macro": {
+      "matches": 269,
+      "total": 306
+    }
+  },
+  "snapshot_0618": {
+    "full_rows": [
+      "EURO"
+    ],
+    "score_matches": [
+      "EURO",
+      "GB-POUND",
+      "RUSSELL",
+      "UK100",
+      "US-DOLLAR"
+    ],
+    "columns": {
+      "trend": {
+        "matches": 16,
+        "total": 25
+      },
+      "seasonality": {
+        "matches": 22,
+        "total": 25
+      },
+      "cot": {
+        "matches": 24,
+        "total": 25
+      },
+      "crowd": {
+        "matches": 19,
+        "total": 25
+      },
+      "gdp": {
+        "matches": 24,
+        "total": 25
+      },
+      "mpmi": {
+        "matches": 25,
+        "total": 25
+      },
+      "spmi": {
+        "matches": 22,
+        "total": 25
+      },
+      "retail": {
+        "matches": 24,
+        "total": 25
+      },
+      "cnsmr": {
+        "matches": 23,
+        "total": 25
+      },
+      "cpi": {
+        "matches": 19,
+        "total": 25
+      },
+      "ppi": {
+        "matches": 24,
+        "total": 25
+      },
+      "pce": {
+        "matches": 23,
+        "total": 25
+      },
+      "rates": {
+        "matches": 20,
+        "total": 25
+      },
+      "nfp": {
+        "matches": 25,
+        "total": 25
+      },
+      "urate": {
+        "matches": 24,
+        "total": 25
+      },
+      "claims": {
+        "matches": 11,
+        "total": 25
+      },
+      "adp": {
+        "matches": 25,
+        "total": 25
+      },
+      "jolts": {
+        "matches": 25,
+        "total": 25
+      }
+    }
+  }
+}

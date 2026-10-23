@@ -82,15 +82,30 @@ def _fixture_bars(symbol: str, points: int) -> list[dict]:
 
 def _persist_score(symbol: str) -> None:
     from api.catalog import ASSETS, build_asset_overview
+    from api.top_setup_universe import _SYNTHETIC_CURRENCY_INDEXES
 
     asset = next((item for item in ASSETS if item["symbol"].upper() == symbol.upper()), None)
     if asset is None:
+        if symbol.upper() in _SYNTHETIC_CURRENCY_INDEXES:
+            # The reference's currency indices (EURO … AU-DOLLAR) have an Asset
+            # Scorecard and a score history of their own but no catalog
+            # instrument: their series is the Top Setups row's score alone.
+            from api import scorecard_service
+            reference_score = scorecard_service.reference_score_for(symbol.upper())
+            if reference_score is not None:
+                history_store.append_score_snapshot_once(symbol.upper(), None, datetime.now(tz=UTC),
+                                                         reference_score=reference_score)
         return
     overview = build_asset_overview(asset)
+    # The Top Setups reference score rides along so the table's "1 Day Change"
+    # compares the same score model its Score column prints (best-effort: a
+    # row that cannot be composed keeps its composite score only).
+    from api import scorecard_service
     history_store.append_score_snapshot_once(
         asset["symbol"],
         overview["score"]["score"],
         datetime.now(tz=UTC),
+        reference_score=scorecard_service.reference_score_for(asset["symbol"]),
     )
 
 

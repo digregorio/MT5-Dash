@@ -1,0 +1,522 @@
+{
+ "slug": "volatility-heatmap",
+ "title": "Volatility Heatmap",
+ "section": "Technical Scanners",
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "source": "pages/Technical Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Volatility Heatmap (22_10_2026 03：21：52).html",
+ "captured_at": "2026-10-22T03:21:52",
+ "series_label": "7 day avg volatility / 90 day avg volatility",
+ "axis": {
+  "min": 0,
+  "max": 160,
+  "ticks": [
+   0,
+   20,
+   40,
+   60,
+   80,
+   100,
+   120,
+   140,
+   160
+  ]
+ },
+ "thresholds": {
+  "low": 75,
+  "normal": 100,
+  "high": 125,
+  "normal_band": [
+   75,
+   125
+  ]
+ },
+ "printed_table_headers": [
+  "7 day avg volatility / 90 day avg volatility",
+  "Normal volatility",
+  "Higher than usual volatility",
+  "Higher than usual volatility"
+ ],
+ "bars_total": 50,
+ "labelled": 25,
+ "unlabelled": 25,
+ "label_note": "the chart thins its labels: 25 of 50 bars keep a visible symbol; the labels were mapped to bars by their x position (every second bar)",
+ "bars": [
+  {
+   "index": 0,
+   "value": 39.79,
+   "label": "NZDCAD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 1,
+   "value": 53.76,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 2,
+   "value": 55.68,
+   "label": "COPPER",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 3,
+   "value": 62.29,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 4,
+   "value": 63.67,
+   "label": "CHFJPY",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 5,
+   "value": 64.83,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 6,
+   "value": 70.72,
+   "label": "USDZAR",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 7,
+   "value": 73.29,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 8,
+   "value": 74.78,
+   "label": "CHINA50",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 9,
+   "value": 75.05,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 10,
+   "value": 75.05,
+   "label": "USDJPY",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 11,
+   "value": 76.14,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 12,
+   "value": 76.61,
+   "label": "BITCOIN",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 13,
+   "value": 80.96,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 14,
+   "value": 81.37,
+   "label": "SPX500",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 15,
+   "value": 82.21,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 16,
+   "value": 83.48,
+   "label": "CADJPY",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 17,
+   "value": 84.79,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 18,
+   "value": 84.85,
+   "label": "DOW",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 19,
+   "value": 86.21,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 20,
+   "value": 87.89,
+   "label": "GBPJPY",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 21,
+   "value": 88.28,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 22,
+   "value": 88.28,
+   "label": "EURO",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 23,
+   "value": 88.67,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 24,
+   "value": 89.2,
+   "label": "NASDAQ",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 25,
+   "value": 91.99,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 26,
+   "value": 94.7,
+   "label": "SILVER",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 27,
+   "value": 96.31,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 28,
+   "value": 96.61,
+   "label": "GBPNZD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 29,
+   "value": 99.37,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 30,
+   "value": 99.99,
+   "label": "NZ-DOLLAR",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 31,
+   "value": 99.99,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 32,
+   "value": 102.61,
+   "label": "NIKKEI",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 33,
+   "value": 103.26,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 34,
+   "value": 104.04,
+   "label": "CH-FRANC",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 35,
+   "value": 104.04,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 36,
+   "value": 110.31,
+   "label": "EURCAD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 37,
+   "value": 112.97,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 38,
+   "value": 114.27,
+   "label": "AUDNZD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 39,
+   "value": 114.68,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 40,
+   "value": 114.7,
+   "label": "UK100",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 41,
+   "value": 115.48,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 42,
+   "value": 115.48,
+   "label": "USDCAD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 43,
+   "value": 122.88,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 44,
+   "value": 124.31,
+   "label": "NATGAS",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 45,
+   "value": 127.09,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 46,
+   "value": 127.09,
+   "label": "GBPUSD",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 47,
+   "value": 127.83,
+   "label": null,
+   "fill": "#ee6262"
+  },
+  {
+   "index": 48,
+   "value": 147.81,
+   "label": "EURGBP",
+   "fill": "#ee6262"
+  },
+  {
+   "index": 49,
+   "value": 148.26,
+   "label": null,
+   "fill": "#ee6262"
+  }
+ ],
+ "label_mapping": [
+  {
+   "label": "NZDCAD",
+   "x": 80.01,
+   "y": 662.062177826491,
+   "bar_index": 0,
+   "offset_px": 0.01
+  },
+  {
+   "label": "COPPER",
+   "x": 136.05,
+   "y": 662.062177826491,
+   "bar_index": 2,
+   "offset_px": 0.05
+  },
+  {
+   "label": "CHFJPY",
+   "x": 192.09,
+   "y": 662.062177826491,
+   "bar_index": 4,
+   "offset_px": 0.09
+  },
+  {
+   "label": "USDZAR",
+   "x": 248.13,
+   "y": 662.062177826491,
+   "bar_index": 6,
+   "offset_px": 0.13
+  },
+  {
+   "label": "CHINA50",
+   "x": 304.16999999999996,
+   "y": 662.062177826491,
+   "bar_index": 8,
+   "offset_px": 0.17
+  },
+  {
+   "label": "USDJPY",
+   "x": 360.21,
+   "y": 662.062177826491,
+   "bar_index": 10,
+   "offset_px": 0.29
+  },
+  {
+   "label": "BITCOIN",
+   "x": 416.25,
+   "y": 662.062177826491,
+   "bar_index": 12,
+   "offset_px": 0.25
+  },
+  {
+   "label": "SPX500",
+   "x": 472.29,
+   "y": 662.062177826491,
+   "bar_index": 14,
+   "offset_px": 0.21
+  },
+  {
+   "label": "CADJPY",
+   "x": 528.3299999999999,
+   "y": 662.062177826491,
+   "bar_index": 16,
+   "offset_px": 0.17
+  },
+  {
+   "label": "DOW",
+   "x": 584.37,
+   "y": 662.062177826491,
+   "bar_index": 18,
+   "offset_px": 0.13
+  },
+  {
+   "label": "GBPJPY",
+   "x": 640.41,
+   "y": 662.062177826491,
+   "bar_index": 20,
+   "offset_px": 0.09
+  },
+  {
+   "label": "EURO",
+   "x": 696.45,
+   "y": 662.062177826491,
+   "bar_index": 22,
+   "offset_px": 0.05
+  },
+  {
+   "label": "NASDAQ",
+   "x": 752.49,
+   "y": 662.062177826491,
+   "bar_index": 24,
+   "offset_px": 0.01
+  },
+  {
+   "label": "SILVER",
+   "x": 808.53,
+   "y": 662.062177826491,
+   "bar_index": 26,
+   "offset_px": 0.03
+  },
+  {
+   "label": "GBPNZD",
+   "x": 864.5699999999999,
+   "y": 662.062177826491,
+   "bar_index": 28,
+   "offset_px": 0.07
+  },
+  {
+   "label": "NZ-DOLLAR",
+   "x": 920.61,
+   "y": 662.062177826491,
+   "bar_index": 30,
+   "offset_px": 0.11
+  },
+  {
+   "label": "NIKKEI",
+   "x": 976.65,
+   "y": 662.062177826491,
+   "bar_index": 32,
+   "offset_px": 0.15
+  },
+  {
+   "label": "CH-FRANC",
+   "x": 1032.69,
+   "y": 662.062177826491,
+   "bar_index": 34,
+   "offset_px": 0.19
+  },
+  {
+   "label": "EURCAD",
+   "x": 1088.73,
+   "y": 662.062177826491,
+   "bar_index": 36,
+   "offset_px": 0.23
+  },
+  {
+   "label": "AUDNZD",
+   "x": 1144.77,
+   "y": 662.062177826491,
+   "bar_index": 38,
+   "offset_px": 0.27
+  },
+  {
+   "label": "UK100",
+   "x": 1200.81,
+   "y": 662.062177826491,
+   "bar_index": 40,
+   "offset_px": 0.19
+  },
+  {
+   "label": "USDCAD",
+   "x": 1256.85,
+   "y": 662.062177826491,
+   "bar_index": 42,
+   "offset_px": 0.15
+  },
+  {
+   "label": "NATGAS",
+   "x": 1312.8899999999999,
+   "y": 662.062177826491,
+   "bar_index": 44,
+   "offset_px": 0.11
+  },
+  {
+   "label": "GBPUSD",
+   "x": 1368.93,
+   "y": 662.062177826491,
+   "bar_index": 46,
+   "offset_px": 0.07
+  },
+  {
+   "label": "EURGBP",
+   "x": 1424.97,
+   "y": 662.062177826491,
+   "bar_index": 48,
+   "offset_px": 0.03
+  }
+ ]
+}

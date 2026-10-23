@@ -1,5 +1,9 @@
 # Auditoria individual da pasta `pages`
 
+> **Documento histórico (07/09/2026).** Refere-se aos 32 snapshots de setembro,
+> removidos da árvore. O estado atual de implementação e paridade está em
+> [`PARITY_REGISTER.md`](PARITY_REGISTER.md).
+
 **Data da auditoria:** 07/09/2026 (data indicada pelos nomes dos arquivos)  
 **Escopo:** 32 capturas HTML exportadas de um relatório Google Looker Studio/Data Studio chamado `EdgeFinder Free Week: 8/31/2026-9/7/2026`.  
 **Objetivo:** transformar as capturas em requisitos verificáveis sem tratar o nome da página como prova de fórmula, componente ou fonte.

@@ -164,12 +164,20 @@ def test_api_has_no_execution_or_mutation_routes():
             assert route.methods <= {"GET", "POST"}
 
 
-# The single allowed POST is the release-store refresh trigger: it mutates a
-# local cache file, never trading state, and exists so the store can be
-# refreshed on demand without shell access. It must stay a refresh-only route.
+# The allowed POSTs write a local cache/store file and never trading state: the
+# release-store refresh trigger, plus the two Others pages' generation triggers
+# (they fill ``data/store/ai_news``). The set is pinned, so a new POST cannot
+# appear without a decision.
+ALLOWED_POST_PATHS = {
+    "/api/releases/update",
+    "/api/others/ai-news/generate",
+    "/api/others/geopolitical-risk/generate",
+}
+
+
 def test_api_post_routes_are_refresh_only():
-    post_paths = [
+    post_paths = {
         route.path for route in app.routes
         if route.path.startswith("/api/") and "POST" in route.methods
-    ]
-    assert post_paths == ["/api/releases/update"]
+    }
+    assert post_paths == ALLOWED_POST_PATHS

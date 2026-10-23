@@ -1,0 +1,214 @@
+{
+ "slug": "cpi",
+ "section": "Inflation Data",
+ "title": "CPI YoY",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CPI YoY (21_10_2026 22：47：36).html",
+ "snapshot": "10/21/2026 10:47:22 PM",
+ "captured_at": "2026-10-21T22:47:36",
+ "kind": "table",
+ "store_key": "CPI YoY",
+ "placeholder": false,
+ "notes": [
+  "The Consumer Price Index (CPI) Year-over-Year (YoY) measures the percentage change in the price of a fixed basket of goods and services purchased by urban consumers over a 12-month period, serving as a key indicator of inflation. Central banks, like the Federal Reserve, typically target a CPI YoY rate near 2% to balance economic growth and price stability. A higher CPI YoY is generally bullish for the USD, as it may prompt the Federal Reserve to raise interest rates to curb inflation, attracting foreign investment and strengthening the dollar. Conversely, a lower CPI YoY is bearish for the USD, as it may lead to lower interest rates, encouraging spending and weakening the dollar, while potentially boosting stocks, cryptocurrencies, and commodities like gold.",
+  "The report was unfavorable: headline inflation accelerated sharply, while core CPI was also hotter than expected on both monthly and annual measures. The headline increase was heavily driven by gasoline and energy, but underlying shelter and service pressures remained firm.",
+  "Core services excluding energy services increased approximately 0.4% m/m",
+  "Energy: +5.2% m/m; +20.4% y/y. Gasoline jumped +9.1% and accounted for more than half of the monthly headline increase.",
+  "Recreation, education, airline fares, medical care, and apparel also increased.",
+  "Food: flat m/m and +2.5% y/y; food away from home rose +0.2% while food at home fell 0.1%.",
+  "Communication was among the few major categories to decrease.",
+  "No broad cooling appeared in core CPI: the monthly core rate held at +0.3%, while annual core inflation accelerated from 2.4% to 2.6%."
+ ],
+ "table": {
+  "columns": [
+   "CPI",
+   "CPI Forecast",
+   "Target Inflation Rate"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Jan 2025",
+    "values": [
+     "2.9%",
+     "2.9%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Feb 2025",
+    "values": [
+     "3%",
+     "2.9%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Mar 2025",
+    "values": [
+     "2.8%",
+     "2.9%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Apr 2025",
+    "values": [
+     "2.4%",
+     "2.6%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "May 2025",
+    "values": [
+     "2.3%",
+     "2.4%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Jun 2025",
+    "values": [
+     "2.4%",
+     "2.5%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Jul 2025",
+    "values": [
+     "2.7%",
+     "2.7%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Aug 2025",
+    "values": [
+     "2.7%",
+     "2.8%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Sep 2025",
+    "values": [
+     "2.9%",
+     "2.9%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Oct 2025",
+    "values": [
+     "3%",
+     "3.1%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Nov 2025",
+    "values": [
+     "3%",
+     "3.1%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Dec 2025",
+    "values": [
+     "2.7%",
+     "3.1%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Jan 2026",
+    "values": [
+     "2.7%",
+     "2.7%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Feb 2026",
+    "values": [
+     "2.4%",
+     "2.5%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Mar 2026",
+    "values": [
+     "2.4%",
+     "2.4%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Apr 2026",
+    "values": [
+     "3.3%",
+     "3.3%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "May 2026",
+    "values": [
+     "3.8%",
+     "3.7%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Jun 2026",
+    "values": [
+     "4.2%",
+     "4.2%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Jul 2026",
+    "values": [
+     "3.5%",
+     "3.8%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Aug 2026",
+    "values": [
+     "3.4%",
+     "3.4%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Sep 2026",
+    "values": [
+     "3.4%",
+     "3.4%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Oct 2026",
+    "values": [
+     "3.7%",
+     "3.6%",
+     "0.02"
+    ]
+   },
+   {
+    "date": "Nov 2026",
+    "values": [
+     "0.02"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

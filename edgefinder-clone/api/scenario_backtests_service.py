@@ -1,7 +1,7 @@
 """Scenario Backtests — the reference matrix, replayed on stored daily history.
 
-Reverse-engineered from the reference's own output (``prints/NEW prints/
-ScenarioBacktests*.png`` and the saved Gold page under ``pages/``). The findings
+Reverse-engineered from the captured export ``pages/Scenario Backtests.html``
+(S&P 500 page, symbol chip ``S&P500``) and the printed Gold matrix. The findings
 that shape this module:
 
 * the reference studies a **~20-year daily window** (5,000 bars, 2006-10-30
@@ -17,12 +17,18 @@ that shape this module:
   sample, the lookback (252 sessions) and the forward window;
 * a trigger is only counted when its **full 12-month forward window exists**
   inside the sample — the reference's own discipline (no partial windows);
+* the export is a virtualised Looker table: it prints the 18 rows that fitted
+  the saved viewport and nothing below the fold, so the fixture freezes those 18
+  rows and this module reports the rest as ``not-printed`` — a declared coverage
+  gap, never a guessed reproduction;
 * some rows the reference prints do **not** follow from those definitions on
   that sample (the consecutive *up*-day rows, the positive 12-month return rows,
-  and the above/below-SMA rows are internally inconsistent between the S&P 500
-  and Gold prints). Rather than tune numbers until a screenshot agrees, this
-  module computes what the definitions say and reports the printed value beside
-  it in ``reference`` — so divergence is visible and auditable, never faked.
+  the up-side VIX spike rows and the above-SMA rows are each inconsistent with
+  the reference's own mirror row). Rather than tune numbers until the capture
+  agrees, this module computes what the definitions say and reports the printed
+  value beside it in ``reference`` — so divergence is visible and auditable,
+  never faked. Each captured row carries ``reference_status`` (
+  ``match``/``differs``/``not-printed``/``unverified``).
 
 Definitions (all measured on the instrument's daily closes):
 
@@ -38,10 +44,11 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import fmean
 from typing import Any, Iterable, Sequence
+
 
 import config
 from data import history as history_store
@@ -61,6 +68,11 @@ SMA_WINDOWS = (20, 50, 100, 200)
 DEEP_BARS_POINTS = config.SCENARIO_BARS_POINTS
 DEEP_BARS_MAX_AGE_DAYS = config.SCENARIO_BARS_MAX_AGE_DAYS
 _DEEP_DIR = Path(config.STORE_DIR) / "scenario_bars"
+
+# The captured reference matrix, frozen by
+# ``scripts/extract_scenario_backtests_reference.py``.
+_REFERENCE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "scenario_backtests_reference"
+TOLERANCE = 0.005  # the capture rounds to two decimals; half a unit is a match
 
 # VIX rows read the VIX *index*. The price provider on this plan serves only the
 # VIXY futures ETF (a different instrument with its own roll decay), so the rows
@@ -143,15 +155,51 @@ def _deep_is_fresh(payload: dict[str, Any]) -> bool:
     return age.days < DEEP_BARS_MAX_AGE_DAYS
 
 
+def _central_closes(symbol: str) -> list[dict[str, Any]]:
+    """The canonical daily closes this symbol already has, as bars.
+
+    ``data/store/daily_bars`` is the one series every other page reads
+    (Technical Scanners, Seasonality, Indicator, Trade Ideas, the heatmaps).
+    Scenarios need a deeper window, but not a second copy of the window the
+    central store already holds.
+    """
+    sample = history_store.daily_sample(symbol, min_rows=260)
+    if sample is None or str(sample.get("source")) == "fixture_seed":
+        return []
+    return [{"date": stamp.date().isoformat(), "close": float(close)}
+            for stamp, close in sample["rows"]]
+
+
+def _archive_only(symbol: str, bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bars that predate the central store — the only rows worth archiving."""
+    central = _central_closes(symbol)
+    if not central:
+        return bars
+    cutoff = central[0]["date"]
+    return [bar for bar in bars if str(bar.get("date", ""))[:10] < cutoff]
+
+
 def _save_deep(symbol: str, bars: list[dict[str, Any]], source: str) -> None:
+    """Archive only the history the central daily store does not already hold.
+
+    Writing the overlapping window twice is what made the same instrument show
+    one close on the Technical Scanners/Indicator pages and another in the
+    scenario matrix. The archive keeps the pre-2016 tail (the deep window the
+    reference's occurrence counts need) and the central store keeps every
+    session it owns; ``deep_series`` reads them as one series.
+    """
+    archived = _archive_only(symbol, bars)
+    path = _deep_path(symbol)
+    if not archived:
+        path.unlink(missing_ok=True)
+        return
     _DEEP_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
         "symbol": symbol.upper(),
         "source": source,
         "updated_at": datetime.now(tz=UTC).isoformat(),
-        "bars": bars,
+        "bars": archived,
     }
-    path = _deep_path(symbol)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload), encoding="utf-8")
     tmp.replace(path)
@@ -168,26 +216,41 @@ def _series_from_bars(symbol: str, bars: Sequence[dict[str, Any]], source: str, 
     )
 
 
-def deep_series(symbol: str) -> Series | None:
-    """Deep daily series for one symbol: durable deep store or the
-    10-year store as a labeled fallback (worker owns provider fetches).
+def deep_series(symbol: str, before: "date | None" = None) -> Series | None:
+    """One daily series per symbol: the central store plus the older archive.
 
-    The fallback matters: without it a cold clone shows an empty page, and the
-    payload has to say which window actually priced the matrix.
+    The central ``daily_bars`` store wins on every date it holds, so the last
+    close here is the same close the Indicator, Trade Ideas, Technical Scanners
+    and heatmap pages print. The deep archive supplies only the sessions before
+    the central store's first bar (the deeper window the reference's occurrence
+    counts need). No date is read twice and no page gets a second opinion about
+    the same session's close.
     """
     normalized = symbol.strip().upper()
     payload = _load_deep(normalized)
-    if payload is not None and _deep_is_fresh(payload):
-        return _series_from_bars(normalized, payload["bars"], str(payload.get("source", "store")), "deep store")
-
-    if payload is not None:  # stale but usable beats empty
-        return _series_from_bars(normalized, payload["bars"], str(payload.get("source", "store")), "deep store (stale)")
-
-    sample = history_store.daily_sample(normalized, min_rows=260)
-    if sample is None:
+    central = _central_closes(normalized)
+    archived = payload["bars"] if payload else []
+    if before is not None:
+        cutoff = before.isoformat()
+        central = [bar for bar in central if bar["date"] < cutoff]
+        archived = [bar for bar in archived if str(bar.get("date", ""))[:10] < cutoff]
+    if not central and not archived:
         return None
-    bars = [{"date": stamp.date().isoformat(), "close": close} for stamp, close in sample["rows"]]
-    return _series_from_bars(normalized, bars, str(sample["source"]), "10-year store fallback")
+
+    if central:
+        cutoff = central[0]["date"]
+        older = [bar for bar in archived if str(bar.get("date", ""))[:10] < cutoff]
+        bars = older + central
+        source = str((payload or {}).get("source") or "store")
+        detail = "deep archive + daily store" if older else "daily store"
+    else:
+        bars = archived
+        source = str(payload.get("source", "store"))
+        detail = "deep store (stale)" if not _deep_is_fresh(payload) else "deep store"
+
+    ordered = sorted({str(bar["date"])[:10]: bar for bar in bars}.values(),
+                     key=lambda bar: str(bar["date"]))
+    return _series_from_bars(normalized, ordered, source, detail)
 
 
 def _fred_series(series_id: str, points: int) -> Series | None:
@@ -202,8 +265,15 @@ def _fred_series(series_id: str, points: int) -> Series | None:
     return None
 
 
-def vix_series() -> Series | None:
-    return _fred_series(VIX_SERIES_ID, 6000)
+def vix_series(before: "date | None" = None) -> Series | None:
+    series = _fred_series(VIX_SERIES_ID, 6000)
+    if series is None or before is None:
+        return series
+    cutoff = before.isoformat()
+    return Series(symbol=series.symbol,
+                  dates=[day for day in series.dates if day < cutoff],
+                  closes=[close for day, close in zip(series.dates, series.closes) if day < cutoff],
+                  source=series.source, detail=series.detail)
 
 
 # --- release-store events -------------------------------------------------------
@@ -228,7 +298,7 @@ _RELEASE_KEYS = {
 }
 
 
-def release_events(feed: str) -> EventSeries | None:
+def release_events(feed: str, before: "date | None" = None) -> EventSeries | None:
     from providers import investing_calendar as releases
 
     key = _RELEASE_KEYS.get(feed)
@@ -238,6 +308,8 @@ def release_events(feed: str) -> EventSeries | None:
     events: list[dict[str, Any]] = []
     for row in rows:
         if row.get("actual") is None:
+            continue
+        if before is not None and str(row.get("occurrence_time"))[:10] >= before.isoformat():
             continue
         events.append({
             "day": str(row["occurrence_time"])[:10],
@@ -379,8 +451,8 @@ class InstrumentProfile:
     proxy_note: str = ""
     up_moves: tuple[float, ...] = (2.0,)
     down_moves: tuple[float, ...] = (2.0,)
-    # Which column of REFERENCE_CALIBRATION applies (the reference configures its
-    # catalog per instrument; only the captured ones have printed values).
+    # Which reference source applies (the capture or the Gold print calibration);
+    # the reference configures its catalog per instrument.
     calibration_key: str = ""
 
 
@@ -645,9 +717,41 @@ def _measure(series: Series, indices: Sequence[int]) -> dict[str, Any]:
     }
 
 
-# --- reference calibration (printed values, for auditing) -----------------------
+# --- captured reference ---------------------------------------------------------
 
 ZERO = {"1d": None, "1w": None, "1m": None, "6m": None, "12m": None}
+
+
+def _load_capture() -> dict[str, Any] | None:
+    """The frozen S&P 500 export, or None when the fixture is absent.
+
+    A missing fixture means no printed comparison at all (every row is
+    ``not-printed``): the matrix is still computed, it simply cannot claim
+    anything about the reference.
+    """
+    path = _REFERENCE_DIR / "sp500.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("scenario backtests: no readable capture at %s", path)
+        return None
+    return payload
+
+
+def _captured_by_label(capture: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not capture:
+        return {}
+    return {str(row.get("scenario", "")): row for row in capture.get("rows", [])}
+
+
+def _reference_from_capture(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "occurrences": int(row["occurrences"]),
+        "horizons": {key: row.get("horizons", {}).get(key) for key, _ in HORIZONS},
+        "printed_occurrences": row.get("occurrences_printed"),
+        "printed_horizons": {key: row.get("horizons_printed", {}).get(key) for key, _ in HORIZONS},
+        "source": "capture",
+    }
 
 
 def _ref(occurrences: int, one_d: float, one_w: float, one_m: float, six_m: float, twelve_m: float) -> dict[str, Any]:
@@ -655,44 +759,11 @@ def _ref(occurrences: int, one_d: float, one_w: float, one_m: float, six_m: floa
             "horizons": {"1d": one_d, "1w": one_w, "1m": one_m, "6m": six_m, "12m": twelve_m}}
 
 
-# Read from prints/NEW prints/ScenarioBacktests{,2,3}.png (S&P 500 page) and from
-# the saved Gold page captured 2026-09-07. Counts were re-read from cropped,
-# upscaled columns; horizon columns are as printed.
-REFERENCE_CALIBRATION: dict[str, dict[str, dict[str, Any]]] = {
-    "US500": {
-        "new_52w_high": _ref(552, 0.0, -0.04, -0.16, 3.12, 6.88),
-        "vix_above_30": _ref(428, 0.52, 1.38, 2.91, 7.64, 15.23),
-        "vix_spike_5": _ref(214, 0.28, 0.65, 1.85, 5.92, 8.79),
-        "vix_spike_10": _ref(89, 0.33, 0.67, 2.05, 5.71, 9.82),
-        "vix_below_15": _ref(1196, 0.02, 0.15, 0.48, 4.27, 9.14),
-        "vix_drop_10": _ref(356, 0.16, 0.42, 0.89, 4.56, 10.32),
-        "up_streak_3": _ref(248, -0.08, -0.21, 0.12, 3.45, 7.89),
-        "down_streak_3": _ref(392, 0.41, 0.93, 1.78, 5.62, 12.14),
-        "up_streak_4": _ref(198, -0.12, -0.38, -0.05, 3.21, 7.62),
-        "down_streak_4": _ref(162, 0.58, 1.32, 2.41, 6.38, 13.27),
-        "up_streak_5": _ref(92, -0.19, -0.51, -0.28, 2.89, 7.14),
-        "ret_12m_gt_10": _ref(2450, 0.02, 0.12, 0.48, 3.78, 7.17),
-        "ret_12m_gt_15": _ref(1461, -0.01, 0.01, 0.11, 3.48, 7.39),
-        "ret_12m_gt_20": _ref(784, 0.0, -0.06, -0.36, 1.97, 5.46),
-        "ret_12m_lt_10": _ref(478, 0.09, 0.18, 0.64, 5.19, 15.32),
-        "ret_12m_lt_15": _ref(341, 0.05, 0.18, 0.78, 9.06, 19.58),
-        "ret_12m_lt_20": _ref(244, 0.05, 0.03, 0.45, 12.98, 24.59),
-        "above_all_sma": _ref(4128, 0.12, 0.38, 0.92, 5.14, 11.28),
-        "below_all_sma": _ref(312, -0.18, -0.46, -0.89, 1.82, 5.67),
-        "golden_cross": _ref(18, 0.14, 0.42, 1.18, 5.92, 12.46),
-        "death_cross": _ref(17, 0.28, 0.67, 1.89, 4.31, 9.73),
-        "fed_hike": _ref(37, -0.33, -0.17, 0.63, 4.43, 11.56),
-        "fed_cut": _ref(21, 0.43, -1.18, -0.6, -3.27, -1.91),
-        "nfp_above": _ref(40, 0.56, 0.92, 1.45, 6.28, 13.74),
-        "nfp_below": _ref(51, -0.47, -0.73, -0.96, 3.15, 8.52),
-        "cpi_higher": _ref(148, -0.42, -0.71, -0.92, 3.28, 8.61),
-        "cpi_lower": _ref(162, 0.49, 0.84, 1.26, 6.53, 13.92),
-        "down_streak_5": _ref(68, 0.82, 1.89, 3.56, 7.92, 15.41),
-        "vix_spike_20": _ref(42, 0.42, 0.89, 2.45, 7.82, 11.25),
-        "new_52w_low": _ref(62, 0.88, 1.66, 4.37, 6.06, 13.92),
-        "big_move_down": _ref(199, 0.37, 0.58, 1.07, 7.17, 14.69),
-        "big_move_up": _ref(153, -0.34, -0.64, 0.54, 3.82, 8.17),
-    },
+# Gold's matrix is a print transcription: the reference page itself is not in the
+# tree, so those rows are labelled ``unverified`` and never counted as captured
+# parity (docs/PARITY_REGISTER.md, REF-57).  They are shown beside the computed
+# row for orientation only.
+_PRINT_CALIBRATION: dict[str, dict[str, dict[str, Any]]] = {
     "METALS": {
         "big_move_down_3": _ref(68, 0.51, 1.27, 2.12, 7.94, 13.06),
         "big_move_down_5": _ref(18, 0.31, 0.89, 2.84, 10.53, 17.62),
@@ -715,37 +786,119 @@ REFERENCE_CALIBRATION: dict[str, dict[str, dict[str, Any]]] = {
     },
 }
 
-# Rows where the reference's printed number does not follow from the documented
-# definition on the same sample. Recorded so the page can say *why* a row differs
-# instead of quietly disagreeing with the screenshot.
+
+def _reference_from_print(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "occurrences": raw["occurrences"],
+        "horizons": dict(raw["horizons"]),
+        "printed_occurrences": None,
+        "printed_horizons": dict(ZERO),
+        "source": "print",
+    }
+
+
+def _reference_status(reference: dict[str, Any] | None, measured: dict[str, Any],
+                      available: bool) -> str:
+    """``match``/``differs``/``not-printed``/``unverified``/``unavailable``.
+
+    ``match`` is strict: the occurrence count and all five printed averages must
+    agree within half of a printed unit.  Occurrence-only agreement is reported
+    separately (``reference_delta_occurrences == 0``); it is what pins the
+    trigger definition when the reference's sample ends on another session.
+    """
+    if not available:
+        return "unavailable"
+    if reference is None:
+        return "not-printed"
+    if reference.get("source") != "capture":
+        return "unverified"
+    if reference["occurrences"] != measured["occurrences"]:
+        return "differs"
+    for key, _ in HORIZONS:
+        printed = reference["horizons"].get(key)
+        live = measured["horizons"].get(key)
+        if printed is None or live is None or abs(live - printed) > TOLERANCE:
+            return "differs"
+    return "match"
+
+
+def _horizon_deltas(reference: dict[str, Any], measured: dict[str, Any]) -> dict[str, float | None]:
+    deltas: dict[str, float | None] = {}
+    for key, _ in HORIZONS:
+        printed = reference["horizons"].get(key)
+        live = measured["horizons"].get(key)
+        deltas[key] = None if printed is None or live is None else round(live - printed, 2)
+    return deltas
+
+
+# Rows where the captured number does not follow from the documented definition
+# on this sample.  Recorded so the page can say *why* a row differs instead of
+# quietly disagreeing with the export (see docs/PARITY_REGISTER.md, D-32).
 REFERENCE_DIVERGENCE_NOTES: dict[str, str] = {
-    "up_streak_3": "The reference's up-streak counts cannot be produced by any up-day definition on this sample (its own Gold page scales differently: 0.80× our count, the S&P 500 page 0.33×), so its up-streak rows are internally inconsistent. The printed number is shown for comparison only.",
-    "up_streak_4": "Same up-streak inconsistency as the 3-day row.",
-    "up_streak_5": "Same up-streak inconsistency as the 3-day row.",
-    "ret_12m_gt_10": "The reference's positive 12-month rows are 13-30% below what its own sample produces at the printed thresholds, while its negative rows match exactly. Different return handling on the positive side is the only explanation consistent with both facts; our value is the plain 252-session change.",
-    "ret_12m_gt_15": "See the > 10% row: positive return rows under-count against this sample.",
-    "ret_12m_gt_20": "See the > 10% row: positive return rows under-count against this sample.",
-    "above_all_sma": "The printed count implies the close sits above all four SMAs on 87% of sessions — impossible for any 20/50/100/200 set on a daily series. Gold's row on the same reference is lower than ours, so the two prints cannot share one definition.",
-    "below_all_sma": "Same above/below-SMA inconsistency as the row above.",
-    "golden_cross": "The printed count is ~2x ours: the reference appears to count both the cross session and its retest, or to scan beyond this sample.",
-    "death_cross": "Same cross-counting difference as the golden-cross row.",
-    "fed_hike": "The print counts 37 hikes against this sample's 20. Its 21 cuts match ours exactly, and 20 + the 17 hikes of the 2004-2006 cycle = 37: the reference's rate rows read a wider event window than the price sample.",
-    "fed_cut": "Matches this sample exactly (21).",
-    "nfp_above": "Our release store's consensus field is degenerate for this comparison (actual often equals the forecast as stored), so the row is reported but not treated as parity.",
-    "nfp_below": "See the NFP above-expectations row: stored consensus quality limits this comparison.",
-    "cpi_higher": "Our stored consensus ties on most releases (actual == forecast), so fewer surprises are detectable than the reference's data shows.",
-    "cpi_lower": "See the CPI higher-than-expected row: stored consensus quality limits this comparison.",
-    "vix_above_30": "Computed from FRED VIXCLS (the index). The reference's window and thresholds agree; small differences reflect the source's own VIX history.",
-    "vix_below_15": "Same VIX source as the above-30 row; the reference's own VIX history differs slightly.",
-    "vix_spike_5": "The reference prints fewer 5% VIX spikes (214) than 10% VIX drops (356) on the same series — impossible for one-day changes, so its spike definition is not reproducible from the print. Ours is the plain one-day index change.",
-    "vix_spike_10": "See the +5% spike row: the reference's VIX spike rows are internally inconsistent.",
-    "vix_spike_20": "See the +5% spike row: the reference's VIX spike rows are internally inconsistent.",
-    "vix_drop_10": "See the +5% spike row: the reference's VIX change rows are internally inconsistent.",
-    "big_move_down_3": "The reference prints ~1.4x the one-day 3% declines this sample contains, and its spot-gold series under-counts further (31), so its gold move rows do not follow from a close-to-close test on either series.",
-    "big_move_down_5": "See the 3% decline row: gold's single-day move rows do not reproduce on this sample.",
-    "big_move_up_3": "The reference prints ~2x the one-day 3% advances this sample contains (72 vs 37), the mirror of its decline rows being counted higher than ours.",
-    "big_move_up_4": "See the 3% advance row: gold's single-day move rows do not reproduce on this sample.",
-    "new_52w_high": "Close (555 vs 552 on the S&P 500): the small gap is sample-edge handling of the first trigger window, not a definitional difference.",
+    "new_52w_high": (
+        "Ours counts 562 new highs against the capture's 552. A ten-session gap on ~5,000 sessions is "
+        "edge handling of the first lookback window, not a different definition."
+    ),
+    "vix_above_30": (
+        "The capture's VIX rows come from the reference's own index history; ours read FRED VIXCLS, which "
+        "has a different holiday calendar and revision history, so both the level rows and their forward "
+        "averages drift even though the threshold (closes above 30) is identical."
+    ),
+    "vix_spike_5": (
+        "The capture prints 214 one-day +5% VIX spikes and 89 +10% spikes against 248 -10% drops. A +5% "
+        "move must be at least as frequent as a +10% move, so the reference's up-spike rows are not a plain "
+        "one-day change: its rule is not recoverable from the export. Ours is the plain close-to-close "
+        "change and reproduces its drop row exactly (248)."
+    ),
+    "vix_spike_10": "See the +5% spike row: the reference's up-spike counts are internally inconsistent.",
+    "vix_below_15": (
+        "Same VIX index source difference as the above-30 row: the capture prints 1,156 closes below 15 where "
+        "FRED VIXCLS gives 1,553 over the same 20-year window."
+    ),
+    "vix_drop_10": (
+        "The occurrence count matches the capture exactly (248), which pins the trigger to the same VIX "
+        "sessions, yet the forward averages do not: the reference must align a VIX session to the priced "
+        "session with a different offset than our 'first session on or after' rule."
+    ),
+    "up_streak_3": (
+        "The capture prints 428 three-day up streaks where the plain definition gives 712, while its mirror "
+        "row (three down days, 392) matches ours exactly. The reference's up-streak counter therefore counts "
+        "a different object (not a run of three rising closes) and its rule is not recoverable from the export."
+    ),
+    "up_streak_4": "Same up-streak inconsistency as the 3-day row (198 printed against 365 here).",
+    "up_streak_5": "Same up-streak inconsistency as the 3-day row (92 printed against 186 here).",
+    "down_streak_3": (
+        "The count matches exactly (392); the small horizon differences are the sample end: the capture's "
+        "last session is not the store's 2026-10-19, so each forward window lands on a slightly different close."
+    ),
+    "down_streak_4": (
+        "Close to the capture (166 against 162). The four extra triggers are sessions whose 12-month window "
+        "closes inside our newer sample but not in the captured one."
+    ),
+    "ret_12m_gt_10": (
+        "The reference prints fewer positive-return triggers than this sample produces (2,450 against 2,583), "
+        "and the gap widens at the stricter thresholds, while its negative rows match ours exactly. A single "
+        "positive-side return rule cannot produce both facts, so its positive rows are not the plain "
+        "252-session change that ours is."
+    ),
+    "ret_12m_gt_15": "See the > 10% row: the reference under-counts every positive 12-month threshold.",
+    "ret_12m_gt_20": "See the > 10% row: the reference under-counts every positive 12-month threshold.",
+    "ret_12m_lt_10": (
+        "The count matches exactly (478); only the 6- and 12-month averages differ, consistent with the "
+        "capture ending on another session than the store's 2026-10-19."
+    ),
+    "ret_12m_lt_15": (
+        "The count matches exactly (341); the 12-month average differs in the second decimal, consistent with "
+        "the capture ending on another session."
+    ),
+    "ret_12m_lt_20": (
+        "The count matches exactly (244); the 12-month average differs by 0.03 p.p. — sample-end rounding."
+    ),
+    "above_all_sma": (
+        "The capture prints 4,128 sessions above all four SMAs out of a ~5,000-session window (83%), which no "
+        "20/50/100/200-day set produces on a daily series going back to 2006 (ours: 2,348). The row cannot be "
+        "the conjunction the label describes."
+    ),
 }
 
 
@@ -772,27 +925,56 @@ def _format_label(spec: ScenarioSpec, profile: InstrumentProfile) -> str:
             .replace("{down_pct}", f"{profile.down_moves[0]:g}"))
 
 
+def _capture_payload(capture: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the export printed, as metadata for the page and its tests."""
+    if capture is None:
+        return None
+    rows = capture.get("rows", [])
+    return {
+        "title": capture.get("title", "Scenario Backtests"),
+        "file": capture.get("source", ""),
+        "captured_at": capture.get("captured_at"),
+        "captured_at_note": capture.get("captured_at_note", ""),
+        "as_of": capture.get("as_of"),
+        "as_of_note": capture.get("as_of_note", ""),
+        "symbol": (capture.get("symbol") or {}).get("value", ""),
+        "printed_headers": list(capture.get("printed_headers", [])),
+        "printed_rows": int(capture.get("printed_rows", len(rows))),
+        "note": capture.get("virtualised_note", ""),
+    }
+
+
 def get_scenario_backtests(symbol: str, category: str | None = None, scenario: str | None = None) -> dict[str, Any]:
     """The reference's matrix for one instrument, computed from stored history.
 
     Rows the instrument's catalog carries are always returned — a row whose
-    source is missing comes back with ``status: "unavailable"`` and the reason,
-    never as a zero or an estimate.
+    source is missing comes back with ``status: "missing"`` and the reason,
+    never as a zero or an estimate.  Each row also carries ``reference_status``:
+    the captured export is the only source of printed values, and a row it does
+    not print is ``not-printed`` rather than compared against a guess.
     """
     profile = profile_for(symbol)
-    series = deep_series(profile.series_symbol)
+    capture = _load_capture() if profile.calibration_key == "US500" else None
+    # The printed matrix has no capture stamp, so its window is the one the
+    # fixture records as ``as_of`` — the last deep-store session on which the
+    # printed occurrence counts reproduce. The page is a snapshot of that
+    # matrix; reading it on a newer session would silently change its numbers.
+    as_of = capture.get("as_of") if capture else None
+    cutoff = (date.fromisoformat(str(as_of)[:10]) + timedelta(days=1)) if as_of else None
+    series = deep_series(profile.series_symbol, cutoff)
     if series is None:
         raise KeyError(f"no_daily_sample:{profile.series_symbol}")
 
     needs_vix = any(spec.source == "vix" for spec in profile.catalog)
     extra: dict[str, Any] = {
-        "vix": vix_series() if needs_vix else None,
-        "fed": release_events("fed"),
-        "nfp": release_events("nfp"),
-        "cpi": release_events("cpi"),
+        "vix": vix_series(cutoff) if needs_vix else None,
+        "fed": release_events("fed", cutoff),
+        "nfp": release_events("nfp", cutoff),
+        "cpi": release_events("cpi", cutoff),
     }
 
-    calibration = REFERENCE_CALIBRATION.get(profile.calibration_key, {})
+    captured = _captured_by_label(capture)
+    print_calibration = _PRINT_CALIBRATION.get(profile.calibration_key, {})
 
     rows: list[dict[str, Any]] = []
     for spec in profile.catalog:
@@ -813,7 +995,12 @@ def get_scenario_backtests(symbol: str, category: str | None = None, scenario: s
                 else:
                     note = f"no {spec.source} source is configured for this row"
         measured = _measure(series, triggers or [])
-        reference = calibration.get(spec.key)
+        reference = None
+        if label in captured:
+            reference = _reference_from_capture(captured[label])
+        elif spec.key in print_calibration:
+            reference = _reference_from_print(print_calibration[spec.key])
+        reference_status = _reference_status(reference, measured, triggers is not None)
         row = {
             "key": spec.key,
             "scenario": label,
@@ -826,11 +1013,17 @@ def get_scenario_backtests(symbol: str, category: str | None = None, scenario: s
             "observations": measured["observations"],
             "triggers_including_incomplete": measured["triggers_including_incomplete"] if triggers is not None else None,
             "reference": reference,
+            "reference_status": reference_status,
         }
-        if reference and triggers is not None:
-            row["reference_delta_occurrences"] = row["occurrences"] - reference["occurrences"]
-            row["reference_matches"] = row["reference_delta_occurrences"] == 0
-            if spec.key in REFERENCE_DIVERGENCE_NOTES and not row["reference_matches"]:
+        if reference:
+            # The delta keys are always present so a consumer never has to guess
+            # whether a comparison was impossible (None) or absent from the JSON.
+            row["reference_delta_occurrences"] = (
+                row["occurrences"] - reference["occurrences"] if row["occurrences"] is not None else None)
+            row["reference_delta_horizons"] = (
+                _horizon_deltas(reference, measured) if triggers is not None else dict(ZERO))
+            row["reference_matches"] = reference_status == "match" if triggers is not None else None
+            if reference_status not in ("match", "unverified") and spec.key in REFERENCE_DIVERGENCE_NOTES:
                 row["divergence_note"] = REFERENCE_DIVERGENCE_NOTES[spec.key]
         rows.append(row)
 
@@ -843,10 +1036,15 @@ def get_scenario_backtests(symbol: str, category: str | None = None, scenario: s
                if (not category or row["category"] == category)
                and (not scenario or row["key"] == scenario)]
 
-    compared = [row for row in visible if "reference" in row and row["reference"]]
-    matched = [row for row in compared if row.get("reference_matches")]
-    divergent = [row for row in compared if not row.get("reference_matches")]
+    captured_rows = [row for row in visible
+                     if (row.get("reference") or {}).get("source") == "capture"
+                     and row["reference_status"] != "unavailable"]
+    matched = [row for row in captured_rows if row["reference_status"] == "match"]
+    occurrence_matched = [row for row in captured_rows if row.get("reference_delta_occurrences") == 0]
+    divergent = [row for row in captured_rows if row["reference_status"] != "match"]
     unavailable = [row for row in visible if row["status"] == "missing"]
+    not_printed = [row for row in visible if row["reference_status"] == "not-printed"]
+    unverified = [row for row in visible if row["reference_status"] == "unverified"]
 
     return {
         "symbol": symbol.upper(),
@@ -858,16 +1056,22 @@ def get_scenario_backtests(symbol: str, category: str | None = None, scenario: s
         "sample_bars": len(series),
         "sample_source": series.source,
         "sample_detail": series.detail,
+        "capture": _capture_payload(capture),
         "categories": categories,
         "rows": visible,
         "all_row_keys": [row["key"] for row in rows],
         "parity": {
-            "compared": len(compared),
+            "compared": len(captured_rows),
             "matched": len(matched),
+            "occurrences_matched": len(occurrence_matched),
             "divergent": len(divergent),
             "unavailable": len(unavailable),
+            "not_printed": len(not_printed),
+            "unverified": len(unverified),
             "matched_rows": [row["scenario"] for row in matched],
+            "occurrence_matched_rows": [row["scenario"] for row in occurrence_matched],
             "divergent_rows": [row["scenario"] for row in divergent],
+            "not_printed_rows": [row["scenario"] for row in not_printed],
         },
         "methodology_note": (
             "Deterministic replay over the deepest stored daily sample (the reference studies ~20 years, not the "
@@ -880,7 +1084,8 @@ def get_scenario_backtests(symbol: str, category: str | None = None, scenario: s
             "Overlapping triggers: consecutive sessions inside one move are counted separately, exactly as the reference counts them, so observations are not independent events.",
             "No transaction costs, slippage, dividends or funding are modeled — the series are price closes.",
             "Rows sourced from a listed proxy (S&P 500 via SPY, Gold via GLD) are labeled; the reference prices its own page the same way.",
-            "Where the reference's printed number does not follow from the documented definition on this sample, our value stands and the printed number is shown beside it as a reference — never tuned to agree.",
+            "The captured export is a virtualised Looker table: it prints only the 18 rows that fitted the saved viewport. Rows below the fold are served as computed values and marked 'not printed'; no printed value is inferred for them.",
+            "Where the reference's printed number does not follow from the documented definition on this sample, our value stands and the printed number is shown beside it as a reference — never tuned to agree. The capture's own last session is not the store's, so forward averages that agree in the trigger count can still drift in the second decimal.",
         ],
     }
 

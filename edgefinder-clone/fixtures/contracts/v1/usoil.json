@@ -1,0 +1,44 @@
+{
+  "fixture_version": "contracts-v1",
+  "instrument": {
+    "id": "instrument:usoil:development",
+    "symbol": "USOIL",
+    "name": "US crude oil",
+    "asset_class": "commodities",
+    "subclass": "energy",
+    "sector": "energy",
+    "instrument_type": "cfd_or_reference",
+    "currency": "USD",
+    "provider_symbols": {"market_data": "development:USOIL"},
+    "provider_symbol": null,
+    "coverage": ["quote", "ohlcv", "technical", "macro"],
+    "optional_modules": ["sentiment", "positioning", "seasonality"]
+  },
+  "quote": {
+    "instrument_id": "instrument:usoil:development",
+    "source": "Development market fixture",
+    "provider_symbol": "development:USOIL",
+    "observed_at": "2026-09-07T14:30:00Z",
+    "retrieved_at": "2026-09-07T14:30:02Z",
+    "timezone": "UTC",
+    "status": "fixture",
+    "freshness_seconds": 2,
+    "is_delayed": false,
+    "is_stale": false,
+    "quality_flags": [],
+    "license_scope": "internal-development",
+    "data_class": "observed",
+    "last_price": 68.42,
+    "change": 0.0,
+    "change_pct": 0.0,
+    "currency": "USD",
+    "market_state": "fixture_session"
+  },
+  "score_expectation": {
+    "model_version": "edgefinder-v0",
+    "active_directional_weights": 0.75,
+    "active_covered_weights": 0.9,
+    "excluded_weights": {"positioning_sentiment": 0.1},
+    "direction_neutral_factors": ["volatility_regime"]
+  }
+}

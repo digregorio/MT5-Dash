@@ -17,6 +17,9 @@ os.environ["MARKET_DATA_API_KEY"] = ""
 os.environ["FRED_API_KEY"] = ""
 os.environ["SENTIMENT_API_KEY"] = ""
 os.environ["OPTIONS_API_KEY"] = ""
+# The AI pages (AI News Feed / Geopolitical Risk) call a paid model endpoint;
+# a developer's real key must never make the suite reach the network.
+os.environ["VYCEAI_API_KEY"] = ""
 # The keyless options provider needs no key, so blanking OPTIONS_API_KEY is not
 # enough to keep the suite offline: a developer's `.env` (or shell) may select it.
 # Pin the provider to the keyed path, which the blanked key then disables.
@@ -34,10 +37,54 @@ os.environ.pop("LIVE_SYMBOL_ALLOWLIST", None)
 # developer's machine settings.
 os.environ["RELEASES_REFRESH_ON_STARTUP"] = "0"
 
+import json  # noqa: E402
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
 import config  # noqa: E402  (must come after the env guard)
+from providers import ai_commentary  # noqa: E402
+from providers import sentiment as _sentiment  # noqa: E402
+
+# The AI pages memoize their last run under data/store/ai_news. That file is
+# produced by normal use, so a developer who ever clicked "Generate" would
+# otherwise change the GET payloads these tests assert on.
+ai_commentary.STORE = Path(tempfile.mkdtemp(prefix="ai-news-tests-"))
+
+# FXSSI needs no key, so blanking credentials does not keep the crowd column
+# offline: without this every run read whatever book the feed (or its 24 h
+# disk copy) held, and a pinned Top Setups count moved by one cell between two
+# runs of the same day. Every adapter serves the frozen book instead
+# (``scripts/snapshot_fxssi_book.py``); a test that needs another book still
+# monkeypatches ``crowd_service._live_readings`` or its own adapter.
+_FROZEN_BOOK = json.loads(
+    (Path(__file__).resolve().parent / "fixtures" / "crowd_reference" / "fxssi_book.json").read_text(encoding="utf-8")
+)
+_sentiment.freeze_adapters(_FROZEN_BOOK)
 
 config.MARKET_DATA_API_KEY = None
 config.LIVE_PROVIDER_ENABLED = False
 config.FRED_API_KEY = None
 config.OPTIONS_API_KEY = None
 config.OPTIONS_PROVIDER = "tradier"
+config.VYCEAI_API_KEY = None
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clear_provider_caches():
+    """One test's COT/top-setups cache must not answer another test's question.
+
+    The services memoize per process (a weekly dataset and a 1h table); a test
+    that seeds a store or an adapter would otherwise inherit the previous
+    test's payload and assert against the wrong status.
+    """
+    from api import enrichment_service, scorecard_service
+    from providers.sentiment import shared_adapter
+
+    with enrichment_service._COT_LOCK:
+        enrichment_service._COT_CACHE.clear()
+    scorecard_service._TOP_SETUPS_CACHE.clear()
+    shared_adapter().reset()
+    yield

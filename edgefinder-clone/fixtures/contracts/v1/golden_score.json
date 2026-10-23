@@ -1,0 +1,22 @@
+{
+  "fixture_version": "contracts-v1",
+  "model_version": "edgefinder-v0",
+  "normalized_factors": {
+    "technical_trend": 0.8,
+    "momentum": 0.4,
+    "volatility_regime": -0.9,
+    "macro_context": -0.2
+  },
+  "weights": {
+    "technical_trend": 0.35,
+    "momentum": 0.15,
+    "volatility_regime": 0.15,
+    "macro_context": 0.25
+  },
+  "expected": {
+    "directional_weight": 0.75,
+    "score": 3.87,
+    "completeness": 0.9,
+    "volatility_contribution": null
+  }
+}

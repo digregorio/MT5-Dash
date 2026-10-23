@@ -93,6 +93,12 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [bias, setBias] = useState('all');
+  /* The reference's three score filters: one per score block the table sums
+     (Macro = ECO, Sentiment + COT = Sentiment, Technical = Technical). Each
+     lists the group sums actually present, Looker-style. */
+  const [macroScore, setMacroScore] = useState('all');
+  const [sentScore, setSentScore] = useState('all');
+  const [techScore, setTechScore] = useState('all');
 
   /* The canvas only exists once the pack arrives, so the fit has to re-run then
      or the report would stay at 1:1 and clip its right/bottom edge. */
@@ -116,9 +122,19 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
   }, [pack]);
 
   const categories = useMemo(
-    () => [...new Set((pack?.rows || []).map(row => row.asset_class))].sort(),
+    () => [...new Set((pack?.rows || []).map(row => row.category || row.asset_class))].sort(),
     [pack],
   );
+  const scoreOptions = useMemo(() => {
+    const values = key => [...new Set((pack?.rows || []).map(row => row[key]).filter(value => typeof value === 'number'))]
+      .sort((a, b) => b - a);
+    return {
+      macro: values('eco_score'),
+      sentiment: values('sentiment_score'),
+      technical: values('technical_score'),
+    };
+  }, [pack]);
+  const markText = value => (typeof value === 'number' ? (value >= 0 ? `+${value}` : String(value)) : 'No data');
   const biasOptions = useMemo(
     () => ['Very Bullish', 'Bullish', 'Neutral', 'Bearish', 'Very Bearish']
       .filter(level => (pack?.rows || []).some(row => row.bias === level)),
@@ -140,13 +156,16 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
   }
 
   const rows = (pack.rows || [])
-    .filter(row => category === 'all' || row.asset_class === category)
+    .filter(row => category === 'all' || (row.category || row.asset_class) === category)
     .filter(row => bias === 'all' || row.bias === bias)
+    .filter(row => macroScore === 'all' || row.eco_score === Number(macroScore))
+    .filter(row => sentScore === 'all' || row.sentiment_score === Number(sentScore))
+    .filter(row => techScore === 'all' || row.technical_score === Number(techScore))
     .filter(row => {
       if (!query) return true;
       const needle = query.toLowerCase();
       // Match every accepted name ("Dow Jones" → US30), not just the ticker.
-      return [row.symbol, row.name || '', ...(row.aliases || [])].join(' ').toLowerCase().includes(needle);
+      return [row.symbol, row.display_name || '', row.name || '', ...(row.aliases || [])].join(' ').toLowerCase().includes(needle);
     });
 
   const groups = pack.groups || [];
@@ -182,6 +201,18 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
           <select className="ef-tset-select" aria-label="Bias" value={bias} onChange={event => setBias(event.target.value)}>
             <option value="all">{`Bias : Very Bullish … Very Bearish (${biasOptions.length}) ▼`}</option>
             {biasOptions.map(item => <option key={item} value={item}>{`Bias : ${item} ▼`}</option>)}
+          </select>
+          <select className="ef-tset-select" aria-label="Macro Score Filter" value={macroScore} onChange={event => setMacroScore(event.target.value)}>
+            <option value="all">{`Macro Score : All (${scoreOptions.macro.length}) ▼`}</option>
+            {scoreOptions.macro.map(value => <option key={value} value={value}>{`Macro Score : ${markText(value)} ▼`}</option>)}
+          </select>
+          <select className="ef-tset-select" aria-label="Sentiment + COT Score Filter" value={sentScore} onChange={event => setSentScore(event.target.value)}>
+            <option value="all">{`Sentiment + COT Score : All (${scoreOptions.sentiment.length}) ▼`}</option>
+            {scoreOptions.sentiment.map(value => <option key={value} value={value}>{`Sentiment + COT Score : ${markText(value)} ▼`}</option>)}
+          </select>
+          <select className="ef-tset-select" aria-label="Technical Score Filter" value={techScore} onChange={event => setTechScore(event.target.value)}>
+            <option value="all">{`Technical Score : All (${scoreOptions.technical.length}) ▼`}</option>
+            {scoreOptions.technical.map(value => <option key={value} value={value}>{`Technical Score : ${markText(value)} ▼`}</option>)}
           </select>
         </div>
 
@@ -220,8 +251,8 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
                   style={{ background: tint }}
                   onClick={() => onSelect?.(row.symbol)}
                   title={`${row.name} (${row.asset_class}) · score ${row.score ?? '—'} · ${row.status}`}
-                >{row.symbol}</button>
-                <div className="ef-tset-bias" style={{ background: tint }} title={`edgefinder-v0 score ${row.score ?? '—'} on the −12…+12 scale`}>
+                >{row.display_name || row.symbol}</button>
+                <div className="ef-tset-bias" style={{ background: tint }} title={`edgefinder-v0 score ${row.score ?? '—'} — sum of the 18 printed marks`}>
                   {row.bias || 'No data'}
                 </div>
                 <div className="ef-tset-score" style={{ background: tint }}>{scoreText(row.score)}</div>
@@ -231,7 +262,7 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
                     key={column.key}
                     className={toneClass(cell.tone)}
                     title={cell.note}
-                  >{cell.value == null ? 'No data' : cell.value}</div>;
+                  >{cell.value == null ? 'No data' : markText(cell.value)}</div>;
                 })}
               </div>;
             })}
@@ -250,6 +281,24 @@ export default function TopSetups({ pack, error, onRetry, onSelect }) {
           </span>
           <span className="ef-tset-scope" title={macroNote}>{macroNote}</span>
         </div>
+      </div>
+    </div>
+
+    {/* ---- the reference's companion table: "Asset | 1 Day Change" ----
+        Score change against the previous session, one line per row. An
+        unknown change (no prior session snapshot) prints No data, never 0. */}
+    <div style={{ margin: '12px 4px 0', maxWidth: TSET_W }}>
+      <div style={{ fontWeight: 600, margin: '0 0 6px' }}>Asset · 1 Day Change</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '2px 16px', fontSize: 12 }}>
+        {rows.map(row => (
+          <div key={row.symbol} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, borderBottom: '1px solid rgba(128,128,128,.25)', padding: '1px 0' }}>
+            <span>{row.display_name || row.symbol}</span>
+            <span title={row.day_change == null ? 'No previous session snapshot stored yet' : 'Score change vs previous session'}>
+              {row.day_change == null ? 'No data' : markText(row.day_change)}
+            </span>
+          </div>
+        ))}
+        {!rows.length && <span>No instrument matches this filter.</span>}
       </div>
     </div>
   </div>;

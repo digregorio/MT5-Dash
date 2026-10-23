@@ -21,7 +21,12 @@
  *      and is gone.
  *
  * Readings come from the live pack (`/api/assets/{symbol}/scorecard-pack`) and
- * the stored score history; nothing is invented to fill a slot.
+ * the stored score history; nothing is invented to fill a slot. Inside the
+ * Top Setups universe the score, the three sections and every chip are the
+ * asset's Top Setups row (`score_split.score_source = top_setups_row`) — the
+ * reference's own identity (its 07/09 GOLD scorecard printed 3 = −2 + 1 + 4,
+ * the GOLD row of the Top Setups export 80 s earlier) — and the history chart
+ * plots that same score per stored session (`history.daily`).
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -176,7 +181,7 @@ function MacroHeader({ top }) {
 function PendingMark({ row }) {
   if (!row.pending) return null;
   return <i
-    className={`ef-hourglass ${tone(row.sentiment)}`}
+    className={`ef-hourglass ${tone(chipWord(row))}`}
     title={`New data expected${row.next_release ? ` ${String(row.next_release).replace('T', ' ').slice(0, 16)} UTC` : ' in the next few days'} — the row keeps its ${row.date || 'last'} reading until then.`}
   >
     <svg viewBox="0 0 12 16" width="9" height="12" aria-hidden="true">
@@ -192,38 +197,60 @@ function RowFlag({ row }) {
   return null;
 }
 
+/* A macro chip is the asset's Top Setups cell for that column (the mark the
+   score adds up), so the chip and the Macroeconomic score cannot disagree; the
+   pack's own direction word is the fallback outside the Top Setups universe. */
+const chipWord = row => row.edgefinder_sentiment ?? row.sentiment ?? 'Neutral';
+
+/* Two rows can share a label and not a value: EURUSD's "CPI YoY" is the
+   euro-area HICP on its base leg and the US CPI on its quote leg (3.8% and
+   3.7% on 22/10), and DAX's is the euro-area release, not the US one. Each row
+   names the economy of the release it prints and lists every leg behind its
+   chip (`row.legs`, the Top Setups cell's own evidence). */
+const legText = leg => (!['missing', 'not_published'].includes(leg.status)
+  ? `${leg.region || leg.currency} — ${leg.series || leg.source || 'release'}: ${leg.actual ?? '—'}${leg.unit || ''} vs ${leg.forecast ?? '—'}${leg.unit || ''}${leg.period ? ` (${leg.period})` : ''}`
+  : `${leg.region || leg.currency || '—'} — ${leg.reason || 'no release'}`);
+const legsNote = row => (row.legs || []).map(legText).join(' · ');
+
+function RegionTag({ row }) {
+  const live = (row.legs || []).filter(leg => !['missing', 'not_published'].includes(leg.status));
+  const regions = live.length > 1 ? live.map(leg => leg.region || leg.currency).join('·') : row.region;
+  if (!regions) return null;
+  return <i className="ef-region" title={legsNote(row) || undefined}>{regions}</i>;
+}
+
 function MacroRow({ top, height, row }) {
-  const mark = tone(row.sentiment);
+  const mark = tone(chipWord(row));
   if (row.display === 'statement') {
     return <div className="ef-row" style={{ ...place(top, EF_ROW_LEFT, EF_ROW_WIDTH, height), gridTemplateColumns: EF_GRID }}>
-      <span className="ef-row-label">{row.label}<RowFlag row={row} /></span>
-      <span className={`ef-cell ef-sentiment ${mark}`}>{row.sentiment || 'Neutral'}</span>
+      <span className="ef-row-label">{row.label}<RegionTag row={row} /><RowFlag row={row} /></span>
+      <span className={`ef-cell ef-sentiment ${mark}`} title={legsNote(row) ? `Vote: ${legsNote(row)}` : undefined}>{chipWord(row)}</span>
       <span
         className="ef-cell ef-statement"
         style={{ gridColumn: '3 / -1' }}
-        title={`${row.statement || ''} — reading ${row.actual ?? '—'}${row.unit || ''} vs previous ${row.change_vs_previous ?? '—'}; source ${row.source || 'n/a'}; basis ${row.asset_macro_basis || 'asset direction'}`}
+        title={`${row.statement || ''} — reading ${row.actual ?? '—'}${row.unit || ''} vs previous ${row.change_vs_previous ?? '—'}; source ${row.source || 'n/a'}; basis ${row.asset_macro_basis || 'asset direction'}${legsNote(row) ? `. The chip votes ${legsNote(row)}` : ''}`}
       >
         {row.statement || '—'}
       </span>
     </div>;
   }
-  return <div className="ef-row" style={{ ...place(top, EF_ROW_LEFT, EF_ROW_WIDTH, height), gridTemplateColumns: EF_GRID }}>
-    <span className="ef-row-label">{row.label}<PendingMark row={row} /><RowFlag row={row} /></span>
+  return <div className="ef-row" style={{ ...place(top, EF_ROW_LEFT, EF_ROW_WIDTH, height), gridTemplateColumns: EF_GRID }} title={legsNote(row) || undefined}>
+    <span className="ef-row-label">{row.label}<RegionTag row={row} /><PendingMark row={row} /><RowFlag row={row} /></span>
     {/* The reference always prints a chip word: a row with no comparable local
         reading is Neutral, never blank, and the score is unaffected because an
         absent reading casts no mark. The row flag still names the gap. */}
-    <span className={`ef-cell ef-sentiment ${mark}`}>{row.sentiment || 'Neutral'}</span>
-    <span className="ef-cell">{cell(row.actual, row.unit)}</span>
+    <span className={`ef-cell ef-sentiment ${mark}`}>{chipWord(row)}</span>
+    <span className="ef-cell">{row.standalone_empty ? '0' : cell(row.actual, row.unit)}</span>
     {/* Forecast comes from the release calendar. `next_release` marks a
         consensus whose actual is not out yet, so it is never paired with the
         previous reading inside Surprise. */}
     <span className="ef-cell ef-cell-forecast" title={row.forecast_note || undefined}>
-      {cell(row.forecast, row.unit)}
+      {row.standalone_empty ? '0' : cell(row.forecast, row.unit)}
       {row.forecast_basis === 'next_release' && row.forecast != null
         ? <i className="ef-basis">next</i>
         : null}
     </span>
-    <span className={`ef-cell ${barTone(row.surprise)}`} title={row.surprise == null ? (row.surprise_reason || `Surprise = Actual − Forecast of one release; mark basis: ${row.mark_basis_kind || 'n/a'} (${row.change_vs_previous ?? '—'})`) : undefined}>{row.surprise == null ? 'No data' : `${row.surprise > 0 ? '+' : ''}${cell(row.surprise, row.unit)}`}</span>
+    <span className={`ef-cell ${barTone(row.surprise)}`} title={row.surprise == null ? (row.surprise_reason || `Surprise = Actual − Forecast of one release; mark basis: ${row.mark_basis_kind || 'n/a'} (${row.change_vs_previous ?? '—'})`) : undefined}>{row.standalone_empty ? '0' : row.surprise == null ? 'No data' : `${row.surprise > 0 ? '+' : ''}${cell(row.surprise, row.unit)}`}</span>
     {/* The reference prints the *release* date here ("Aug 26", "Sep 04"), not
         the observation period the series covers — period_label ("Q3 2026") was
         printed instead and every row read as a period. */}
@@ -288,45 +315,50 @@ function ScoreGauge({ top, left, width, height, score, verdictText, split }) {
   </div>;
 }
 
-/* Reference "Score history" widget: divergent bars around the zero line. It
-   stays empty until the store really holds a series — a single snapshot drawn
-   as a "trend" was unreadable. */
-function ScoreHistory({ top, left, width, height, points }) {
-  if (points.length < 3) return <div className="ef-chart ef-chart-blank" style={place(top, left, width, height)}>
-    <div className="ef-chart-empty">
-      <strong>No score trend yet</strong>
-      <span>{points.length === 0
-        ? 'The store holds no score snapshots; this chart fills as daily closes are recorded.'
-        : `Only ${points.length} stored snapshot${points.length === 1 ? '' : 's'}; a trend line needs at least 3 daily closes.`}</span>
-    </div>
-  </div>;
-  const maxAbs = Math.max(1, ...points.map(point => Math.abs(point.score)));
-  const mid = Math.round(height / 2) + 4;
-  const step = (width - 40) / points.length;
-  const barWidth = Math.max(3, Math.min(16, step - 4));
-  return <div className="ef-chart" style={place(top, left, width, height)}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Score history">
-      <line x1="12" x2={width - 12} y1={mid} y2={mid} stroke="#55535b" strokeWidth="1" />
+/* Reference "Score history" chart, at the reference's own scale (widget
+   486×227): 60 daily bars of the stored EdgeFinder score, grey with a light
+   outline, over the reference's bands — Bullish 4…7 (blue, 0.7 opacity) and
+   7…12 (blue), Bearish mirrored in red — on a ±12 axis (19 px per 3 points,
+   zero at y 96.5, plot x 21…454), a date label every sixth bar. The series is
+   `pack.score_history`: the 60 UTC days before the table's day, the same
+   stored score the Forex Scorecard and Score History plot; a day without a
+   snapshot is a gap, never interpolated. */
+const HIST = { left: 21, right: 454, top: 20.5, bottom: 172.5, zero: 96.5, perPoint: 19 / 3 };
+
+function ScoreHistory({ top, left, width, height, history }) {
+  const points = history?.points || [];
+  const days = history?.days || points.length || 60;
+  const stored = history?.stored ?? points.filter(point => point.score != null).length;
+  const slot = (HIST.right - HIST.left) / Math.max(1, days);
+  const y = value => HIST.zero - value * HIST.perPoint;
+  const span = HIST.right - HIST.left;
+  const day = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const summary = `EdgeFinder score history: ${stored} of ${days} sessions stored${points.length ? ` between ${day(points[0].date)} and ${day(points.at(-1).date)}` : ''}.`;
+  return <div className="ef-chart ef-score-history" style={place(top, left, width, height)} title={history?.basis || undefined}>
+    <svg viewBox="0 0 486 227" role="img" aria-label={summary}>
+      <rect x={HIST.left} y={y(7)} width={span} height={y(4) - y(7)} fill="#3f48cc" fillOpacity="0.7" />
+      <rect x={HIST.left} y={y(12)} width={span} height={y(7) - y(12)} fill="#3f48cc" />
+      <rect x={HIST.left} y={y(-4)} width={span} height={y(-7) - y(-4)} fill="#ee6262" fillOpacity="0.7" />
+      <rect x={HIST.left} y={y(-7)} width={span} height={y(-12) - y(-7)} fill="#ee6262" />
+      {[4, 7, 12, -4, -7, -12].map(level => <path key={level} d={`M${HIST.left},${y(level)}L${HIST.right},${y(level)}`}
+        stroke="#bdbdbd" strokeWidth="1" strokeDasharray="1,5" fill="none" />)}
       {points.map((point, index) => {
-        const barHeight = Math.max(2, Math.abs(point.score) / maxAbs * (mid - 28));
-        return <rect
-          key={point.calculated_at}
-          x={18 + index * step}
-          y={point.score >= 0 ? mid - barHeight : mid}
-          width={barWidth}
-          height={barHeight}
-          fill={point.score >= 0 ? '#3f48cc' : '#ef6261'}
-        />;
+        if (point.score == null) return null;
+        const x = HIST.left + index * slot + 0.5;
+        const barTop = point.score >= 0 ? Math.max(2, y(point.score)) : HIST.zero + 0.5;
+        const barHeight = point.score === 0 ? 0.5 : Math.min(Math.abs(point.score) * HIST.perPoint, 225 - barTop);
+        return <rect key={point.date} x={x} y={point.score >= 0 ? HIST.zero - barHeight : barTop} width={Math.max(2, slot - 0.2)}
+          height={barHeight} fill="#bdbdbd" stroke="#d9d9d9" strokeWidth="1">
+          <title>{`${day(point.date)}: ${point.score > 0 ? '+' : ''}${point.score}`}</title>
+        </rect>;
       })}
-      <text x="12" y={mid - 10} fill="#bdbdbd" fontSize="13">+{number(maxAbs, 1)}</text>
-      <text x="12" y={mid + 18} fill="#bdbdbd" fontSize="13">-{number(maxAbs, 1)}</text>
-      <text x="18" y={height - 6} fill="#bdbdbd" fontSize="13">{new Date(points[0].calculated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</text>
-      <text x={width - 18} y={height - 6} textAnchor="end" fill="#bdbdbd" fontSize="13">{new Date(points.at(-1).calculated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</text>
+      <rect x={HIST.left} y={172} width={span} height={1} fill="#bdbdbd" />
+      {points.map((point, index) => (index % 6 === 0
+        ? <text key={`label-${point.date}`} x={HIST.left + (index + 0.5) * slot} y={190} textAnchor="middle" fontSize="12" fill="#bdbdbd">{day(point.date)}</text>
+        : null))}
+      {stored === 0 ? <text x={(HIST.left + HIST.right) / 2} y={HIST.zero - 8} textAnchor="middle" fontSize="13" fill="#bdbdbd">No stored session yet</text> : null}
+      <text x={HIST.right} y={212} textAnchor="end" fontSize="11" fontStyle="italic" fill="#8a8890">{`${stored} of ${days} sessions stored`}</text>
     </svg>
-    <div className="ef-legend">
-      <span><i style={{ background: '#3f48cc' }} />Score above zero (bullish)</span>
-      <span><i style={{ background: '#ef6261' }} />Score below zero (bearish)</span>
-    </div>
   </div>;
 }
 
@@ -473,7 +505,9 @@ export default function Scorecard({ pack, history, onSelect, error, onRetry }) {
     if (label === 'COT - Latest Change') return signWord((split.marks?.sentiment || {})['COT - Latest Change']);
     return verdictOf('Institutional activity');
   };
-  const points = (history?.points || []).slice(-30);
+  /* The history chart reads `pack.score_history` (60 dated sessions of the
+     stored EdgeFinder score, gaps kept); `history` (the /score-history call)
+     is no longer a second source for it. */
   const symbols = pack.symbol_selector?.symbols || [pack.symbol];
   const country = pack.summary_verdict?.country_selector || { value: 'USD, EUR, JPY', count: 3 };
   const updated = pack.date_widget?.data_last_updated;
@@ -499,8 +533,8 @@ export default function Scorecard({ pack, history, onSelect, error, onRetry }) {
   const coverage = split.coverage || {};
   const marksBreakdown = split.marks || {};
   const componentNote = {
-    'EdgeFinder score': `Technical + Sentiment + Macroeconomic = ${whole(split.total) ?? '—'}; component scores of ${coverage.live ?? '?'}/${coverage.total ?? '?'} live inputs (${split.model_version || 'model'}). Missing: ${(coverage.missing || []).join(', ') || 'none'}.`,
-    'Technical score': `${technical.source || 'trend'} — ${technical.signal || 'no reading'}; 4H leg: ${technical.four_hour?.signal || 'no reading'} (${technical.four_hour?.source || 'no 4H bars'}); marks ${JSON.stringify(marksBreakdown.technical || {})}. ${(split.missing_legs || []).join(' ') || ''}`,
+    'EdgeFinder score': `Technical + Sentiment + Macroeconomic = ${whole(split.total) ?? '—'} — ${split.score_source === 'top_setups_row' ? "the asset's Top Setups row, the score the Top Setups pages, the Score History and the Forex Scorecard print" : "the pack's own reference marks (this asset has no Top Setups row)"}.`,
+    'Technical score': `Trend mark ${marksBreakdown.technical?.['4H / Daily Chart Trend'] ?? '—'} (${technical.source || 'daily bars'}: ${technical.method || technical.signal || 'no reading'}) + seasonality mark ${marksBreakdown.technical?.['Seasonality Trend'] ?? '—'}. ${(split.missing_legs || []).join(' ') || ''}`,
     'Sentiment score': `CFTC positioning mark ${marksBreakdown.sentiment?.['COT - Net Positioning'] ?? '—'} (${cot.long_share_pct ?? '—'}% long / ${cot.short_share_pct ?? '—'}% short) + weekly change vote ${marksBreakdown.sentiment?.['COT - Latest Change'] ?? '—'} (chip is the sign of ${cot.change_pct ?? '—'} p.p., a move at rounding level casts no mark) + ${sources.crowd || 'crowd'} mark ${marksBreakdown.sentiment?.['Crowd sentiment signal'] ?? '—'} (${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short).`,
     'Macroeconomic score': `Sum of the macro rows' marks (${((split.marks?.macro_rows && Object.values(split.marks.macro_rows).filter(v => v != null)) || []).join(' ') || '—'}) across ${Object.keys(split.marks?.macro_rows || {}).length} rows. ${sources.macro || ''}`,
   };
@@ -565,8 +599,10 @@ export default function Scorecard({ pack, history, onSelect, error, onRetry }) {
           </div>;
         })}
 
+        <ScoreHistory top={571} left={68} width={486} height={227} history={pack.score_history} />
+        {/* The reference stacks the title over the chart's top margin; drawn
+            after the chart so it stays on top. */}
         <Band top={558} left={82} width={441} height={37}>Score history</Band>
-        <ScoreHistory top={598} left={61} width={484} height={200} points={points} />
 
         <Band top={800} left={84} width={228} height={37}>Econ. surprise index</Band>
         <Chip top={800} left={317} width={207} height={37} small>Country : {country.value} ({country.count}) ▼</Chip>
@@ -578,7 +614,7 @@ export default function Scorecard({ pack, history, onSelect, error, onRetry }) {
             the reference prints "Technicians Very Bearish" for a −3 section whose
             row chip is only "Bearish". */}
         <Bar top={96} left={551} width={459} name="Technicals" tone={tone(verdictOf('Technicals') || technical.signal)} verdictText={verdictOf('Technicals') || technical.signal} nameWidth={223} title={technical.method || technical.source} note={proxyLabel} />
-        <Bar top={96} left={1016} width={456} name="Crowd sentiment signal" tone={tone(verdictOf('Crowd sentiment signal'))} verdictText={verdictOf('Crowd sentiment signal')} nameWidth={220} title={`${sources.crowd || 'crowd'} — retail book ${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short; the card carries the crowd's own side and reads Neutral within 10 p.p. of flat.`} />
+        <Bar top={96} left={1016} width={456} name="Crowd sentiment signal" tone={tone(verdictOf('Crowd sentiment signal'))} verdictText={verdictOf('Crowd sentiment signal')} nameWidth={220} title={`${sources.crowd || 'crowd'} — retail book ${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short; the card is the Top Setups crowd mark: the book read contrarian under the 60/40 rule (≥ 60 % long → Bearish, ≤ 40 % long → Bullish, between → Neutral).`} />
 
         <div className="ef-defs" style={place(140, 551, 459, 66)}>
           {/* Each chip is the word of that row's own mark (−1 → Bearish), the same
@@ -596,7 +632,7 @@ export default function Scorecard({ pack, history, onSelect, error, onRetry }) {
           shortShare={crowd.short_pct ?? null}
           bias={crowd.bias ?? null}
           note={crowd.status === 'live'
-            ? `${crowd.source} — retail positioning; the card follows the crowd's net direction and stays Neutral within 10 p.p. of flat. Observed ${String(crowd.observed_at || '').slice(0, 16)}.`
+            ? `${crowd.source} — retail positioning; the bias is the same book read contrarian under the 60/40 rule, as on the Top Setups crowd column and the Retail Sentiment page. Observed ${String(crowd.observed_at || '').slice(0, 16)}.`
             : (crowd.source || 'No crowd sentiment source connected.')}
         />
 

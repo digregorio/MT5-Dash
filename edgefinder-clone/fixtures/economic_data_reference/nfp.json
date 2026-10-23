@@ -1,0 +1,190 @@
+{
+ "slug": "nfp",
+ "section": "Labor Market Data",
+ "title": "NFP (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › NFP (USA) (21_10_2026 22：49：10).html",
+ "snapshot": "10/21/2026 10:49:01 PM",
+ "captured_at": "2026-10-21T22:49:10",
+ "kind": "table",
+ "store_key": "Non-Farm Payroll",
+ "placeholder": false,
+ "notes": [
+  "The report was weak: payrolls increased by only 29,000, well below the prior 12-month average gain of 45,000, while the unemployment rate remained elevated at 4.2%. BLS reported little change across all major industries, indicating a broadly stagnant labor market.",
+  "No material change in either sector; detailed split not identified in the available BLS summary",
+  "4.2%, little changed; unemployment remained within its 4.1%–4.3% range since March",
+  "No major industry recorded a clearly significant gain; BLS characterized employment across all major industries as little changed.",
+  "Total nonfarm employment increased by approximately 29,000.",
+  "No major industry recorded a clearly significant loss; BLS characterized employment across all major industries as little changed.",
+  "The available BLS summary does not identify material revisions to prior months. Detailed establishment tables should be consulted for exact prior-month revisions."
+ ],
+ "table": {
+  "columns": [
+   "Actual",
+   "Forecast",
+   "Revisions"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Jan 10, 2025",
+    "values": [
+     "256k",
+     "164k",
+     "307k"
+    ]
+   },
+   {
+    "date": "Feb 7, 2025",
+    "values": [
+     "143k",
+     "169k",
+     "125k"
+    ]
+   },
+   {
+    "date": "Mar 7, 2025",
+    "values": [
+     "151k",
+     "159k",
+     "117k"
+    ]
+   },
+   {
+    "date": "Apr 4, 2025",
+    "values": [
+     "228k",
+     "137k",
+     "185k"
+    ]
+   },
+   {
+    "date": "May 2, 2025",
+    "values": [
+     "177k",
+     "138k",
+     "147k"
+    ]
+   },
+   {
+    "date": "Jun 6, 2025",
+    "values": [
+     "139k",
+     "126k",
+     "144k"
+    ]
+   },
+   {
+    "date": "Jul 3, 2025",
+    "values": [
+     "147k",
+     "111k",
+     "14k"
+    ]
+   },
+   {
+    "date": "Aug 1, 2025",
+    "values": [
+     "73k",
+     "106k",
+     "79k"
+    ]
+   },
+   {
+    "date": "Sep 5, 2025",
+    "values": [
+     "22k",
+     "75k",
+     "-4k"
+    ]
+   },
+   {
+    "date": "Dec 16, 2025",
+    "values": [
+     "128k",
+     "51k",
+     "56k"
+    ]
+   },
+   {
+    "date": "Jan 9, 2026",
+    "values": [
+     "50k",
+     "66k",
+     "48k"
+    ]
+   },
+   {
+    "date": "Feb 11, 2026",
+    "values": [
+     "130k",
+     "66k",
+     "126k"
+    ]
+   },
+   {
+    "date": "Mar 6, 2026",
+    "values": [
+     "-92k",
+     "58k",
+     "-133k"
+    ]
+   },
+   {
+    "date": "Apr 3, 2026",
+    "values": [
+     "178k",
+     "65k",
+     "185k"
+    ]
+   },
+   {
+    "date": "May 8, 2026",
+    "values": [
+     "115k",
+     "65k",
+     "179k"
+    ]
+   },
+   {
+    "date": "Jun 5, 2026",
+    "values": [
+     "172k",
+     "85k",
+     "129k"
+    ]
+   },
+   {
+    "date": "Jul 2, 2026",
+    "values": [
+     "57k",
+     "114k",
+     "20k"
+    ]
+   },
+   {
+    "date": "Aug 7, 2026",
+    "values": [
+     "-23k",
+     "85k",
+     "21k"
+    ]
+   },
+   {
+    "date": "Sep 4, 2026",
+    "values": [
+     "162k",
+     "55k",
+     "133k"
+    ]
+   },
+   {
+    "date": "Oct 2, 2026",
+    "values": [
+     "29k",
+     "89k"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

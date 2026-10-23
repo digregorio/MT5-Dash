@@ -1,0 +1,29 @@
+{
+ "contract": "edgefinder-top-setups-indicator/v1",
+ "source": "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups Indicator (22_10_2026 06：38：09).html",
+ "chart_source": "pages/Top Setups/OHLC Chart - EURUSD (22_10_2026 06：38：23).html",
+ "captured_at": "2026-10-22T03:00:27",
+ "ranges": [
+  "1M",
+  "3M",
+  "6M",
+  "1Y",
+  "All"
+ ],
+ "moving_averages": [
+  3,
+  14,
+  20,
+  50,
+  100,
+  200
+ ],
+ "score_flip_lines": true,
+ "score_axis": [
+  -10,
+  0,
+  10
+ ],
+ "published_values": false,
+ "note": "The Indicator page draws OHLC, moving averages and the EdgeFinder score on a canvas: the export publishes the controls and the chart's Updated stamp, not the series. No value is transcribed from the drawing; the clone serves the same controls from stored bars and persisted score snapshots."
+}

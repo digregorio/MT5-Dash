@@ -1,0 +1,229 @@
+{
+ "slug": "unemployment-claims",
+ "section": "Labor Market Data",
+ "title": "Unemployment Claims (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Unemployment Claims (USA) (21_10_2026 22：50：03).html",
+ "snapshot": "10/21/2026 10:49:55 PM",
+ "captured_at": "2026-10-21T22:50:03",
+ "kind": "table",
+ "store_key": "Weekly Jobless Claims",
+ "placeholder": false,
+ "notes": [],
+ "table": {
+  "columns": [
+   "Unemployment Claims - USA",
+   "Forecast",
+   "Revisions"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Apr 30, 2026",
+    "values": [
+     "189K",
+     "213K",
+     "190K"
+    ]
+   },
+   {
+    "date": "May 7, 2026",
+    "values": [
+     "200K",
+     "205K",
+     "199K"
+    ]
+   },
+   {
+    "date": "May 14, 2026",
+    "values": [
+     "211K",
+     "205K",
+     "212K"
+    ]
+   },
+   {
+    "date": "May 21, 2026",
+    "values": [
+     "209K",
+     "210K",
+     "210K"
+    ]
+   },
+   {
+    "date": "May 28, 2026",
+    "values": [
+     "215K",
+     "211K",
+     "212K"
+    ]
+   },
+   {
+    "date": "Jun 4, 2026",
+    "values": [
+     "225K",
+     "214K",
+     "225K"
+    ]
+   },
+   {
+    "date": "Jun 11, 2026",
+    "values": [
+     "229K",
+     "220K",
+     "230K"
+    ]
+   },
+   {
+    "date": "Jun 18, 2026",
+    "values": [
+     "226K",
+     "225K",
+     "227K"
+    ]
+   },
+   {
+    "date": "Jun 25, 2026",
+    "values": [
+     "215K",
+     "225K",
+     "216K"
+    ]
+   },
+   {
+    "date": "Jul 2, 2026",
+    "values": [
+     "215K",
+     "219K",
+     "217K"
+    ]
+   },
+   {
+    "date": "Jul 9, 2026",
+    "values": [
+     "215K",
+     "218K",
+     "216K"
+    ]
+   },
+   {
+    "date": "Jul 16, 2026",
+    "values": [
+     "208K",
+     "216K",
+     "209K"
+    ]
+   },
+   {
+    "date": "Jul 23, 2026",
+    "values": [
+     "187K",
+     "211K",
+     "188K"
+    ]
+   },
+   {
+    "date": "Jul 30, 2026",
+    "values": [
+     "197K",
+     "201K",
+     "198K"
+    ]
+   },
+   {
+    "date": "Aug 6, 2026",
+    "values": [
+     "199K",
+     "203K",
+     "200K"
+    ]
+   },
+   {
+    "date": "Aug 13, 2026",
+    "values": [
+     "209K",
+     "202K",
+     "212K"
+    ]
+   },
+   {
+    "date": "Aug 20, 2026",
+    "values": [
+     "206K",
+     "210K",
+     "207K"
+    ]
+   },
+   {
+    "date": "Aug 27, 2026",
+    "values": [
+     "203K",
+     "208K",
+     "204K"
+    ]
+   },
+   {
+    "date": "Sep 3, 2026",
+    "values": [
+     "206K",
+     "205K",
+     "207K"
+    ]
+   },
+   {
+    "date": "Sep 10, 2026",
+    "values": [
+     "206K",
+     "205K",
+     "206K"
+    ]
+   },
+   {
+    "date": "Sep 17, 2026",
+    "values": [
+     "196K",
+     "207K",
+     "198K"
+    ]
+   },
+   {
+    "date": "Sep 24, 2026",
+    "values": [
+     "197K",
+     "201K",
+     "198K"
+    ]
+   },
+   {
+    "date": "Oct 1, 2026",
+    "values": [
+     "197K",
+     "201K",
+     "199K"
+    ]
+   },
+   {
+    "date": "Oct 8, 2026",
+    "values": [
+     "197K",
+     "200K",
+     "198K"
+    ]
+   },
+   {
+    "date": "Oct 15, 2026",
+    "values": [
+     "199K",
+     "199K",
+     "199K"
+    ]
+   },
+   {
+    "date": "Oct 22, 2026",
+    "values": [
+     "200K"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

@@ -1,0 +1,494 @@
+{
+  "contract": "pages-evidence-manifest/v1",
+  "generated_at": "2026-10-23T03:51:58+00:00",
+  "source": "pages/ (Looker Studio exports, reference evidence only)",
+  "note": "pages/ stays out of git pending the versioning decision (commit, git-lfs or this manifest). This manifest freezes its integrity: every capture the register cites is identified by size and hash.",
+  "file_count": 121,
+  "total_bytes": 165862424,
+  "files": {
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：19：37).html": {
+      "bytes": 1428092,
+      "sha256": "b039d9f57ae3a7306c34392e341781106e65c3788ce094f8405c5d77d5d7f57f"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：19：58).html": {
+      "bytes": 1428153,
+      "sha256": "fa2394b807e11ed9822ea34c92113e8fdbfbf3863f657bc7f7ee657c18c07e78"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：20：15).html": {
+      "bytes": 1428115,
+      "sha256": "2098382a7cf4729ec278563670b11d80d2131796f41434ba6e91f559de86528d"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：20：34).html": {
+      "bytes": 1428139,
+      "sha256": "49b9dc961932f1d4ec0b1a5986d2918da0f7f304a528d06ca17dc90ba1e3e89e"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：20：54).html": {
+      "bytes": 1426382,
+      "sha256": "52818b66fb40efbaff3ef3a5e7cab6c6ac035a62f1b88d8ec2bb74aa4119f711"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：21：11).html": {
+      "bytes": 1428326,
+      "sha256": "e0dc7ab8c047f44cf79de3b37065ed016223baaf0dff8817e197a26f83136a15"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：21：32).html": {
+      "bytes": 1428011,
+      "sha256": "781918f6bd766d17f1237e46f1517b65c2233d3a6031391039c18398fd29bcbe"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：22：10).html": {
+      "bytes": 1428279,
+      "sha256": "53150278c9d823c493bfad13c7d870d564fcca8002dde9017467a752676b02ee"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：22：31).html": {
+      "bytes": 1428153,
+      "sha256": "da0c6495d35218854af11a1a043fc79fc172a458668f7de94ab6858824278b0c"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：22：49).html": {
+      "bytes": 1428069,
+      "sha256": "878ac9396074a8b016382220774da6974b1c04b51b0bf91ed44449c8b3271fc5"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：23：09).html": {
+      "bytes": 1428139,
+      "sha256": "d5f9637f5edf522003cb0812f644693fdaaf8e5851c807022bac3a0594c03627"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：23：27).html": {
+      "bytes": 1428284,
+      "sha256": "f7ac94eed50b0a08cdf0d0518a6f9dc222ea89d6c227d56bc3cf2348c81979eb"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：23：46).html": {
+      "bytes": 1428133,
+      "sha256": "f18b02c8930a76661e7fa1a553e0ec740e34e62908ff2da1ed696a993757b15c"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：24：06).html": {
+      "bytes": 1428321,
+      "sha256": "94eaf8af125f1fcf65cc4aad9bdaabf21a36e5a652d29f4f54aae78e6994ba55"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：24：26).html": {
+      "bytes": 1427925,
+      "sha256": "bb71792552c2a5a4d724ae208cd3d2f59fa0375d8d989b47edcc99a08855071b"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：24：46).html": {
+      "bytes": 1428131,
+      "sha256": "05edfeeef0545fbc3e7e0f952a492c9263b713531e636154d81a7ed1d2cdb024"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：25：10).html": {
+      "bytes": 1428141,
+      "sha256": "0fff91d2348f2a22bcb5ee5696251e73e2df48865adeec20e25b4a145cc8c2bf"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：25：33).html": {
+      "bytes": 1428170,
+      "sha256": "e1001e9c272a85d59ab45b1a70d6ac9233570370664c67090816d5a4a5caaccb"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：25：53).html": {
+      "bytes": 1428209,
+      "sha256": "8d08c6891bca1fc9cd40d049c2617467b9a64846dcad08fe110df6de81725fb3"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：26：25).html": {
+      "bytes": 1428306,
+      "sha256": "ca5e61ccdbc272c2c8ad9c473e221d3bc111dd78377c283ffdbd8458cad1a4ee"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：26：45).html": {
+      "bytes": 1428337,
+      "sha256": "62820190569e518a63e911314abc1a70dcd67a4cbfb0c40bed93954a43c68965"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：27：15).html": {
+      "bytes": 1428028,
+      "sha256": "d6f63d25413ee26d4bfaf02f426d9d5c9c4611c5088058ed0e35e5195b3796f8"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：27：48).html": {
+      "bytes": 1428172,
+      "sha256": "8775dc2ec349e7f6329a8991a747f532c17f785c867a5fc90943c2e0194c6627"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：28：23).html": {
+      "bytes": 1428290,
+      "sha256": "f1bcbc33061e736eda87c089f035d9b8a4fcfe65ec876a7585f5e27b29ed2a3d"
+    },
+    "pages/Asset Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Asset Scorecard (22_10_2026 20：28：49).html": {
+      "bytes": 1428305,
+      "sha256": "52259db0072e603ad5209a745cda1af6ceb1aea4a706e52090ae2791a03114ad"
+    },
+    "pages/COT Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › COT Data History (21_10_2026 05：40：32).html": {
+      "bytes": 1076631,
+      "sha256": "4f309cddddd61fe4b137b944e4a1409f7b30a7854bff904383ea0b249a0a2e3d"
+    },
+    "pages/COT Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › COT Trends (21_10_2026 05：41：11).html": {
+      "bytes": 938447,
+      "sha256": "0c5ae271cf9a5dc8de0b2747f693c2dc4f7018a7d98c9df80a0baad1d9c9cb4c"
+    },
+    "pages/COT Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › COT Velocity (21_10_2026 05：40：49).html": {
+      "bytes": 922823,
+      "sha256": "710a93a90655d4098709036dc540ac233d7757042e24612f80591232419fdce1"
+    },
+    "pages/COT Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Latest COT Report (21_10_2026 05：40：10).html": {
+      "bytes": 1056892,
+      "sha256": "c96cf188d264ff10fda4b9c4b9aaab20b2a3eb4fd923e3ccd0fd3dea31bbb66f"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › AAII Sentiment (21_10_2026 16：10：12).html": {
+      "bytes": 1077123,
+      "sha256": "a723039dfec709176c06e1b32d1d57c62c433802c1e12e5989086581a54018ce"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Net Options Volume (21_10_2026 16：09：06).html": {
+      "bytes": 1029332,
+      "sha256": "4d28dd9eba980d3fced543ccdaf18df4b2af2cb3f5e92381f9eb083b2e5ae994"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Put & Call Walls (21_10_2026 16：09：55).html": {
+      "bytes": 1058292,
+      "sha256": "997249186122bb1cade2f8898c2a50d2214fa85150c94f6988266c9bd42e92fd"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Put-Call Ratio (21_10_2026 16：08：23).html": {
+      "bytes": 976378,
+      "sha256": "06c1c1accb166365503b1e5cb869a5f0a00876146bb12c115a374f0f2e563912"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Retail Sent. History (21_10_2026 16：04：20).html": {
+      "bytes": 914349,
+      "sha256": "de58bb629a1f72afb52ccae948391e2b865bf93c08f4a8f0bd37ffc00b984785"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Retail Sent. History (21_10_2026 16：08：45).html": {
+      "bytes": 910765,
+      "sha256": "d189d016dd1039e8cf835f2d45e3e7817c8285d275aae932b0d5c024f634fa6a"
+    },
+    "pages/Crowd Sentiment/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Retail Sentiment (21_10_2026 16：03：08).html": {
+      "bytes": 1009912,
+      "sha256": "6da30c8bc4a8e32078124b4e73ce6e48181819f2ce4e22fb319d43fea947ab28"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Balance of Trade (21_10_2026 22：43：54).html": {
+      "bytes": 948141,
+      "sha256": "1088fbbf2c8e0174e9a1881fe44df1882b7f96c5a15fae66ec5aad0e5dd69402"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Consumer Confidence (21_10_2026 22：43：28).html": {
+      "bytes": 970604,
+      "sha256": "7c8dc976be4f019903bca1bc1250712bc1aadf52562a14bf83ed88ab76226c39"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › GDP Growth (21_10_2026 22：35：27).html": {
+      "bytes": 1180246,
+      "sha256": "07ffcf0a20b664c24799b4a4c21e2fef1b2707b3be4785e89de0b10b58c47478"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › GDP Growth Forecast (21_10_2026 22：37：59).html": {
+      "bytes": 945385,
+      "sha256": "c898a0e3fbc57bea8e1735c8d4b884f9113f9021dc60887dba006a548ddd7135"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Manufacturing PMI (21_10_2026 22：42：03).html": {
+      "bytes": 1059814,
+      "sha256": "4adee2e1c91f81c70b4320fbd70e7ad258219f116149aa7b2ff25da130eb3a9e"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Manufacturing PMI (21_10_2026 22：42：38).html": {
+      "bytes": 1045453,
+      "sha256": "818ba53f79708726fb26158844d4d2535fb3053a9ebb1d5416f90b7a16947058"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Retail Sales (21_10_2026 22：42：54).html": {
+      "bytes": 1005638,
+      "sha256": "5277357871f43074e7286e6ce8de9b01eabddbf7d39663c14311592a98714e83"
+    },
+    "pages/Economic Data/Economic Growth Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Services PMI (21_10_2026 22：41：22).html": {
+      "bytes": 5273639,
+      "sha256": "25bfe360d9a25cdacd891f307ebe017c3e26dde161ddb0418f8fd84c0d8dcc82"
+    },
+    "pages/Economic Data/Inflation Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CPI YoY (21_10_2026 22：47：36).html": {
+      "bytes": 1121339,
+      "sha256": "16f9c961b11228697aa10a082d6cfc1e98c7fe80424f1c88ebaa22545b469f4d"
+    },
+    "pages/Economic Data/Inflation Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › PCE YoY (USA) (21_10_2026 22：48：19).html": {
+      "bytes": 1208457,
+      "sha256": "68fa8c0116f022fd5ebfc717d3aea1bc4253c8dc8a8912ce20c2825b885aeda4"
+    },
+    "pages/Economic Data/Inflation Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › PPI YoY (21_10_2026 22：47：59).html": {
+      "bytes": 1239388,
+      "sha256": "19fba83484333af683f85edf3754e34ecedf0c3ad22241aa5a276c03edf3ea6d"
+    },
+    "pages/Economic Data/Interest Rates Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Interest Rate Projections (21_10_2026 22：51：46).html": {
+      "bytes": 969299,
+      "sha256": "a4e113b1457a01a0f0106286ef92030efd74fd8ca4b3c59a17988c3b19ef63a1"
+    },
+    "pages/Economic Data/Interest Rates Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Interest Rates (21_10_2026 22：51：29).html": {
+      "bytes": 1052943,
+      "sha256": "01203938572cdef519dcb4793b951dfc10d9a553a51c20070bb0c47ee959717d"
+    },
+    "pages/Economic Data/Interest Rates Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › US Treasury Yield Curve (21_10_2026 22：53：09).html": {
+      "bytes": 1976433,
+      "sha256": "d355be38e595dd3cb56c4b2bb922c53fb8bc1128d6854b8db037bb582b95a32c"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › ADP (USA) (21_10_2026 22：49：27).html": {
+      "bytes": 1159071,
+      "sha256": "aae4a2aab1ff1e48cea41831b2c40a65014f05c31e76963ee43a17d7fb75979d"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Job Openings (USA) (21_10_2026 22：50：23).html": {
+      "bytes": 1064675,
+      "sha256": "d1ac3ed94424cf0b5fa126d4ae11e53fd60f3cebc0f50873ff1d1a0832f2f384"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › NFP (USA) (21_10_2026 22：49：10).html": {
+      "bytes": 997725,
+      "sha256": "15eb1a21dd11d6098af328ef3c2bf1be61a501f5e517e9894f497983a861bfa4"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Unemployment Claims (USA) (21_10_2026 22：50：03).html": {
+      "bytes": 1026784,
+      "sha256": "2407e72185388402c4521022b624aa26b1d4242d7c8fe9992a637af4c77b2978"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Unemployment Rate (21_10_2026 22：49：48).html": {
+      "bytes": 1045186,
+      "sha256": "2ee2780875e94cc55fb10b532ebe23d5618e64538b45ad3d29a2182c141b9d90"
+    },
+    "pages/Economic Data/Labor Market Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Wage Growth (USA) (21_10_2026 22：50：36).html": {
+      "bytes": 1038092,
+      "sha256": "826976b31ed63e3893c092e1e3952b609ed7d5b8eb063dd9dfa041ba2fe6b62c"
+    },
+    "pages/Economic Data/Market Spreads/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › BTC_GOLD Ratio (21_10_2026 22：59：39).html": {
+      "bytes": 987116,
+      "sha256": "f4969ed97a296f879ce2d681b52ebeb20388077d256de29f2f5cb78939d4894b"
+    },
+    "pages/Economic Data/Market Spreads/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Credit Spreads Tracker (21_10_2026 23：00：07).html": {
+      "bytes": 1072566,
+      "sha256": "c3284c6c7710b0d2fe70c370fd8db33462a5d136e4d28a3b14c900d2e66330cc"
+    },
+    "pages/Economic Data/US Housing Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Global Housing Prices (21_10_2026 22：57：57).html": {
+      "bytes": 997986,
+      "sha256": "08bdadfc5cc93bf1aaff4b099ea0e78dc47d8fe6f28b472ef8ca22a830641cf7"
+    },
+    "pages/Economic Data/US Housing Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › House Price Index (21_10_2026 22：54：29).html": {
+      "bytes": 1018036,
+      "sha256": "6666f2e57fba5869a1d47984e97891196da5c8801f28e7ece5e2e72879bffe04"
+    },
+    "pages/Economic Data/US Housing Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Housing Inventory (21_10_2026 22：55：14).html": {
+      "bytes": 892838,
+      "sha256": "a6bd11395ffb69578f73b3ee55026f67df2381eec49d1ae2dc156a272f9bd69c"
+    },
+    "pages/Economic Data/US Housing Data/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Mortgage Applications (21_10_2026 22：55：33).html": {
+      "bytes": 887631,
+      "sha256": "17ae035c226567aaabccea4fd113a1b3167fa925e5f3a1338ea2a8ef5eb90c36"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › AU Economic Heatmap (21_10_2026 19：22：52).html": {
+      "bytes": 984244,
+      "sha256": "1cde23029b9ba2ca27293a03556fe3591d848e80263c1dd69dfe8b007a35f6c3"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CA Economic Heatmap (21_10_2026 19：22：20).html": {
+      "bytes": 1047443,
+      "sha256": "8fde5f71466928bc75c571eb634498a69a66c72d2d97f6188381276a7eb3d504"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CH Economic Heatmap (21_10_2026 19：23：46).html": {
+      "bytes": 1019633,
+      "sha256": "b4097f573d265c640d783ba95d35ca4f6b1b1d9cff18bd89451f3510f20d4d72"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CN Economic Heatmap (21_10_2026 19：24：03).html": {
+      "bytes": 1019477,
+      "sha256": "ba3e39bb10bd320035c9789895842c32b70c32dc71b8dd5282d33c7100f7cb17"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › EU Economic Heatmap (21_10_2026 19：21：11).html": {
+      "bytes": 991087,
+      "sha256": "50524fede0e58bcad9f409ab005b539d21116aaef0049ac56aebdf590443a25f"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › JP Economic Heatmap (21_10_2026 19：21：51).html": {
+      "bytes": 990567,
+      "sha256": "0e531682a4d79fa7eb35bfaec1ec761930d522e4f1141deba9ce3c554d2e8748"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › NZ Economic Heatmap (21_10_2026 19：23：19).html": {
+      "bytes": 987466,
+      "sha256": "416b85530a5719700030056894d7325d51b6165b55f4d2abd5567aa3cd942ef8"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › UK Economic Heatmap (21_10_2026 19：21：29).html": {
+      "bytes": 1050972,
+      "sha256": "d903489341fa49cf38e51f2a641400999dc1eea6c28defd40a1902059de9ce4d"
+    },
+    "pages/Economic Heatmaps/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › US Economic Heatmap (21_10_2026 19：20：48).html": {
+      "bytes": 1061528,
+      "sha256": "21f3cc7d1b7018b8c7411d148e936e4bb5b4d988343f04aab0844758a53870c1"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：28).html": {
+      "bytes": 1954448,
+      "sha256": "52cdf47f6df6a06d5baa33a7113f97e5474984f2cb8d4a6d7bffabd0824bd748"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：55).html": {
+      "bytes": 1954488,
+      "sha256": "26d3c9693c344dc1ee0753dc7231d42a18c93b41bfc6487e37869e93e5636ee2"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：46：19).html": {
+      "bytes": 1974041,
+      "sha256": "c31b8db0bcf8a7e1bc151ddfe22464cd68b51f5c75c56a7930f7a5c12371d53a"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：46：43).html": {
+      "bytes": 1954243,
+      "sha256": "a1161cded1a6d288987eb518ee4fcfa389ad798247fa33110e5e84792636479f"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：06).html": {
+      "bytes": 1954209,
+      "sha256": "3aa0be5a3b07726f3240f67d5d49467109ce0cdc12c514e177226297e97ad518"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：25).html": {
+      "bytes": 1974018,
+      "sha256": "9ce280df67a0a5e343d7577c7d82e72cdb4b77b76fa4c9c25ef404cb4c2aae0c"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：42).html": {
+      "bytes": 1974042,
+      "sha256": "eae7172af1f272175f70592fe5a22bc22b9ff733e4d791c5f50a93b98d8f3e93"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：59).html": {
+      "bytes": 1974032,
+      "sha256": "962a93f05eb7a25f74132257a20a4b263f0c1423ea7e8d124ac63b0a49657308"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：18).html": {
+      "bytes": 1974020,
+      "sha256": "64a50d484d3d189612c1e5d4c0eb20c73d662f8dd05fb2b2d69d2b1cd9d19506"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：36).html": {
+      "bytes": 1974027,
+      "sha256": "1c5e7c45b83966c3d1c683700b37bcfac35d144a46036fdced1bab23b55bace4"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：53).html": {
+      "bytes": 1974048,
+      "sha256": "9bb2d6a361bf6adfe73da09312bbaafc1149addfbe9c5d8d65fb474227d27aa5"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：16).html": {
+      "bytes": 1976036,
+      "sha256": "1897aabf9031c9b6473fbbdfc82bd35f97d2c2d2d36d84c54dbfd90b1677ebf9"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：33).html": {
+      "bytes": 1975984,
+      "sha256": "09a94f507dbd06b7c48dd855e811e34dfc20574120257273165dc460cbd750d1"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：54).html": {
+      "bytes": 1975976,
+      "sha256": "b19b4c9052a9fa31a227a489dffe3cbaf838fcfb6a8632c94b493d0caad2be7c"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：15).html": {
+      "bytes": 1976004,
+      "sha256": "eb0c86e1d3cc227d868b2e814fd449626d7e41a14ec5c7ec95c2bd066e97a718"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：32).html": {
+      "bytes": 1976003,
+      "sha256": "fa79a6b046d855e003dcce36022c84598b3e0773f042a6005df36d989ec9fd38"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：49).html": {
+      "bytes": 1975987,
+      "sha256": "4a5e9fb3619d2c186512227f853fb810a38128eaa3f9214a863706d516f4d613"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：08).html": {
+      "bytes": 1976007,
+      "sha256": "0f410b3a73bba69a8e09996861f070f4081580deba27bd20b8f4f2237a23cc81"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：23).html": {
+      "bytes": 1975968,
+      "sha256": "e66ffc2eceed8ebbd85bbe008ea0c13aa8b8ad373d4f66ececc7b31cb3b59d1c"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：46).html": {
+      "bytes": 1974025,
+      "sha256": "4171c799036b602b6dfa3115b6985250147326b87db0a1d27e8fd34a6de9831c"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：09).html": {
+      "bytes": 1974074,
+      "sha256": "a9d71fdf3655c0142d8bf05bbc704838f3d213eb7839e8ee42530e8cf84ab323"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：27).html": {
+      "bytes": 1974108,
+      "sha256": "8f7faa88e964c263c5bc3682a3081a9e197eed712c41db74f12f1174ce36f2b1"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：46).html": {
+      "bytes": 1974091,
+      "sha256": "2469fd46c7d3032a9be1bd25efd356579c6848a6f6d01b47706b73afa7d473f0"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：03).html": {
+      "bytes": 1974100,
+      "sha256": "ca060c84ced28e7e0a2726d314be00dacf4694ff664eef835c77ee8b83671a4a"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：22).html": {
+      "bytes": 1974096,
+      "sha256": "d10339587a08d5a3240b9e1121bb632881723be62a707a6d66739fe41c290a78"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：39).html": {
+      "bytes": 1974125,
+      "sha256": "033a6064a6681a67950a69cdb8001cc23f798b8cc196994788feda3353daa748"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：57).html": {
+      "bytes": 1974125,
+      "sha256": "dfd8c52d3aa8a6144cdf9a229dc4f8195fc99127d743f767460c06e8833c2b20"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：54：15).html": {
+      "bytes": 1974093,
+      "sha256": "408b78a8bd64d6f0f7785caf5f51a1cd2776798b373922b56f55c5d6b40032dd"
+    },
+    "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：54：34).html": {
+      "bytes": 1974114,
+      "sha256": "ab7cb3ba4990187fd443e1858e6c363bce8e3644205e1e2c96832c330167e6e0"
+    },
+    "pages/Macro Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Carry Trade Scanner (21_10_2026 19：10：51).html": {
+      "bytes": 1046399,
+      "sha256": "82716ae737343c6094270bda1df07918d50b831e1efeac9111145fa0123819d4"
+    },
+    "pages/Macro Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Eco Strength Index (21_10_2026 19：09：28).html": {
+      "bytes": 1456845,
+      "sha256": "e17b0cb6a54c58810bdf34c8e9011bda458a9a3da6e7ac2c44ed5da0a5e387ba"
+    },
+    "pages/Macro Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Eco Surprise Index (21_10_2026 19：08：58).html": {
+      "bytes": 1129675,
+      "sha256": "3f503412d1d1e0bc6f5e405278e63f312389588eb31a4e5e57a17b823df9f464"
+    },
+    "pages/Macro Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Real Yield History (21_10_2026 19：09：57).html": {
+      "bytes": 1013235,
+      "sha256": "2d61e1c4d64e4d59e5e6983b94a6aa48765f6dced9263e80533d529dc9bb74c6"
+    },
+    "pages/Macro Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Stock Surprise Meter (21_10_2026 19：10：17).html": {
+      "bytes": 987317,
+      "sha256": "9dc6c637c0d09c6f0a9e64ca4a2e07d87f5529cc732cc06fd3fb79d6f7624cff"
+    },
+    "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › AI News Feed (22_10_2026 05：04：39).html": {
+      "bytes": 1014403,
+      "sha256": "bc6fe09ae3636d706e472802a85a1a91649c2e47ba613ad5f82a7b73ac97235b"
+    },
+    "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Data Updates Log (22_10_2026 05：05：58).html": {
+      "bytes": 850322,
+      "sha256": "31f7c185953679819ace1e7e27ad54769cbfec80adc2d66bcc82be1f8942b779"
+    },
+    "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Economic Calendar (22_10_2026 05：05：43).html": {
+      "bytes": 913090,
+      "sha256": "f8bf4da9d104cef395d703840a7155f62ef9368c1279840fed9a13c336278a32"
+    },
+    "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Geopolitical Risk Tracker (22_10_2026 05：05：06).html": {
+      "bytes": 1014097,
+      "sha256": "cb7c75267350d349aeefce677db1af240ec24aa7aa866ccad330d498c26af2d4"
+    },
+    "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Market Heatmap (22_10_2026 05：05：26).html": {
+      "bytes": 1021543,
+      "sha256": "97d8aa2f50c8a238b387196c3df14eb7b67fe7a9852766685ab06f31b71ab67d"
+    },
+    "pages/Scenario Backtests.html": {
+      "bytes": 927787,
+      "sha256": "3b05ffac5e7b4eed184ee352b81cbbf9975b41f0fbcfb113b1704343d20ed3d1"
+    },
+    "pages/Seasonility Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Annual Seasonality (21_10_2026 23：01：30).html": {
+      "bytes": 1039362,
+      "sha256": "c82ef0c5496eb64777072ea28cde7a4645403b360e96e483d9232aac2f9fe045"
+    },
+    "pages/Seasonility Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Monthly Seasonality (21_10_2026 23：01：51).html": {
+      "bytes": 1020516,
+      "sha256": "13c34f05d8b17818f68bc48c631140c0faba968d7d3af5c1cd51e610a0a9b793"
+    },
+    "pages/Technical Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Momentum Heatmap (22_10_2026 03：18：39).html": {
+      "bytes": 902822,
+      "sha256": "5b976ef4b16799602463c045a9991d3358968144496c404201a72f29a7007065"
+    },
+    "pages/Technical Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Volatility Heatmap (22_10_2026 03：21：52).html": {
+      "bytes": 843273,
+      "sha256": "9372233faabd97ac861649534b9549ee05a03e3c1d74a501fb0666336c077043"
+    },
+    "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups (22_10_2026 06：35：31).html": {
+      "bytes": 1196315,
+      "sha256": "b69edb6b4d839086e74faaddb0cef790a3f61e75b15904008f60b25eaee4bd37"
+    },
+    "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups (Compact) (22_10_2026 06：36：03).html": {
+      "bytes": 1045981,
+      "sha256": "f976470acbdd3df02ce59d7ce22c2cf47cfed7514bfd0d5d69d8d6dc33d498d9"
+    },
+    "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups (Macro Only) (22_10_2026 06：36：30).html": {
+      "bytes": 1067019,
+      "sha256": "aa6ad33596094f30af444a536f344e59e9ba8dbaa74ac0041de11412c289133b"
+    },
+    "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups Indicator (22_10_2026 06：38：09).html": {
+      "bytes": 1125746,
+      "sha256": "1bb163679932035824bc9084479ec840732ae19253344fad9ce5652cb161c926"
+    },
+    "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Trade Ideas (22_10_2026 06：38：54).html": {
+      "bytes": 861283,
+      "sha256": "6d58c00002551310c18267c0b126537b5054b0548a77d16df119b2714fbac0c8"
+    },
+    "pages/Top Setups/OHLC Chart - EURUSD (22_10_2026 06：38：23).html": {
+      "bytes": 190406,
+      "sha256": "0f3442653a7a272ea69006d6dbfbd0d6aca10f7067427f0f2a4a1e549265a41e"
+    }
+  }
+}

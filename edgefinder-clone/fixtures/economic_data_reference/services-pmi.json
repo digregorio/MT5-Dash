@@ -1,0 +1,144 @@
+{
+ "slug": "services-pmi",
+ "section": "Economic Growth Data",
+ "title": "Services PMI",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Services PMI (21_10_2026 22：41：22).html",
+ "snapshot": "10/21/2026 10:41:11 PM",
+ "captured_at": "2026-10-21T22:41:22",
+ "kind": "table",
+ "store_key": "Services PMIS",
+ "placeholder": true,
+ "notes": [
+  "PMI data is essential in measuring strength and weakness within an economy. The acronym stands for Purchasing Managers Index and is separated by the services and manufacturing categories. Within a survey of 300 purchasing managers, they are asked about the current business conditions which is then displayed as a number between 0 and 100. Anything above 50 suggests overall expansion in the economy while anything below indicates a contraction.",
+  "A positive change in PMI suggests growth, or slower decline. So, if PMI in either category come in higher, it is considered optimistic for its currency (+1). However, this would impact other assets such as gold, in a negative way.",
+  "USD uses ISM PMI data for both manufacturing and services. Non-USD assets use Flash PMI Data."
+ ],
+ "table": {
+  "columns": [
+   "Services PMI",
+   "Forecast",
+   "Revisions",
+   "Growth/Decline"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Oct 3, 2025",
+    "values": [
+     "50.0",
+     "51.8",
+     "50.0",
+     "50"
+    ]
+   },
+   {
+    "date": "Nov 5, 2025",
+    "values": [
+     "52.4",
+     "50.7",
+     "52.4",
+     "50"
+    ]
+   },
+   {
+    "date": "Dec 3, 2025",
+    "values": [
+     "52.6",
+     "52.0",
+     "52.6",
+     "50"
+    ]
+   },
+   {
+    "date": "Jan 7, 2026",
+    "values": [
+     "54.4",
+     "52.2",
+     "53.8",
+     "50"
+    ]
+   },
+   {
+    "date": "Feb 4, 2026",
+    "values": [
+     "53.8",
+     "53.5",
+     "53.8",
+     "50"
+    ]
+   },
+   {
+    "date": "Mar 4, 2026",
+    "values": [
+     "56.1",
+     "53.5",
+     "56.1",
+     "50"
+    ]
+   },
+   {
+    "date": "Apr 6, 2026",
+    "values": [
+     "54.0",
+     "54.8",
+     "54.0",
+     "50"
+    ]
+   },
+   {
+    "date": "May 5, 2026",
+    "values": [
+     "53.6",
+     "53.7",
+     "53.6",
+     "50"
+    ]
+   },
+   {
+    "date": "Jun 3, 2026",
+    "values": [
+     "54.5",
+     "53.7",
+     "54.5",
+     "50"
+    ]
+   },
+   {
+    "date": "Jul 6, 2026",
+    "values": [
+     "54.0",
+     "54.2",
+     "54.0",
+     "50"
+    ]
+   },
+   {
+    "date": "Aug 5, 2026",
+    "values": [
+     "54.1",
+     "54.5",
+     "54.1",
+     "50"
+    ]
+   },
+   {
+    "date": "Sep 3, 2026",
+    "values": [
+     "55.4",
+     "54.1",
+     "55.4",
+     "50"
+    ]
+   },
+   {
+    "date": "Oct 5, 2026",
+    "values": [
+     "54.9",
+     "55.1",
+     "50"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

@@ -1,0 +1,541 @@
+{
+ "slug": "monthly-seasonality",
+ "title": "Monthly Seasonality",
+ "section": "Seasonality Scanners",
+ "kind": "monthly",
+ "header": "Seasonality - Avg. returns by month",
+ "captured_at": "2026-10-21T23:01:51",
+ "source": "pages/Seasonility Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Monthly Seasonality (21_10_2026 23：01：51).html",
+ "asset": {
+  "label": "Symbol",
+  "value": "SPX500",
+  "count": 1
+ },
+ "data_updated": "10/21/2026 11:01:40 PM",
+ "monthly": {
+  "printed_headers": [
+   "",
+   "Month",
+   "This year difference between month average",
+   "difference between month averages",
+   "Last five years difference between month average"
+  ],
+  "columns": [
+   "#",
+   "Month",
+   "This year",
+   "10 Year Avg",
+   "Last five years"
+  ],
+  "rows": [
+   {
+    "index": 1,
+    "month": "January",
+    "this_year": "1.37%",
+    "this_year_pct": 1.37,
+    "ten_year_avg": "1.41%",
+    "ten_year_avg_pct": 1.41,
+    "five_year_avg": "0.82%",
+    "five_year_avg_pct": 0.82
+   },
+   {
+    "index": 2,
+    "month": "February",
+    "this_year": "-0.87%",
+    "this_year_pct": -0.87,
+    "ten_year_avg": "-0.57%",
+    "ten_year_avg_pct": -0.57,
+    "five_year_avg": "0.12%",
+    "five_year_avg_pct": 0.12
+   },
+   {
+    "index": 3,
+    "month": "March",
+    "this_year": "-5.09%",
+    "this_year_pct": -5.09,
+    "ten_year_avg": "-0.3%",
+    "ten_year_avg_pct": -0.3,
+    "five_year_avg": "1.73%",
+    "five_year_avg_pct": 1.73
+   },
+   {
+    "index": 4,
+    "month": "April",
+    "this_year": "10.42%",
+    "this_year_pct": 10.42,
+    "ten_year_avg": "1.95%",
+    "ten_year_avg_pct": 1.95,
+    "five_year_avg": "-1.4%",
+    "five_year_avg_pct": -1.4
+   },
+   {
+    "index": 5,
+    "month": "May",
+    "this_year": "5.15%",
+    "this_year_pct": 5.15,
+    "ten_year_avg": "1.79%",
+    "ten_year_avg_pct": 1.79,
+    "five_year_avg": "2.35%",
+    "five_year_avg_pct": 2.35
+   },
+   {
+    "index": 6,
+    "month": "June",
+    "this_year": "-1.06%",
+    "this_year_pct": -1.06,
+    "ten_year_avg": "1.59%",
+    "ten_year_avg_pct": 1.59,
+    "five_year_avg": "1.75%",
+    "five_year_avg_pct": 1.75
+   },
+   {
+    "index": 7,
+    "month": "July",
+    "this_year": "-0.13%",
+    "this_year_pct": -0.13,
+    "ten_year_avg": "3.05%",
+    "ten_year_avg_pct": 3.05,
+    "five_year_avg": "3.56%",
+    "five_year_avg_pct": 3.56
+   },
+   {
+    "index": 8,
+    "month": "August",
+    "this_year": "2.62%",
+    "this_year_pct": 2.62,
+    "ten_year_avg": "1.08%",
+    "ten_year_avg_pct": 1.08,
+    "five_year_avg": "0.21%",
+    "five_year_avg_pct": 0.21
+   },
+   {
+    "index": 9,
+    "month": "September",
+    "this_year": "-0.45%",
+    "this_year_pct": -0.45,
+    "ten_year_avg": "-1.26%",
+    "ten_year_avg_pct": -1.26,
+    "five_year_avg": "-2.68%",
+    "five_year_avg_pct": -2.68
+   },
+   {
+    "index": 10,
+    "month": "October",
+    "this_year": "0.51%",
+    "this_year_pct": 0.51,
+    "ten_year_avg": "0.65%",
+    "ten_year_avg_pct": 0.65,
+    "five_year_avg": "2.8%",
+    "five_year_avg_pct": 2.8
+   },
+   {
+    "index": 11,
+    "month": "November",
+    "this_year": "null",
+    "this_year_pct": null,
+    "ten_year_avg": "3.78%",
+    "ten_year_avg_pct": 3.78,
+    "five_year_avg": "3.86%",
+    "five_year_avg_pct": 3.86
+   },
+   {
+    "index": 12,
+    "month": "December",
+    "this_year": "null",
+    "this_year_pct": null,
+    "ten_year_avg": "-0.11%",
+    "ten_year_avg_pct": -0.11,
+    "five_year_avg": "0.07%",
+    "five_year_avg_pct": 0.07
+   }
+  ],
+  "pagination": "1 - 12 / 12"
+ },
+ "freshness": {
+  "columns": [
+   "Metric",
+   "Time since last update"
+  ],
+  "rows": [
+   [
+    "US GDP growth QoQ",
+    "9 H, 01 min. ago"
+   ],
+   [
+    "Seasonality scanners",
+    "10 H, 30 min. ago"
+   ]
+  ]
+ },
+ "weekly": {
+  "label": "10 Year Avg (Weekly Performance)",
+  "ytd_label": "YTD Performance",
+  "rows": [
+   {
+    "week": 1,
+    "value": "0.16%",
+    "value_pct": 0.16,
+    "ytd_close": "6,858.47",
+    "ytd_number": 6858.47
+   },
+   {
+    "week": 2,
+    "value": "0.71%",
+    "value_pct": 0.71,
+    "ytd_close": "6,931.11",
+    "ytd_number": 6931.11
+   },
+   {
+    "week": 3,
+    "value": "0.83%",
+    "value_pct": 0.83,
+    "ytd_close": "6,950.42",
+    "ytd_number": 6950.42
+   },
+   {
+    "week": 4,
+    "value": "1.31%",
+    "value_pct": 1.31,
+    "ytd_close": "6,875.36",
+    "ytd_number": 6875.36
+   },
+   {
+    "week": 5,
+    "value": "1.18%",
+    "value_pct": 1.18,
+    "ytd_close": "6,962.98",
+    "ytd_number": 6962.98
+   },
+   {
+    "week": 6,
+    "value": "1.53%",
+    "value_pct": 1.53,
+    "ytd_close": "6,901.53",
+    "ytd_number": 6901.53
+   },
+   {
+    "week": 7,
+    "value": "2.08%",
+    "value_pct": 2.08,
+    "ytd_close": "6,903.41",
+    "ytd_number": 6903.41
+   },
+   {
+    "week": 8,
+    "value": "2.27%",
+    "value_pct": 2.27,
+    "ytd_close": "6,873.98",
+    "ytd_number": 6873.98
+   },
+   {
+    "week": 9,
+    "value": "1.23%",
+    "value_pct": 1.23,
+    "ytd_close": "6,892.34",
+    "ytd_number": 6892.34
+   },
+   {
+    "week": 10,
+    "value": "0.98%",
+    "value_pct": 0.98,
+    "ytd_close": "6,827.7",
+    "ytd_number": 6827.7
+   },
+   {
+    "week": 11,
+    "value": "-0.38%",
+    "value_pct": -0.38,
+    "ytd_close": "6,731.62",
+    "ytd_number": 6731.62
+   },
+   {
+    "week": 12,
+    "value": "-0.98%",
+    "value_pct": -0.98,
+    "ytd_close": "6,630.63",
+    "ytd_number": 6630.63
+   },
+   {
+    "week": 13,
+    "value": "-0.46%",
+    "value_pct": -0.46,
+    "ytd_close": "6,515.06",
+    "ytd_number": 6515.06
+   },
+   {
+    "week": 14,
+    "value": "0.07%",
+    "value_pct": 0.07,
+    "ytd_close": "6,507.56",
+    "ytd_number": 6507.56
+   },
+   {
+    "week": 15,
+    "value": "0.8%",
+    "value_pct": 0.8,
+    "ytd_close": "6,730.61",
+    "ytd_number": 6730.61
+   },
+   {
+    "week": 16,
+    "value": "1.67%",
+    "value_pct": 1.67,
+    "ytd_close": "7,008.78",
+    "ytd_number": 7008.78
+   },
+   {
+    "week": 17,
+    "value": "2%",
+    "value_pct": 2.0,
+    "ytd_close": "7,116.91",
+    "ytd_number": 7116.91
+   },
+   {
+    "week": 18,
+    "value": "2.42%",
+    "value_pct": 2.42,
+    "ytd_close": "7,177.56",
+    "ytd_number": 7177.56
+   },
+   {
+    "week": 19,
+    "value": "2.79%",
+    "value_pct": 2.79,
+    "ytd_close": "7,312.23",
+    "ytd_number": 7312.23
+   },
+   {
+    "week": 20,
+    "value": "2.87%",
+    "value_pct": 2.87,
+    "ytd_close": "7,433.56",
+    "ytd_number": 7433.56
+   },
+   {
+    "week": 21,
+    "value": "3.17%",
+    "value_pct": 3.17,
+    "ytd_close": "7,421.76",
+    "ytd_number": 7421.76
+   },
+   {
+    "week": 22,
+    "value": "3.89%",
+    "value_pct": 3.89,
+    "ytd_close": "7,545.79",
+    "ytd_number": 7545.79
+   },
+   {
+    "week": 23,
+    "value": "5.14%",
+    "value_pct": 5.14,
+    "ytd_close": "7,546.29",
+    "ytd_number": 7546.29
+   },
+   {
+    "week": 24,
+    "value": "5.66%",
+    "value_pct": 5.66,
+    "ytd_close": "7,377.03",
+    "ytd_number": 7377.03
+   },
+   {
+    "week": 25,
+    "value": "4.92%",
+    "value_pct": 4.92,
+    "ytd_close": "7,496.58",
+    "ytd_number": 7496.58
+   },
+   {
+    "week": 26,
+    "value": "5%",
+    "value_pct": 5.0,
+    "ytd_close": "7,381.6",
+    "ytd_number": 7381.6
+   },
+   {
+    "week": 27,
+    "value": "5.85%",
+    "value_pct": 5.85,
+    "ytd_close": "7,476.57",
+    "ytd_number": 7476.57
+   },
+   {
+    "week": 28,
+    "value": "6.99%",
+    "value_pct": 6.99,
+    "ytd_close": "7,528.6",
+    "ytd_number": 7528.6
+   },
+   {
+    "week": 29,
+    "value": "7.56%",
+    "value_pct": 7.56,
+    "ytd_close": "7,524.56",
+    "ytd_number": 7524.56
+   },
+   {
+    "week": 30,
+    "value": "7.99%",
+    "value_pct": 7.99,
+    "ytd_close": "7,454.34",
+    "ytd_number": 7454.34
+   },
+   {
+    "week": 31,
+    "value": "8.04%",
+    "value_pct": 8.04,
+    "ytd_close": "7,417.09",
+    "ytd_number": 7417.09
+   },
+   {
+    "week": 32,
+    "value": "8.26%",
+    "value_pct": 8.26,
+    "ytd_close": "7,705.63",
+    "ytd_number": 7705.63
+   },
+   {
+    "week": 33,
+    "value": "8.9%",
+    "value_pct": 8.9,
+    "ytd_close": "7,762.91",
+    "ytd_number": 7762.91
+   },
+   {
+    "week": 34,
+    "value": "9.36%",
+    "value_pct": 9.36,
+    "ytd_close": "7,692.07",
+    "ytd_number": 7692.07
+   },
+   {
+    "week": 35,
+    "value": "9.81%",
+    "value_pct": 9.81,
+    "ytd_close": "7,689.72",
+    "ytd_number": 7689.72
+   },
+   {
+    "week": 36,
+    "value": "9.46%",
+    "value_pct": 9.46,
+    "ytd_close": "7,690.1",
+    "ytd_number": 7690.1
+   },
+   {
+    "week": 37,
+    "value": "9.49%",
+    "value_pct": 9.49,
+    "ytd_close": "7,639.64",
+    "ytd_number": 7639.64
+   },
+   {
+    "week": 38,
+    "value": "9.45%",
+    "value_pct": 9.45,
+    "ytd_close": "7,609.16",
+    "ytd_number": 7609.16
+   },
+   {
+    "week": 39,
+    "value": "8.83%",
+    "value_pct": 8.83,
+    "ytd_close": "7,736.58",
+    "ytd_number": 7736.58
+   },
+   {
+    "week": 40,
+    "value": "8.56%",
+    "value_pct": 8.56,
+    "ytd_close": "7,679.05",
+    "ytd_number": 7679.05
+   },
+   {
+    "week": 41,
+    "value": "9%",
+    "value_pct": 9.0,
+    "ytd_close": "7,794.31",
+    "ytd_number": 7794.31
+   },
+   {
+    "week": 42,
+    "value": "8.97%",
+    "value_pct": 8.97,
+    "ytd_close": "7,747.03",
+    "ytd_number": 7747.03
+   },
+   {
+    "week": 43,
+    "value": "8.93%",
+    "value_pct": 8.93,
+    "ytd_close": "7,723.95",
+    "ytd_number": 7723.95
+   },
+   {
+    "week": 44,
+    "value": "9.63%",
+    "value_pct": 9.63,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 45,
+    "value": "10.6%",
+    "value_pct": 10.6,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 46,
+    "value": "11.4%",
+    "value_pct": 11.4,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 47,
+    "value": "11.61%",
+    "value_pct": 11.61,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 48,
+    "value": "12.72%",
+    "value_pct": 12.72,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 49,
+    "value": "12.74%",
+    "value_pct": 12.74,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 50,
+    "value": "12.99%",
+    "value_pct": 12.99,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 51,
+    "value": "12.67%",
+    "value_pct": 12.67,
+    "ytd_close": null,
+    "ytd_number": null
+   },
+   {
+    "week": 52,
+    "value": "12.67%",
+    "value_pct": 12.67,
+    "ytd_close": null,
+    "ytd_number": null
+   }
+  ],
+  "printed_label": "10 Year Avg (Weekly Performance)"
+ }
+}

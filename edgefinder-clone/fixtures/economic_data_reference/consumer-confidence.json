@@ -1,0 +1,246 @@
+{
+ "slug": "consumer-confidence",
+ "section": "Economic Growth Data",
+ "title": "Consumer Confidence",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Consumer Confidence (21_10_2026 22：43：28).html",
+ "snapshot": "10/21/2026 10:43:04 PM",
+ "captured_at": "2026-10-21T22:43:28",
+ "kind": "store",
+ "store_key": "Consumer Confidence",
+ "placeholder": false,
+ "notes": [],
+ "table": {
+  "columns": [
+   "Actual",
+   "Forecast"
+  ],
+  "dated": false,
+  "rows": [
+   {
+    "date": null,
+    "values": [
+     "114.8",
+     "114.2"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "106.7",
+     "114.8"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "104.7",
+     "106.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "97",
+     "104"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "102",
+     "96"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "100.4",
+     "100"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "100.3",
+     "99.7"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "103.3",
+     "100.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "98.7",
+     "103.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "108.7",
+     "99.5"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "111.7",
+     "111.8"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "104.7",
+     "112.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "104.1",
+     "105.7"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "98.3",
+     "102.7"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "92.9",
+     "94.2"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "86",
+     "87.7"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "98",
+     "87.1"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "93",
+     "99.4"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "97.2",
+     "95.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "97.4",
+     "96.4"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "94.2",
+     "96"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "88.7",
+     "93.5"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "89.1",
+     "91.7"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "84.5",
+     "90.6"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "91.2",
+     "87.4"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "91.8",
+     "87.8"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "92.8",
+     "89"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "93.1",
+     "91.9"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "91.2",
+     "94.4"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "90.8",
+     "92.4"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "89.4",
+     "90.3"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "81.9",
+     "89.2"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

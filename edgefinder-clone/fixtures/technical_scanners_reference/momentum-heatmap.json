@@ -1,0 +1,514 @@
+{
+ "slug": "momentum-heatmap",
+ "title": "Momentum Heatmap",
+ "section": "Technical Scanners",
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "source": "pages/Technical Scanners/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Momentum Heatmap (22_10_2026 03：18：39).html",
+ "captured_at": "2026-10-22T03:18:39",
+ "printed_headers": [
+  "Recent volatility",
+  "Recent volatility",
+  "Avg 1d move (7 days)",
+  "20 day SMA",
+  "50 day SMA",
+  "100 day SMA",
+  "200 day SMA"
+ ],
+ "header_note": "the first column prints the volatility header ('Recent volatility') instead of 'Asset'; the data below it is the instrument",
+ "columns": [
+  "Asset",
+  "Recent volatility",
+  "Avg 1d move (7 days)",
+  "20 day SMA",
+  "50 day SMA",
+  "100 day SMA",
+  "200 day SMA"
+ ],
+ "state_colors": {
+  "Bullish": "rgb(63,72,204)",
+  "Bearish": "rgb(239,98,97)",
+  "Neutral": "transparent"
+ },
+ "rows": [
+  {
+   "index": 0,
+   "asset": "NZ-DOLLAR",
+   "volatility": "Normal",
+   "avg_move": "0.35%",
+   "avg_move_pct": 0.35,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 1,
+   "asset": "NZDUSD",
+   "volatility": "Normal",
+   "avg_move": "0.35%",
+   "avg_move_pct": 0.35,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 2,
+   "asset": "AU-DOLLAR",
+   "volatility": "High",
+   "avg_move": "0.48%",
+   "avg_move_pct": 0.48,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Neutral"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "transparent"
+   }
+  },
+  {
+   "index": 3,
+   "asset": "USDJPY",
+   "volatility": "Low",
+   "avg_move": "0.23%",
+   "avg_move_pct": 0.23,
+   "sma": {
+    "20": "Neutral",
+    "50": "Bullish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "transparent",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 4,
+   "asset": "AUDUSD",
+   "volatility": "High",
+   "avg_move": "0.48%",
+   "avg_move_pct": 0.48,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Neutral"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "transparent"
+   }
+  },
+  {
+   "index": 5,
+   "asset": "CH-FRANC",
+   "volatility": "Normal",
+   "avg_move": "0.33%",
+   "avg_move_pct": 0.33,
+   "sma": {
+    "20": "Bearish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(239,98,97)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 6,
+   "asset": "GBPJPY",
+   "volatility": "Low",
+   "avg_move": "0.28%",
+   "avg_move_pct": 0.28,
+   "sma": {
+    "20": "Bullish",
+    "50": "Neutral",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "transparent",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 7,
+   "asset": "US10T",
+   "volatility": "Low",
+   "avg_move": "0.60%",
+   "avg_move_pct": 0.6,
+   "sma": {
+    "20": "Bearish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(239,98,97)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 8,
+   "asset": "CADCHF",
+   "volatility": "Low",
+   "avg_move": "0.23%",
+   "avg_move_pct": 0.23,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 9,
+   "asset": "DAX",
+   "volatility": "Low",
+   "avg_move": "0.47%",
+   "avg_move_pct": 0.47,
+   "sma": {
+    "20": "Bullish",
+    "50": "Neutral",
+    "100": "Neutral",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "transparent",
+    "100": "transparent",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 10,
+   "asset": "NZDJPY",
+   "volatility": "Normal",
+   "avg_move": "0.34%",
+   "avg_move_pct": 0.34,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 11,
+   "asset": "UK100",
+   "volatility": "High",
+   "avg_move": "0.52%",
+   "avg_move_pct": 0.52,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bullish",
+    "100": "Neutral",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(63,72,204)",
+    "100": "transparent",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 12,
+   "asset": "DOW",
+   "volatility": "Low",
+   "avg_move": "0.48%",
+   "avg_move_pct": 0.48,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 13,
+   "asset": "AUDJPY",
+   "volatility": "High",
+   "avg_move": "0.43%",
+   "avg_move_pct": 0.43,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 14,
+   "asset": "GB-POUND",
+   "volatility": "High",
+   "avg_move": "0.35%",
+   "avg_move_pct": 0.35,
+   "sma": {
+    "20": "Bullish",
+    "50": "Neutral",
+    "100": "Neutral",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "transparent",
+    "100": "transparent",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 15,
+   "asset": "CA-DOLLAR",
+   "volatility": "High",
+   "avg_move": "0.25%",
+   "avg_move_pct": 0.25,
+   "sma": {
+    "20": "Bearish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(239,98,97)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 16,
+   "asset": "CHFJPY",
+   "volatility": "Low",
+   "avg_move": "0.20%",
+   "avg_move_pct": 0.2,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 17,
+   "asset": "USOIL",
+   "volatility": "Low",
+   "avg_move": "2.06%",
+   "avg_move_pct": 2.06,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bullish",
+    "100": "Bullish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(63,72,204)",
+    "100": "rgb(63,72,204)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 18,
+   "asset": "CADJPY",
+   "volatility": "Low",
+   "avg_move": "0.26%",
+   "avg_move_pct": 0.26,
+   "sma": {
+    "20": "Bullish",
+    "50": "Neutral",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "transparent",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 19,
+   "asset": "GBPUSD",
+   "volatility": "High",
+   "avg_move": "0.35%",
+   "avg_move_pct": 0.35,
+   "sma": {
+    "20": "Bullish",
+    "50": "Neutral",
+    "100": "Neutral",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "transparent",
+    "100": "transparent",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 20,
+   "asset": "NZDCHF",
+   "volatility": "Low",
+   "avg_move": "0.22%",
+   "avg_move_pct": 0.22,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bullish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(63,72,204)"
+   }
+  },
+  {
+   "index": 21,
+   "asset": "EURO",
+   "volatility": "Low",
+   "avg_move": "0.19%",
+   "avg_move_pct": 0.19,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 22,
+   "asset": "EURUSD",
+   "volatility": "Low",
+   "avg_move": "0.19%",
+   "avg_move_pct": 0.19,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  },
+  {
+   "index": 23,
+   "asset": "NZDCAD",
+   "volatility": "Low",
+   "avg_move": "0.11%",
+   "avg_move_pct": 0.11,
+   "sma": {
+    "20": "Bullish",
+    "50": "Bearish",
+    "100": "Bearish",
+    "200": "Bearish"
+   },
+   "fills": {
+    "volatility": "transparent",
+    "20": "rgb(63,72,204)",
+    "50": "rgb(239,98,97)",
+    "100": "rgb(239,98,97)",
+    "200": "rgb(239,98,97)"
+   }
+  }
+ ]
+}

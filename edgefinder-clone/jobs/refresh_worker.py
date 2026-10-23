@@ -241,13 +241,16 @@ def _daily_bars() -> Any:
     # Score history is a separately scheduled read of the canonical model;
     # a transient price fetch failure must not discard the daily score entry.
     from api.catalog import ASSETS
+    from api.top_setup_universe import _SYNTHETIC_CURRENCY_INDEXES
     scores = 0
-    for asset in ASSETS:
+    # The seven synthetic currency indices have an Asset Scorecard (and so a
+    # score history) of their own; the one writer covers them too.
+    for symbol in [asset["symbol"] for asset in ASSETS] + list(_SYNTHETIC_CURRENCY_INDEXES):
         try:
-            persist_daily._persist_score(asset["symbol"])
+            persist_daily._persist_score(symbol)
             scores += 1
         except Exception:
-            logger.exception("score persistence failed: %s", asset["symbol"])
+            logger.exception("score persistence failed: %s", symbol)
     result["scores_processed"] = scores
     return result
 
@@ -275,61 +278,313 @@ def _options_pcr() -> Any:
 
 
 _RELEASES_PROBE_KEYS = ("CPI YoY", "Non-Farm Payroll", "Interest Rates (Fed Funds)", "Weekly Jobless Claims")
-_RELEASES_PURSUIT_WINDOW_HOURS = 6.0
+_LAST_FULL_SWEEP_PATH = Path(config.STORE_DIR) / "releases_last_full_sweep.txt"
+_LAST_REGIONAL_SWEEP_PATH = Path(config.STORE_DIR) / "releases_last_full_sweep_regional.txt"
+
+
+def _last_full_sweep_at() -> datetime | None:
+    """When the last full US sweep completed, or None if never."""
+    try:
+        raw = _LAST_FULL_SWEEP_PATH.read_text(encoding="utf-8").strip()
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        return stamp
+    except (OSError, ValueError):
+        return None
+
+
+def _record_full_sweep_at(when: datetime) -> None:
+    """Persist the full-sweep timestamp atomically."""
+    try:
+        _LAST_FULL_SWEEP_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _LAST_FULL_SWEEP_PATH.with_suffix(".tmp")
+        tmp.write_text(when.isoformat(), encoding="utf-8")
+        os.replace(tmp, _LAST_FULL_SWEEP_PATH)
+    except OSError as exc:
+        logger.warning("could not record full sweep time: %s", exc)
+
+
+def _last_regional_sweep_at() -> datetime | None:
+    """When the last regional full sweep completed, or None if never."""
+    try:
+        raw = _LAST_REGIONAL_SWEEP_PATH.read_text(encoding="utf-8").strip()
+        if not raw:
+            return None
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        return stamp
+    except (OSError, ValueError):
+        return None
+
+
+def _record_regional_sweep_at(when: datetime) -> None:
+    """Persist the regional full-sweep timestamp atomically."""
+    try:
+        _LAST_REGIONAL_SWEEP_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _LAST_REGIONAL_SWEEP_PATH.with_suffix(".tmp")
+        tmp.write_text(when.isoformat(), encoding="utf-8")
+        os.replace(tmp, _LAST_REGIONAL_SWEEP_PATH)
+    except OSError as exc:
+        logger.warning("could not record regional sweep time: %s", exc)
 
 
 def _releases_in_pursuit_window() -> list[str]:
-    """Keys with a scheduled release within ±pursuit-window of now (or no store yet)."""
-    from datetime import datetime as _dt, timezone as _tz
+    """Back-compat shim: keys within ±pursuit-window (or all if store empty)."""
+    keys, _reason = _releases_needing_refresh(datetime.now(tz=UTC))
+    # Preserve old contract for any external caller: return pursuit-like subset
+    # when possible, but the worker itself now uses _releases_needing_refresh directly.
+    return keys
 
+
+def _releases_needing_refresh(now: datetime) -> tuple[list[str], str]:
+    """Decide which investing.com keys need a refresh right now.
+
+    Returns (keys, reason) where reason ∈
+      pursuit | post_due_retry | stale | full_sweep | maintenance
+
+    Four signals are unioned (deduplicated, order-preserving):
+      a) pursuit:       scheduled release within ±PURSUIT_WINDOW
+      b) post_due_retry: scheduled but overdue with actual=None within POST_DUE_RETRY
+      c) stale:         file updated_at older than STALENESS_DAYS (or missing)
+      d) full_sweep:    guaranteed full US sweep every FULL_SWEEP_HOURS
+
+    If none fires, falls back to PROBE_KEYS (maintenance) — preserving the
+    previous low-cost cadence when the store is fully current.
+    """
     from providers import investing_calendar
 
-    now = _dt.now(tz=_tz.utc)
-    active: list[str] = []
+    pursuit_window = float(getattr(config, "RELEASES_PURSUIT_WINDOW_HOURS", 6))
+    post_due_hours = float(getattr(config, "RELEASES_POST_DUE_RETRY_HOURS", 72))
+    staleness_days = float(getattr(config, "RELEASES_STALENESS_DAYS", 4))
+    full_sweep_hours = float(getattr(config, "RELEASES_FULL_SWEEP_HOURS", 24))
+
+    all_keys = list(getattr(investing_calendar, "EVENT_IDS", {}).keys())
+
+    # Full-sweep guarantee: if never swept or overdue, return all immediately.
+    last_full = _last_full_sweep_at()
+    if last_full is None or (now - last_full).total_seconds() >= full_sweep_hours * 3600:
+        # Only trigger full sweep if store is not empty (known); on first boot
+        # the stale/pursuit paths already return all via known==False.
+        # We check staleness to avoid sweeping an already-fresh store on every restart.
+        # If last_full is None the store has never had a full sweep — do it.
+        if last_full is None:
+            return all_keys, "full_sweep"
+        # Verify store has some history before forcing sweep; otherwise stale handles it.
+        has_any = False
+        for k in all_keys:
+            try:
+                if investing_calendar.load_releases(k) is not None:
+                    has_any = True
+                    break
+            except Exception:
+                continue
+        if has_any:
+            return all_keys, "full_sweep"
+
+    pursuit: list[str] = []
+    post_due: list[str] = []
+    stale: list[str] = []
     known = False
-    for key in list(getattr(investing_calendar, "EVENT_IDS", {})):
+
+    for key in all_keys:
         try:
             rows = investing_calendar.select_releases(key, published=False)
         except Exception:  # noqa: BLE001 - one unreadable key must not block the sweep
             continue
         if rows:
             known = True
+
+        # a) pursuit: within ±window
         for row in rows:
             try:
-                when = _dt.fromisoformat(str(row.get("occurrence_time")).replace("Z", "+00:00"))
+                when = datetime.fromisoformat(str(row.get("occurrence_time")).replace("Z", "+00:00"))
                 if when.tzinfo is None:
-                    when = when.replace(tzinfo=_tz.utc)
+                    when = when.replace(tzinfo=UTC)
             except (ValueError, TypeError):
                 continue
-            if abs((when - now).total_seconds()) <= _RELEASES_PURSUIT_WINDOW_HOURS * 3600:
-                active.append(key)
+            if abs((when - now).total_seconds()) <= pursuit_window * 3600:
+                pursuit.append(key)
                 break
+
+        # b) post-due retry: overdue scheduled row with actual=None still within retry window
+        for row in rows:
+            if row.get("actual") is not None:
+                continue
+            try:
+                when = datetime.fromisoformat(str(row.get("occurrence_time")).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=UTC)
+            except (ValueError, TypeError):
+                continue
+            delta_hours = (now - when).total_seconds() / 3600
+            if 0 < delta_hours <= post_due_hours:
+                post_due.append(key)
+                break
+
+        # c) stale: file not updated within STALENESS_DAYS
+        try:
+            payload = investing_calendar.load_releases(key)
+        except Exception:
+            payload = None
+        if payload is None or not payload.get("updated_at"):
+            stale.append(key)
+        else:
+            try:
+                updated = datetime.fromisoformat(str(payload["updated_at"]).replace("Z", "+00:00"))
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=UTC)
+                age_days = (now - updated).total_seconds() / 86400
+                if age_days > staleness_days:
+                    stale.append(key)
+            except (ValueError, TypeError):
+                stale.append(key)
+
     if not known:
-        return list(getattr(investing_calendar, "EVENT_IDS", {}))
-    return active
+        return all_keys, "full_sweep"
+
+    # Union in priority order: pursuit > post_due > stale (deduplicated)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    reason = "maintenance"
+    for bucket, bucket_reason in ((pursuit, "pursuit"), (post_due, "post_due_retry"), (stale, "stale")):
+        for k in bucket:
+            if k not in seen:
+                seen.add(k)
+                ordered.append(k)
+                if reason == "maintenance":
+                    reason = bucket_reason
+
+    if ordered:
+        return ordered, reason
+
+    # Nothing stale/pursuit/post-due → maintenance probes
+    return list(_RELEASES_PROBE_KEYS), "maintenance"
 
 
 def _releases() -> Any:
-    """Maintenance normally, pursuit around releases.
+    """Refresh investing.com releases with liveness guarantees.
 
-    Maintenance (no event within ±6h): capture only 4 high-tempo keys so new
-    schedules keep arriving without paying 78 headless-Chrome captures.
-    Pursuit (event within ±6h): full sweep plus 30min retries until actuals land.
-    A total failure raises so the job records last_error instead of ok:0 silently.
+    Four signals (pursuit, post-due retry, staleness, full sweep) are unioned
+    so a missed ±6h window can never deadlock a key. A guaranteed full sweep
+    every FULL_SWEEP_HOURS ensures every US indicator is refreshed at least
+    once per day even if the other signals somehow miss it. Failures raise
+    so the job records last_error instead of ok:0 silently.
     """
     from jobs import persist_releases
     from providers import investing_calendar
 
-    active = _releases_in_pursuit_window()
-    if active:
-        summary = investing_calendar.update_releases(keys=active)
-    else:
-        summary = investing_calendar.update_releases(keys=list(_RELEASES_PROBE_KEYS))
-    persist_releases._append_job_log(summary)
+    now = datetime.now(tz=UTC)
+    keys, reason = _releases_needing_refresh(now)
+    summary = investing_calendar.update_releases(keys=keys)
+    # Enrich log with reason/keys for observability; _append_job_log is tolerant to extra keys.
+    try:
+        persist_releases._append_job_log({**summary, "reason": reason, "keys": keys})
+    except Exception:
+        persist_releases._append_job_log(summary)
     result = {k: summary.get(k) for k in ("ok", "failed", "requested")}
-    result["mode"] = "pursuit" if active else "maintenance"
+    result["mode"] = reason
+    result["keys"] = keys
+    if reason == "full_sweep" and summary.get("ok", 0) > 0:
+        _record_full_sweep_at(now)
     if summary.get("requested") and not summary.get("ok"):
         raise RuntimeError(f"releases refresh failed: {summary.get('failed')}/{summary.get('requested')} failed")
+    # Structured log for alerting/monitoring
+    logger.info("releases refresh reason=%s keys=%s ok=%s failed=%s requested=%s",
+                reason, keys, summary.get("ok"), summary.get("failed"), summary.get("requested"))
+    return result
+
+
+def _regional_releases_needing_refresh(now: datetime) -> tuple[list[str], str]:
+    """Regional keys with a scheduled row about to print or overdue without actual.
+
+    The US sweep's pursuit/post_due_retry criteria (both scan the unpublished
+    rows), with a 7-day retry window instead of 72h: a regional release can stay
+    unpublished far longer after its date (the CN rows were 95h overdue), and a
+    3-day window left them permanently outside the sweep.
+    """
+    from providers import investing_calendar
+
+    pursuit_window = float(getattr(config, "RELEASES_PURSUIT_WINDOW_HOURS", 6))
+    retry_hours = float(getattr(config, "RELEASES_REGIONAL_POST_DUE_RETRY_HOURS", 168))
+    pursuit: list[str] = []
+    post_due: list[str] = []
+    for key, spec in investing_calendar.all_indicator_specs().items():
+        if spec.get("region", "US") == "US":
+            continue
+        try:
+            rows = investing_calendar.select_releases(key, published=False)
+        except Exception:  # noqa: BLE001 - one unreadable key must not block the sweep
+            continue
+        for row in rows:
+            try:
+                when = datetime.fromisoformat(str(row.get("occurrence_time")).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=UTC)
+            except (ValueError, TypeError):
+                continue
+            delta_hours = (now - when).total_seconds() / 3600
+            if abs(delta_hours) <= pursuit_window:
+                pursuit.append(key)
+                break
+            if 0 < delta_hours <= retry_hours:
+                post_due.append(key)
+                break
+    if pursuit:
+        return list(dict.fromkeys(pursuit + post_due)), "pursuit"
+    if post_due:
+        return post_due, "post_due_retry"
+    return [], "maintenance"
+
+
+def _regional_releases() -> Any:
+    """Regional heatmap releases — weekly full sweep, 2h due-row retries.
+
+    Runs every cycle like the US ``releases`` job (2h cadence). The full sweep
+    over the 64 region-prefixed keys (AU/CN/EU/JP/UK/NZ/CA/CH) stays weekly on
+    its own clock file (releases_last_full_sweep_regional.txt); between sweeps
+    the job refreshes only the keys whose scheduled rows are due or overdue
+    without their actual (pursuit/post_due_retry, 7-day window) — the criterion
+    that used to run every 168h, which left a regional release 7 to 14 days
+    stale (D-55). Same batch caps (4 / 8s) and the global 80/min throttle, so
+    US daily (14 keys) and regional never starve each other and never burst the
+    anti-bot gate. A full sweep failure raises so the job records last_error.
+    """
+    from jobs import persist_releases
+    from providers import investing_calendar
+
+    now = datetime.now(tz=UTC)
+    regional_hours = float(getattr(config, "RELEASES_REGIONAL_FULL_SWEEP_HOURS", 168))
+    last_regional = _last_regional_sweep_at()
+    sweep_due = last_regional is None or (now - last_regional).total_seconds() >= regional_hours * 3600
+
+    regional_keys = [k for k, spec in investing_calendar.all_indicator_specs().items() if spec.get("region", "US") != "US"]
+    if not regional_keys:
+        return {"skipped": "no regional keys mapped"}
+
+    if sweep_due:
+        keys, mode = regional_keys, "regional_full_sweep"
+    else:
+        keys, mode = _regional_releases_needing_refresh(now)
+        if not keys:
+            age_h = (now - last_regional).total_seconds() / 3600
+            return {"skipped": f"regional sweep due in {regional_hours - age_h:.1f}h; no due row without actual",
+                    "last_regional_sweep_at": last_regional.isoformat()}
+
+    summary = investing_calendar.update_releases(keys=keys, batch_size=4, batch_pause_seconds=8.0)
+    try:
+        persist_releases._append_job_log({**summary, "reason": mode, "keys": keys})
+    except Exception:
+        persist_releases._append_job_log(summary)
+    result: dict[str, Any] = {k: summary.get(k) for k in ("ok", "failed", "requested")}
+    result["mode"] = mode
+    result["keys"] = keys
+    if mode == "regional_full_sweep" and summary.get("ok", 0) > 0:
+        _record_regional_sweep_at(now)
+    if summary.get("requested") and not summary.get("ok"):
+        raise RuntimeError(f"regional releases sweep failed: {summary.get('failed')}/{summary.get('requested')} failed")
+    logger.info("regional releases %s ok=%s failed=%s requested=%s", mode, summary.get("ok"), summary.get("failed"), summary.get("requested"))
     return result
 
 
@@ -408,6 +663,15 @@ def _intraday_bars() -> Any:
     return {"refreshed": refreshed}
 
 
+def _smc_intraday_bars() -> Any:
+    """SMC/ICT bar feed (Phase 8): M15/H1/H4 sweep over INTRA_DAY_SYMBOLS."""
+    from jobs import smc_feeder
+
+    if not config.INTRA_DAY_ENABLED and config.EF_SMC_MODE != "fixture":
+        return {"skipped": "intraday feed disabled"}
+    return smc_feeder.sweep()
+
+
 def _scenario_deep_bars() -> Any:
     from api import market_data_service, scenario_backtests_service
     from api.catalog import ASSETS
@@ -461,12 +725,23 @@ def build_jobs() -> list[Job]:
             deadline_seconds=1800, at="03:05"),
         Job("intraday-bars", config.PERSIST_REFRESH_HOURS * 3600, _intraday_bars, enabled=config.PERSIST_WARMUP_ON_STARTUP,
             deadline_seconds=1800),
+        # SMC/ICT structure canvas (Phase 8): M15/H1/H4 for the SMC allowlist.
+        Job("smc-bars", config.INTRA_DAY_REFRESH_HOURS * 3600, _smc_intraday_bars,
+            enabled=config.INTRA_DAY_ENABLED or config.EF_SMC_MODE == "fixture",
+            deadline_seconds=1800),
         Job("options-pcr", 6 * 3600, _options_pcr, deadline_seconds=1200),
         Job("scenario-deep-bars", 24 * 3600, _scenario_deep_bars, enabled=config.PERSIST_WARMUP_ON_STARTUP,
             deadline_seconds=3600),
         Job("scenario-vix", 24 * 3600, _scenario_vix, enabled=bool(config.FRED_API_KEY), deadline_seconds=600),
         # Releases: at most 2h cadence; pursuit/maintenance decided per cycle from the store.
         Job("releases", min(config.RELEASES_REFRESH_HOURS * 3600, 2 * 3600), _releases, enabled=config.RELEASES_REFRESH_ON_STARTUP, deadline_seconds=3600),
+        # Regional releases: 2h cadence like the US sweep. The full sweep over the
+        # 64 non-US heatmap keys (AU/CN/EU/JP/UK/NZ/CA/CH) stays weekly on its own
+        # clock file (releases_last_full_sweep_regional.txt); between sweeps the job
+        # refreshes only the keys with a due row missing its actual. Same batch caps
+        # (4/8s) and shared 80/min throttle as the US daily sweep — never burst,
+        # never starves US.
+        Job("regional-releases", 2 * 3600, _regional_releases, enabled=config.RELEASES_REFRESH_ON_STARTUP, deadline_seconds=5400),
         # CFTC publishes on Fridays; a daily sweep keeps the study's store within a day of the print.
         Job("hedging-pressure", 24 * 3600, _hedging_pressure, deadline_seconds=1200),
         # COT history anchored to Friday's CFTC publication (~15:30 ET) + Saturday retry.

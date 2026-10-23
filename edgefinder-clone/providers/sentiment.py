@@ -7,12 +7,17 @@ long-heavy book reads Bearish (fade the crowd), a short-heavy book Bullish —
 exactly like the source page's own buy/sell flag, which travels alongside as
 ``source_signal`` for provenance.
 
-Calibrated on the reference prints: 16/09/2026 shows the GOLD card **Bullish**
-beside a ~90% short book, and 30/09/2026 prints Sentiment −1 = COT net +1,
-weekly change −1, crowd −1 beside a 66% long book. Both agree only under the
-contrarian reading, with a neutral band for a balanced book (the FX pages
-print "Crowd is mixed" / Neutral for EURUSD and GBPAUD, whose books are within
-10 p.p. of flat).
+One rule, every page. The contrarian band is the reference's own *Contrarian
+Signal* stripe, measured on its Retail Sentiment page (21/10/2026: the nine red
+rows are all >= 62 % long, the six blue rows <= 36 %, the five grey rows
+44–58 %): **60 % long or more reads Bearish, 40 % or less Bullish, Neutral
+between**. The same band reproduces the seven FX rows of that page in the
+Forex Scorecard and the Top Setups crowd column of 22/10 (NZDUSD 74, EURUSD 69,
+USDCHF 62 → −1 "Crowd is bullish"; USDJPY 54, AUDUSD 45, GBPUSD 44 → 0 "Crowd
+is mixed"; USDCAD 36 → +1 "Crowd is bearish"). An earlier ±10 p.p. band
+(55/45) disagreed with that page on AUDUSD/GBPUSD and made the Retail Sentiment
+stripe, the Top Setups crowd mark and the scorecards read the same book three
+different ways; :func:`contrarian_bias` is now the only place the rule lives.
 
 Sources
 -------
@@ -23,6 +28,9 @@ Sources
   (``MYFXBOOK_EMAIL`` / ``MYFXBOOK_PASSWORD``). Used when credentials exist.
 
 No credential is configured in this deployment, so FXSSI is the active source.
+Every page reads the book through :func:`shared_adapter`, so the Retail
+Sentiment page, the Top Setups table and the scorecards share one cache and
+one observation time instead of three.
 """
 from __future__ import annotations
 
@@ -56,9 +64,37 @@ _CACHE_TTL = timedelta(minutes=30)
 _DISK_TTL_SECONDS = 1800.0
 _DISK_STALE_GRACE_SECONDS = 86_400.0
 
-# Threshold (in percentage points) above which the crowd is clearly one-sided.
-# Below it the reading is reported as Neutral rather than being forced to pick.
-_BIAS_THRESHOLD = 10.0
+# The reference's Contrarian Signal band (Retail Sentiment page, 21/10/2026):
+# a book at or above 60 % long is faded (Bearish), at or below 40 % long is
+# faded the other way (Bullish), anything between is mixed (Neutral).
+CONTRARIAN_BAND_PCT = 60.0
+
+
+def contrarian_signal(long_pct: float | None) -> str | None:
+    """Stripe colour of the reference's *Contrarian Signal* column."""
+    if long_pct is None:
+        return None
+    if long_pct >= CONTRARIAN_BAND_PCT:
+        return "red"   # crowd is long: fade it
+    if long_pct <= 100 - CONTRARIAN_BAND_PCT:
+        return "blue"  # crowd is short: fade it
+    return "grey"
+
+
+def contrarian_bias(long_pct: float | None) -> str | None:
+    """The trade signal of a crowd book: the one contrarian rule of the app."""
+    return {"red": "Bearish", "blue": "Bullish", "grey": "Neutral"}.get(contrarian_signal(long_pct) or "")
+
+
+def crowd_wording(bias: str | None) -> str | None:
+    """The Forex Scorecard's "Crowd Bias" line for a contrarian bias.
+
+    The page words the crowd's *own* side: a Bearish (faded) signal means the
+    crowd is long, so it prints "Crowd is bullish" (17/17 such pairs on the
+    22/10 captures), Neutral prints "Crowd is mixed".
+    """
+    return {"Bearish": "Crowd is bullish", "Bullish": "Crowd is bearish",
+            "Neutral": "Crowd is mixed"}.get(bias or "")
 
 # Site symbol -> canonical symbol used by the catalog.
 SYMBOL_MAP = {
@@ -117,22 +153,17 @@ class CrowdSentiment:
 
     @property
     def bias(self) -> str | None:
-        """The contrarian signal of the book, with a neutral band for balance.
+        """The contrarian signal of the book (:func:`contrarian_bias`, 60/40).
 
-        A net-long crowd reads Bearish (fade the crowd), net-short Bullish —
-        the same direction as the source page's own buy/sell flag. Neutral
-        within 10 p.p. of flat (the reference's "Crowd is mixed", e.g. EURUSD
-        52/48). The book itself stays visible in long_pct/short_pct; the
-        source flag travels as ``source_signal`` for provenance.
+        A crowd at 60 % long or more reads Bearish (fade the crowd), at 40 % or
+        less Bullish — the same direction as the source page's own buy/sell
+        flag. Between the two it is Neutral (the reference's "Crowd is mixed").
+        The book itself stays visible in long_pct/short_pct; the source flag
+        travels as ``source_signal`` for provenance.
         """
         if self.long_pct is None or self.short_pct is None:
             return None
-        edge = self.long_pct - self.short_pct
-        if edge >= _BIAS_THRESHOLD:
-            return "Bearish"  # fade the net-long crowd
-        if edge <= -_BIAS_THRESHOLD:
-            return "Bullish"  # fade the net-short crowd
-        return "Neutral"
+        return contrarian_bias(self.long_pct)
 
     def as_dict(self) -> dict:
         return {
@@ -140,14 +171,17 @@ class CrowdSentiment:
             "long_pct": self.long_pct,
             "short_pct": self.short_pct,
             "bias": self.bias,
+            "signal": contrarian_signal(self.long_pct),
             "source_signal": self.source_signal,
             "source": self.source,
             "observed_at": self.observed_at,
             "method_note": (
-                "Retail positioning share; the bias is the contrarian signal "
-                "(net-long book reads Bearish), neutral within 10 p.p. of "
-                "flat (the reference's \"Crowd is mixed\"). The source's own "
-                "buy/sell flag travels as source_signal for provenance."
+                "Retail positioning share; the bias is the contrarian signal of the "
+                "reference's Retail Sentiment stripe: 60 % long or more reads Bearish, "
+                "40 % or less Bullish, Neutral between (\"Crowd is mixed\"). The same "
+                "rule feeds the Retail Sentiment page, the Top Setups crowd column and "
+                "both scorecards. The source's own buy/sell flag travels as "
+                "source_signal for provenance."
             ),
         }
 
@@ -193,6 +227,11 @@ class CrowdSentimentAdapter:
         self._cached: tuple[datetime, dict[str, CrowdSentiment]] | None = None
         self._origin = "unknown"
 
+    def reset(self) -> None:
+        """Forget the in-memory book (tests and a forced refresh)."""
+        self._cached = None
+        self._origin = "unknown"
+
     def readings(self, *, force: bool = False) -> dict[str, CrowdSentiment]:
         now = datetime.now(tz=UTC)
         if not force and self._cached is not None:
@@ -213,6 +252,15 @@ class CrowdSentimentAdapter:
                 )
             except ProviderError:
                 raise
+            if self._origin != "network":
+                # A disk copy is the book as it was when it was fetched: stamp
+                # that moment, not the parse time, so a history never dates an
+                # old book as today's session.
+                from providers import feed_cache
+
+                cached_copy = feed_cache.read_any_age("fxssi_current_ratio")
+                if cached_copy is not None:
+                    stamp = (now - timedelta(seconds=cached_copy[1])).isoformat()
             parsed = parse_fxssi(body, stamp)
         if not parsed:
             raise ProviderError("sentiment_unavailable", "no crowd readings could be parsed")
@@ -298,6 +346,43 @@ def _as_float(value: object) -> float | None:
         return float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
+
+
+_SHARED_ADAPTER: CrowdSentimentAdapter | None = None
+
+
+def readings_from_book(book: dict) -> dict[str, CrowdSentiment]:
+    """Readings from a frozen book (``scripts/snapshot_fxssi_book.py`` output)."""
+    return {
+        symbol: CrowdSentiment(
+            symbol=symbol,
+            long_pct=item["long_pct"],
+            short_pct=item["short_pct"],
+            source_signal=item.get("source_signal"),
+            source="FXSSI Current Ratio",
+            observed_at=book["observed_at"],
+        )
+        for symbol, item in book["book"].items()
+    }
+
+
+def freeze_adapters(book: dict) -> None:
+    """Make every adapter serve ``book`` (hermetic tests and the diff harness)."""
+    frozen = readings_from_book(book)
+    CrowdSentimentAdapter.readings = lambda self, *, force=False: frozen  # type: ignore[method-assign]
+
+
+def shared_adapter() -> CrowdSentimentAdapter:
+    """The one crowd book of the process.
+
+    The Retail Sentiment page, the Top Setups crowd column and both scorecards
+    read the same instance, so the same pair can never show two books (or two
+    observation times) because two caches expired at different moments.
+    """
+    global _SHARED_ADAPTER
+    if _SHARED_ADAPTER is None:
+        _SHARED_ADAPTER = CrowdSentimentAdapter()
+    return _SHARED_ADAPTER
 
 
 if __name__ == "__main__":  # pragma: no cover - manual probe

@@ -440,6 +440,33 @@ def get_scenario_backtest(symbol: str, scenario: str, horizons: tuple[int, ...] 
 
 # --- Score History -------------------------------------------------------------
 
+SCORE_BASIS = (
+    "EdgeFinder score = the Top Setups row of the instrument (Σ of its 18 marks), stored "
+    "when the worker records the session; one point per UTC day (the last snapshot of "
+    "that day). The edgefinder-v0 composite travels beside it as `score` for the legacy "
+    "context view only."
+)
+
+
+def daily_reference_scores(entries: list[dict], days: int | None = None) -> list[dict]:
+    """One EdgeFinder score per session: the last stored snapshot of each UTC day.
+
+    The same series feeds every "score over time" chart (Forex Scorecard, Asset
+    Scorecard, Score History); a session without a stored reference score has
+    no point — it is never interpolated or carried forward.
+    """
+    by_day: dict[str, dict] = {}
+    for entry in entries:
+        if entry.get("reference_score") is None:
+            continue
+        day = str(entry.get("calculated_at", ""))[:10]
+        if day:
+            by_day[day] = {"date": day, "score": entry["reference_score"],
+                           "calculated_at": entry["calculated_at"]}
+    series = [by_day[day] for day in sorted(by_day)]
+    return series[-days:] if days else series
+
+
 def get_score_history(symbol: str, points: int = 30) -> dict:
     """Stored snapshots first; deterministic labeled demo series in fixture mode.
 
@@ -447,17 +474,21 @@ def get_score_history(symbol: str, points: int = 30) -> dict:
     (PAGES_AUDIT G3). The demo series exists so the page is explorable offline
     and is always labeled fixture.
     """
-    stored = history_store.read_score_history(symbol, limit=points)
+    stored = history_store.read_score_history(symbol, limit=max(points, 1) * 4)
     if stored:
+        recent = stored[-points:]
         return {
             "symbol": stored[-1]["symbol"],
             "model_version": stored[-1].get("model_version", "edgefinder-v0"),
             "status": "live",
             "retrieved_at": datetime.now(tz=UTC).isoformat(),
             "points": [
-                {"calculated_at": entry["calculated_at"], "score": entry["score"]}
-                for entry in stored
+                {"calculated_at": entry["calculated_at"], "score": entry["score"],
+                 "reference_score": entry.get("reference_score")}
+                for entry in recent
             ],
+            "daily": daily_reference_scores(stored, points),
+            "score_basis": SCORE_BASIS,
         }
     demo = history_store.seed_demo_history(symbol, points=points)
     return {
@@ -469,6 +500,8 @@ def get_score_history(symbol: str, points: int = 30) -> dict:
             {"calculated_at": entry["calculated_at"], "score": entry["score"]}
             for entry in demo
         ],
+        "daily": [],
+        "score_basis": SCORE_BASIS,
     }
 
 

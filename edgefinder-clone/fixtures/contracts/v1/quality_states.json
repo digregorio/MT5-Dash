@@ -1,0 +1,61 @@
+{
+  "fixture_version": "contracts-v1",
+  "records": [
+    {
+      "name": "fixture",
+      "source": "development-fixture",
+      "provider_symbol": "development:USOIL",
+      "observed_at": "2026-09-07T14:30:00Z",
+      "retrieved_at": "2026-09-07T14:30:02Z",
+      "timezone": "UTC",
+      "status": "fixture",
+      "freshness_seconds": 2,
+      "license_scope": "internal-development"
+    },
+    {
+      "name": "stale-last-good",
+      "source": "approved-provider-placeholder",
+      "provider_symbol": "provider:USOIL",
+      "observed_at": "2026-09-07T10:00:00Z",
+      "retrieved_at": "2026-09-07T14:30:02Z",
+      "timezone": "UTC",
+      "status": "stale",
+      "is_stale": true,
+      "quality_flags": ["last_good_cache", "freshness_threshold_exceeded"],
+      "license_scope": "internal-display"
+    },
+    {
+      "name": "missing",
+      "source": "approved-provider-placeholder",
+      "provider_symbol": "provider:USOIL",
+      "observed_at": null,
+      "retrieved_at": "2026-09-07T14:30:02Z",
+      "timezone": "UTC",
+      "status": "missing",
+      "quality_flags": ["no_observation"],
+      "license_scope": "internal-display"
+    },
+    {
+      "name": "error",
+      "source": "approved-provider-placeholder",
+      "provider_symbol": "provider:USOIL",
+      "observed_at": null,
+      "retrieved_at": "2026-09-07T14:30:02Z",
+      "timezone": "UTC",
+      "status": "error",
+      "quality_flags": ["provider_timeout"],
+      "license_scope": "internal-display"
+    },
+    {
+      "name": "disabled",
+      "source": "not-connected",
+      "provider_symbol": null,
+      "observed_at": null,
+      "retrieved_at": "2026-09-07T14:30:02Z",
+      "timezone": "UTC",
+      "status": "disabled",
+      "quality_flags": ["provider_not_approved"],
+      "license_scope": "internal-display"
+    }
+  ]
+}

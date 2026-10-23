@@ -346,20 +346,21 @@ def annual_seasonality(symbol: str) -> dict[str, Any]:
     matrix behind the monthly average is visible instead of only its mean.
     """
     symbol = symbol.strip().upper()
-    buckets: dict[tuple[int, int], list[float]] = {}
+    closes: list[tuple[datetime, float]] = []
     for bar in _bars(symbol, 4000):
         close = bar.get("close")
         if close is None:
             continue
         try:
-            stamp = date.fromisoformat(str(bar.get("date"))[:10])
+            stamp = datetime.fromisoformat(f"{str(bar.get('date'))[:10]}T00:00:00+00:00")
         except ValueError:
             continue
-        buckets.setdefault((stamp.year, stamp.month), []).append(float(close))
+        closes.append((stamp, float(close)))
+    # Same month-over-month arithmetic as the Monthly Seasonality page
+    # (`data.history.monthly_returns`), so the matrix and the table agree.
     returns = {
-        (year, month): round((values[-1] / values[0] - 1) * 100, 2)
-        for (year, month), values in buckets.items()
-        if len(values) > 1 and values[0]
+        (year, month): round(value, 2)
+        for (year, month), value in history_store.monthly_returns(closes).items()
     }
     years = sorted({year for year, _ in returns})
     months = []

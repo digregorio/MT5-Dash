@@ -72,6 +72,9 @@ def test_compact_score_is_the_sum_of_the_three_components():
             continue
         assert row["score"] == sum(parts), row["symbol"]
         assert row["bias"] == verdict(row["score"]), row["symbol"]
+        # The Macro Only page bands the macro block on its own.
+        assert row["growth_score"] + row["inflation_score"] + row["jobs_score"] == row["eco_score"], row["symbol"]
+        assert row["macro_bias"] == verdict(row["eco_score"]), row["symbol"]
 
 
 def test_rows_are_ranked_by_score_descending():

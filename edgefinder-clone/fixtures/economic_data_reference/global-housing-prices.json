@@ -1,0 +1,125 @@
+{
+ "slug": "global-housing-prices",
+ "section": "US Housing Data",
+ "title": "Global Housing Prices",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Global Housing Prices (21_10_2026 22：57：57).html",
+ "snapshot": "10/21/2026 10:55:39 PM",
+ "captured_at": "2026-10-21T22:57:57",
+ "kind": "cross",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [],
+ "table": null,
+ "cross_section": {
+  "columns": [
+   "Currency",
+   "Q-O-Q",
+   "1 Year",
+   "5 Years",
+   "10 Years",
+   "15 Years"
+  ],
+  "rows": [
+   {
+    "label": "AUD",
+    "values": [
+     "-0.02%",
+     "-1.71%",
+     "23.72%",
+     "28.8%",
+     "61.15%"
+    ]
+   },
+   {
+    "label": "CAD",
+    "values": [
+     "-0.63%",
+     "-2.73%",
+     "6.45%",
+     "36%",
+     "56.9%"
+    ]
+   },
+   {
+    "label": "CHF",
+    "values": [
+     "0.96%",
+     "4.27%",
+     "18.99%",
+     "26.42%",
+     "61.05%"
+    ]
+   },
+   {
+    "label": "CHY",
+    "values": [
+     "-2.23%",
+     "-2.75%",
+     "-1.2%",
+     "29.23%",
+     ""
+    ]
+   },
+   {
+    "label": "GBP",
+    "values": [
+     "-1.86%",
+     "-1.37%",
+     "-2.48%",
+     "5.6%",
+     "9.79%"
+    ]
+   },
+   {
+    "label": "GER",
+    "values": [
+     "0.23%",
+     "1.09%",
+     "-7.64%",
+     "19.06%",
+     "31.74%"
+    ]
+   },
+   {
+    "label": "JPY",
+    "values": [
+     "4.91%",
+     "10.45%",
+     "38.12%",
+     "66.17%",
+     "81.08%"
+    ]
+   },
+   {
+    "label": "NZD",
+    "values": [
+     "-1.64%",
+     "-3.29%",
+     "0.33%",
+     "29.28%",
+     "59.17%"
+    ]
+   },
+   {
+    "label": "USD",
+    "values": [
+     "0.33%",
+     "-1%",
+     "19.88%",
+     "42.1%",
+     "54.12%"
+    ]
+   },
+   {
+    "label": "ZAR",
+    "values": [
+     "1.2%",
+     "1.16%",
+     "-7.47%",
+     "-11.18%",
+     "-9.98%"
+    ]
+   }
+  ]
+ }
+}

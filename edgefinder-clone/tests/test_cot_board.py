@@ -42,7 +42,8 @@ REFERENCE_WEEK = {
     "US10T": (562537, 1471812, 5277361),
     "Gold": (260485, 32361, 414993),
     "ZAR": (17497, 5590, 36349),
-    "SPX": (231701, 321072, 2078619),
+    # S&P 500 Consolidated (13874+), the reference's own SPX row.
+    "SPX": (231701, 321072, 2079148),
     "NATGAS": (301642, 510553, 1807149),
     "COPPER": (119686, 38817, 283210),
     "CHF": (19912, 42788, 137301),
@@ -234,20 +235,37 @@ def test_a_contract_without_reports_is_missing_not_borrowed(monkeypatch):
 # --- COT Velocity --------------------------------------------------------------
 
 def test_velocity_uses_weekly_monthly_and_quarterly_windows(board):
+    """Panels are the long-share delta (p.p.) at lags 1 / 4 / 11.
+
+    Lag 11 for the "quarterly" panel is measured from the reference charts, not
+    assumed: 13 reports misses the decoded bars by 2.4 p.p. on average while 11
+    fits inside the chart's pixel resolution. The net-percent change (what the
+    page does *not* plot) is a different, much larger number.
+    """
     payload = board.get_cot_velocity()
     assert [panel["label"] for panel in payload["panels"]] == [
         "Weekly change", "Monthly change", "Quarterly change",
     ]
     rows = {row["symbol"]: row for row in payload["rows"]}
     reports = _series()[REFERENCE_COT_CODES["Gold"]]
-    net = [report["noncommercial_net"] for report in reports]
+
+    def share(report):
+        return report["noncommercial_long"] / (
+            report["noncommercial_long"] + report["noncommercial_short"]
+        ) * 100
 
     def change(offset):
-        return round((net[0] - net[offset]) / abs(net[offset]) * 100, 2)
+        return round(share(reports[0]) - share(reports[offset]), 2)
 
     assert rows["Gold"]["weekly_change"] == change(1)
     assert rows["Gold"]["monthly_change"] == change(4)
-    assert rows["Gold"]["quarterly_change"] == change(13)
+    assert rows["Gold"]["quarterly_change"] == change(11)
+    # And it is emphatically not the % move of the net position.
+    net_change = round(
+        (reports[0]["noncommercial_net"] - reports[1]["noncommercial_net"])
+        / abs(reports[1]["noncommercial_net"]) * 100, 2,
+    )
+    assert rows["Gold"]["weekly_change"] != net_change
 
 
 def test_each_velocity_panel_is_ordered_by_its_own_change(board):

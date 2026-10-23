@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -460,22 +460,46 @@ def _merge_releases(key: str, event_id: int, releases: list[dict[str, Any]],
     existing: dict[tuple[str, str], dict[str, Any]] = {}
     if isinstance(payload, dict) and isinstance(payload.get("releases"), list):
         for row in payload["releases"]:
-            stamp = (row.get("occurrence_time"), str(row.get("occurrence_id")))
+            raw_when = str(row.get("occurrence_time") or "")
+            try:
+                _m = datetime.fromisoformat(raw_when.replace("Z", "+00:00"))
+                if _m.tzinfo is None:
+                    _m = _m.replace(tzinfo=UTC)
+                norm_when = _m.isoformat()
+            except (ValueError, TypeError):
+                norm_when = raw_when
+            stamp = (norm_when, str(row.get("occurrence_id")))
+            # Normalize stored row's occurrence_time in-place so Z/+00:00 duplicates collapse
+            if norm_when != raw_when:
+                row = {**row, "occurrence_time": norm_when}
+            # If two rows normalized to same stamp, newest wins (keep last)
             existing[stamp] = row
     for row in releases:
-        stamp = (row["occurrence_time"], str(row.get("occurrence_id")))
-        incoming_status = row.get("status") or default_status
+        raw_when = str(row.get("occurrence_time") or "")
+        try:
+            _m = datetime.fromisoformat(raw_when.replace("Z", "+00:00"))
+            if _m.tzinfo is None:
+                _m = _m.replace(tzinfo=UTC)
+            norm_when = _m.isoformat()
+        except (ValueError, TypeError):
+            norm_when = raw_when
+        row_norm = {**row, "occurrence_time": norm_when} if norm_when != raw_when else row
+        stamp = (norm_when, str(row_norm.get("occurrence_id")))
+        incoming_status = row_norm.get("status") or default_status
         stored = existing.get(stamp)
         if stored is None:
-            existing[stamp] = {**row, "status": incoming_status}
+            existing[stamp] = {**row_norm, "status": incoming_status}
         elif stored.get("status") == "live" and incoming_status != "live":
             continue  # a fixture row never overwrites a live row
         else:
-            existing[stamp] = {
-                **stored,
-                **row,
-                "status": "live" if incoming_status == "live" else stored.get("status", incoming_status),
-            }
+            # Null-preserving merge: a partial capture with forecast=None must not
+            # clobber a stored consensus (2.1). Only overwrite when incoming is non-None.
+            merged_row = {**stored, **row_norm}
+            for _field in ("actual", "forecast", "previous", "unit", "reference_period"):
+                if row_norm.get(_field) is None and stored.get(_field) is not None:
+                    merged_row[_field] = stored[_field]
+            merged_row["status"] = "live" if incoming_status == "live" else stored.get("status", incoming_status)
+            existing[stamp] = merged_row
     merged = sorted(existing.values(), key=lambda row: row["occurrence_time"])
     from data.history import _atomic_write_json
     _atomic_write_json(path, {
@@ -603,6 +627,145 @@ def identity_report() -> list[dict[str, Any]]:
     return report
 
 
+# --- 3.1 staleness surface (Phase 2/3 observability) -------------------------
+# Same calibration as scorecard_service._release_cadence_days / _row_staleness:
+# publication cadence = lower quartile of gaps (default 30d), retirement =
+# max(120, 2.5*cadence). Import is avoided — this module is the store; the
+# cadence math is pure-date and duplicated with a comment link.
+_STALE_CADENCE_MULTIPLE = 2.5  # see api/scorecard_service.py:_STALE_CADENCE_MULTIPLE
+_STALE_MIN_DAYS = 120.0        # see api/scorecard_service.py:_STALE_MIN_DAYS
+
+
+def _release_cadence_days(dates: list[str]) -> float:
+    """How often this indicator publishes, from its stored published dates.
+
+    See api/scorecard_service._release_cadence_days — lower quartile of gaps
+    0<gap<=400, default 30.0. Lower quartile keeps a row that went quiet from
+    pushing the median up and masking retirement.
+    """
+    days = sorted({d for d in dates if d})
+    try:
+        gaps = sorted((date.fromisoformat(b) - date.fromisoformat(a)).days for a, b in zip(days, days[1:]))
+    except (ValueError, TypeError):
+        return 30.0
+    gaps = [g for g in gaps if 0 < g <= 400]
+    if not gaps:
+        return 30.0
+    return float(gaps[len(gaps) // 4])
+
+
+def staleness_report(now: datetime | None = None, include_regional: bool = False) -> list[dict[str, Any]]:
+    """Per-key staleness of the release store — for /api/data-health and /api/releases/status.
+
+    Read-only, no I/O writes, no cache mutation beyond load_releases memo.
+    Per key: updated_at/age_days (file freshness, vs RELEASES_STALENESS_DAYS),
+    cadence_days/limit_days (publication retirement, vs scorecard calibration),
+    status in {empty,current,stale,retired}, is_alert (age>2*cadence).
+    Sorted age_days desc, empty last. include_regional=False keeps US-only
+    (14 keys) for data-health compat.
+    """
+    if now is None:
+        now = datetime.now(tz=UTC)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    try:
+        import config as _cfg  # lazy to avoid circular import at module load
+        staleness_days = int(getattr(_cfg, "RELEASES_STALENESS_DAYS", 4))
+    except Exception:
+        staleness_days = 4
+    report: list[dict[str, Any]] = []
+    for key, spec in all_indicator_specs().items():
+        region = spec.get("region", "US")
+        if not include_regional and region != "US":
+            continue
+        payload = load_releases(key)
+        if not payload or not isinstance(payload.get("releases"), list):
+            # counters still needed for cadence calc -> empty
+            report.append({
+                "key": key, "event_id": spec["id"], "region": region,
+                "event_name": None, "updated_at": None, "age_days": None,
+                "cadence_days": 30.0, "limit_days": round(max(_STALE_MIN_DAYS, _STALE_CADENCE_MULTIPLE * 30.0), 1),
+                "status": "empty", "is_alert": False, "reason": "store empty",
+                "count": 0, "published_count": 0,
+                "latest_published_date": None, "next_scheduled_time": None,
+            })
+            continue
+        raw_updated = payload.get("updated_at")
+        updated_at: datetime | None = None
+        age_days: float | None = None
+        if raw_updated:
+            try:
+                updated_at = datetime.fromisoformat(str(raw_updated).replace("Z", "+00:00"))
+                if updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=UTC)
+                age_days = (now - updated_at).total_seconds() / 86400
+            except (ValueError, TypeError):
+                updated_at = None
+                age_days = None
+        releases = payload.get("releases") or []
+        published = [r for r in releases if r.get("actual") is not None]
+        scheduled = [r for r in releases if r.get("actual") is None]
+        cadence = _release_cadence_days([str(r.get("date") or "") for r in published])
+        limit = round(max(_STALE_MIN_DAYS, _STALE_CADENCE_MULTIPLE * cadence), 1)
+        latest_date = published[-1].get("date") if published else None
+        next_sched = scheduled[-1].get("occurrence_time") if scheduled else None
+        # publication retirement
+        pub_age_days: int | None = None
+        is_retired = False
+        retire_reason: str | None = None
+        if latest_date:
+            try:
+                pub_age_days = (now.date() - date.fromisoformat(str(latest_date))).days
+                if pub_age_days > limit:
+                    is_retired = True
+                    retire_reason = (
+                        f"newest published {pub_age_days}d old while row publishes ~{round(cadence)}d "
+                        f"(retired at {limit}d)"
+                    )
+            except (ValueError, TypeError):
+                pub_age_days = None
+        # file staleness
+        is_file_stale = age_days is not None and age_days > staleness_days
+        # status priority: empty > retired > stale > current
+        if is_retired:
+            status = "retired"
+            reason = retire_reason or "retired"
+            is_alert = True
+        elif is_file_stale:
+            status = "stale"
+            reason = f"updated_at {round(age_days or 0, 1)}d ago > staleness {staleness_days}d" if age_days is not None else "stale"
+            # also alert when well beyond cadence
+            is_alert = age_days is not None and cadence and age_days > 2 * cadence
+            if is_alert:
+                reason += f"; age > 2×cadence ({round(2*cadence)}d)"
+        else:
+            # also check published gap without being retired — still stale if ancient but under limit
+            status = "current"
+            reason = ""
+            is_alert = False
+            if age_days is not None and cadence and age_days > 2 * cadence:
+                is_alert = True
+                # keep status current but flag alert — caller logs warning
+                reason = f"age {round(age_days,1)}d > 2×cadence ({round(2*cadence)}d)"
+        report.append({
+            "key": key, "event_id": spec["id"], "region": region,
+            "event_name": payload.get("event_name"),
+            "updated_at": updated_at.isoformat() if updated_at else None,
+            "age_days": round(age_days, 2) if age_days is not None else None,
+            "cadence_days": round(cadence, 1), "limit_days": limit,
+            "status": status, "is_alert": bool(is_alert), "reason": reason,
+            "count": len(releases), "published_count": len(published),
+            "latest_published_date": latest_date, "next_scheduled_time": next_sched,
+            "published_age_days": pub_age_days,
+        })
+    # sort: most stale first, empty (age None) last
+    def _sort_key(r: dict[str, Any]) -> tuple[int, float]:
+        ad = r.get("age_days")
+        return (1, 0.0) if ad is None else (0, -float(ad))
+    report.sort(key=_sort_key)
+    return report
+
+
 def all_indicator_specs() -> dict[str, dict[str, Any]]:
     """US scorecard + regional heatmap specs, keyed by store key.
 
@@ -651,6 +814,70 @@ _DIRECT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 _DIRECT_PACE_SECONDS = 2.0
 _DIRECT_TRIES = 3
 
+# Provider hard cap: 80 req/min (user spec). Global throttle shared by every
+# call to _direct_get_json so probes + worker + any thread never burst past it.
+_DIRECT_RATE_LIMIT = 80
+_DIRECT_RATE_WINDOW_SECONDS = 60.0
+_DIRECT_RATE_TIMESTAMPS: Any = None  # collections.deque[float], lazy init to avoid import at module load
+_DIRECT_RATE_LOCK = Lock()
+
+
+def _direct_throttle() -> None:
+    """Block until the rolling 80/60s window has room, then record this request.
+
+    Shared by every thread calling _direct_get_json — worker, probe, API.
+    Sleeps outside the lock so other waiters can drain the deque concurrently.
+    """
+    import collections
+    import time as _time
+
+    global _DIRECT_RATE_TIMESTAMPS
+    if _DIRECT_RATE_TIMESTAMPS is None:
+        _DIRECT_RATE_TIMESTAMPS = collections.deque()
+    while True:
+        with _DIRECT_RATE_LOCK:
+            now = _time.monotonic()
+            while _DIRECT_RATE_TIMESTAMPS and now - _DIRECT_RATE_TIMESTAMPS[0] >= _DIRECT_RATE_WINDOW_SECONDS:
+                _DIRECT_RATE_TIMESTAMPS.popleft()
+            if len(_DIRECT_RATE_TIMESTAMPS) < _DIRECT_RATE_LIMIT:
+                _DIRECT_RATE_TIMESTAMPS.append(now)
+                return
+            wait = _DIRECT_RATE_WINDOW_SECONDS - (now - _DIRECT_RATE_TIMESTAMPS[0])
+            if wait <= 0:
+                continue
+        _time.sleep(wait)
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    """Retry-After header -> seconds (capped 60s). Handles delta-seconds and HTTP-date."""
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    # delta-seconds
+    try:
+        secs = int(text)
+        if secs >= 0:
+            return float(min(secs, 60))
+    except ValueError:
+        pass
+    # HTTP-date
+    try:
+        from email.utils import parsedate_to_datetime
+
+        dt = parsedate_to_datetime(text)
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            delta = (dt - datetime.now(tz=UTC)).total_seconds()
+            if delta > 0:
+                return float(min(delta, 60))
+            return 0.0
+    except Exception:
+        pass
+    return None
+
 
 def _direct_get_json(url: str, timeout_seconds: int) -> tuple[dict[str, Any] | None, str | None]:
     """GET JSON with a browser UA, paced, tolerant to the rate gate.
@@ -658,6 +885,10 @@ def _direct_get_json(url: str, timeout_seconds: int) -> tuple[dict[str, Any] | N
     Returns (payload, None) or (None, reason). A 429/403/5xx sleeps with
     backoff and retries; anything else fails fast so one event never stalls
     the sweep past ``timeout_seconds`` in total.
+
+    Global throttle: every request first passes through _direct_throttle (80/min
+    rolling window, shared across threads). On 429/403 the server's Retry-After
+    is honored when present (capped 60s).
     """
     import time as _time
     import urllib.error as _urlerror
@@ -665,6 +896,7 @@ def _direct_get_json(url: str, timeout_seconds: int) -> tuple[dict[str, Any] | N
 
     reason: str | None = None
     for attempt in range(_DIRECT_TRIES):
+        _direct_throttle()
         try:
             request = _urlrequest.Request(url, headers={"User-Agent": _DIRECT_UA})
             with _urlrequest.urlopen(request, timeout=min(timeout_seconds, 60)) as response:
@@ -672,7 +904,22 @@ def _direct_get_json(url: str, timeout_seconds: int) -> tuple[dict[str, Any] | N
         except _urlerror.HTTPError as exc:
             reason = f"http_{exc.code}"
             if exc.code in (429, 403, 500, 502, 503) and attempt + 1 < _DIRECT_TRIES:
-                _time.sleep(5 * (attempt + 1))
+                raw_retry = None
+                try:
+                    raw_retry = exc.headers.get("Retry-After") if hasattr(exc, "headers") and exc.headers else None
+                except Exception:
+                    raw_retry = None
+                if raw_retry is None:
+                    try:
+                        raw_retry = exc.hdrs.get("Retry-After") if hasattr(exc, "hdrs") and exc.hdrs else None  # type: ignore[attr-defined]
+                    except Exception:
+                        raw_retry = None
+                retry_secs = _parse_retry_after(raw_retry) if raw_retry else None
+                if retry_secs is not None:
+                    logger.warning("rate limited %s retry-after=%s", url, raw_retry, extra={"event_id": url})
+                    _time.sleep(retry_secs)
+                else:
+                    _time.sleep(5 * (attempt + 1))
                 continue
             return None, reason
         except Exception as exc:  # noqa: BLE001 - timeouts, DNS, malformed JSON
@@ -862,6 +1109,15 @@ def consensus_for_label(label: str, row_unit: str = "") -> dict[str, Any] | None
     rows = select_releases(label)
     if not rows:
         return None
+    # Filter out orphan rows with event_id=None that were mis-mapped to this key.
+    # The spec's event_id is the authoritative identity; any row whose event_id
+    # is present and different is a mapping error. Rows with event_id=None are
+    # accepted only if no row with the correct event_id exists.
+    expected_id = spec.get("id")
+    if expected_id is not None:
+        matched = [row for row in rows if row.get("event_id") == expected_id]
+        if matched:
+            rows = matched
     published_rows = [row for row in rows if _published(row)]
     scheduled_rows = [row for row in rows if not _published(row)]
     block: dict[str, Any] = {

@@ -1,280 +1,337 @@
-/* Forex Scorecard — replica of `pages/ … Forex Scorecard ….html`.
+/* Forex Scorecard — replica of `pages/Forex Scorecard` (29 captures, 22/10/2026).
  *
- * The reference snapshot is a Looker canvas with exactly 61 top-level widgets.
- * Their geometry (left/top/width/height) was extracted from the snapshot and is
- * reproduced here one-for-one inside the report area, which the snapshot paints
- * from x 58…1533 and y 15…1183. The Looker chrome (logo, page title,
- * "EdgeFinder | www.a1trading.com" source line and the legal footer) is not part
- * of the report, so — as on the Asset Scorecard — it is dropped.
+ * What the reference page is (decoded by scripts/extract_forex_scorecard_reference.py,
+ * locked by tests/test_forex_scorecard_reference.py): six comparison cards that
+ * are the six group sums of the pair's Top Setups row, an EdgeFinder Bias gauge
+ * that is their total, a Symbol list that prints the same total for every pair,
+ * the 7-day / 90-day average daily move and a 30-day bar chart of the score.
  *
- * One deliberate departure, same as on the Asset Scorecard: the reference
- * stacks a caption widget *on top of* the table it titles (and stacks four
- * "… vs. forecast" captions inside one table), which is why its own labels
- * print over the readings. Here each caption is folded into the single block it
- * belongs to, so every string the reference carries is shown exactly once and
- * nothing prints over anything else. The reference's small duplicate chart
- * widgets that sit *inside* those same tables are folded into the table's
- * tooltip for the same reason.
+ * This canvas renders `pack.fx_scorecard` and nothing else. Every number, word,
+ * gauge fill and colour class is computed once, by api/fx_scorecard_service.py,
+ * from the pair's row of the shared Top Setups table — so this page, the Top
+ * Setups / Compact / Macro Only tables and the Asset Scorecard cannot print two
+ * values for the same pair. Nothing here derives a reading.
  *
- * Every reading comes from the live scorecard pack (`/api/assets/{symbol}/
- * scorecard-pack`), the stored score history and the daily bars. Nothing is
- * invented to fill a slot: where the API has no source, the widget prints
- * "No data" with the reason in its tooltip.
+ * Geometry is the reference's own, in reference pixels: the report occupies
+ * x 58…1533, y 15…857 of the vendor's 1600×900 page. The vendor's Target 1/2/3
+ * table sits at y 1078, below the page, where its report area clips it
+ * (`.reportArea{overflow:hidden}`), so it is not drawn here either.
  *
- * The reference's chart widgets are Looker Studio `lighthouse-gauge` needles;
- * they are drawn here as gauges over the model's own −12…+12 verdict scale.
+ * Deliberate departures, each so that no text prints over another:
+ * - the reference hides each table label under an opaque shape and prints a
+ *   caption on top ("Current month's 10yr seasonality" over "Seasonality");
+ *   the clone prints the visible caption once, as the row label;
+ * - the reference floats the "Crowd Bias" label 34 px left of its card frame;
+ *   the clone keeps the value cell where it is and the label inside the card;
+ * - the UTC TIME cell (the reference's query time; here the response's
+ *   `generated_at`) is trimmed 8 px so it does not cover the Technical Signal
+ *   headline, and also names the time the Top Setups table was computed, since
+ *   the vendor's "data last updated" footer is page chrome the clone does not
+ *   draw.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
-/* Cropped canvas: the report spans x 58…1533 and y 15…1183 in reference
-   coordinates (the UTC-time control sits above the four panels). */
 const FX_OFF_X = 58;
 const FX_OFF_Y = 15;
 const FX_W = 1475;
-const FX_H = 1168;
+const FX_H = 842;
 
 const place = (top, left, width, height) => ({
   position: 'absolute', top: top - FX_OFF_Y, left: left - FX_OFF_X, width, height,
 });
 
-const number = (value, digits) => Number(value).toLocaleString('en-US', {
-  minimumFractionDigits: digits, maximumFractionDigits: digits,
-});
-
-const tone = value => {
-  if (value == null) return 'ef-missing';
-  const text = String(value).toLowerCase();
-  if (text.includes('bull')) return 'ef-bull';
-  if (text.includes('bear')) return 'ef-bear';
-  if (text.includes('neutral') || text.includes('mixed')) return 'ef-neutral';
-  return 'ef-missing';
+/* Word classes. Bullish blue / Bearish red everywhere; Neutral is a grey block
+   on the headline cards and the EdgeFinder Bias, plain text inside the
+   sub-row tables — exactly as the captures colour them. */
+const wordTone = word => {
+  if (!word || word === 'No data') return 'missing';
+  if (/bull/i.test(word)) return 'bull';
+  if (/bear/i.test(word)) return 'bear';
+  return 'neutral';
 };
 
-const toneOrMissing = value => {
-  if (value == null || value === '' || value === 'No data') return 'ef-missing';
-  return tone(value);
+/* Lighthouse-gauge palette read from the captures: [280° track, value arc]. */
+const GAUGE_PALETTE = {
+  bull: ['#c5cae9', '#3f48cc'],
+  bear: ['#ef6261', '#f4c7c3'],
+  neutral: ['#4b4952', '#4b4952'],
+  over: ['#ffffff', '#b7b7b7'],
+  missing: ['#3b3941', '#3b3941'],
 };
 
-const verdictTone = value => {
-  if (typeof value !== 'number' || Number.isNaN(value)) return 'ef-missing';
-  return value > 0 ? 'ef-bull' : value < 0 ? 'ef-bear' : 'ef-neutral';
+const utcStamp = stamp => {
+  if (!stamp) return null;
+  const date = new Date(stamp);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
+  });
 };
 
-/* FX card word. The reference's six comparison cards only ever print Bullish /
-   Bearish / Neutral — the "Very" ends belong to the EdgeFinder Bias gauge alone
-   (EURUSD's Technical −3 card reads "Bearish", USDJPY's −3 Jobs card reads
-   "Bearish"). So a card's word is the sign of its mark, never a magnitude band. */
-const signWord = mark => mark == null ? null : mark > 0 ? 'Bullish' : mark < 0 ? 'Bearish' : 'Neutral';
+const signed = value => (value > 0 ? `+${value}` : `${value}`);
 
-/* EdgeFinder Bias bands of the −12…+12 gauge, straight from the reference
-   legend: |score| ≤ 3 Neutral, 4…6 directional, ≥ 7 the "very" ends. The gap
-   band is asymmetric (−4 is Bearish, −7 Very Bearish) exactly as the prints
-   read EURUSD −5 → Bearish and USDJPY −8 / GBPAUD −7 → Very Bearish. */
-const referenceVerdict = score => score == null ? null
-  : score >= 7 ? 'Very Bullish'
-    : score >= 4 ? 'Bullish'
-      : score > -4 ? 'Neutral'
-        : score > -7 ? 'Bearish' : 'Very Bearish';
-
-/* Reference FX card labels and the section mark each one reads. */
-const FX_SECTIONS = {
-  technical: 'Technicals',
-  cot: 'Institutional activity',
-  sentiment: 'Crowd sentiment signal',
-  eco: 'Economic growth',
-  jobs: 'Jobs market',
-  inflation: 'Inflation',
-};
-
-/* The reference COT card, and the wider Asset-Scorecard block, print "Crowd is
-   bullish / bearish / mixed" rather than the provider's raw buy/sell flag. */
-const crowdWording = (long, short) => {
-  if (long == null || short == null) return null;
-  const spread = long - short;
-  if (spread > 5) return 'Crowd is bullish';
-  if (spread < -5) return 'Crowd is bearish';
-  return 'Crowd is mixed';
-};
-
-/* Macro rows are shown in the reference's own abbreviated wording; the API
-   label on the right is the row the reading is taken from. */
-const ECO_SHORT = [
-  ['GDP vs. forecast', 'GDP Growth QoQ'],
-  ['ISM mPMI vs. forecast', 'Manufacturing PMIS'],
-  ['ISM sPMI vs. forecast', 'Services PMIS'],
-  ['Retail sales vs. forecast', 'Retail Sales MoM'],
-  ['Consumer Conf. vs forec.', 'Consumer Confidence'],
-];
-const JOBS_SHORT = [
-  ['Employment change vs. forecast', 'Non-Farm Payroll'],
-  ['Unemployment rate vs. forecast', 'Unemployment Rate %'],
-  ['Weekly unemp. claims vs. forec.', 'Weekly Jobless Claims'],
-  ['JOLTS vs. forecast', 'JOLTS Job Openings'],
-  ['ADP vs. forecast', 'ADP Employment Change'],
-];
-const INFLATION_SHORT = [
-  ['CPI YoY vs. forecast', 'CPI YoY'],
-  ['PPI YoY vs. forecast', 'PPI YoY'],
-  ['PCE YoY vs. forecast', 'PCE YoY'],
-  // The reference's "Interest rates" row of the FX inflation card is the 2yr
-  // yield reading, not the Fed Funds level — the same row the Top Setups table
-  // prints under its own "Interest Rates" column.
-  ['Interest rates', '2 Yr Yield (21 day SMA)'],
-];
-
-const NO_FORECAST = 'No consensus source is connected, so the forecast column stays empty. The Bullish/Bearish mark is the change against the previous release of the same series, which the payload names as such.';
-
-function FxFlag({ row }) {
-  if (!row) return null;
-  if (row.status === 'fixture') return <i className="ef-flag ef-flag-fixture" title={`Development fixture — ${row.source || 'no live source'}`}>fx</i>;
-  if (row.is_stale) return <i className="ef-flag ef-flag-stale" title={`Last observation ${row.period_label || row.period} (${row.age_days} days ago)`}>stale</i>;
-  if (row.status === 'missing') return <i className="ef-flag ef-flag-missing" title={`No value: ${row.source || 'source unavailable'}`}>n/a</i>;
-  return null;
+/* Looker `lighthouse` gauge: a 280° track opening at the bottom, filled from
+   the left end by (value + range) / 2·range. The bias gauge is drawn with the
+   reference's thicker ring (r 47.5, stroke 25), the cards with r 50, stroke 20. */
+function FxGauge({ top, left, size, value, fraction, tone, range, label, big = false }) {
+  const radius = big ? 47.5 : 50;
+  const stroke = big ? 25 : 20;
+  const circumference = 2 * Math.PI * radius;
+  const track = (circumference * 280) / 360;
+  const fill = typeof fraction === 'number' ? Math.max(0, Math.min(1, fraction)) : 0;
+  const [background, arc] = GAUGE_PALETTE[tone] || GAUGE_PALETTE.missing;
+  const description = value == null
+    ? `${label}: no data`
+    : `${label}: ${signed(value)} on the −${range}…+${range} gauge${tone === 'over' ? ' (beyond the gauge maximum)' : ''}`;
+  return <div className="fx-gauge" style={place(top, left, size, size)} role="img" aria-label={description} title={description}>
+    <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+      <circle cx="60" cy="60" r={radius} fill="none" stroke={background} strokeWidth={stroke}
+        strokeDasharray={circumference} strokeDashoffset={circumference - track} transform="rotate(130 60 60)" />
+      {fill > 0 ? <circle cx="60" cy="60" r={radius} fill="none" stroke={arc} strokeWidth={stroke}
+        strokeDasharray={circumference} strokeDashoffset={circumference - track * fill} transform="rotate(130 60 60)" /> : null}
+    </svg>
+    <span className={`fx-gauge-value${value == null ? ' fx-gauge-empty' : ''}`} style={{ fontSize: value == null ? 14 : big ? 34 : 30 }} aria-hidden="true">
+      {value == null ? 'No data' : value}
+    </span>
+  </div>;
 }
 
-/* Reference headline card (321×76): the caption line carries the reading name
-   and — exactly as the reference prints it — the value cell, and the full-width
-   band underneath carries the verdict word in its solid red/blue/grey block. */
-function FxHeadline({ top, left, width, height, label, value, verdictText, tone: toneClass, note, row }) {
-  const cls = toneClass || toneOrMissing(verdictText);
+/* Headline card (reference 321×76): the title band over the solid word cell. */
+function FxHeadline({ top, left, width, height, title, word, note }) {
+  const tone = wordTone(word);
   return <div className="fx-head" style={place(top, left, width, height)} title={note || undefined}>
-    <div className="fx-head-cap"><span>{label}</span>{value != null ? <b>{value}</b> : null}{row ? <FxFlag row={row} /> : null}</div>
-    <div className={`fx-vcell ${cls}`}>{verdictText || 'No data'}</div>
+    <h2 className="fx-head-title">{title}</h2>
+    <div className={`fx-head-word fx-tone-${tone}`}>{word || 'No data'}</div>
   </div>;
 }
 
-/* Caption + two-column readings in one block. The reference splits these into a
-   caption widget stacked over a table; merging them keeps every string without
-   printing one over the other. */
-function FxBlock({ top, left, width, height, title, titleChip, rows, note }) {
-  const headHeight = title ? Math.min(30, Math.max(20, Math.round(height * 0.2))) : 0;
-  const rowHeight = (height - headHeight) / Math.max(1, rows.length);
-  return <div className="fx-block" style={place(top, left, width, height)} title={note || undefined}>
-    {title ? <div className="fx-block-title" style={{ height: headHeight }}>
-      <span>{title}</span>
-      {titleChip ? <span className={`fx-vcell ${toneOrMissing(titleChip)}`}>{titleChip}</span> : null}
-    </div> : null}
-    {rows.map((row, index) => {
-      const cls = toneOrMissing(row.verdict);
-      return <div className="fx-block-row" key={`${row.label}-${index}`} style={{ height: rowHeight - 1 }} title={row.note || undefined}>
-        <span className="fx-block-label">{row.label}{row.flag ? <FxFlag row={row.flag} /> : null}</span>
-        {row.value != null ? <b className="fx-block-value">{row.value}</b> : null}
-        <span className={`fx-vcell ${cls}`}>{row.verdict || 'No data'}</span>
-      </div>;
-    })}
-  </div>;
-}
-
-function FxCaption({ top, left, width, height, children, note }) {
-  return <div className="fx-caption" style={place(top, left, width, height)} title={note || undefined}>{children}</div>;
-}
-
-/* Reference gauge widgets (Looker `lighthouse-gauge`): a needle over the model's
-   own −12…+12 verdict scale. Bearish half red, bullish half blue, as the
-   reference colours its verdicts. */
-function FxGauge({ top, left, width, height, value, caption, note }) {
-  const has = typeof value === 'number' && !Number.isNaN(value);
-  const clamped = has ? Math.max(-12, Math.min(12, value)) : 0;
-  const angle = (clamped / 12) * 90; // −90…+90 degrees, 0 = neutral
-  const r = Math.max(18, Math.min(width / 2 - 10, height * 0.62));
-  const cx = width / 2;
-  const cy = height - 24;
-  const toneClass = has ? verdictTone(clamped) : 'ef-missing';
-  /* Two half-arcs sharing the needle's axis: bearish red on the left, bullish
-     blue on the right, exactly the split the reference verdicts use. */
-  const arc = (from, to) => {
-    const a1 = (from * Math.PI) / 180;
-    const a2 = (to * Math.PI) / 180;
-    return `M ${cx + r * Math.cos(a1)} ${cy + r * Math.sin(a1)} A ${r} ${r} 0 0 1 ${cx + r * Math.cos(a2)} ${cy + r * Math.sin(a2)}`;
-  };
-  return <div className="fx-gauge" style={place(top, left, width, height)} title={note || undefined}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={caption || 'Reading gauge'}>
-      <path d={arc(180, 270)} fill="none" stroke="#ef6261" strokeWidth="8" opacity="0.9" />
-      <path d={arc(270, 360)} fill="none" stroke="#3f48cc" strokeWidth="8" opacity="0.9" />
-      {has ? <line
-        x1={cx} y1={cy}
-        x2={cx + (r - 14) * Math.cos(((angle - 90) * Math.PI) / 180)}
-        y2={cy + (r - 14) * Math.sin(((angle - 90) * Math.PI) / 180)}
-        stroke="#e8e6ef" strokeWidth="3"
-      /> : null}
-      <circle cx={cx} cy={cy} r="6" fill="#bdbdbd" />
-      <text x={cx} y={cy + 18} textAnchor="middle" className={toneClass} fontSize="14">
-        {has ? `${clamped > 0 ? '+' : ''}${number(clamped, 1)}` : 'No data'}
-      </text>
-    </svg>
-  </div>;
-}
-
-/* Reference "EdgeFinder score over time" barchart: one bar per stored close,
-   blue above zero and red below — the reference's own split. */
-function FxScoreChart({ top, left, width, height, points }) {
-  if (points.length < 3) return <div className="ef-chart ef-chart-blank" style={place(top, left, width, height)}>
-    <div className="ef-chart-empty">
-      <strong>No score trend yet</strong>
-      <span>{points.length === 0
-        ? 'The store holds no score snapshots for this symbol; the chart fills as daily closes are recorded.'
-        : `Only ${points.length} stored snapshot${points.length === 1 ? '' : 's'}; the reference chart needs at least 3 daily closes.`}</span>
-    </div>
-  </div>;
-  const maxAbs = Math.max(1, ...points.map(p => Math.abs(p.score)));
-  const mid = Math.round(height / 2);
-  const step = (width - 48) / points.length;
-  const barWidth = Math.max(4, Math.min(26, step - 6));
-  return <div className="ef-chart" style={place(top, left, width, height)}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="EdgeFinder score over time">
-      <line x1="18" x2={width - 18} y1={mid} y2={mid} stroke="#55535b" strokeWidth="1" />
-      {points.map((point, index) => {
-        const barHeight = Math.max(3, Math.abs(point.score) / maxAbs * (mid - 34));
-        return <rect
-          key={point.calculated_at}
-          x={24 + index * step}
-          y={point.score >= 0 ? mid - barHeight : mid}
-          width={barWidth}
-          height={barHeight}
-          fill={point.score >= 0 ? '#3f48cc' : '#ef6261'}
-        />;
+/* Label / word table. `rows` carry their visible label, the printed word (or a
+   sentence for "Crowd Bias") and the provenance note shown as a tooltip. */
+function FxRows({ top, left, width, height, labelWidth, rows, caption }) {
+  const rowHeight = height / Math.max(1, rows.length);
+  return <table className="fx-rows" style={place(top, left, width, height)}>
+    {caption ? <caption className="fx-sr">{caption}</caption> : null}
+    <tbody>
+      {rows.map(row => {
+        const tone = row.text != null ? 'text' : wordTone(row.word);
+        return <tr key={row.key} style={{ height: rowHeight }} title={row.note || undefined}>
+          <th scope="row" style={{ width: labelWidth }}>{row.label}</th>
+          <td className={`fx-cell fx-tone-${tone}`}>{row.text ?? row.word ?? 'No data'}</td>
+        </tr>;
       })}
-      <text x="18" y={mid - 12} fill="#bdbdbd" fontSize="13">+{number(maxAbs, 1)}</text>
-      <text x="18" y={mid + 20} fill="#bdbdbd" fontSize="13">-{number(maxAbs, 1)}</text>
-      <text x="24" y={height - 8} fill="#bdbdbd" fontSize="12">
-        {new Date(points[0].calculated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
-      </text>
-      <text x={width - 24} y={height - 8} textAnchor="end" fill="#bdbdbd" fontSize="12">
-        {new Date(points.at(-1).calculated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
-      </text>
+    </tbody>
+  </table>;
+}
+
+/* The Symbol control. On the reference its drop-down IS the leaderboard: every
+   pair with its EdgeFinder score, in the table's ranking order (37 px rows). */
+function FxSymbolControl({ symbol, items, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const buttonRef = useRef(null);
+  const listRef = useRef(null);
+  const listId = useId();
+  const selectedIndex = Math.max(0, items.findIndex(item => item.symbol === symbol));
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setActive(selectedIndex);
+    listRef.current?.focus();
+    const close = event => {
+      if (!listRef.current?.contains(event.target) && !buttonRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+    // The active row resets only when the list opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, active]);
+
+  const choose = index => {
+    const item = items[index];
+    setOpen(false);
+    buttonRef.current?.focus();
+    if (item && item.symbol !== symbol) onSelect?.(item.symbol);
+  };
+  const onButtonKey = event => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      setOpen(true);
+    }
+  };
+  const onListKey = event => {
+    const last = items.length - 1;
+    const moves = { ArrowDown: index => Math.min(last, index + 1), ArrowUp: index => Math.max(0, index - 1), Home: () => 0, End: () => last };
+    if (moves[event.key]) {
+      event.preventDefault();
+      setActive(moves[event.key]);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      choose(active);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    } else if (event.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  return <>
+    <button
+      ref={buttonRef}
+      type="button"
+      className="fx-symbol"
+      style={place(83, 79, 365, 39)}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={open ? listId : undefined}
+      aria-label={`Symbol: ${symbol}. Open the list of ${items.length} pairs ranked by EdgeFinder score`}
+      onClick={() => setOpen(value => !value)}
+      onKeyDown={onButtonKey}
+    >
+      <span className="fx-symbol-text">Symbol : {symbol} (1)</span>
+      <span className="fx-symbol-caret" aria-hidden="true">▼</span>
+    </button>
+    {open ? <ul
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      tabIndex={-1}
+      className="fx-symbol-list"
+      style={place(122, 79, 365, Math.min(items.length, 12) * 37)}
+      aria-label="EdgeFinder score per pair"
+      aria-activedescendant={items.length ? `${listId}-${active}` : undefined}
+      onKeyDown={onListKey}
+    >
+      {items.map((item, index) => <li
+        key={item.symbol}
+        id={`${listId}-${index}`}
+        data-index={index}
+        role="option"
+        aria-selected={item.symbol === symbol}
+        className={`fx-symbol-item${index === active ? ' fx-active' : ''}${item.symbol === symbol ? ' fx-selected' : ''}`}
+        onMouseEnter={() => setActive(index)}
+        onClick={() => choose(index)}
+      >
+        <span>{item.symbol}</span>
+        <b>{item.score ?? '—'}</b>
+      </li>)}
+    </ul> : null}
+  </>;
+}
+
+/* "EdgeFinder score over time" — the reference chart drawn at its own scale:
+   plot x 25…383, y 37…239 of a 417×288 widget, zero at y 138, 8.375 px per
+   point (±12 at the dashed lines), Bullish / Bearish bands from ±5 to ±12,
+   white bars with a black outline, a date label every fourth bar. */
+const PLOT = { left: 25, right: 383, zero: 138, perPoint: 100.5 / 12 };
+
+function FxScoreChart({ top, left, width, height, history }) {
+  const points = history?.points || [];
+  const days = history?.days || points.length || 30;
+  const stored = history?.stored ?? points.filter(point => point.score != null).length;
+  const slot = (PLOT.right - PLOT.left) / Math.max(1, days);
+  const y = value => PLOT.zero - value * PLOT.perPoint;
+  const label = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const first = points[0]?.date;
+  const last = points.at(-1)?.date;
+  const summary = `EdgeFinder score over time: ${stored} of ${days} sessions stored${first ? ` between ${label(first)} and ${label(last)}` : ''}.`;
+  return <div className="fx-chart" style={place(top, left, width, height)} title={history?.basis || undefined}>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={summary}>
+      <rect x={PLOT.left} y={y(-5)} width={PLOT.right - PLOT.left} height={y(-12) - y(-5)} fill="#ee6262" fillOpacity="0.5" />
+      <rect x={PLOT.left} y={y(12)} width={PLOT.right - PLOT.left} height={y(5) - y(12)} fill="#3f48cc" fillOpacity="0.5" />
+      {points.map((point, index) => {
+        if (point.score == null) return null;
+        const x = PLOT.left + index * slot + 1;
+        const barTop = Math.max(2, Math.min(y(point.score), PLOT.zero));
+        const barBottom = Math.min(height - 2, Math.max(y(point.score), PLOT.zero));
+        return <rect key={point.date} x={x} y={barTop} width={Math.max(2, slot - 1)} height={Math.max(0.5, barBottom - barTop)}
+          fill="#ffffff" stroke="#000000" strokeWidth="1">
+          <title>{`${label(point.date)}: ${signed(point.score)}`}</title>
+        </rect>;
+      })}
+      <rect x={PLOT.left} y={238} width={PLOT.right - PLOT.left} height={1} fill="#bdbdbd" />
+      <path d={`M${PLOT.left},${PLOT.zero}L${PLOT.right},${PLOT.zero}`} stroke="#ffffff" strokeWidth="4" fill="none" />
+      {[-5, -12, 5, 12].map(level => <path key={level} d={`M${PLOT.left},${y(level)}L${PLOT.right},${y(level)}`}
+        stroke="#ffffff" strokeWidth="1" strokeDasharray="10,2" fill="none" />)}
+      {points.map((point, index) => (index % 4 === 0
+        ? <text key={`label-${point.date}`} x={PLOT.left + (index + 0.5) * slot + 3.3} y={256.85} textAnchor="end" fontSize="16"
+          fill="#bdbdbd" transform={`rotate(-30 ${PLOT.left + (index + 0.5) * slot + 3.3} 256.85)`}>{label(point.date)}</text>
+        : null))}
+      <rect x={PLOT.left} y={220.5} width={46} height={15} rx="1" fill="#ee6262" fillOpacity="0.6" />
+      <text x={29} y={231.85} fontSize="11" fill="#000000">Bearish</text>
+      <rect x={PLOT.left} y={40.5} width={42} height={15} rx="1" fill="#3f48cc" fillOpacity="0.6" />
+      <text x={29} y={51.85} fontSize="11" fill="#000000">Bullish</text>
+      <text x={18.1} y={PLOT.zero} textAnchor="middle" fontSize="16" fontStyle="italic" fill="#bdbdbd"
+        transform={`rotate(-90 18.1 ${PLOT.zero})`}>Score</text>
+      {stored === 0 ? <text x={(PLOT.left + PLOT.right) / 2} y={PLOT.zero - 14} textAnchor="middle" fontSize="13" fill="#bdbdbd">
+        No stored session yet
+      </text> : null}
     </svg>
-    <div className="ef-legend">
-      <span><i style={{ background: '#3f48cc' }} />Score above zero (bullish)</span>
-      <span><i style={{ background: '#ef6261' }} />Score below zero (bearish)</span>
+    <span className="fx-chart-count">{`${stored} of ${days} sessions stored`}</span>
+  </div>;
+}
+
+/* Recent realized volatility (reference 365×108, a transposed table): the band
+   word, the 7-day move on blue (above the 90-day one) or red, the 90-day move. */
+function FxVolatility({ volatility }) {
+  const vol = volatility || {};
+  const live = vol.status === 'live';
+  const percent = value => (value == null ? 'No data' : `${value}%`);
+  const sevenTone = !live ? 'missing' : vol.seven_day_above ? 'bull' : 'bear';
+  const note = live ? `${vol.method} Ratio ${vol.ratio_pct}% on the closes to ${vol.sample_end}.` : (vol.reason || 'No daily closes stored.');
+  return <table className="fx-rows fx-vol" style={place(438, 77, 365, 108)} title={note}>
+    <caption className="fx-sr">Recent realized volatility</caption>
+    <tbody>
+      <tr style={{ height: 35 }}><th scope="row" style={{ width: 239 }}>Recent realized volatility</th>
+        <td className={`fx-cell fx-tone-${live ? 'text' : 'missing'}`}>{live ? vol.band : 'No data'}</td></tr>
+      <tr style={{ height: 35 }}><th scope="row">Avg. daily move (7 days)</th>
+        <td className={`fx-cell fx-tone-${sevenTone}`}>{percent(vol.avg_move_7d_pct)}</td></tr>
+      <tr style={{ height: 38 }}><th scope="row">Avg. daily move (90 days)</th>
+        <td className={`fx-cell fx-tone-${live ? 'text' : 'missing'}`}>{percent(vol.avg_move_90d_pct)}</td></tr>
+    </tbody>
+  </table>;
+}
+
+function FxUtcTime({ servedAt, computedAt, stale }) {
+  const served = utcStamp(servedAt);
+  const computed = utcStamp(computedAt);
+  return <div className="fx-utc" style={place(15, 545, 176, 68)}
+    title={`Served ${served || '—'} UTC. The Top Setups table these readings come from was computed ${computed || '—'} UTC${stale ? ' and is past its refresh window' : ''}.`}>
+    <span className="fx-utc-label">UTC TIME</span>
+    <span className="fx-utc-value">{served || 'No data'}</span>
+    <span className={`fx-utc-data${stale ? ' fx-utc-stale' : ''}`}>{stale ? 'Stale table · ' : 'Data '}{computed || '—'}</span>
+  </div>;
+}
+
+function Status({ wrap, title, detail, error, onRetry }) {
+  return <div className="ef-report" ref={wrap}>
+    <div className={`ef-status${error ? ' ef-status-error' : ''}`} role={error ? 'alert' : 'status'} aria-live="polite">
+      <span className="ef-status-title">{title}</span>
+      <span className="ef-status-detail">{detail}</span>
+      {error && onRetry ? <button type="button" className="ef-status-btn" onClick={onRetry}>Retry</button> : null}
     </div>
   </div>;
 }
 
-/* Recent realized volatility, computed from the stored daily bars: the mean
-   absolute daily move over the last 7 and last 90 closes. The band is labelled
-   with its thresholds so the word is traceable rather than asserted. */
-function realizedVolatility(bars) {
-  const closes = (bars || []).map(bar => bar?.close).filter(v => typeof v === 'number');
-  if (closes.length < 8) return { seven: null, ninety: null, band: null };
-  const moves = [];
-  for (let i = 1; i < closes.length; i += 1) {
-    if (closes[i - 1]) moves.push(Math.abs((closes[i] - closes[i - 1]) / closes[i - 1]) * 100);
-  }
-  const mean = slice => {
-    const part = moves.slice(-slice);
-    return part.length ? part.reduce((sum, v) => sum + v, 0) / part.length : null;
-  };
-  const ninety = mean(90);
-  return {
-    seven: mean(7),
-    ninety,
-    band: ninety == null ? null : ninety < 0.35 ? 'Low' : ninety < 0.8 ? 'Medium' : 'High',
-  };
-}
+/* Sub-row → table row. The visible label is the reference's caption. */
+const asRows = (subrows = []) => subrows.map(row => ({
+  key: row.key, label: row.caption || row.label, word: row.word, text: row.text, note: row.note,
+}));
 
-export default function ForexScorecard({ pack, history, chart, symbols = [], onSelect, error, onRetry }) {
+const cardNote = (card, extra = '') => card
+  ? `${card.title}: ${card.mark == null ? 'no data' : signed(card.mark)} = ${card.columns.join(' + ')} of the pair's Top Setups row (gauge range ±${card.gauge_range}).${extra}`
+  : '';
+
+export default function ForexScorecard({ pack, symbols = [], onSelect, error, onRetry }) {
   const wrap = useRef(null);
   const [scale, setScale] = useState(1);
+  const fx = pack?.fx_scorecard || null;
 
   /* The fit must run again when the pack arrives: the canvas only exists with
      data, so measuring the empty report box would leave it at 1:1 and clip the
@@ -298,262 +355,103 @@ export default function ForexScorecard({ pack, history, chart, symbols = [], onS
     return () => observer.disconnect();
   }, [pack]);
 
-  if (!pack) return <div className="ef-report" ref={wrap}>
-    <div className={`ef-status${error ? ' ef-status-error' : ''}`} role={error ? 'alert' : 'status'} aria-live="polite">
-      <span className="ef-status-title">{error ? 'Forex Scorecard unavailable' : 'Loading Forex Scorecard…'}</span>
-      <span className="ef-status-detail">
-        {error
-          ? `The scorecard pack did not load (${error}). The API answered slowly, was unreachable, or returned an error.`
-          : 'Fetching the reference layout, the currency comparisons and the positioning readings…'}
-      </span>
-      {error && <button type="button" className="ef-status-btn" onClick={onRetry}>Retry</button>}
-    </div>
-  </div>;
+  if (!pack) {
+    return <Status wrap={wrap} error={error} onRetry={onRetry}
+      title={error ? 'Forex Scorecard unavailable' : 'Loading Forex Scorecard…'}
+      detail={error
+        ? `The scorecard pack did not load (${error}). The API answered slowly, was unreachable, or returned an error.`
+        : 'Fetching the pair’s row of the Top Setups table…'} />;
+  }
+  if (!fx) {
+    return <div className="ef-report" ref={wrap}>
+      <div className="ef-status" role="status" aria-live="polite">
+        <span className="ef-status-title">{`No Forex Scorecard for ${pack.symbol}`}</span>
+        <span className="ef-status-detail">
+          The Forex Scorecard prints the currency pairs of the Top Setups table, and {pack.symbol} has no forex row in it
+          (or the table could not be read). Pick a pair:
+        </span>
+        <label className="fx-fallback">
+          <span className="fx-sr">Currency pair</span>
+          <select className="ef-status-btn" value="" onChange={event => event.target.value && onSelect?.(event.target.value)}>
+            <option value="">Choose a pair…</option>
+            {symbols.map(symbol => <option key={symbol} value={symbol}>{symbol}</option>)}
+          </select>
+        </label>
+      </div>
+    </div>;
+  }
 
-  /* The FX canvas prints the six card MARKS — small integers (−3 technical, −2
-     COT, 0 sentiment …) that the reference gauges carry — while
-     `summary_verdict` carries the ±12-normalised value of the same reading.
-     Reading the normalised number made every gauge disagree with the card word
-     it sat under (a +12 needle under a "Bullish" band, a 0 needle under
-     "Neutral"); the pack exposes the marks as `reference_sections` so the two
-     can never drift. `reference_fx` adds the pair-only decomposition. */
-  const sections = pack.reference_sections || {};
-  const fx = pack.reference_fx || {};
-  const sectionOf = key => sections[FX_SECTIONS[key]] ?? null;
-  const sectionWord = key => signWord(sectionOf(key));
-
-  const macroRows = pack.macro_groups?.rows || [];
-  const groupRows = group => macroRows.filter(row => row.group === group);
-  const ecoRows = groupRows('eco_growth');
-  const jobsRows = groupRows('jobs_market');
-  const inflationRows = groupRows('inflation');
-  const toRows = (shortMap, group) => shortMap.map(([short, apiLabel]) => {
-    const row = group.find(item => item.label === apiLabel) || null;
-    return {
-      label: short,
-      // The reference always prints a chip word: a row whose two legs have no
-      // comparable reading is Neutral (GBPAUD prints every jobs row Neutral),
-      // never blank, and it casts no mark so the card gauge is unaffected.
-      verdict: row?.sentiment ?? 'Neutral',
-      flag: row && row.status !== 'live' ? row : null,
-      note: row
-        ? `${row.label} — ${row.source || 'source'}${row.period_label ? ` · ${row.period_label}` : ''}. ${NO_FORECAST}`
-        : 'No row for this reading in the connected macro source.',
-    };
-  });
-
-  const technical = pack.technical_signal || {};
-  const cot = pack.cot || {};
-  const crowd = pack.crowd_sentiment || {};
-  const seasonal = pack.seasonality_signal || {};
-  const split = pack.score_split || {};
-  const updated = pack.date_widget?.data_last_updated;
-  /* The EdgeFinder Bias card is the sum of the six cards, not the Asset-Scorecard
-     technical+sentiment+macro split, and its word is the five-level gauge band. */
-  const biasTotal = fx.total ?? split.total ?? null;
-  const biasVerdict = referenceVerdict(biasTotal);
-  /* The two rows of the seasonality card vote from the same marks the Technical
-     Signal card sums, so their chips can never disagree with the card gauge. */
-  const technicalMarks = split.marks?.technical || {};
-
-  const cotBuys = cot.buys_sells?.[0] || {};
-  const cotChange = cot.change_pct ?? (cotBuys.net_noncommercial ? Math.round(cotBuys.wow_delta / Math.abs(cotBuys.net_noncommercial) * 10000) / 100 : null);
-  /* Same rule as the Asset Scorecard: each COT row prints its own mark's word,
-     not the section's, so "Net Positioning Neutral" can sit beside a "Weekly
-     Change Bearish" exactly as the reference prints it. */
-  const sentimentMarks = split.marks?.sentiment || {};
-
-  const volatility = realizedVolatility(chart?.bars);
-  const points = (history?.points || []).slice(-30);
-  const symbolOptions = symbols.length ? symbols : [pack.symbol];
+  const { cards, subrows, bias } = fx;
+  const crowd = fx.inputs?.crowd;
+  const crowdFlag = crowd && crowd.status && crowd.status !== 'live' ? ` Crowd source status: ${crowd.status}.` : '';
+  const identity = fx.identity?.six_card_sum == null
+    ? 'One card has no reading, so the six-card sum is not printed.'
+    : `Six cards ${Object.values(cards).map(card => signed(card.mark)).join(' ')} = ${signed(fx.identity.six_card_sum)}; Top Setups score ${bias.total == null ? '—' : signed(bias.total)}.`;
 
   return <div className="ef-report" ref={wrap}>
     <div className="ef-canvas" style={{ width: FX_W * scale, height: FX_H * scale }}>
-      <div className="ef-stage fx-stage" style={{ width: FX_W, height: FX_H, transform: `scale(${scale})` }}>
+      <div className="ef-stage fx-stage" style={{ width: FX_W, height: FX_H, transform: `scale(${scale})` }}
+        data-symbol={fx.symbol} data-source={fx.source}>
+        <h1 className="fx-sr">{`Forex Scorecard — ${fx.symbol}`}</h1>
 
-        {/* ---- controls ---- */}
-        <select
-          className="ef-chip ef-select"
-          style={place(83, 79, 365, 39)}
-          aria-label="Symbol"
-          value={pack.symbol}
-          onChange={event => onSelect?.(event.target.value)}
-        >
-          {symbolOptions.map(symbol => <option key={symbol} value={symbol}>{`Symbol : ${symbol} (${symbolOptions.length}) ▼`}</option>)}
-        </select>
-        {/* The reference stacks this control 8px over the Technical Signal
-            headline; trimmed to the gap so the two never print over each other. */}
-        <div className="ef-chip fx-utc" style={place(15, 545, 176, 68)} title="Reference page clock and the timestamp of the last data pull.">
-          <span className="fx-utc-label">UTC TIME ▼</span>
-          <span className="fx-utc-value">{updated
-            ? new Date(updated).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'UTC' })
-            : 'No data'}</span>
+        {/* ---- panels: the left column and the six card frames ---- */}
+        <div className="fx-panel" style={place(73, 58, 401, 784)} />
+        {[[73, 476], [73, 834], [74, 1192], [474, 476], [474, 834], [474, 1192]].map(([top, left]) =>
+          <div key={`${top}-${left}`} className="fx-panel fx-panel-card" style={place(top, left, 341, 383)} />)}
+
+        <FxUtcTime servedAt={pack.generated_at} computedAt={fx.computed_at} stale={fx.stale} />
+
+        {/* ---- left column: EdgeFinder Bias, realized volatility, score history ---- */}
+        <FxGauge top={143} left={160} size={204} big value={bias.total} fraction={bias.gauge_fraction} tone={bias.tone}
+          range={bias.gauge_range} label="EdgeFinder Bias" />
+        <div className="fx-bias" style={place(350, 79, 365, 84)} title={`${identity} The verdict is the five-band reading of the score (|score| ≤ 3 Neutral, 4…6 directional, ≥ 7 Very).`}>
+          <h2 className="fx-bias-title">EdgeFinder Bias</h2>
+          <div className={`fx-bias-word fx-tone-${wordTone(bias.word)}`}>{bias.word || 'No data'}</div>
         </div>
+        <FxVolatility volatility={fx.volatility} />
+        <h2 className="fx-chart-title" style={place(555, 83, 359, 43)}>EdgeFinder score over time</h2>
+        <FxScoreChart top={562} left={58} width={417} height={288} history={fx.history} />
 
-        {/* ---- panel outlines (reference geometry) ---- */}
-        <div className="ef-box" style={place(73, 58, 401, 784)} />
-        <div className="ef-box" style={place(73, 476, 341, 383)} />
-        <div className="ef-box" style={place(73, 834, 341, 383)} />
-        <div className="ef-box" style={place(74, 1192, 341, 383)} />
-        <div className="ef-box" style={place(474, 476, 341, 383)} />
-        <div className="ef-box" style={place(474, 834, 341, 383)} />
-        <div className="ef-box" style={place(474, 1192, 341, 383)} />
+        {/* ---- Technical ---- */}
+        <FxHeadline top={83} left={485} width={321} height={76} title="Technical Signal" word={cards.technical.word} note={cardNote(cards.technical)} />
+        <FxGauge top={191} left={576} size={140} value={cards.technical.mark} fraction={cards.technical.gauge_fraction}
+          tone={cards.technical.tone} range={cards.technical.gauge_range} label="Technical Signal" />
+        <FxRows top={361} left={487} width={321} height={84} labelWidth={184} rows={asRows(subrows.technical)} caption="Technical Signal readings" />
 
-        {/* ---- left column: EdgeFinder bias, realized volatility, score chart ---- */}
-        <FxHeadline
-          top={350} left={79} width={365} height={84}
-          label="EdgeFinder Bias"
-          verdictText={biasVerdict || 'No data'}
-          tone={verdictTone(biasTotal)}
-          note={`Reference six-card total ${biasTotal ?? '—'} on the −12…+12 gauge (Technicals ${sectionOf('technical') ?? '—'} + COT ${sectionOf('cot') ?? '—'} + sentiment ${sectionOf('sentiment') ?? '—'} + eco ${sectionOf('eco') ?? '—'} + jobs ${sectionOf('jobs') ?? '—'} + inflation ${sectionOf('inflation') ?? '—'}).`}
-        />
-        <FxGauge
-          top={160} left={143} width={204} height={185}
-          value={biasTotal}
-          note="Reference gauge widget: the needle sits on the six-card total (−12…+12), the same number and band as the EdgeFinder Bias card below it."
-        />
-        <FxBlock
-          top={438} left={77} width={365} height={108}
-          title="Recent realized volatility"
-          titleChip={volatility.band || null}
-          rows={[
-            { label: 'Avg. daily move (7 days)', verdict: volatility.seven == null ? null : `${number(volatility.seven, 2)}%`, note: 'Mean absolute daily move over the last 7 stored closes.' },
-            { label: 'Avg. daily move (90 days)', verdict: volatility.ninety == null ? null : `${number(volatility.ninety, 2)}%`, note: 'Mean absolute daily move over the last 90 stored closes.' },
-          ]}
-          note={volatility.ninety == null
-            ? 'Fewer than 8 daily closes stored, so the realised move cannot be measured.'
-            : 'Band thresholds: Low < 0.35%, Medium < 0.80%, High ≥ 0.80%. Computed from the stored daily bars; no volatility provider is connected.'}
-        />
-        {/* The reference stacks this caption over its chart; starting the chart
-            below the caption keeps both readable. */}
-        <FxCaption top={555} left={83} width={359} height={43}>EdgeFinder score over time</FxCaption>
-        <FxScoreChart top={600} left={58} width={417} height={250} points={points} />
+        {/* ---- Institutional activity (COT) ---- */}
+        <FxHeadline top={83} left={843} width={321} height={76} title="Institutional Activity (COT)" word={cards.cot.word} note={cardNote(cards.cot)} />
+        <FxGauge top={191} left={940} size={137} value={cards.cot.mark} fraction={cards.cot.gauge_fraction}
+          tone={cards.cot.tone} range={cards.cot.gauge_range} label="Institutional Activity (COT)" />
+        <FxRows top={363} left={833} width={332} height={35} labelWidth={130} rows={asRows(subrows.cot.slice(0, 1))} caption="COT net positioning" />
+        <FxRows top={398} left={836} width={329} height={32} labelWidth={131} rows={asRows(subrows.cot.slice(1, 2))} caption="COT weekly change" />
 
-        {/* ---- column 2: technical ---- */}
-        <FxHeadline
-          top={83} left={485} width={321} height={76}
-          label="Technical Signal"
-          verdictText={sectionWord('technical') || 'No data'}
-          tone={toneOrMissing(sectionWord('technical'))}
-          note={`${technical.source || 'trend'} — ${technical.method || ''}${technical.bars ? ` · ${technical.bars} bars as of ${technical.as_of || '—'}` : ''} Card mark ${sectionOf('technical') ?? '—'}.`}
-        />
-        <FxGauge
-          top={191} left={576} width={140} height={150}
-          value={sectionOf('technical')}
-          note={`Reference gauge widget; needle on the Technicals card mark (${sectionOf('technical') ?? '—'}), the same number the Technical Signal band words.`}
-        />
-        <FxBlock
-          top={358} left={487} width={321} height={120}
-          title="Current month's 10yr seasonality"
-          rows={[
-            { label: 'Seasonality', verdict: signWord(technicalMarks['Seasonality Trend']) || 'Neutral', note: seasonal.seasonality_source || 'Seasonality source unavailable.' },
-            { label: '4H/Daily Chart Trend', verdict: signWord(technicalMarks['4H / Daily Chart Trend']) || 'Neutral', note: `${seasonal.trend_source || 'trend'} — ${seasonal.trend_status || 'no status'}` },
-          ]}
-          note={seasonal.seasonality_source || undefined}
-        />
-        <FxHeadline
-          top={486} left={486} width={320} height={76}
-          label="Eco Growth Comparison"
-          verdictText={sectionWord('eco') || 'No data'}
-          tone={toneOrMissing(sectionWord('eco'))}
-          note={`Eco growth card mark ${sectionOf('eco') ?? '—'} — the sum of the five comparison rows below.`}
-        />
-        <FxBlock
-          top={690} left={485} width={321} height={167}
-          title="GDP vs. forecast"
-          rows={toRows(ECO_SHORT, ecoRows)}
-          note={`ISM mPMI vs. forecast · ISM sPMI vs. forecast · Retail sales vs. forecast · Consumer Conf. vs forec. — the reference stacks these captions over the rows below. ${NO_FORECAST}`}
-        />
+        {/* ---- Sentiment ---- */}
+        <FxHeadline top={83} left={1203} width={320} height={76} title="Sentiment Bias" word={cards.sentiment.word} note={cardNote(cards.sentiment, crowdFlag)} />
+        <FxGauge top={191} left={1294} size={137} value={cards.sentiment.mark} fraction={cards.sentiment.gauge_fraction}
+          tone={cards.sentiment.tone} range={cards.sentiment.gauge_range} label="Sentiment Bias" />
+        <FxRows top={363} left={1202} width={321} height={39} labelWidth={171} rows={asRows(subrows.sentiment.slice(0, 1))} caption="Retail sentiment" />
+        <FxRows top={407} left={1202} width={321} height={35} labelWidth={164} rows={asRows(subrows.sentiment.slice(1, 2))} caption="Crowd bias" />
 
-        {/* ---- column 3: institutional activity (COT) ---- */}
-        <FxHeadline
-          top={83} left={843} width={321} height={76}
-          label="Institutional Activity (COT)"
-          verdictText={sectionWord('cot') || 'No data'}
-          tone={toneOrMissing(sectionWord('cot'))}
-          row={cot.status && cot.status !== 'live' ? cot : null}
-          note={cot.status === 'live'
-            ? `${cot.source || 'CFTC'} — ${cot.contract || ''} report ${cot.report_date || ''}; book ${cot.long_share_pct ?? '—'}% long / ${cot.short_share_pct ?? '—'}% short. Card mark ${sectionOf('cot') ?? '—'} (net non-commercial share rule).`
-            : `No live positioning source for ${pack.symbol}: ${cot.source || 'CFTC contract not mapped'}.`}
-        />
-        <FxGauge
-          top={191} left={940} width={137} height={150}
-          value={sectionOf('cot')}
-          note={`Reference gauge widget; needle on the pair's Institutional-Activity gauge (${sectionOf('cot') ?? '—'}), which follows the net non-commercial share of the base currency's book.`}
-        />
-        <FxBlock
-          top={363} left={833} width={332} height={67}
-          rows={[
-            { label: 'COT Net Positioning', verdict: signWord(sentimentMarks['COT - Net Positioning']) || 'Neutral', note: cot.status === 'live' ? `Book ${cot.long_share_pct ?? '—'}% long / ${cot.short_share_pct ?? '—'}% short on report ${cot.report_date || '—'} (net ${cot.net_noncommercial == null ? '—' : number(cot.net_noncommercial, 0)} contracts); the chip is that spread's sign inside its neutral band.` : 'No live CFTC contract for this symbol, so no net position is published.' },
-            { label: 'COT Weekly Change', verdict: signWord(sentimentMarks['COT - Latest Change']) || 'Neutral', note: cotChange == null ? 'Week-over-week change needs two stored reports; none available for this symbol.' : `Long share moved ${cotChange > 0 ? '+' : ''}${number(cotChange, 2)} p.p. week over week (report ${cotBuys.report_date || '—'}).` },
-          ]}
-        />
-        <FxHeadline
-          top={486} left={844} width={320} height={76}
-          label="Jobs Market Comparison"
-          verdictText={sectionWord('jobs') || 'No data'}
-          tone={toneOrMissing(sectionWord('jobs'))}
-          note={`Jobs market card mark ${sectionOf('jobs') ?? '—'} — the sum of the five comparison rows below.`}
-        />
-        <FxBlock
-          top={690} left={831} width={341} height={195}
-          title="Employment change vs. forecast"
-          rows={toRows(JOBS_SHORT, jobsRows)}
-          note={NO_FORECAST}
-        />
+        {/* ---- Eco growth ---- */}
+        <FxHeadline top={486} left={486} width={320} height={76} title="Eco Growth Comparison" word={cards.eco.word} note={cardNote(cards.eco)} />
+        <FxGauge top={570} left={577} size={130} value={cards.eco.mark} fraction={cards.eco.gauge_fraction}
+          tone={cards.eco.tone} range={cards.eco.gauge_range} label="Eco Growth Comparison" />
+        <FxRows top={691} left={485} width={321} height={166} labelWidth={196} rows={asRows(subrows.eco)} caption="Eco growth readings" />
 
-        {/* ---- column 4: sentiment + inflation ---- */}
-        <FxHeadline
-          top={83} left={1203} width={320} height={76}
-          label="Sentiment Bias"
-          verdictText={sectionWord('sentiment') || 'No data'}
-          tone={toneOrMissing(sectionWord('sentiment'))}
-          note={crowd.status === 'live'
-            ? `${crowd.source} — retail book ${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short; the FX card reads the crowd contrarian. Card mark ${sectionOf('sentiment') ?? '—'}.`
-            : 'No crowd sentiment source connected.'}
-        />
-        <FxGauge
-          top={191} left={1294} width={137} height={150}
-          value={sectionOf('sentiment')}
-          note={`Reference gauge widget; needle on the FX card's crowd-only sentiment mark (${sectionOf('sentiment') ?? '—'}).`}
-        />
-        <FxBlock
-          top={363} left={1202} width={321} height={75}
-          rows={[
-            /* The chip is the reading the card scores, not the crowd's own
-               side: the FX card reads retail positioning contrarian, so a
-               crowd 77% long prints "Bearish" — exactly what the NZDUSD print
-               shows beside a −1 gauge. Printing `crowd.bias` here put a
-               "Bullish" chip under a −1 needle. */
-            { label: 'Retail sentiment', verdict: signWord(sectionOf('sentiment')) || crowd.bias || 'Neutral', note: crowd.status === 'live' ? `${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short at ${crowd.source}; read contrarian, so the chip is the card's own mark.` : 'No retail sentiment source connected.' },
-            { label: 'Crowd Bias', verdict: crowdWording(crowd.long_pct, crowd.short_pct) || 'No data', note: crowd.status === 'live' ? `Retail positioning ${crowd.long_pct ?? '—'}% long / ${crowd.short_pct ?? '—'}% short (${crowd.source}); the reference words this line by the crowd's own net side.` : 'No crowd sentiment source connected.' },
-          ]}
-        />
-        <FxHeadline
-          top={486} left={1203} width={320} height={76}
-          label="Inflation Data Comparison"
-          verdictText={sectionWord('inflation') || 'No data'}
-          tone={toneOrMissing(sectionWord('inflation'))}
-          note={`Inflation card mark ${sectionOf('inflation') ?? '—'} — the sum of the four comparison rows below.`}
-        />
-        <FxBlock
-          top={714} left={1175} width={349} height={135}
-          title="CPI YoY vs. forecast"
-          rows={toRows(INFLATION_SHORT, inflationRows)}
-          note={`PPI YoY vs. forecast · PCE YoY vs. forecast · Interest rates — the reference stacks these captions over the rows below. ${NO_FORECAST}`}
-        />
+        {/* ---- Jobs market ---- */}
+        <FxHeadline top={486} left={844} width={320} height={76} title="Jobs Market Comparison" word={cards.jobs.word} note={cardNote(cards.jobs)} />
+        <FxGauge top={570} left={939} size={130} value={cards.jobs.mark} fraction={cards.jobs.gauge_fraction}
+          tone={cards.jobs.tone} range={cards.jobs.gauge_range} label="Jobs Market Comparison" />
+        <FxRows top={690} left={831} width={341} height={167} labelWidth={258} rows={asRows(subrows.jobs)} caption="Jobs market readings" />
 
-        {/* ---- second-row gauges (reference geometry, trimmed to the free band) ---- */}
-        <FxGauge top={570} left={577} width={130} height={115} value={sectionOf('eco')} note={`Reference gauge widget; needle on the Eco growth card mark (${sectionOf('eco') ?? '—'}).`} />
-        <FxGauge top={570} left={939} width={130} height={115} value={sectionOf('jobs')} note={`Reference gauge widget; needle on the Jobs market card mark (${sectionOf('jobs') ?? '—'}).`} />
-        <FxGauge top={570} left={1296} width={130} height={115} value={sectionOf('inflation')} note={`Reference gauge widget; needle on the Inflation card mark (${sectionOf('inflation') ?? '—'}).`} />
+        {/* ---- Inflation ---- */}
+        <FxHeadline top={486} left={1203} width={320} height={76} title="Inflation Data Comparison" word={cards.inflation.word} note={cardNote(cards.inflation)} />
+        <FxGauge top={570} left={1296} size={130} value={cards.inflation.mark} fraction={cards.inflation.gauge_fraction}
+          tone={cards.inflation.tone} range={cards.inflation.gauge_range} label="Inflation Data Comparison" />
+        <FxRows top={714} left={1203} width={321} height={135} labelWidth={195} rows={asRows(subrows.inflation)} caption="Inflation readings" />
 
-        {/* ---- targets (reference table) ---- */}
-        <div className="fx-targets" style={place(1078, 150, 365, 105)} title="The reference prints three levels here. This system publishes no target/stop levels — trade ideas are explicitly target-free — so the cells stay empty rather than carrying a made-up price.">
-          <span>Target 1</span><span>Target 2</span><span>Target 3</span>
-          <b>No data</b><b>No data</b><b>No data</b>
-          <small className="fx-targets-note">No target source connected</small>
-        </div>
+        {/* Drawn last so the open list covers the panels below it. */}
+        <FxSymbolControl symbol={fx.symbol} items={fx.leaderboard || []} onSelect={onSelect} />
       </div>
     </div>
   </div>;

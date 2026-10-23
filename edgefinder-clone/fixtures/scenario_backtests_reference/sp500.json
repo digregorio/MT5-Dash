@@ -1,0 +1,1181 @@
+{
+ "slug": "sp500",
+ "title": "Scenario Backtests",
+ "section": "Scenario Backtests",
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "source": "pages/Scenario Backtests.html",
+ "captured_at": null,
+ "captured_at_note": "the export carries no capture stamp in its filename or DOM",
+ "as_of": "2026-10-19",
+ "as_of_note": "inferred: the last deep-store session at extraction, the window on which the printed occurrence counts reproduce. The export carries no stamp, so waiting for a later session would move the matrix instead of measuring it.",
+ "symbol": {
+  "label": "Symbol",
+  "value": "S&P500",
+  "count": 1
+ },
+ "printed_headers": [
+  "Scenario",
+  "# Occurrences studied",
+  "1 Day Avg Return",
+  "1 Week Avg Return",
+  "1 Month Avg Return",
+  "6 Month Avg Return",
+  "12 Month Avg Return"
+ ],
+ "printed_rows": 18,
+ "virtualised_note": "Looker renders only the rows that fit the saved viewport, so the export prints the top of the matrix and not the rows below the fold",
+ "rows": [
+  {
+   "index": 0,
+   "scenario": "New 52 week high",
+   "occurrences": 552,
+   "occurrences_printed": "552",
+   "horizons": {
+    "1d": 0.0,
+    "1w": -0.04,
+    "1m": -0.16,
+    "6m": 3.12,
+    "12m": 6.88
+   },
+   "horizons_printed": {
+    "1d": "0%",
+    "1w": "-0.04%",
+    "1m": "-0.16%",
+    "6m": "3.12%",
+    "12m": "6.88%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0)",
+     "rgb": "63,72,204",
+     "alpha": 0.0,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(239,98,97,0.04)",
+     "rgb": "239,98,97",
+     "alpha": 0.04,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(239,98,97,0.16)",
+     "rgb": "239,98,97",
+     "alpha": 0.16,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.624)",
+     "rgb": "63,72,204",
+     "alpha": 0.624,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.86)",
+     "rgb": "63,72,204",
+     "alpha": 0.86,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0)",
+    "rgb": "63,72,204",
+    "alpha": 0.0,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 1,
+   "scenario": "VIX Closes Above 30",
+   "occurrences": 428,
+   "occurrences_printed": "428",
+   "horizons": {
+    "1d": 0.52,
+    "1w": 1.38,
+    "1m": 2.91,
+    "6m": 7.64,
+    "12m": 15.23
+   },
+   "horizons_printed": {
+    "1d": "0.52%",
+    "1w": "1.38%",
+    "1m": "2.91%",
+    "6m": "7.64%",
+    "12m": "15.23%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.52)",
+     "rgb": "63,72,204",
+     "alpha": 0.52,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.73)",
+     "rgb": "63,72,204",
+     "alpha": 0.73,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.52)",
+    "rgb": "63,72,204",
+    "alpha": 0.52,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 2,
+   "scenario": "VIX Spikes +5% or more in 1 day",
+   "occurrences": 214,
+   "occurrences_printed": "214",
+   "horizons": {
+    "1d": 0.28,
+    "1w": 0.65,
+    "1m": 1.85,
+    "6m": 5.92,
+    "12m": 8.79
+   },
+   "horizons_printed": {
+    "1d": "0.28%",
+    "1w": "0.65%",
+    "1m": "1.85%",
+    "6m": "5.92%",
+    "12m": "8.79%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.28)",
+     "rgb": "63,72,204",
+     "alpha": 0.28,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.65)",
+     "rgb": "63,72,204",
+     "alpha": 0.65,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.463)",
+     "rgb": "63,72,204",
+     "alpha": 0.463,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.28)",
+    "rgb": "63,72,204",
+    "alpha": 0.28,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 3,
+   "scenario": "VIX Spikes +10% or more in 1 day",
+   "occurrences": 89,
+   "occurrences_printed": "89",
+   "horizons": {
+    "1d": 0.34,
+    "1w": 0.77,
+    "1m": 2.1,
+    "6m": 6.71,
+    "12m": 9.62
+   },
+   "horizons_printed": {
+    "1d": "0.34%",
+    "1w": "0.77%",
+    "1m": "2.1%",
+    "6m": "6.71%",
+    "12m": "9.62%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.34)",
+     "rgb": "63,72,204",
+     "alpha": 0.34,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.77)",
+     "rgb": "63,72,204",
+     "alpha": 0.77,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.525)",
+     "rgb": "63,72,204",
+     "alpha": 0.525,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.34)",
+    "rgb": "63,72,204",
+    "alpha": 0.34,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 4,
+   "scenario": "VIX Closes Below 15",
+   "occurrences": 1156,
+   "occurrences_printed": "1,156",
+   "horizons": {
+    "1d": 0.02,
+    "1w": 0.15,
+    "1m": 0.48,
+    "6m": 4.27,
+    "12m": 9.14
+   },
+   "horizons_printed": {
+    "1d": "0.02%",
+    "1w": "0.15%",
+    "1m": "0.48%",
+    "6m": "4.27%",
+    "12m": "9.14%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.02)",
+     "rgb": "63,72,204",
+     "alpha": 0.02,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.15)",
+     "rgb": "63,72,204",
+     "alpha": 0.15,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.12)",
+     "rgb": "63,72,204",
+     "alpha": 0.12,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.855)",
+     "rgb": "63,72,204",
+     "alpha": 0.855,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.02)",
+    "rgb": "63,72,204",
+    "alpha": 0.02,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 5,
+   "scenario": "VIX Drops 10% or More in 1 day",
+   "occurrences": 248,
+   "occurrences_printed": "248",
+   "horizons": {
+    "1d": 0.18,
+    "1w": 0.42,
+    "1m": 0.89,
+    "6m": 4.56,
+    "12m": 10.32
+   },
+   "horizons_printed": {
+    "1d": "0.18%",
+    "1w": "0.42%",
+    "1m": "0.89%",
+    "6m": "4.56%",
+    "12m": "10.32%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.18)",
+     "rgb": "63,72,204",
+     "alpha": 0.18,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.42)",
+     "rgb": "63,72,204",
+     "alpha": 0.42,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.224)",
+     "rgb": "63,72,204",
+     "alpha": 0.224,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.914)",
+     "rgb": "63,72,204",
+     "alpha": 0.914,
+     "solid": false,
+     "label_color": "rgb(191,191,191)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.18)",
+    "rgb": "63,72,204",
+    "alpha": 0.18,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 6,
+   "scenario": "3 Consecutive Up Days on the S&P 500",
+   "occurrences": 428,
+   "occurrences_printed": "428",
+   "horizons": {
+    "1d": -0.08,
+    "1w": -0.21,
+    "1m": 0.12,
+    "6m": 3.45,
+    "12m": 7.89
+   },
+   "horizons_printed": {
+    "1d": "-0.08%",
+    "1w": "-0.21%",
+    "1m": "0.12%",
+    "6m": "3.45%",
+    "12m": "7.89%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(239,98,97,0.08)",
+     "rgb": "239,98,97",
+     "alpha": 0.08,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(239,98,97,0.21)",
+     "rgb": "239,98,97",
+     "alpha": 0.21,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.03)",
+     "rgb": "63,72,204",
+     "alpha": 0.03,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.69)",
+     "rgb": "63,72,204",
+     "alpha": 0.69,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.984)",
+     "rgb": "63,72,204",
+     "alpha": 0.984,
+     "solid": false,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(239,98,97,0.08)",
+    "rgb": "239,98,97",
+    "alpha": 0.08,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 7,
+   "scenario": "3 Consecutive Down Days on the S&P 500",
+   "occurrences": 392,
+   "occurrences_printed": "392",
+   "horizons": {
+    "1d": 0.41,
+    "1w": 0.93,
+    "1m": 1.78,
+    "6m": 5.62,
+    "12m": 12.14
+   },
+   "horizons_printed": {
+    "1d": "0.41%",
+    "1w": "0.93%",
+    "1m": "1.78%",
+    "6m": "5.62%",
+    "12m": "12.14%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.41)",
+     "rgb": "63,72,204",
+     "alpha": 0.41,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.93)",
+     "rgb": "63,72,204",
+     "alpha": 0.93,
+     "solid": false,
+     "label_color": "rgb(191,191,191)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.443)",
+     "rgb": "63,72,204",
+     "alpha": 0.443,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.41)",
+    "rgb": "63,72,204",
+    "alpha": 0.41,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 8,
+   "scenario": "4 Consecutive Up Days on the S&P 500",
+   "occurrences": 198,
+   "occurrences_printed": "198",
+   "horizons": {
+    "1d": -0.12,
+    "1w": -0.38,
+    "1m": -0.05,
+    "6m": 3.21,
+    "12m": 7.62
+   },
+   "horizons_printed": {
+    "1d": "-0.12%",
+    "1w": "-0.38%",
+    "1m": "-0.05%",
+    "6m": "3.21%",
+    "12m": "7.62%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(239,98,97,0.12)",
+     "rgb": "239,98,97",
+     "alpha": 0.12,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(239,98,97,0.38)",
+     "rgb": "239,98,97",
+     "alpha": 0.38,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(239,98,97,0.05)",
+     "rgb": "239,98,97",
+     "alpha": 0.05,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.643)",
+     "rgb": "63,72,204",
+     "alpha": 0.643,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.953)",
+     "rgb": "63,72,204",
+     "alpha": 0.953,
+     "solid": false,
+     "label_color": "rgb(191,191,191)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(239,98,97,0.12)",
+    "rgb": "239,98,97",
+    "alpha": 0.12,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 9,
+   "scenario": "4 Consecutive Down Days on the S&P 500",
+   "occurrences": 162,
+   "occurrences_printed": "162",
+   "horizons": {
+    "1d": 0.58,
+    "1w": 1.32,
+    "1m": 2.41,
+    "6m": 6.38,
+    "12m": 13.27
+   },
+   "horizons_printed": {
+    "1d": "0.58%",
+    "1w": "1.32%",
+    "1m": "2.41%",
+    "6m": "6.38%",
+    "12m": "13.27%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.58)",
+     "rgb": "63,72,204",
+     "alpha": 0.58,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.604)",
+     "rgb": "63,72,204",
+     "alpha": 0.604,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.58)",
+    "rgb": "63,72,204",
+    "alpha": 0.58,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 10,
+   "scenario": "5 Consecutive Up Days on the S&P 500",
+   "occurrences": 92,
+   "occurrences_printed": "92",
+   "horizons": {
+    "1d": -0.19,
+    "1w": -0.51,
+    "1m": -0.28,
+    "6m": 2.89,
+    "12m": 7.14
+   },
+   "horizons_printed": {
+    "1d": "-0.19%",
+    "1w": "-0.51%",
+    "1m": "-0.28%",
+    "6m": "2.89%",
+    "12m": "7.14%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(239,98,97,0.19)",
+     "rgb": "239,98,97",
+     "alpha": 0.19,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(239,98,97,0.51)",
+     "rgb": "239,98,97",
+     "alpha": 0.51,
+     "solid": false,
+     "label_color": "rgb(204,204,204)"
+    },
+    "1m": {
+     "paint": "rgba(239,98,97,0.28)",
+     "rgb": "239,98,97",
+     "alpha": 0.28,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.576)",
+     "rgb": "63,72,204",
+     "alpha": 0.576,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.894)",
+     "rgb": "63,72,204",
+     "alpha": 0.894,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(239,98,97,0.19)",
+    "rgb": "239,98,97",
+    "alpha": 0.19,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 11,
+   "scenario": "Last 12 months return > 10%",
+   "occurrences": 2450,
+   "occurrences_printed": "2,450",
+   "horizons": {
+    "1d": 0.02,
+    "1w": 0.12,
+    "1m": 0.48,
+    "6m": 3.75,
+    "12m": 7.17
+   },
+   "horizons_printed": {
+    "1d": "0.02%",
+    "1w": "0.12%",
+    "1m": "0.48%",
+    "6m": "3.75%",
+    "12m": "7.17%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.02)",
+     "rgb": "63,72,204",
+     "alpha": 0.02,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.12)",
+     "rgb": "63,72,204",
+     "alpha": 0.12,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.12)",
+     "rgb": "63,72,204",
+     "alpha": 0.12,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.75)",
+     "rgb": "63,72,204",
+     "alpha": 0.75,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.898)",
+     "rgb": "63,72,204",
+     "alpha": 0.898,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.02)",
+    "rgb": "63,72,204",
+    "alpha": 0.02,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 12,
+   "scenario": "Last 12 months return > 15%",
+   "occurrences": 1461,
+   "occurrences_printed": "1,461",
+   "horizons": {
+    "1d": -0.01,
+    "1w": 0.01,
+    "1m": 0.11,
+    "6m": 3.4,
+    "12m": 7.39
+   },
+   "horizons_printed": {
+    "1d": "-0.01%",
+    "1w": "0.01%",
+    "1m": "0.11%",
+    "6m": "3.4%",
+    "12m": "7.39%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(239,98,97,0.01)",
+     "rgb": "239,98,97",
+     "alpha": 0.01,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.01)",
+     "rgb": "63,72,204",
+     "alpha": 0.01,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.027)",
+     "rgb": "63,72,204",
+     "alpha": 0.027,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.68)",
+     "rgb": "63,72,204",
+     "alpha": 0.68,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.925)",
+     "rgb": "63,72,204",
+     "alpha": 0.925,
+     "solid": false,
+     "label_color": "rgb(191,191,191)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(239,98,97,0.01)",
+    "rgb": "239,98,97",
+    "alpha": 0.01,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 13,
+   "scenario": "Last 12 months return > 20%",
+   "occurrences": 784,
+   "occurrences_printed": "784",
+   "horizons": {
+    "1d": 0.0,
+    "1w": -0.06,
+    "1m": -0.36,
+    "6m": 1.97,
+    "12m": 5.46
+   },
+   "horizons_printed": {
+    "1d": "0%",
+    "1w": "-0.06%",
+    "1m": "-0.36%",
+    "6m": "1.97%",
+    "12m": "5.46%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0)",
+     "rgb": "63,72,204",
+     "alpha": 0.0,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(239,98,97,0.06)",
+     "rgb": "239,98,97",
+     "alpha": 0.06,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(239,98,97,0.36)",
+     "rgb": "239,98,97",
+     "alpha": 0.36,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgba(63,72,204,0.392)",
+     "rgb": "63,72,204",
+     "alpha": 0.392,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "12m": {
+     "paint": "rgba(63,72,204,0.682)",
+     "rgb": "63,72,204",
+     "alpha": 0.682,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0)",
+    "rgb": "63,72,204",
+    "alpha": 0.0,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 14,
+   "scenario": "Last 12 months return < -10%",
+   "occurrences": 478,
+   "occurrences_printed": "478",
+   "horizons": {
+    "1d": 0.09,
+    "1w": 0.18,
+    "1m": 0.64,
+    "6m": 5.1,
+    "12m": 15.32
+   },
+   "horizons_printed": {
+    "1d": "0.09%",
+    "1w": "0.18%",
+    "1m": "0.64%",
+    "6m": "5.1%",
+    "12m": "15.32%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.09)",
+     "rgb": "63,72,204",
+     "alpha": 0.09,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.18)",
+     "rgb": "63,72,204",
+     "alpha": 0.18,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.16)",
+     "rgb": "63,72,204",
+     "alpha": 0.16,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.09)",
+    "rgb": "63,72,204",
+    "alpha": 0.09,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 15,
+   "scenario": "Last 12 months return < -15%",
+   "occurrences": 341,
+   "occurrences_printed": "341",
+   "horizons": {
+    "1d": 0.06,
+    "1w": 0.18,
+    "1m": 0.78,
+    "6m": 9.06,
+    "12m": 19.58
+   },
+   "horizons_printed": {
+    "1d": "0.06%",
+    "1w": "0.18%",
+    "1m": "0.78%",
+    "6m": "9.06%",
+    "12m": "19.58%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.06)",
+     "rgb": "63,72,204",
+     "alpha": 0.06,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.18)",
+     "rgb": "63,72,204",
+     "alpha": 0.18,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.196)",
+     "rgb": "63,72,204",
+     "alpha": 0.196,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.06)",
+    "rgb": "63,72,204",
+    "alpha": 0.06,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 16,
+   "scenario": "Last 12 months return < -20%",
+   "occurrences": 244,
+   "occurrences_printed": "244",
+   "horizons": {
+    "1d": 0.05,
+    "1w": 0.03,
+    "1m": 0.45,
+    "6m": 12.98,
+    "12m": 24.59
+   },
+   "horizons_printed": {
+    "1d": "0.05%",
+    "1w": "0.03%",
+    "1m": "0.45%",
+    "6m": "12.98%",
+    "12m": "24.59%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.05)",
+     "rgb": "63,72,204",
+     "alpha": 0.05,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.03)",
+     "rgb": "63,72,204",
+     "alpha": 0.03,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.114)",
+     "rgb": "63,72,204",
+     "alpha": 0.114,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.05)",
+    "rgb": "63,72,204",
+    "alpha": 0.05,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  },
+  {
+   "index": 17,
+   "scenario": "Above the 20 day SMA, 50 day SMA, 100 day SMA, and 200 day SMA",
+   "occurrences": 4128,
+   "occurrences_printed": "4,128",
+   "horizons": {
+    "1d": 0.12,
+    "1w": 0.38,
+    "1m": 0.92,
+    "6m": 5.14,
+    "12m": 11.28
+   },
+   "horizons_printed": {
+    "1d": "0.12%",
+    "1w": "0.38%",
+    "1m": "0.92%",
+    "6m": "5.14%",
+    "12m": "11.28%"
+   },
+   "fills": {
+    "1d": {
+     "paint": "rgba(63,72,204,0.12)",
+     "rgb": "63,72,204",
+     "alpha": 0.12,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1w": {
+     "paint": "rgba(63,72,204,0.38)",
+     "rgb": "63,72,204",
+     "alpha": 0.38,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "1m": {
+     "paint": "rgba(63,72,204,0.23)",
+     "rgb": "63,72,204",
+     "alpha": 0.23,
+     "solid": false,
+     "label_color": "rgb(189,189,189)"
+    },
+    "6m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    },
+    "12m": {
+     "paint": "rgb(63,72,204)",
+     "rgb": "63,72,204",
+     "alpha": 1.0,
+     "solid": true,
+     "label_color": "rgb(198,198,198)"
+    }
+   },
+   "occurrences_fill": {
+    "paint": "rgba(63,72,204,0.12)",
+    "rgb": "63,72,204",
+    "alpha": 0.12,
+    "solid": false,
+    "label_color": "rgb(189,189,189)"
+   }
+  }
+ ]
+}

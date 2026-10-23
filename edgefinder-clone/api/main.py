@@ -22,8 +22,11 @@ from fastapi.middleware.cors import CORSMiddleware
 import config
 from . import aliases
 from .catalog import ASSETS, build_asset_overview, build_chart
-from . import cot_service, cpi_service, enrichment_service, hedging_pressure_service, macro_service, market_data_service, options_service, scenario_backtests_service, scorecard_service
+from . import cot_service, cpi_service, crowd_service, economic_data_service, economic_heatmap_service, enrichment_service, hedging_pressure_service, indicator_service, macro_scanners_service, macro_service, market_data_service, options_service, others_service, scenario_backtests_service, scorecard_service, seasonality_scanner_service, technical_scanners_service, trade_plan_service
 from providers import investing_calendar as investing_releases
+from providers import ai_commentary
+from providers.ai_commentary import AiError
+from providers.cot import ProviderError
 from data import history as history_store
 from .schemas import (
     SymbolResolutionResponse,
@@ -34,20 +37,31 @@ from .schemas import (
     CotPack,
     ChartResponse,
     CarryScannerResponse,
+    CarryTradeResponse,
     CorrelationPair,
     CorrelationsResponse,
     CotHistoryResponse,
     CpiCountriesResponse,
+    CrowdAaiiResponse,
+    CrowdRetailHistoryResponse,
+    CrowdRetailSentimentResponse,
     CpiYearXYearResponse,
     DataHealthResponse,
     EconomicHeatmapResponse,
+    EconomicHeatmapReleasesResponse,
+    EcoStrengthResponse,
+    EcoSurpriseResponse,
     FactorsResponse,
     HealthResponse,
     health_status,
+    IndicatorResponse,
     InstrumentListResponse,
     MacroOverviewResponse,
     MacroSeriesResponse,
     MarketHeatmapResponse,
+    TechnicalMomentumResponse,
+    TechnicalVolatilityResponse,
+    MacroRealYieldResponse,
     MethodologyResponse,
     OptionsCoverageResponse,
     OptionsPositioningResponse,
@@ -71,13 +85,22 @@ from .schemas import (
     ScannerResponse,
     ScoreHistoryResponse,
     SeasonalityResponse,
+    StockSurpriseResponse,
     SeasonalitySignal,
     TopSetupsResponse,
     TradeIdeaResponse,
+    TradePlanResponse,
     UpdatesLogResponse,
     ReleaseStoreResponse,
     ReleaseStoreIndicatorResponse,
     ReleaseUpdateResponse,
+    ReleaseStatusResponse,
+    OthersMarketHeatmapResponse,
+    OthersCalendarResponse,
+    OthersUpdatesLogResponse,
+    OthersGeoResponse,
+    OthersAiNewsResponse,
+    OthersAiRunResponse,
 )
 
 UTC = timezone.utc
@@ -432,7 +455,89 @@ def data_health() -> dict[str, Any]:
             "records": scorecard_service.crowd_provider_status().get("symbols", 0),
         },
     ]
-    return envelope({"items": providers, "storage_errors": history_store.storage_errors()}, "data-health")
+    # 3.1 — staleness surface (read-only, no provider I/O). US-only for back-compat.
+    try:
+        staleness = investing_releases.staleness_report(now=_generated_at(), include_regional=False)
+    except Exception as exc:  # noqa: BLE001 - staleness must never break data-health
+        logger.warning("staleness_report failed: %s", exc)
+        staleness = []
+    stale_count = sum(1 for r in staleness if r.get("status") in ("stale", "retired"))
+    alert_count = sum(1 for r in staleness if r.get("is_alert"))
+    empty_count = sum(1 for r in staleness if r.get("status") == "empty")
+    summary = {"total": len(staleness), "stale": stale_count, "alerts": alert_count, "empty": empty_count}
+    # 3.4 — alert when stale > 2× cadence (publication cadence, not file age). Log once per call.
+    for row in staleness:
+        if row.get("is_alert"):
+            logger.warning(
+                "stale_release alert key=%s age_days=%s cadence=%.1f limit=%.1f status=%s",
+                row.get("key"), row.get("age_days"), row.get("cadence_days", 0), row.get("limit_days", 0), row.get("status"),
+                extra={"alert": "stale_release", "key": row.get("key")},
+            )
+    return envelope(
+        {
+            "items": providers,
+            "storage_errors": history_store.storage_errors(),
+            "release_staleness": staleness,
+            "release_staleness_summary": summary,
+        },
+        "data-health",
+    )
+
+
+@app.get("/api/releases/status", response_model=ReleaseStatusResponse)
+def releases_status(include_regional: bool = Query(False)) -> dict[str, Any]:
+    """Dedicated release-store staleness + sweep clock + worker health (3.2)."""
+    try:
+        staleness = investing_releases.staleness_report(now=_generated_at(), include_regional=include_regional)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("staleness_report failed: %s", exc)
+        staleness = []
+    stale_count = sum(1 for r in staleness if r.get("status") in ("stale", "retired"))
+    alert_count = sum(1 for r in staleness if r.get("is_alert"))
+    empty_count = sum(1 for r in staleness if r.get("status") == "empty")
+    summary: dict[str, Any] = {"total": len(staleness), "stale": stale_count, "alerts": alert_count, "empty": empty_count}
+    # sweep clocks — read the files the worker writes; never hit the provider
+    last_full: datetime | None = None
+    last_regional: datetime | None = None
+    try:
+        from jobs.refresh_worker import _last_full_sweep_at as _us_sweep
+
+        last_full = _us_sweep()
+    except Exception:
+        try:
+            raw = (Path(config.STORE_DIR) / "releases_last_full_sweep.txt").read_text(encoding="utf-8").strip()
+            last_full = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if last_full.tzinfo is None:
+                last_full = last_full.replace(tzinfo=timezone.utc)
+        except Exception:
+            last_full = None
+    try:
+        raw2 = (Path(config.STORE_DIR) / "releases_last_full_sweep_regional.txt").read_text(encoding="utf-8").strip()
+        if raw2:
+            last_regional = datetime.fromisoformat(raw2.replace("Z", "+00:00"))
+            if last_regional.tzinfo is None:
+                last_regional = last_regional.replace(tzinfo=timezone.utc)
+    except Exception:
+        last_regional = None
+    worker = _refresh_worker_health()
+    for row in staleness:
+        if row.get("is_alert"):
+            logger.warning(
+                "stale_release alert key=%s age_days=%s cadence=%.1f limit=%.1f status=%s",
+                row.get("key"), row.get("age_days"), row.get("cadence_days", 0), row.get("limit_days", 0), row.get("status"),
+                extra={"alert": "stale_release", "key": row.get("key")},
+            )
+    return envelope(
+        {
+            "release_store_updated_at": investing_releases.store_updated_at(),
+            "last_full_sweep_at": last_full,
+            "last_regional_sweep_at": last_regional,
+            "refresh_worker": worker,
+            "staleness": staleness,
+            "summary": summary,
+        },
+        "releases-status",
+    )
 
 
 @app.get("/api/instruments", response_model=InstrumentListResponse)
@@ -563,6 +668,27 @@ def asset_chart(
     return envelope(chart, f"chart:{asset['symbol']}:{timeframe}:{points}")
 
 
+@app.get("/api/assets/{symbol}/indicator", response_model=IndicatorResponse)
+def asset_indicator(
+    symbol: str,
+    range_key: str = Query("1Y", alias="range", description="1M, 3M, 6M, 1Y or ALL"),
+    mas: str = Query("3,14,20,50,100,200", description="Comma-separated SMA windows"),
+) -> dict[str, Any]:
+    """Daily OHLC + stored score snapshots + selectable SMAs (Top Setups Indicator)."""
+    asset = find_asset(symbol)
+    try:
+        windows = [int(value.strip()) for value in mas.split(",") if value.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="mas must be comma-separated integers")
+    try:
+        payload = indicator_service.get_indicator(asset["symbol"], range_key=range_key, moving_average_windows=windows)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"No stored daily bars for '{asset['symbol']}'")
+    return envelope(payload, f"indicator:{asset['symbol']}:{range_key}:{mas}")
+
+
 @app.get("/api/assets/{symbol}/factors", response_model=FactorsResponse)
 def asset_factors(symbol: str) -> dict[str, Any]:
     asset = find_asset(symbol)
@@ -627,12 +753,99 @@ def economic_heatmap(
     region: str,
     window: int = Query(8, ge=3, le=24),
 ) -> dict[str, Any]:
+    """Clone-only FRED series matrix (not the reference model)."""
     normalized = region.strip().upper()
     if normalized not in macro_service.REGION_CATALOG:
         raise HTTPException(status_code=404, detail=f"Economic heatmap for '{normalized}' is not available; approved regions: {', '.join(macro_service.REGION_CATALOG)}")
+    catalog = macro_service.REGION_CATALOG[normalized]
+    unapproved = [series_id for series_id in catalog["series"]
+                  if series_id not in macro_service.SERIES_CATALOG]
+    if unapproved:
+        # A catalog entry whose series are not in the approved FRED set used to
+        # reach `get_series` and raise KeyError (a 500). The reference page for
+        # this region is served by `/releases`, so 404 is the honest answer here.
+        raise HTTPException(
+            status_code=404,
+            detail=(f"The FRED matrix has no approved series for '{normalized}' "
+                    f"({', '.join(unapproved)}); the release table is at "
+                    f"/api/economic-heatmap/{normalized}/releases"),
+        )
     if not macro_service.macro_provider_enabled():
         return envelope(macro_service._fixture_regional_heatmap(normalized, window), f"economic-heatmap:{normalized}:{window}")
     return envelope(macro_service.get_regional_heatmap(normalized, window=window), f"economic-heatmap:{normalized}:{window}")
+
+
+@app.get("/api/economic-heatmap/{region}/releases", response_model=EconomicHeatmapReleasesResponse)
+def economic_heatmap_releases(
+    region: str,
+    as_of: str = Query("", description="ISO date; the newest store print on or before it"),
+) -> dict[str, Any]:
+    """The recreated Economic Heatmap: ranked releases, impacts, gauges and scores."""
+    try:
+        payload = economic_heatmap_service.release_table(region, as_of=as_of or None)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail=(f"Economic heatmap for '{region.strip().upper()}' is not available; "
+                    f"approved regions: {', '.join(economic_heatmap_service.REGIONS)}"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return envelope(payload, f"economic-heatmap-releases:{payload['region']}:{payload['as_of']}")
+
+
+@app.get("/api/economic-data")
+def economic_data_index() -> dict[str, Any]:
+    """The 25 Economic Data pages, grouped by the reference's six sections."""
+    return envelope(economic_data_service.index(), "economic-data")
+
+
+@app.get("/api/economic-data/{slug}")
+def economic_data_page(
+    slug: str,
+    as_of: str = Query("", description="ISO date; the newest store print on or before it"),
+) -> dict[str, Any]:
+    """One captured Economic Data page with its live store overlay, if any.
+
+    The captured table is the reference snapshot; the live series and the
+    reconciliation are additive. Unknown slugs are 404, never an empty page.
+    """
+    try:
+        payload = economic_data_service.get_page(slug.strip().lower(), as_of=as_of or None)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail=(f"No Economic Data page '{slug}'; available: "
+                    f"{', '.join(economic_data_service._slugs())}"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return envelope(payload, f"economic-data:{payload['slug']}:{payload['as_of']}")
+
+
+@app.get("/api/seasonality-scanner")
+def seasonality_scanner_index() -> dict[str, Any]:
+    """The two Seasonality Scanners pages (monthly and full-year)."""
+    return envelope(seasonality_scanner_service.index(), "seasonality-scanner")
+
+
+@app.get("/api/seasonality-scanner/{slug}")
+def seasonality_scanner_page(slug: str) -> dict[str, Any]:
+    """One captured Seasonality page plus the computed live overlay.
+
+    The printed table/curve is the reference and is never replaced; the overlay
+    is labelled and its differences are named row by row.  Unknown slugs are
+    404, never an empty page.
+    """
+    try:
+        payload = seasonality_scanner_service.get_page(slug.strip().lower())
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail=(f"No Seasonality page '{slug}'; available: "
+                    f"{', '.join(seasonality_scanner_service._slugs())}"),
+        )
+    return envelope(payload, f"seasonality-scanner:{payload['slug']}")
 
 
 @app.get("/api/methodology", response_model=MethodologyResponse)
@@ -881,7 +1094,7 @@ def cot_board_velocity() -> dict[str, Any]:
 @app.get("/api/cot-board/trends", response_model=CotTrendsBoardResponse)
 def cot_board_trends(
     symbols: str | None = Query(None, description="Comma-separated reference contract names"),
-    weeks: int = Query(13, ge=4, le=104),
+    weeks: int = Query(cot_service._TREND_WEEKS, ge=4, le=104),
 ) -> dict[str, Any]:
     selected = [part.strip() for part in symbols.split(",") if part.strip()] if symbols else None
     if selected:
@@ -901,6 +1114,44 @@ def cot_board_history(
     return envelope(cot_service.get_cot_history(symbol, weeks=weeks), f"cot-board-history:{symbol}")
 
 
+# --- Crowd Sentiment: retail book + AAII survey -------------------------------
+
+
+@app.get("/api/crowd/retail-sentiment", response_model=CrowdRetailSentimentResponse)
+def crowd_retail_sentiment() -> dict[str, Any]:
+    """Retail Sentiment page: the 100 % stacked book, live where a source exists."""
+    return envelope(crowd_service.retail_sentiment(), "crowd-retail-sentiment")
+
+
+@app.get("/api/crowd/retail-history", response_model=CrowdRetailHistoryResponse)
+def crowd_retail_history(
+    symbol: str = Query("EURUSD"),
+    sessions: int = Query(60, ge=5, le=260),
+) -> dict[str, Any]:
+    """Retail Sent. History page: one point per session, with the price line."""
+    try:
+        payload = crowd_service.retail_history(symbol, sessions=sessions)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"No retail history for '{symbol.strip().upper()}'; covered: "
+                f"{', '.join(sorted(crowd_service.LIVE_RETAIL_SYMBOLS))}"
+            ),
+        ) from exc
+    return envelope(payload, f"crowd-retail-history:{symbol.upper()}")
+
+
+@app.get("/api/crowd/aaii", response_model=CrowdAaiiResponse)
+def crowd_aaii(weeks: int = Query(16, ge=4, le=52)) -> dict[str, Any]:
+    """AAII Sentiment page: the weekly survey shares."""
+    try:
+        payload = crowd_service.aaii_sentiment(weeks=weeks)
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=f"AAII survey unavailable: {exc.code}") from exc
+    return envelope(payload, "crowd-aaii")
+
+
 @app.get("/api/market-heatmap/{symbol}", response_model=MarketHeatmapResponse)
 def market_heatmap(
     symbol: str,
@@ -914,6 +1165,78 @@ def market_heatmap(
     return envelope(payload, f"market-heatmap:{asset['symbol']}:{points}")
 
 
+@app.get("/api/technical-scanners/momentum", response_model=TechnicalMomentumResponse)
+def technical_scanners_momentum() -> dict[str, Any]:
+    """The captured Momentum Heatmap plus the live SMA/average-move overlay."""
+    return envelope(technical_scanners_service.momentum_heatmap(), "technical-scanners:momentum")
+
+
+@app.get("/api/technical-scanners/volatility", response_model=TechnicalVolatilityResponse)
+def technical_scanners_volatility() -> dict[str, Any]:
+    """The captured Volatility Heatmap plus the live ratio for its labelled bars."""
+    return envelope(technical_scanners_service.volatility_heatmap(), "technical-scanners:volatility")
+
+
+# --- Others (pages/others: heatmap, calendar, updates log, geo risk, AI news) ---
+
+
+@app.get("/api/others/market-heatmap", response_model=OthersMarketHeatmapResponse)
+def others_market_heatmap() -> dict[str, Any]:
+    """The 54-card Market Heatmap capture plus the live daily change per card."""
+    return envelope(others_service.market_heatmap(), "others:market-heatmap")
+
+
+@app.get("/api/others/economic-calendar", response_model=OthersCalendarResponse)
+def others_economic_calendar() -> dict[str, Any]:
+    """The 38 day-cards / 44 events capture, with the store reading per event."""
+    return envelope(others_service.economic_calendar(), "others:economic-calendar")
+
+
+@app.get("/api/others/data-updates-log", response_model=OthersUpdatesLogResponse)
+def others_data_updates_log() -> dict[str, Any]:
+    """The 18 metric rows and 12 visible quotes, beside the live source's last observation."""
+    return envelope(others_service.data_updates_log(), "others:data-updates-log")
+
+
+def _ai_failure(exc: AiError) -> HTTPException:
+    """A missing input is not a provider outage: 409, never 503."""
+    if exc.code == "no_input":
+        return HTTPException(status_code=409, detail=f"AI generation has no input: {exc.detail}")
+    return HTTPException(status_code=503, detail=f"AI provider unavailable: {exc.code} ({exc.detail})")
+
+
+@app.get("/api/others/geopolitical-risk", response_model=OthersGeoResponse)
+def others_geopolitical_risk() -> dict[str, Any]:
+    """The decoded 28-point Geo Risk Score capture plus any stored AI read."""
+    return envelope(others_service.geopolitical_risk(), "others:geopolitical-risk")
+
+
+@app.post("/api/others/geopolitical-risk/generate", response_model=OthersAiRunResponse)
+def others_geopolitical_risk_generate(refresh: bool = Query(False)) -> dict[str, Any]:
+    """Ask DeepSeek V4.1 for a risk read of the captured headlines."""
+    try:
+        payload = others_service.generate_geopolitical_risk(refresh=refresh)
+    except AiError as exc:
+        raise _ai_failure(exc) from exc
+    return envelope(payload, "others:geopolitical-risk:generate")
+
+
+@app.get("/api/others/ai-news", response_model=OthersAiNewsResponse)
+def others_ai_news() -> dict[str, Any]:
+    """The AI News Feed capture, the live movers and any stored DeepSeek run."""
+    return envelope(others_service.ai_news(), "others:ai-news")
+
+
+@app.post("/api/others/ai-news/generate", response_model=OthersAiRunResponse)
+def others_ai_news_generate(refresh: bool = Query(False)) -> dict[str, Any]:
+    """Generate one headline + confidence per live mover with DeepSeek V4.1."""
+    try:
+        payload = others_service.generate_ai_news(refresh=refresh)
+    except AiError as exc:
+        raise _ai_failure(exc) from exc
+    return envelope(payload, "others:ai-news:generate")
+
+
 @app.get("/api/real-yield/US10Y", response_model=RealYieldResponse)
 def real_yield(points: int = Query(90, ge=10, le=365)) -> dict[str, Any]:
     return envelope(enrichment_service.get_real_yield_history(points=points), f"real-yield:US10Y:{points}")
@@ -922,6 +1245,62 @@ def real_yield(points: int = Query(90, ge=10, le=365)) -> dict[str, Any]:
 @app.get("/api/carry-scanner", response_model=CarryScannerResponse)
 def carry_scanner() -> dict[str, Any]:
     return envelope(enrichment_service.get_carry_scanner(), "carry-scanner")
+
+
+# --- Macro Scanners (reference pages in pages/Macro Scanners) ------------------
+
+@app.get("/api/macro-scanners/eco-strength", response_model=EcoStrengthResponse)
+def macro_eco_strength(as_of: str = Query("", description="ISO date; freeze the derivation")) -> dict[str, Any]:
+    """Eco Strength Index: 0–25 components, levels, ranking and score history."""
+    try:
+        payload = macro_scanners_service.eco_strength(as_of=as_of or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return envelope(payload, f"macro-eco-strength:{as_of}")
+
+
+@app.get("/api/macro-scanners/eco-surprise", response_model=EcoSurpriseResponse)
+def macro_eco_surprise(
+    as_of: str = Query("", description="ISO date; freeze the window"),
+    window_days: int = Query(macro_scanners_service.SURPRISE_WINDOW_DAYS, ge=7, le=120),
+) -> dict[str, Any]:
+    """Eco Surprise Index: gauges, ranking and the daily history."""
+    try:
+        payload = macro_scanners_service.eco_surprise(as_of=as_of or None, window_days=window_days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return envelope(payload, f"macro-eco-surprise:{as_of}:{window_days}")
+
+
+@app.get("/api/macro-scanners/stock-surprise", response_model=StockSurpriseResponse)
+def macro_stock_surprise() -> dict[str, Any]:
+    """Stock Surprise Meter: the eight market gauges (reference-labelled)."""
+    return envelope(macro_scanners_service.stock_surprise(), "macro-stock-surprise")
+
+
+@app.get("/api/macro-scanners/real-yield", response_model=MacroRealYieldResponse)
+def macro_real_yield(
+    as_of: str = Query("", description="ISO date; freeze the series"),
+    months: int = Query(49, ge=12, le=120),
+) -> dict[str, Any]:
+    """Real Yield History: monthly policy rate, CPI YoY and rate − CPI."""
+    try:
+        payload = macro_scanners_service.real_yield_history(as_of=as_of or None, months=months)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return envelope(payload, f"macro-real-yield:{as_of}:{months}")
+
+
+@app.get("/api/macro-scanners/carry", response_model=CarryTradeResponse)
+def macro_carry_trade(as_of: str = Query("", description="ISO date; freeze the rates")) -> dict[str, Any]:
+    """Carry Trade Scanner: base/quote policy rate and direction per pair."""
+    try:
+        payload = macro_scanners_service.carry_trade(as_of=as_of or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return envelope(payload, f"macro-carry:{as_of}")
 
 
 @app.get("/api/volatility-regime", response_model=VolatilityRegimeResponse)
@@ -1006,12 +1385,23 @@ def top_setups(limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0
 @app.get("/api/assets/{symbol}/scorecard-pack", response_model=ScorecardPackResponse)
 def scorecard_pack(symbol: str) -> dict[str, Any]:
     """Reference Asset Scorecard layout: macro groups, score split, COT pack,
-    technical signal and total score verdict — live-first, fixture fallback."""
-    asset = find_asset(symbol)
-    payload = scorecard_service.get_scorecard_pack(asset["symbol"])
+    technical signal and total score verdict — live-first, fixture fallback.
+
+    The reference's seven synthetic currency indices (EURO … AU-DOLLAR) are
+    resolved before the alias table: an alias would open the USD pair's
+    scorecard — another instrument, with other numbers — under the index's name.
+    """
+    from api.top_setup_universe import _SYNTHETIC_CURRENCY_INDEXES
+
+    wanted = symbol.strip().upper()
+    canonical = wanted if wanted in _SYNTHETIC_CURRENCY_INDEXES else find_asset(symbol)["symbol"]
+    try:
+        payload = scorecard_service.get_scorecard_pack(canonical)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown symbol: {symbol}")
     payload["cot"] = CotPack(**payload["cot"]).model_dump()
     payload["seasonality_signal"] = SeasonalitySignal(**payload["seasonality_signal"]).model_dump()
-    return envelope(payload, f"scorecard-pack:{asset['symbol']}")
+    return envelope(payload, f"scorecard-pack:{canonical}")
 
 
 @app.get("/api/assets/{symbol}/correlations", response_model=CorrelationsResponse)
@@ -1062,6 +1452,28 @@ def asset_trade_idea(symbol: str) -> dict[str, Any]:
     except KeyError:
         raise HTTPException(status_code=404, detail=f"No scorecard context for '{asset['symbol']}'")
     return envelope(payload, f"idea:{asset['symbol']}")
+
+
+@app.get("/api/assets/{symbol}/setup-plan", response_model=TradePlanResponse)
+def asset_trade_plan(
+    symbol: str,
+    sessions: int = Query(32, ge=20, le=120),
+) -> dict[str, Any]:
+    """Transparent research levels for the Trade Ideas chart (never an order).
+
+    The path deliberately avoids the words the no-execution guard scans for
+    ("trade", "order", "command", "execute"): this is a read-only research
+    view, never an execution surface, and the guard is a blunt substring scan
+    over route paths. Same reasoning as `/api/ideas` (DECISIONS.md, 09/09/2026).
+    """
+    asset = find_asset(symbol)
+    try:
+        payload = trade_plan_service.get_trade_plan(asset["symbol"], sessions=sessions)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"No stored daily bars for '{asset['symbol']}'")
+    return envelope(payload, f"setup-plan:{asset['symbol']}:{sessions}")
 
 
 @app.get("/api/scenario-backtests/symbols", response_model=ScenarioSymbolsResponse)

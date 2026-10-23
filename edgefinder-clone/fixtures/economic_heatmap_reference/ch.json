@@ -1,0 +1,226 @@
+{
+ "region": "CH",
+ "source_page": "CH Economic Heatmap",
+ "title": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › CH Economic Heatmap",
+ "snapshot": "10/21/2026 7:18:31 PM",
+ "captured_at": "2026-10-21T19:23:46",
+ "indicators": [
+  {
+   "rank": 1,
+   "indicator": "GDP Growth QoQ",
+   "weight": "48",
+   "date": "Sep 3, 26",
+   "surprise": "0.4%",
+   "actual": "1.9%",
+   "forecast": "1.5%",
+   "previous": "0.6%"
+  },
+  {
+   "rank": 2,
+   "indicator": "Manufacturing PMIs",
+   "weight": "20",
+   "date": "Oct 1, 26",
+   "surprise": "-1",
+   "actual": "55.3",
+   "forecast": "56.3",
+   "previous": "57.1"
+  },
+  {
+   "rank": 3,
+   "indicator": "Services PMIs",
+   "weight": "16",
+   "date": "Oct 5, 26",
+   "surprise": "0",
+   "actual": "53",
+   "forecast": "53",
+   "previous": "53"
+  },
+  {
+   "rank": 5,
+   "indicator": "CPI YoY",
+   "weight": "20",
+   "date": "Oct 1, 26",
+   "surprise": "0.0%",
+   "actual": "1.0%",
+   "forecast": "1.0%",
+   "previous": "0.8%"
+  },
+  {
+   "rank": 6,
+   "indicator": "PPI YoY",
+   "weight": "6",
+   "date": "Oct 15, 26",
+   "surprise": "0.5%",
+   "actual": "-0.2%",
+   "forecast": "",
+   "previous": "-0.7%"
+  },
+  {
+   "rank": 9,
+   "indicator": "Unemployment Rate",
+   "weight": "15",
+   "date": "Oct 6, 26",
+   "surprise": "0.0%",
+   "actual": "3.0%",
+   "forecast": "",
+   "previous": "3.0%"
+  }
+ ],
+ "impacts": [
+  {
+   "rank": 2,
+   "usd": "Bearish",
+   "stocks": "Bearish"
+  },
+  {
+   "rank": 3,
+   "usd": "Neutral",
+   "stocks": "Neutral"
+  },
+  {
+   "rank": 4,
+   "usd": "Bullish",
+   "stocks": "Bullish"
+  },
+  {
+   "rank": 5,
+   "usd": "Neutral",
+   "stocks": "Neutral"
+  },
+  {
+   "rank": 6,
+   "usd": "Bullish",
+   "stocks": "Bearish"
+  },
+  {
+   "rank": 9,
+   "usd": "Neutral",
+   "stocks": "Neutral"
+  }
+ ],
+ "gauges": [
+  {
+   "label": "CHF",
+   "value": 75.0,
+   "chart": "width=208 height=208 aria-label=&quot;A chart.&quot; style=overflow:hidden"
+  },
+  {
+   "label": "gauge grid",
+   "values": [
+    75.0,
+    50.0
+   ]
+  }
+ ],
+ "scores": [],
+ "raw_rows": [
+  [
+   "1",
+   "GDP Growth QoQ",
+   "48",
+   "Sep 3, 26",
+   "0.4%",
+   "1.9%",
+   "1.5%",
+   "0.6%"
+  ],
+  [
+   "2",
+   "Manufacturing PMIs",
+   "20",
+   "Oct 1, 26",
+   "-1",
+   "55.3",
+   "56.3",
+   "57.1"
+  ],
+  [
+   "3",
+   "Services PMIs",
+   "16",
+   "Oct 5, 26",
+   "0",
+   "53",
+   "53",
+   "53"
+  ],
+  [
+   "4",
+   "Retail Sales YoY",
+   "20",
+   "Oct 1, 26",
+   "1.1",
+   "3.2",
+   "2.1",
+   "2.3"
+  ],
+  [
+   "5",
+   "CPI YoY",
+   "20",
+   "Oct 1, 26",
+   "0.0%",
+   "1.0%",
+   "1.0%",
+   "0.8%"
+  ],
+  [
+   "6",
+   "PPI YoY",
+   "6",
+   "Oct 15, 26",
+   "0.5%",
+   "-0.2%",
+   "",
+   "-0.7%"
+  ],
+  [
+   "9",
+   "Unemployment Rate",
+   "15",
+   "Oct 6, 26",
+   "0.0%",
+   "3.0%",
+   "",
+   "3.0%"
+  ],
+  [
+   "Bullish",
+   "Bullish"
+  ],
+  [
+   "5",
+   "Neutral",
+   "Neutral"
+  ],
+  [
+   "6",
+   "Bullish",
+   "Bearish"
+  ],
+  [
+   "9",
+   "Neutral",
+   "Neutral"
+  ],
+  [
+   "2",
+   "Bearish",
+   "Bearish"
+  ],
+  [
+   "3",
+   "Neutral",
+   "Neutral"
+  ],
+  [
+   "4",
+   "Bullish",
+   "Bullish"
+  ],
+  [
+   "75%",
+   "50%"
+  ]
+ ]
+}

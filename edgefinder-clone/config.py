@@ -95,6 +95,19 @@ SCENARIO_VIX_SERIES = os.getenv("SCENARIO_VIX_SERIES", "VIXCLS")
 # refresh is a paced headless-Chrome capture (see providers/investing_calendar).
 RELEASES_REFRESH_ON_STARTUP = os.getenv("RELEASES_REFRESH_ON_STARTUP", "1").strip() not in {"", "0", "false", "False"}
 RELEASES_REFRESH_HOURS = max(1, int(os.getenv("RELEASES_REFRESH_HOURS", "6")))
+# Release refresh — liveness guarantees (Phase Definitiva).
+# PURSUIT_WINDOW: ±h ao redor do release agendado (como antes).
+# POST_DUE_RETRY: persegue linhas vencidas com actual=None por N horas.
+# STALENESS_DAYS: se updated_at > N dias, entra no sweep (captura órfãos como PCE sem linha futura).
+# FULL_SWEEP_HOURS: garante sweep completo de todos os US a cada N horas (resolve deadlock).
+RELEASES_PURSUIT_WINDOW_HOURS = max(1, int(os.getenv("RELEASES_PURSUIT_WINDOW_HOURS", "6")))
+RELEASES_POST_DUE_RETRY_HOURS = max(1, int(os.getenv("RELEASES_POST_DUE_RETRY_HOURS", "72")))
+RELEASES_STALENESS_DAYS = max(1, int(os.getenv("RELEASES_STALENESS_DAYS", "4")))
+RELEASES_FULL_SWEEP_HOURS = max(1, int(os.getenv("RELEASES_FULL_SWEEP_HOURS", "24")))
+# Regional full sweep — separate from US daily. Regional = ~68 keys, so weekly
+# (168h) is the default to avoid 7× load and 403 risk. Uses its own sweep file
+# data/store/releases_last_full_sweep_regional.txt and same batch caps (4/8s).
+RELEASES_REGIONAL_FULL_SWEEP_HOURS = max(1, int(os.getenv("RELEASES_REGIONAL_FULL_SWEEP_HOURS", "168")))
 
 # Process model. The store's scheduled writer is ``py -m jobs.refresh_worker``;
 # HTTP reads cached snapshots and queues release refresh requests for that worker.
@@ -124,6 +137,10 @@ OPTIONS_ENV = os.getenv("OPTIONS_ENV", "live")  # live | sandbox
 # on purpose: their crowd card falls back to the retail book instead of being
 # backed by another instrument's options.
 OPTIONS_PROXY_MAP = {
+    # The reference's PCR and Net Options Volume pages default to SPX500 and
+    # plot the index chain itself, so the proxy is ^SPX (not an ETF: SPY's book
+    # carries its own flows and its PCR sits at a different level).
+    "SPX500": "^SPX",
     "XAUUSD": "GLD",   # gold spot proxy via the most liquid gold ETF options
     "GLD": "GLD",
     "XAGUSD": "SLV",
@@ -165,6 +182,14 @@ OPTIONS_PCR_EXPIRATIONS = int(os.getenv("OPTIONS_PCR_EXPIRATIONS", "1"))
 # expirations; four covers the monthlies where the book actually is.
 OPTIONS_WALL_EXPIRATIONS = int(os.getenv("OPTIONS_WALL_EXPIRATIONS", "4"))
 
+# AI commentary (pages/others): the AI News Feed and the Geopolitical Risk
+# Tracker are generative pages.  DeepSeek V4.1 is served through Vyce AI's
+# OpenAI-compatible endpoint; an empty key keeps the captured run and labels it
+# fixture, so the pages work offline and no test ever reaches the network.
+VYCEAI_BASE_URL = os.getenv("VYCEAI_BASE_URL", "https://vyceai.com/v1")
+VYCEAI_API_KEY = os.getenv("VYCEAI_API_KEY")
+VYCEAI_MODEL = os.getenv("VYCEAI_MODEL", "deepseek-v4.1")
+
 # Cache/store tuning (Phase 3). STALE_AFTER_SECONDS=0 applies the DATA_SPEC
 # freshness policy: a bar goes stale after ~6x its timeframe age.
 CACHE_DIR = os.getenv("CACHE_DIR", "data/cache")
@@ -172,3 +197,31 @@ STORE_DIR = os.getenv("STORE_DIR", "data/store")
 STALE_AFTER_SECONDS = int(os.getenv("STALE_AFTER_SECONDS", "0"))
 RETRY_ATTEMPTS = int(os.getenv("RETRY_ATTEMPTS", "2"))
 RETRY_BACKOFF_SECONDS = float(os.getenv("RETRY_BACKOFF_SECONDS", "0.5"))
+
+# Intraday bar feed (Phase 8): SMC/ICT structure analysis needs M15/H1/H4.
+# The feed is a separate allowance from the daily sweep; off by default so
+# no new credit exposure appears unless the operator enables it.
+INTRA_DAY_ENABLED = os.getenv("INTRA_DAY_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
+INTRA_DAY_PROVIDER = os.getenv("INTRA_DAY_PROVIDER", "twelvedata")  # twelvedata | alphavantage
+# Symbols allowed to draw the intraday allowance (independent of LIVE_SYMBOL_ALLOWLIST).
+INTRA_DAY_SYMBOLS = [s.strip().upper() for s in os.getenv("INTRA_DAY_SYMBOLS",
+                 "XAUUSD,EURUSD,GBPUSD,NAS100,USOIL").split(",") if s.strip()]
+# Timeframes the feed records for every symbol (coarsest first -> deepest last,
+# so each save keeps the deepest stored series and never overwrites a deeper one).
+INTRA_DAY_TIMEFRAMES = os.getenv("INTRA_DAY_TIMEFRAMES", "15M,1H,4H").split(",")
+# Points kept per timeframe slot: 15M/1H are cheap and used for fine structure;
+# 4H is the structural direction canvas for SMC/ICT.
+INTRA_DAY_POINTS = {
+    pair.split(":")[0].strip().upper(): int(pair.split(":")[1])
+    for pair in os.getenv("INTRA_DAY_POINTS", "15M:500,1H:200,4H:60").split(",")
+    if ":" in pair
+}
+# Intraday series go stale after N x their duration; 4H needs a longer window
+# than 15M to remain usable for direction.
+INTRA_DAY_STALE_MULT = {"15M": 6, "1H": 8, "4H": 10}
+# Reuse the daily sweep cadence for the intraday sweep; the sweep itself is
+# bounded to INTRA_DAY_SYMBOLS, so it is cheap.
+INTRA_DAY_REFRESH_HOURS = max(1, int(os.getenv("INTRA_DAY_REFRESH_HOURS", "8")))
+# Offline mode for engine testing / no-key deployments: deterministic synthetic
+# bars instead of the live provider, labeled "fixture" so downstream can tell.
+EF_SMC_MODE = os.getenv("EF_SMC_MODE", "").strip().lower()  # empty | fixture

@@ -1,5 +1,10 @@
 # Relatório pós-implementação — paridade das páginas `pages/`
 
+> **Documento histórico (13–17/09/2026).** O corpus de 32 snapshots descrito aqui
+> foi removido da árvore e os números de teste/status foram superados. O estado
+> atual, página a página, está em [`PARITY_REGISTER.md`](PARITY_REGISTER.md).
+> Este arquivo permanece como registro da verificação daquela data.
+
 **Data:** 13/09/2026  
 **Implementação verificada em:** `src/main.jsx`, `src/styles.css`  
 **Fontes:** 32 snapshots HTML em `pages/`, 4 prints em `prints/`, APIs FastAPI existentes e componentes React integrados.
@@ -62,11 +67,11 @@ A aplicação deixou de usar o HTML estático como tela. O `iframe`/`srcDoc` foi
 | 24 | Services PMI | `?page=services-pmi` | `ReportDataPage` | nenhuma fonte PMI dedicada | **Integrada com fonte ausente** | PMI não é inventado a partir de outra série macro. |
 | 25 | Monthly Seasonality | `?page=seasonality` | `SeasonalityPage` | `/api/seasonality/{symbol}` | **Integrada** | Amostra e método seguem o endpoint armazenado. |
 | 26 | Market Heatmap | `?page=market-heatmap` | `ReportDataPage` | `/api/market-heatmap/XAUUSD` | **Integrada** | O endpoint está centrado no ativo solicitado; não cria universo diferente do contrato. |
-| 27 | Momentum Heatmap | `?page=momentum-heatmap` | `ReportDataPage` | `/api/market-heatmap/XAUUSD` | **Integrada por payload** | Usa `momentum_rows` retornado pelo endpoint; não há endpoint separado. |
-| 28 | Volatility Heatmap | `?page=volatility-heatmap` | `ReportDataPage` | `/api/market-heatmap/XAUUSD` | **Integrada por payload** | Usa `volatility_rows` retornado pelo endpoint; não há fonte adicional. |
+| 27 | Momentum Heatmap | `?page=momentum-heatmap` | `MomentumHeatmapPage` | `/api/technical-scanners/momentum` | **Integrada com referência** | Matriz impressa do export (24 linhas × 7 colunas, fills condicionais, `fixtures/technical_scanners_reference/momentum-heatmap.json`) + overlay vivo nas 23 linhas com série; 69/115 células de SMA e 0/23 médias (REF-58, D-35). |
+| 28 | Volatility Heatmap | `?page=volatility-heatmap` | `VolatilityHeatmapPage` | `/api/technical-scanners/volatility` | **Integrada com referência** | As 50 barras impressas (25 rotuladas) são travadas e redesenhadas; overlay vivo nas 25 rotuladas, 0/25 dentro de 0,5 p.p. e rank correlation 0,67 (REF-59, D-35). |
 | 29 | Economic Calendar | `?page=calendar` | `CalendarPage` | `/api/calendar` | **Integrada** | Forecast/actual seguem a disponibilidade do calendário; fixture é rotulado. |
 | 30 | Real Yield History | `?page=real-yield` | `ReportDataPage` | `/api/real-yield/US10Y` | **Integrada** | Série é derivada apenas quando nominal e breakeven existem. |
-| 31 | Scenario Backtests | `?page=backtests` | `BacktestsPage` | `/api/assets/{symbol}/backtest/{scenario}` | **Integrada** | Resultados dependem de amostra armazenada e carregam limitações. |
+| 31 | Scenario Backtests | `?page=backtests` | `ScenarioBacktestsPage` | `/api/scenario-backtests/{symbol}` | **Integrada com referência** | Matriz impressa do export (18 linhas, `fixtures/scenario_backtests_reference/sp500.json`) + replay em SPY; 0/18 `match` estrito e 5 contagens exatas (REF-57). |
 | 32 | Data Updates Log | `?page=updates` | `UpdatesPage` | `/api/updates-log` | **Integrada** | Log vazio permanece vazio; nenhuma atualização é fabricada. |
 
 ## Correções principais realizadas

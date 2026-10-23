@@ -1,0 +1,8868 @@
+{
+ "contract": "edgefinder-forex-scorecard-reference/v2",
+ "captured_window": "2026-10-22T13:45:28..13:54:34",
+ "capture_count": 29,
+ "unique_symbols": 29,
+ "duplicates": [],
+ "card_keys": [
+  "technical",
+  "cot",
+  "sentiment",
+  "eco",
+  "jobs",
+  "inflation"
+ ],
+ "card_titles": {
+  "technical": "Technical Signal",
+  "cot": "Institutional Activity (COT)",
+  "sentiment": "Sentiment Bias",
+  "eco": "Eco Growth Comparison",
+  "jobs": "Jobs Market Comparison",
+  "inflation": "Inflation Data Comparison"
+ },
+ "gauge_ranges": {
+  "technical": 4.1,
+  "cot": 3.1,
+  "sentiment": 2.1,
+  "eco": 5.1,
+  "jobs": 3.1,
+  "inflation": 4.1,
+  "bias": 18.1
+ },
+ "verdict_bands": {
+  "Very Bullish": "score >= 7",
+  "Bullish": "4 <= score <= 6",
+  "Neutral": "-3 <= score <= 3",
+  "Bearish": "-6 <= score <= -4",
+  "Very Bearish": "score <= -7"
+ },
+ "note": "Golden snapshot of the 22/10/2026 Forex Scorecard, read by widget geometry. Values are the reference's own prints (the vendor's model), not the clone's. Every card prints its word and its gauge; the EdgeFinder Bias gauge is the six-card total; the Symbol list prints each pair's EdgeFinder Score. The six cards are the six group sums of the Top Setups row of the same pair (Technical = trend + seasonality, COT, Crowd, Growth, Jobs, Inflation).",
+ "leaderboard": {
+  "order": [
+   "GBPJPY",
+   "GBPCHF",
+   "CHFJPY",
+   "AUDJPY",
+   "GBPAUD",
+   "GBPNZD",
+   "CADJPY",
+   "GBPUSD",
+   "GBPCAD",
+   "NZDJPY",
+   "CADCHF",
+   "AUDUSD",
+   "AUDNZD",
+   "USDJPY",
+   "EURJPY",
+   "USDCAD",
+   "AUDCAD",
+   "AUDCHF",
+   "EURUSD",
+   "USDZAR",
+   "EURNZD",
+   "NZDCHF",
+   "EURCAD",
+   "USDCHF",
+   "NZDUSD",
+   "EURCHF",
+   "EURAUD",
+   "NZDCAD",
+   "EURGBP"
+  ],
+  "scores": {
+   "GBPJPY": 13,
+   "GBPCHF": 9,
+   "CHFJPY": 9,
+   "AUDJPY": 8,
+   "GBPAUD": 8,
+   "GBPNZD": 8,
+   "CADJPY": 7,
+   "GBPUSD": 6,
+   "GBPCAD": 6,
+   "NZDJPY": 5,
+   "CADCHF": 5,
+   "AUDUSD": 3,
+   "AUDNZD": 2,
+   "USDJPY": 1,
+   "EURJPY": 1,
+   "USDCAD": 0,
+   "AUDCAD": 0,
+   "AUDCHF": 0,
+   "EURUSD": 0,
+   "USDZAR": -1,
+   "EURNZD": -2,
+   "NZDCHF": -2,
+   "EURCAD": -3,
+   "USDCHF": -3,
+   "NZDUSD": -3,
+   "EURCHF": -4,
+   "EURAUD": -5,
+   "NZDCAD": -7,
+   "EURGBP": -10
+  },
+  "row_px": 37
+ },
+ "leaderboard_captures_present": 25,
+ "leaderboard_captures_absent": [
+  "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：28).html",
+  "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：55).html",
+  "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：46：43).html",
+  "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：06).html"
+ ],
+ "leaderboard_divergences": [],
+ "identities": {
+  "pairs": 29,
+  "six_cards_sum_to_gauge": 28,
+  "gauge_equals_leaderboard": 27,
+  "six_cards_equal_leaderboard": 28,
+  "bias_word_is_gauge_band": 29
+ },
+ "symbols": {
+  "GBPJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：28).html",
+   "captured_at": "2026-10-22T13:45:28",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:44:26 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 13,
+    "fraction": 0.8591,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 7,
+     "fraction": 1.0,
+     "background": "rgb(255,255,255)",
+     "arc": "rgb(183,183,183)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.7439,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.34%",
+    "avg_move_90d": "0.32%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "210.4",
+    "211.31",
+    "212.22"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     0,
+     0,
+     2,
+     4,
+     4,
+     4,
+     5,
+     2,
+     5,
+     4,
+     7,
+     7,
+     7,
+     9,
+     9,
+     8,
+     9,
+     13,
+     13,
+     10,
+     13,
+     11,
+     11,
+     11,
+     12,
+     12,
+     12,
+     12,
+     13,
+     14
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 13,
+   "leaderboard_window": null,
+   "checks": {
+    "six_card_sum": 13,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": null,
+    "word_is_gauge_band": true
+   }
+  },
+  "GBPCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：45：55).html",
+   "captured_at": "2026-10-22T13:45:55",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:45:47 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 9,
+    "fraction": 0.7486,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 5,
+     "fraction": 0.9902,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.7439,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Normal",
+    "avg_move_7d": "0.23%",
+    "avg_move_90d": "0.22%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "1.10354",
+    "1.10731",
+    "1.11108"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -3,
+     -8,
+     -6,
+     -5,
+     -5,
+     -5,
+     -5,
+     -5,
+     -1,
+     3,
+     3,
+     3,
+     3,
+     7,
+     4,
+     4,
+     7,
+     9,
+     10,
+     10,
+     11,
+     11,
+     11,
+     10,
+     5,
+     4,
+     4,
+     4,
+     5,
+     9
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 9,
+   "leaderboard_window": null,
+   "checks": {
+    "six_card_sum": 9,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": null,
+    "word_is_gauge_band": true
+   }
+  },
+  "CHFJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：46：19).html",
+   "captured_at": "2026-10-22T13:46:19",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:46:07 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 9,
+    "fraction": 0.7486,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "sentiment": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.7381,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.6961,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bearish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.18%",
+    "avg_move_90d": "0.31%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "191.24849",
+    "192.19892",
+    "193.14936"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     3,
+     5,
+     8,
+     8,
+     9,
+     8,
+     6,
+     5,
+     8,
+     5,
+     7,
+     10,
+     7,
+     6,
+     6,
+     6,
+     5,
+     7,
+     7,
+     7,
+     7,
+     2,
+     5,
+     7,
+     9,
+     9,
+     9,
+     9,
+     8,
+     9
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 9,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "CHFJPY"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 9,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 9,
+    "word_is_gauge_band": true
+   }
+  },
+  "AUDJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：46：43).html",
+   "captured_at": "2026-10-22T13:46:43",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:46:33 AM",
+   "bias": {
+    "word": "Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 5,
+    "fraction": 0.6381,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 6,
+     "fraction": 1.0,
+     "background": "rgb(255,255,255)",
+     "arc": "rgb(183,183,183)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.49%",
+    "avg_move_90d": "0.36%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "110.66516",
+    "111.15502",
+    "111.64488"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     1,
+     -3,
+     -1,
+     2,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     0,
+     2,
+     2,
+     2,
+     4,
+     4,
+     4,
+     4,
+     4,
+     7,
+     7,
+     7,
+     2,
+     5,
+     2,
+     4,
+     4,
+     4,
+     9,
+     9,
+     9
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 8,
+   "leaderboard_window": null,
+   "checks": {
+    "six_card_sum": 8,
+    "sum_equals_gauge": false,
+    "gauge_equals_leaderboard": false,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": null,
+    "word_is_gauge_band": true
+   }
+  },
+  "GBPAUD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：06).html",
+   "captured_at": "2026-10-22T13:47:06",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:46:54 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 8,
+    "fraction": 0.721,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.598,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.7439,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.32%",
+    "avg_move_90d": "0.25%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "1.90925",
+    "1.91978",
+    "1.9303"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -4,
+     -1,
+     1,
+     0,
+     3,
+     3,
+     3,
+     3,
+     7,
+     7,
+     7,
+     7,
+     7,
+     6,
+     7,
+     7,
+     7,
+     8,
+     8,
+     8,
+     9,
+     9,
+     5,
+     10,
+     8,
+     8,
+     8,
+     7,
+     7,
+     7
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 8,
+   "leaderboard_window": null,
+   "checks": {
+    "six_card_sum": 8,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": null,
+    "word_is_gauge_band": true
+   }
+  },
+  "GBPNZD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：25).html",
+   "captured_at": "2026-10-22T13:47:25",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:47:16 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 8,
+    "fraction": 0.721,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 4,
+     "fraction": 0.8922,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.7439,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.18%",
+    "avg_move_90d": "0.22%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "2.36232",
+    "2.37244",
+    "2.38255"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     4,
+     5,
+     5,
+     7,
+     7,
+     7,
+     7,
+     8,
+     9,
+     9,
+     9,
+     9,
+     9,
+     11,
+     11,
+     11,
+     11,
+     13,
+     13,
+     13,
+     13,
+     13,
+     13,
+     13,
+     9,
+     9,
+     6,
+     5,
+     6,
+     6
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 8,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "GBPNZD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 8,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 8,
+    "word_is_gauge_band": true
+   }
+  },
+  "CADJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：42).html",
+   "captured_at": "2026-10-22T13:47:42",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:47:33 AM",
+   "bias": {
+    "word": "Very Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 7,
+    "fraction": 0.6934,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.7941,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.33%",
+    "avg_move_90d": "0.31%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "111.87046",
+    "112.42956",
+    "112.98867"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -2,
+     -2,
+     2,
+     2,
+     -1,
+     -1,
+     -1,
+     -1,
+     1,
+     1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     3,
+     3,
+     3,
+     3,
+     4,
+     2,
+     5,
+     6,
+     8,
+     8,
+     8,
+     7,
+     8,
+     8
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 7,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "CADJPY"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 7,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 7,
+    "word_is_gauge_band": true
+   }
+  },
+  "GBPUSD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：47：59).html",
+   "captured_at": "2026-10-22T13:47:59",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:47:51 AM",
+   "bias": {
+    "word": "Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 6,
+    "fraction": 0.6657,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 4,
+     "fraction": 0.8922,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.33%",
+    "avg_move_90d": "0.27%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "1.33187",
+    "1.33747",
+    "1.34306"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -2,
+     -4,
+     -3,
+     -3,
+     -3,
+     1,
+     1,
+     1,
+     1,
+     5,
+     5,
+     5,
+     5,
+     5,
+     4,
+     9,
+     5,
+     5,
+     5,
+     5,
+     5,
+     6
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 6,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "GBPUSD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 6,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 6,
+    "word_is_gauge_band": true
+   }
+  },
+  "GBPCAD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：18).html",
+   "captured_at": "2026-10-22T13:48:18",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:48:09 AM",
+   "bias": {
+    "word": "Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 6,
+    "fraction": 0.6657,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 4,
+     "fraction": 0.8922,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.7439,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.16%",
+    "avg_move_90d": "0.21%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "1.88628",
+    "1.89215",
+    "1.89802"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     2,
+     2,
+     0,
+     3,
+     0,
+     0,
+     0,
+     0,
+     5,
+     6,
+     8,
+     8,
+     8,
+     10,
+     9,
+     8,
+     8,
+     11,
+     11,
+     11,
+     10,
+     9,
+     9,
+     11,
+     6,
+     6,
+     5,
+     4,
+     5,
+     5
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 6,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "GBPCAD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 6,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 6,
+    "word_is_gauge_band": true
+   }
+  },
+  "NZDJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：36).html",
+   "captured_at": "2026-10-22T13:48:36",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:48:26 AM",
+   "bias": {
+    "word": "Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 5,
+    "fraction": 0.6381,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.7941,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.41%",
+    "avg_move_90d": "0.36%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "89.38451",
+    "89.83515",
+    "90.28579"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -2,
+     -2,
+     0,
+     -3,
+     -3,
+     -3,
+     -3,
+     -3,
+     -1,
+     -1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     -1,
+     -1,
+     -1,
+     7,
+     7,
+     7,
+     8,
+     9,
+     8
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 5,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "NZDJPY"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 5,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 5,
+    "word_is_gauge_band": true
+   }
+  },
+  "CADCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：48：53).html",
+   "captured_at": "2026-10-22T13:48:53",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:48:44 AM",
+   "bias": {
+    "word": "Bullish",
+    "word_bg": "rgb(63,72,204)",
+    "value": 5,
+    "fraction": 0.6381,
+    "background": "rgb(197,202,233)",
+    "arc": "rgb(63,72,204)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.7381,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.7941,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bearish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.23%",
+    "avg_move_90d": "0.25%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "0.58636",
+    "0.58812",
+    "0.58987"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -8,
+     -10,
+     -7,
+     -8,
+     -9,
+     -9,
+     -7,
+     -7,
+     -8,
+     -2,
+     -3,
+     -3,
+     -3,
+     -2,
+     -1,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     2,
+     2,
+     0,
+     1,
+     1,
+     1,
+     4,
+     4,
+     4
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 5,
+   "leaderboard_window": {
+    "first_rank": 0,
+    "symbols": [
+     "GBPJPY",
+     "GBPCHF",
+     "CHFJPY",
+     "AUDJPY",
+     "GBPAUD",
+     "GBPNZD",
+     "CADJPY",
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY"
+    ],
+    "selected": [
+     "CADCHF"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 5,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 5,
+    "word_is_gauge_band": true
+   }
+  },
+  "AUDUSD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：16).html",
+   "captured_at": "2026-10-22T13:49:16",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:49:07 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 3,
+    "fraction": 0.5829,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 5,
+     "fraction": 0.9902,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.41%",
+    "avg_move_90d": "0.3%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     1,
+     -2,
+     -2,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -5,
+     -6,
+     -5,
+     -5,
+     -5,
+     -1,
+     -1,
+     -1,
+     -1,
+     2,
+     2,
+     2,
+     1,
+     1,
+     0,
+     0,
+     1,
+     -2,
+     -2,
+     -1,
+     3,
+     3
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 3,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "AUDUSD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 3,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 3,
+    "word_is_gauge_band": true
+   }
+  },
+  "AUDNZD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：33).html",
+   "captured_at": "2026-10-22T13:49:33",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:49:26 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 2,
+    "fraction": 0.5552,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.7941,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Normal",
+    "avg_move_7d": "0.23%",
+    "avg_move_90d": "0.23%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     7,
+     5,
+     5,
+     8,
+     8,
+     8,
+     8,
+     8,
+     2,
+     2,
+     2,
+     2,
+     2,
+     4,
+     4,
+     7,
+     6,
+     6,
+     6,
+     6,
+     6,
+     6,
+     7,
+     2,
+     -1,
+     -1,
+     -1,
+     0,
+     0,
+     1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 2,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "AUDNZD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 2,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 2,
+    "word_is_gauge_band": true
+   }
+  },
+  "USDJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：49：54).html",
+   "captured_at": "2026-10-22T13:49:54",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:49:46 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 1,
+    "fraction": 0.5276,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.598,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.28%",
+    "avg_move_90d": "0.31%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     0,
+     0,
+     3,
+     5,
+     5,
+     5,
+     5,
+     5,
+     9,
+     9,
+     10,
+     10,
+     10,
+     8,
+     8,
+     8,
+     8,
+     2,
+     2,
+     2,
+     2,
+     0,
+     1,
+     0,
+     5,
+     5,
+     5,
+     5,
+     2,
+     5
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 1,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "USDJPY"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 1,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 1,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURJPY": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：15).html",
+   "captured_at": "2026-10-22T13:50:15",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:50:03 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 1,
+    "fraction": 0.5276,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.598,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Normal",
+    "avg_move_7d": "0.27%",
+    "avg_move_90d": "0.28%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -5,
+     -3,
+     -1,
+     -2,
+     -1,
+     -1,
+     0,
+     -1,
+     -1,
+     0,
+     3,
+     3,
+     3,
+     2,
+     3,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     1,
+     0,
+     1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     5
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 1,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "EURJPY"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 1,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 1,
+    "word_is_gauge_band": true
+   }
+  },
+  "USDCAD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：32).html",
+   "captured_at": "2026-10-22T13:50:32",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:50:24 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 0,
+    "fraction": 0.5,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "sentiment": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.7381,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.3039,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bearish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.25%",
+    "avg_move_90d": "0.21%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     3,
+     3,
+     1,
+     3,
+     3,
+     3,
+     3,
+     3,
+     5,
+     6,
+     5,
+     5,
+     5,
+     3,
+     3,
+     3,
+     2,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     -1,
+     -1,
+     -1,
+     0,
+     0,
+     0
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 0,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "USDCAD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 0,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 0,
+    "word_is_gauge_band": true
+   }
+  },
+  "AUDCAD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：50：49).html",
+   "captured_at": "2026-10-22T13:50:49",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:48:26 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 0,
+    "fraction": 0.5,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.7941,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.25%",
+    "avg_move_90d": "0.26%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     5,
+     1,
+     -2,
+     2,
+     -1,
+     -1,
+     0,
+     -2,
+     -4,
+     -2,
+     0,
+     0,
+     0,
+     3,
+     2,
+     2,
+     0,
+     4,
+     4,
+     4,
+     1,
+     0,
+     4,
+     -1,
+     -1,
+     -1,
+     -1,
+     0,
+     0,
+     2
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 0,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "AUDCAD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 0,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 0,
+    "word_is_gauge_band": true
+   }
+  },
+  "AUDCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：08).html",
+   "captured_at": "2026-10-22T13:51:08",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:50:59 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -1,
+    "fraction": 0.4724,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 4,
+     "fraction": 0.8922,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.48%",
+    "avg_move_90d": "0.29%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     1,
+     -7,
+     -7,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -8,
+     -4,
+     -4,
+     -4,
+     -4,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     5,
+     -1,
+     -1,
+     -1,
+     -1,
+     0,
+     0,
+     1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 0,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "AUDCHF"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -1,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": false,
+    "sum_equals_leaderboard": false,
+    "leaderboard_in_this_export": 0,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURUSD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：23).html",
+   "captured_at": "2026-10-22T13:51:23",
+   "data_last_updated": "10/22/2026 1:43:52 PM",
+   "utc_time": "Oct 22, 2026, 11:43:52 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": 0,
+    "fraction": 0.5,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.6961,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.15%",
+    "avg_move_90d": "0.21%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -7,
+     -3,
+     -3,
+     -5,
+     -5,
+     -5,
+     -5,
+     -4,
+     -6,
+     -5,
+     -2,
+     -2,
+     -2,
+     -1,
+     -1,
+     -1,
+     -1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     -3,
+     -3,
+     -3,
+     -3,
+     0,
+     0
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": 0,
+   "leaderboard_window": {
+    "first_rank": 7,
+    "symbols": [
+     "GBPUSD",
+     "GBPCAD",
+     "NZDJPY",
+     "CADCHF",
+     "AUDUSD",
+     "AUDNZD",
+     "USDJPY",
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD"
+    ],
+    "selected": [
+     "EURUSD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": 0,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": 0,
+    "word_is_gauge_band": true
+   }
+  },
+  "USDZAR": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：51：46).html",
+   "captured_at": "2026-10-22T13:51:46",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:51:32 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -1,
+    "fraction": 0.4724,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 2,
+     "fraction": 0.8226,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "sentiment": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.3039,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is mixed"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.38%",
+    "avg_move_90d": "0.45%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     4,
+     3,
+     2,
+     3,
+     3,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     -2,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     -1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -1,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "USDZAR"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -1,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -1,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURNZD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：09).html",
+   "captured_at": "2026-10-22T13:52:09",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:51:56 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -2,
+    "fraction": 0.4447,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.3039,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.16%",
+    "avg_move_90d": "0.21%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -1,
+     2,
+     2,
+     2,
+     2,
+     2,
+     1,
+     3,
+     3,
+     2,
+     5,
+     2,
+     5,
+     1,
+     -1,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     -1,
+     -1,
+     0,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -2,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "EURNZD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -2,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -2,
+    "word_is_gauge_band": true
+   }
+  },
+  "NZDCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：27).html",
+   "captured_at": "2026-10-22T13:52:27",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:52:19 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -2,
+    "fraction": 0.4447,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 3,
+     "fraction": 0.8659,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.402,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.3%",
+    "avg_move_90d": "0.26%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -7,
+     -10,
+     -9,
+     -11,
+     -11,
+     -11,
+     -11,
+     -11,
+     -11,
+     -6,
+     -6,
+     -6,
+     -6,
+     -5,
+     -5,
+     -5,
+     -5,
+     -3,
+     -3,
+     -3,
+     -4,
+     -3,
+     -3,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -2,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "NZDCHF"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -2,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -2,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURCAD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：52：46).html",
+   "captured_at": "2026-10-22T13:52:46",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:52:37 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -3,
+    "fraction": 0.4171,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.3039,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Normal",
+    "avg_move_7d": "0.17%",
+    "avg_move_90d": "0.17%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -3,
+     -2,
+     -3,
+     -2,
+     -2,
+     -2,
+     -2,
+     -2,
+     -1,
+     -3,
+     2,
+     -1,
+     -1,
+     -2,
+     -2,
+     -2,
+     -3,
+     -2,
+     -2,
+     -2,
+     -3,
+     -3,
+     -3,
+     -3,
+     -4,
+     -4,
+     -4,
+     -3,
+     -3,
+     -3
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -3,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "EURCAD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -3,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -3,
+    "word_is_gauge_band": true
+   }
+  },
+  "USDCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：03).html",
+   "captured_at": "2026-10-22T13:53:03",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:52:55 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -3,
+    "fraction": 0.4171,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.402,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.34%",
+    "avg_move_90d": "0.32%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -2,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -2,
+     2,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     0,
+     -4,
+     -3,
+     -3,
+     -3,
+     -2,
+     -3,
+     -3
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -3,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "USDCHF"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -3,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -3,
+    "word_is_gauge_band": true
+   }
+  },
+  "NZDUSD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：22).html",
+   "captured_at": "2026-10-22T13:53:22",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:53:13 AM",
+   "bias": {
+    "word": "Neutral",
+    "word_bg": "rgb(75,73,82)",
+    "value": -3,
+    "fraction": 0.4171,
+    "background": "rgb(75,73,82)",
+    "arc": "rgb(75,73,82)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.3%",
+    "avg_move_90d": "0.35%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "N/A",
+    "N/A",
+    "N/A"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -3,
+     -3,
+     -3,
+     -5,
+     -5,
+     -5,
+     -5,
+     -5,
+     -7,
+     -7,
+     -6,
+     -6,
+     -6,
+     -4,
+     -4,
+     -4,
+     -4,
+     -2,
+     -2,
+     -2,
+     -2,
+     -2,
+     -3,
+     -3,
+     -1,
+     -2,
+     -2,
+     -1,
+     -1,
+     -1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -3,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "NZDUSD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -3,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -3,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURCHF": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：39).html",
+   "captured_at": "2026-10-22T13:53:39",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:53:31 AM",
+   "bias": {
+    "word": "Bearish",
+    "word_bg": "rgb(239,98,97)",
+    "value": -4,
+    "fraction": 0.3895,
+    "background": "rgb(239,98,97)",
+    "arc": "rgb(244,199,195)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.1774,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.402,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.26%",
+    "avg_move_90d": "0.21%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "0.92729",
+    "0.92016",
+    "0.91303"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -8,
+     -11,
+     -9,
+     -11,
+     -11,
+     -11,
+     -11,
+     -7,
+     -7,
+     -5,
+     -3,
+     -3,
+     -3,
+     -3,
+     -2,
+     -3,
+     -3,
+     -3,
+     -3,
+     -3,
+     -2,
+     -2,
+     -2,
+     -3,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -4,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "EURCHF"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -4,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -4,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURAUD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：53：57).html",
+   "captured_at": "2026-10-22T13:53:57",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:53:48 AM",
+   "bias": {
+    "word": "Bearish",
+    "word_bg": "rgb(239,98,97)",
+    "value": -5,
+    "fraction": 0.3619,
+    "background": "rgb(239,98,97)",
+    "arc": "rgb(244,199,195)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -5,
+     "fraction": 0.0098,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.6613,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    },
+    "inflation": {
+     "word": "Bullish",
+     "word_bg": "rgb(63,72,204)",
+     "value": 1,
+     "fraction": 0.622,
+     "background": "rgb(197,202,233)",
+     "arc": "rgb(63,72,204)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.33%",
+    "avg_move_90d": "0.23%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "1.60438",
+    "1.59567",
+    "1.58696"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -10,
+     -5,
+     -3,
+     -3,
+     -3,
+     -3,
+     -3,
+     -2,
+     0,
+     1,
+     2,
+     2,
+     2,
+     -1,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -4,
+     -3,
+     -4,
+     -1,
+     -4,
+     -5,
+     -5,
+     -5
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -5,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "EURAUD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -5,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -5,
+    "word_is_gauge_band": true
+   }
+  },
+  "NZDCAD": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：54：15).html",
+   "captured_at": "2026-10-22T13:54:15",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:54:06 AM",
+   "bias": {
+    "word": "Very Bearish",
+    "word_bg": "rgb(238,98,98)",
+    "value": -7,
+    "fraction": 0.3066,
+    "background": "rgb(239,98,97)",
+    "arc": "rgb(244,199,195)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -3,
+     "fraction": 0.1341,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -2,
+     "fraction": 0.3039,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bullish",
+      "bg": "rgb(63,72,204)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "Low",
+    "avg_move_7d": "0.09%",
+    "avg_move_90d": "0.27%",
+    "seven_day_bg": "rgb(239,98,97)"
+   },
+   "targets": [
+    "0.79709",
+    "0.79501",
+    "0.79293"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -3,
+     -4,
+     -6,
+     -6,
+     -6,
+     -6,
+     -5,
+     -6,
+     -6,
+     -5,
+     -5,
+     -5,
+     -5,
+     -5,
+     -5,
+     -5,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -6,
+     -5,
+     -5,
+     -1
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -7,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "NZDCAD"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -7,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -7,
+    "word_is_gauge_band": true
+   }
+  },
+  "EURGBP": {
+   "source": "pages/Forex Scorecard/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Forex Scorecard (22_10_2026 13：54：34).html",
+   "captured_at": "2026-10-22T13:54:34",
+   "data_last_updated": "10/22/2026 1:43:57 PM",
+   "utc_time": "Oct 22, 2026, 11:54:24 AM",
+   "bias": {
+    "word": "Very Bearish",
+    "word_bg": "rgb(238,98,98)",
+    "value": -10,
+    "fraction": 0.2238,
+    "background": "rgb(239,98,97)",
+    "arc": "rgb(244,199,195)"
+   },
+   "cards": {
+    "technical": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -3,
+     "fraction": 0.1341,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "cot": {
+     "word": "Neutral",
+     "word_bg": "rgb(75,73,82)",
+     "value": 0,
+     "fraction": 0.5,
+     "background": "rgb(75,73,82)",
+     "arc": "rgb(75,73,82)"
+    },
+    "sentiment": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.2619,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "eco": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -4,
+     "fraction": 0.1078,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "jobs": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.3387,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    },
+    "inflation": {
+     "word": "Bearish",
+     "word_bg": "rgb(238,98,98)",
+     "value": -1,
+     "fraction": 0.378,
+     "background": "rgb(239,98,97)",
+     "arc": "rgb(244,199,195)"
+    }
+   },
+   "subrows": {
+    "technical": [
+     {
+      "label": "Seasonality",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Trend reading",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "cot": [
+     {
+      "label": "COT Net Positioning",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "COT Weekly Change",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "sentiment": [
+     {
+      "label": "Retail sentiment",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Crowd Bias",
+      "text": "Crowd is bullish"
+     }
+    ],
+    "eco": [
+     {
+      "label": "GDP",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Manufacturing PMI",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Services PMI",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Retail Sales",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Consumer Confid.",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     }
+    ],
+    "jobs": [
+     {
+      "label": "Employment change vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Unemployment rate vs. forecast",
+      "word": "Bearish",
+      "bg": "rgb(239,98,97)"
+     },
+     {
+      "label": "Weekly unemp. claims vs. forec.",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "JOLTS vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "ADP vs. forecast",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ],
+    "inflation": [
+     {
+      "label": "CPI YoY",
+      "word": "Bearish",
+      "bg": "rgb(238,98,98)"
+     },
+     {
+      "label": "PPI YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "PCE YoY",
+      "word": "Neutral",
+      "bg": "transparent"
+     },
+     {
+      "label": "Interest Rates",
+      "word": "Neutral",
+      "bg": "transparent"
+     }
+    ]
+   },
+   "volatility": {
+    "band": "High",
+    "avg_move_7d": "0.19%",
+    "avg_move_90d": "0.14%",
+    "seven_day_bg": "rgb(63,72,204)"
+   },
+   "targets": [
+    "0.84257",
+    "0.83561",
+    "0.82865"
+   ],
+   "score_history": {
+    "dates": [
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24",
+     "2026-09-25",
+     "2026-09-26",
+     "2026-09-27",
+     "2026-09-28",
+     "2026-09-29",
+     "2026-09-30",
+     "2026-10-01",
+     "2026-10-02",
+     "2026-10-03",
+     "2026-10-04",
+     "2026-10-05",
+     "2026-10-06",
+     "2026-10-07",
+     "2026-10-08",
+     "2026-10-09",
+     "2026-10-10",
+     "2026-10-11",
+     "2026-10-12",
+     "2026-10-13",
+     "2026-10-14",
+     "2026-10-15",
+     "2026-10-16",
+     "2026-10-17",
+     "2026-10-18",
+     "2026-10-19",
+     "2026-10-20",
+     "2026-10-21"
+    ],
+    "values": [
+     -2,
+     -3,
+     0,
+     -2,
+     -2,
+     -2,
+     -3,
+     -2,
+     -7,
+     -7,
+     -5,
+     -5,
+     -5,
+     -8,
+     -8,
+     -8,
+     -8,
+     -10,
+     -10,
+     -10,
+     -10,
+     -10,
+     -10,
+     -10,
+     -9,
+     -9,
+     -9,
+     -9,
+     -9,
+     -10
+    ],
+    "headers": [
+     "Score",
+     "Reference Line #1",
+     "Bearish",
+     "Bearish",
+     "Bullish",
+     "Bullish"
+    ],
+    "reference_lines": [
+     [
+      0,
+      -5,
+      -12,
+      5,
+      12
+     ]
+    ]
+   },
+   "leaderboard": -10,
+   "leaderboard_window": {
+    "first_rank": 14,
+    "symbols": [
+     "EURJPY",
+     "USDCAD",
+     "AUDCAD",
+     "AUDCHF",
+     "EURUSD",
+     "USDZAR",
+     "EURNZD",
+     "NZDCHF",
+     "EURCAD",
+     "USDCHF",
+     "NZDUSD",
+     "EURCHF",
+     "EURAUD",
+     "NZDCAD",
+     "EURGBP"
+    ],
+    "selected": [
+     "EURGBP"
+    ]
+   },
+   "checks": {
+    "six_card_sum": -10,
+    "sum_equals_gauge": true,
+    "gauge_equals_leaderboard": true,
+    "sum_equals_leaderboard": true,
+    "leaderboard_in_this_export": -10,
+    "word_is_gauge_band": true
+   }
+  }
+ },
+ "anomalies": {
+  "AUDJPY": [
+   {
+    "check": "six_cards_sum_to_the_bias_gauge",
+    "six_card_sum": 8,
+    "bias_gauge": 5
+   },
+   {
+    "check": "bias_gauge_equals_its_leaderboard_row",
+    "bias_gauge": 5,
+    "leaderboard": 8,
+    "same_export": false
+   }
+  ],
+  "AUDCHF": [
+   {
+    "check": "bias_gauge_equals_its_leaderboard_row",
+    "bias_gauge": -1,
+    "leaderboard": 0,
+    "same_export": true
+   }
+  ]
+ }
+}

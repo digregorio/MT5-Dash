@@ -1,0 +1,1105 @@
+{
+ "source_page": "Eco Surprise Index",
+ "snapshot": "2026-10-21T19:08:14",
+ "title": "Eco Surprise Index",
+ "description": "Short-term fundamental indicator based on recent economic data surprises",
+ "gauges": [
+  {
+   "label": "USD",
+   "value": 46.15,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 46.0
+  },
+  {
+   "label": "GBP",
+   "value": 85.71,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 86.0
+  },
+  {
+   "label": "EUR",
+   "value": 75.0,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 75.0
+  },
+  {
+   "label": "AUD",
+   "value": 66.67,
+   "chart": "width=196 height=196 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 67.0
+  },
+  {
+   "label": "NZD",
+   "value": 57.14,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 57.0
+  },
+  {
+   "label": "CAD",
+   "value": 66.67,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 67.0
+  },
+  {
+   "label": "JPY",
+   "value": 33.33,
+   "chart": "width=200 height=200 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 33.0
+  },
+  {
+   "label": "CHF",
+   "value": 75.0,
+   "chart": "width=194 height=194 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 75.0
+  },
+  {
+   "label": "ZAR",
+   "value": 33.33,
+   "chart": "width=200 height=200 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 33.0
+  },
+  {
+   "label": "GER",
+   "value": 67.0,
+   "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 67.0
+  },
+  {
+   "label": "CHY",
+   "value": 83.33,
+   "chart": "width=194 height=194 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": [],
+   "printed": 83.0
+  }
+ ],
+ "average": {
+  "label": "AVG",
+  "value": 63.0,
+  "chart": "width=202 height=202 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+  "needle": [],
+  "printed": 63.0
+ },
+ "history": {
+  "CHF": [
+   {
+    "date": "2026-09-24",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-25",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-26",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-27",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-28",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-29",
+    "value": 99.86
+   },
+   {
+    "date": "2026-09-30",
+    "value": 99.86
+   },
+   {
+    "date": "2026-10-01",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-02",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-03",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-04",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-05",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-06",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-07",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-08",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-09",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-10",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-11",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-12",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-13",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-14",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-15",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-16",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-17",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-18",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-19",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-20",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-21",
+    "value": 74.95
+   }
+  ],
+  "GBP": [
+   {
+    "date": "2026-09-24",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-25",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-26",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-27",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-28",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-29",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-30",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-01",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-02",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-03",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-04",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-05",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-06",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-07",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-08",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-09",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-10",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-11",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-12",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-13",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-14",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-15",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-16",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-17",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-18",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-19",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-20",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-21",
+    "value": 83.25
+   }
+  ],
+  "CAD": [
+   {
+    "date": "2026-09-24",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-25",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-26",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-27",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-28",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-29",
+    "value": 79.93
+   },
+   {
+    "date": "2026-09-30",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-01",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-02",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-03",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-04",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-05",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-06",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-07",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-08",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-09",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-10",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-11",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-12",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-13",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-14",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-15",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-16",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-17",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-18",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-19",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-20",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-21",
+    "value": 66.64
+   }
+  ],
+  "EUR": [
+   {
+    "date": "2026-09-24",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-25",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-26",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-27",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-28",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-29",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-30",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-01",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-02",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-03",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-04",
+    "value": 83.25
+   },
+   {
+    "date": "2026-10-05",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-06",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-07",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-08",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-09",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-10",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-11",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-12",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-13",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-14",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-15",
+    "value": 79.93
+   },
+   {
+    "date": "2026-10-16",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-17",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-18",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-19",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-20",
+    "value": 74.95
+   },
+   {
+    "date": "2026-10-21",
+    "value": 74.95
+   }
+  ],
+  "AUD": [
+   {
+    "date": "2026-09-24",
+    "value": 50.03
+   },
+   {
+    "date": "2026-09-25",
+    "value": 50.03
+   },
+   {
+    "date": "2026-09-26",
+    "value": 50.03
+   },
+   {
+    "date": "2026-09-27",
+    "value": 50.03
+   },
+   {
+    "date": "2026-09-28",
+    "value": 50.03
+   },
+   {
+    "date": "2026-09-29",
+    "value": 33.42
+   },
+   {
+    "date": "2026-09-30",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-01",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-02",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-03",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-04",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-05",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-06",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-07",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-08",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-09",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-10",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-11",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-12",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-13",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-14",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-15",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-16",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-17",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-18",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-19",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-20",
+    "value": 66.64
+   },
+   {
+    "date": "2026-10-21",
+    "value": 66.64
+   }
+  ],
+  "USD": [
+   {
+    "date": "2026-09-24",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-25",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-26",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-27",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-28",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-29",
+    "value": 66.64
+   },
+   {
+    "date": "2026-09-30",
+    "value": 72.68
+   },
+   {
+    "date": "2026-10-01",
+    "value": 63.62
+   },
+   {
+    "date": "2026-10-02",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-03",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-04",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-05",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-06",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-07",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-08",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-09",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-10",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-11",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-12",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-13",
+    "value": 41.73
+   },
+   {
+    "date": "2026-10-14",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-15",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-16",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-17",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-18",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-19",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-20",
+    "value": 46.2
+   },
+   {
+    "date": "2026-10-21",
+    "value": 46.2
+   }
+  ],
+  "NZD": [
+   {
+    "date": "2026-09-24",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-25",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-26",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-27",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-28",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-29",
+    "value": 42.91
+   },
+   {
+    "date": "2026-09-30",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-01",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-02",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-03",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-04",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-05",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-06",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-07",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-08",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-09",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-10",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-11",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-12",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-13",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-14",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-15",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-16",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-17",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-18",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-19",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-20",
+    "value": 57.15
+   },
+   {
+    "date": "2026-10-21",
+    "value": 57.15
+   }
+  ],
+  "JPY": [
+   {
+    "date": "2026-09-24",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-25",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-26",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-27",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-28",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-29",
+    "value": 57.15
+   },
+   {
+    "date": "2026-09-30",
+    "value": 42.91
+   },
+   {
+    "date": "2026-10-01",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-02",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-03",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-04",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-05",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-06",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-07",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-08",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-09",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-10",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-11",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-12",
+    "value": 50.03
+   },
+   {
+    "date": "2026-10-13",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-14",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-15",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-16",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-17",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-18",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-19",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-20",
+    "value": 33.42
+   },
+   {
+    "date": "2026-10-21",
+    "value": 33.42
+   }
+  ]
+ },
+ "history_dates": [
+  "Sep 24",
+  "Sep 25",
+  "Sep 26",
+  "Sep 27",
+  "Sep 28",
+  "Sep 29",
+  "Sep 30",
+  "Oct 1",
+  "Oct 2",
+  "Oct 3",
+  "Oct 4",
+  "Oct 5",
+  "Oct 6",
+  "Oct 7",
+  "Oct 8",
+  "Oct 9",
+  "Oct 10",
+  "Oct 11",
+  "Oct 12",
+  "Oct 13",
+  "Oct 14",
+  "Oct 15",
+  "Oct 16",
+  "Oct 17",
+  "Oct 18",
+  "Oct 19",
+  "Oct 20",
+  "Oct 21"
+ ],
+ "ranking": [
+  {
+   "currency": "GBP",
+   "score": 85.71
+  },
+  {
+   "currency": "CHY",
+   "score": 83.33
+  },
+  {
+   "currency": "EUR",
+   "score": 75.0
+  },
+  {
+   "currency": "CHF",
+   "score": 75.0
+  },
+  {
+   "currency": "CAD",
+   "score": 66.67
+  },
+  {
+   "currency": "AUD",
+   "score": 66.67
+  },
+  {
+   "currency": "NZD",
+   "score": 57.14
+  },
+  {
+   "currency": "USD",
+   "score": 46.15
+  },
+  {
+   "currency": "ZAR",
+   "score": 33.33
+  },
+  {
+   "currency": "JPY",
+   "score": 33.33
+  },
+  {
+   "currency": "TRY",
+   "score": 20.0
+  }
+ ],
+ "global_note": "This gauge reflects the average economic outperformance or underperformance across the eight major currencies / economies listed above. A higher score indicates a more robust global economic outlook.",
+ "geometry": {
+  "chart": "width=1403 height=405 aria-label=\"A chart.\" style=overflow:hidden",
+  "plot": {
+   "left": 57,
+   "top": 50,
+   "right": 1354,
+   "bottom": 346
+  },
+  "y_axis": {
+   "min": 0,
+   "max": 120,
+   "step": 20
+  },
+  "day_pitch": 48,
+  "gauge_canvas": "202x202",
+  "gauge_arcs": {
+   "outer_r": 91,
+   "inner_r": 57.75,
+   "start_deg": 210,
+   "end_deg": -30
+  }
+ }
+}

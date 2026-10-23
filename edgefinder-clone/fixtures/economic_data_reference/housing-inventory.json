@@ -1,0 +1,207 @@
+{
+ "slug": "housing-inventory",
+ "section": "US Housing Data",
+ "title": "Housing Inventory",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Housing Inventory (21_10_2026 22：55：14).html",
+ "snapshot": "10/21/2026 10:55:04 PM",
+ "captured_at": "2026-10-21T22:55:14",
+ "kind": "table",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [],
+ "table": {
+  "columns": [
+   "Inventory in Thousands"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Mar 1, 2024",
+    "values": [
+     "1,110"
+    ]
+   },
+   {
+    "date": "Apr 1, 2024",
+    "values": [
+     "1,200"
+    ]
+   },
+   {
+    "date": "May 1, 2024",
+    "values": [
+     "1,280"
+    ]
+   },
+   {
+    "date": "Jun 1, 2024",
+    "values": [
+     "1,320"
+    ]
+   },
+   {
+    "date": "Jul 1, 2024",
+    "values": [
+     "1,340"
+    ]
+   },
+   {
+    "date": "Aug 1, 2024",
+    "values": [
+     "1,370"
+    ]
+   },
+   {
+    "date": "Sep 1, 2024",
+    "values": [
+     "1,360"
+    ]
+   },
+   {
+    "date": "Oct 1, 2024",
+    "values": [
+     "1,370"
+    ]
+   },
+   {
+    "date": "Nov 1, 2024",
+    "values": [
+     "1,330"
+    ]
+   },
+   {
+    "date": "Dec 1, 2024",
+    "values": [
+     "1,145"
+    ]
+   },
+   {
+    "date": "Jan 1, 2025",
+    "values": [
+     "1,180"
+    ]
+   },
+   {
+    "date": "Feb 1, 2025",
+    "values": [
+     "1,240"
+    ]
+   },
+   {
+    "date": "Mar 1, 2025",
+    "values": [
+     "1,330"
+    ]
+   },
+   {
+    "date": "Apr 1, 2025",
+    "values": [
+     "1,450"
+    ]
+   },
+   {
+    "date": "May 1, 2025",
+    "values": [
+     "1,540"
+    ]
+   },
+   {
+    "date": "Jun 1, 2025",
+    "values": [
+     "1,530"
+    ]
+   },
+   {
+    "date": "Jul 1, 2025",
+    "values": [
+     "1,550"
+    ]
+   },
+   {
+    "date": "Aug 1, 2025",
+    "values": [
+     "1,530"
+    ]
+   },
+   {
+    "date": "Sep 1, 2025",
+    "values": [
+     "1,550"
+    ]
+   },
+   {
+    "date": "Oct 1, 2025",
+    "values": [
+     "1,520"
+    ]
+   },
+   {
+    "date": "Nov 1, 2025",
+    "values": [
+     "1,430"
+    ]
+   },
+   {
+    "date": "Dec 1, 2025",
+    "values": [
+     "1,180"
+    ]
+   },
+   {
+    "date": "Jan 1, 2026",
+    "values": [
+     "1,220"
+    ]
+   },
+   {
+    "date": "Feb 1, 2026",
+    "values": [
+     "1,290"
+    ]
+   },
+   {
+    "date": "Mar 1, 2026",
+    "values": [
+     "1,360"
+    ]
+   },
+   {
+    "date": "Apr 1, 2026",
+    "values": [
+     "1,470"
+    ]
+   },
+   {
+    "date": "May 1, 2026",
+    "values": [
+     "1,550"
+    ]
+   },
+   {
+    "date": "Jun 1, 2026",
+    "values": [
+     "1,560"
+    ]
+   },
+   {
+    "date": "Jul 1, 2026",
+    "values": [
+     "1,540"
+    ]
+   },
+   {
+    "date": "Aug 1, 2026",
+    "values": [
+     "1,620"
+    ]
+   },
+   {
+    "date": "Sep 1, 2026",
+    "values": [
+     "1,600"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

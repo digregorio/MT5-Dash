@@ -169,10 +169,13 @@ def test_crowd_bias_is_contrarian_with_a_neutral_band():
     # Fade the crowd: net-long reads Bearish, net-short Bullish.
     assert reading(80.0, 20.0).bias == "Bearish"
     assert reading(20.0, 80.0).bias == "Bullish"
-    # Within 10 p.p. of flat the reference prints "Crowd is mixed" (EURUSD
-    # 52/48 on the FX print), so the card stays Neutral.
+    # One band for every page: the reference's Contrarian Signal stripe (60/40).
+    # A 58/42 book is the stripe's grey ("Crowd is mixed"), not a faded crowd.
     assert reading(51.0, 49.0).bias == "Neutral"
     assert reading(54.0, 46.0).bias == "Neutral"
+    assert reading(58.0, 42.0).bias == "Neutral"
+    assert reading(60.0, 40.0).bias == "Bearish"
+    assert reading(40.0, 60.0).bias == "Bullish"
 
 
 # --- COT split ---------------------------------------------------------------

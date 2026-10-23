@@ -1,0 +1,71 @@
+{
+ "source_page": "Stock Surprise Meter",
+ "snapshot": "2026-10-21T19:10:04",
+ "title": "Stock Surprise Meter - All Stock Markets",
+ "source": "A1 EdgeFinder Pro | www.a1trading.com",
+ "gauges": [
+  {
+   "label": "SPX500",
+   "value": 38.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "UK100",
+   "value": 57.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "DAX",
+   "value": 50.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "AU200",
+   "value": 67.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "NZX50",
+   "value": 29.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "TSX",
+   "value": 67.0,
+   "chart": "width=234 height=234 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "NIKKEI",
+   "value": 33.0,
+   "chart": "width=232 height=232 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  },
+  {
+   "label": "CH20",
+   "value": 50.0,
+   "chart": "width=232 height=232 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+   "needle": []
+  }
+ ],
+ "average": {
+  "label": "AVG",
+  "value": 49.0,
+  "chart": "width=237 height=237 aria-label=&quot;A chart.&quot; style=overflow:hidden",
+  "needle": []
+ },
+ "about": "The stock market eco strength page showcases economic scores for each stock market. A higher score indicates that the majority of key economic metrics (like GDP, PMIs, CPI, etc) have recently been strong relative to economic forecasts. A lower score indicates that the majority of key economic metrics have recently missed expectations, relative to economic forecasts.",
+ "average_note": "This gauge reflects the average economic data impact across 8 major stock markets list above. A higher score indicates economic data is favorable towards stocks. A lower score indicates economic data is unfavorable.",
+ "geometry": {
+  "gauge_canvas": "234x234",
+  "gauge_arcs": {
+   "outer_r": 105,
+   "inner_r": 66
+  }
+ }
+}

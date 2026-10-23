@@ -42,7 +42,8 @@ REFERENCE_SOURCE = "Reference dashboard calibration (prints/NEW prints, 2026-09-
 
 # Symbols with an options-market mapping in the fixture. Anything else is
 # reported as missing — never synthesized.
-OPTIONS_COVERAGE = ("XAUUSD", "USOIL", "SPY", "GLD")
+# SPX500 first: it is the instrument the reference's own PCR page selects.
+OPTIONS_COVERAGE = ("SPX500", "XAUUSD", "USOIL", "SPY", "GLD")
 
 SOURCE = "Development options fixture"
 LIVE_SOURCE = "Tradier options market data"
@@ -378,8 +379,32 @@ def _collect_today(adapter, symbol_upper: str) -> dict[str, Any] | None:
         return None
 
 
+# One frozen put/call book per symbol (``scripts/snapshot_options_books.py``
+# output), the options counterpart of ``providers.sentiment.freeze_adapters``:
+# the live harnesses measure against it. The worker merges the chain's intraday
+# point into the store, so an unfrozen read let two harness runs an hour apart
+# flip one crowd cell (D-12, D-45).
+_FROZEN_BOOKS: dict[str, list[dict[str, Any]]] | None = None
+
+
+def freeze_options_books(book: dict[str, Any]) -> None:
+    """Make every read serve ``book``'s rows instead of the store.
+
+    A symbol the book does not carry reads as no observation at all, so the
+    crowd card falls back to the retail book exactly as a failed chain does —
+    deterministically, instead of on whichever point the worker merged last.
+    """
+    global _FROZEN_BOOKS
+    _FROZEN_BOOKS = {
+        str(symbol): [dict(row) for row in (entry.get("rows") or [])]
+        for symbol, entry in (book.get("books") or {}).items()
+    }
+
+
 def _live_rows(symbol_upper: str) -> list[dict[str, Any]]:
     """Read collected observations; refresh belongs to the detached worker."""
+    if _FROZEN_BOOKS is not None:
+        return [dict(row) for row in _FROZEN_BOOKS.get(symbol_upper, [])]
     adapter = _adapter()
     if adapter is None:
         return []
@@ -639,6 +664,11 @@ def get_net_options_volume(symbol: str) -> dict:
     rows: dict[str, float] = {str(date): float(value) for date, value in entry.get("net_spread") or []}
     volumes: dict[str, tuple[int, int]] = {}
     live_rows = _live_rows(symbol_upper)
+    if not rows and not live_rows:
+        # A calibration can carry the PCR curve alone (SPX500 was captured from
+        # the Put-Call Ratio page, which does not print the net-volume spread):
+        # there is nothing to plot yet, so say so instead of serving 0.0.
+        raise KeyError(symbol_upper)
     for row in live_rows:
         call = int(row.get("call_volume") or 0)
         put = int(row.get("put_volume") or 0)
@@ -760,8 +790,11 @@ WALLS_METHOD = (
     "the symbol's option proxy. The put wall is the heaviest put open interest at "
     "or below spot, the call wall the heaviest call open interest at or above it; "
     "the level lists rank the strikes on each side. Only strikes within ±15% of "
-    "spot are plotted — the wings are too thin to read. This page has no captured "
-    "reference print: every number is the chain's own, never a calibration."
+    "spot are plotted — the wings are too thin to read. The reference page is "
+    "captured (SPY, 21/10 16:09: 14 call walls, 10 put walls, "
+    "fixtures/crowd_reference/walls.json) but this service does not read that "
+    "capture: every number here is the live chain's own, never a calibration, "
+    "and only the top levels per side are listed (PARITY_REGISTER D-09)."
 )
 
 

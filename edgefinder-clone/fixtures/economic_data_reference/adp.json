@@ -1,0 +1,204 @@
+{
+ "slug": "adp",
+ "section": "Labor Market Data",
+ "title": "ADP (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › ADP (USA) (21_10_2026 22：49：27).html",
+ "snapshot": "10/21/2026 10:49:17 PM",
+ "captured_at": "2026-10-21T22:49:27",
+ "kind": "store",
+ "store_key": "ADP Employment Change",
+ "placeholder": true,
+ "notes": [
+  "Private employers added 38,000 jobs in August, the slowest pace of job creation since January. Hiring was concentrated in education and health services, while manufacturing, professional and business services, and information declined, making the overall result mixed and modest.",
+  "Goods-producing: approximately +34,000; service-providing: approximately +4,000",
+  "The official ADP summary identifies manufacturing, professional and business services, and information as sectors that shed jobs; the supplied official detail does not show separate negative figures for those industries.",
+  "The prior month’s headline figure was not reported as materially revised in the available official summary. July was previously reported at +44,000 jobs.",
+  "Source: Official ADP National Employment Report, August 2026, produced by ADP Research in collaboration with the Stanford Digital Economy Lab."
+ ],
+ "table": {
+  "columns": [
+   "Actual",
+   "Forecast",
+   "Revisions"
+  ],
+  "dated": false,
+  "rows": [
+   {
+    "date": null,
+    "values": [
+     "122K",
+     "139k",
+     "176k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "183K",
+     "148k",
+     "186k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "77K",
+     "141k",
+     "84k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "155K",
+     "118k",
+     "147k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "62K",
+     "114k",
+     "60k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "37K",
+     "111k",
+     "29k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "-33K",
+     "99k",
+     "-23k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "104K",
+     "77k",
+     "104k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "54K",
+     "73k",
+     "-3k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "-32K",
+     "52k",
+     "-29k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "42K",
+     "32k",
+     "47k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "-32K",
+     "5k",
+     "-29k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "41K",
+     "49k",
+     "37k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "22K",
+     "46k",
+     "11k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "63K",
+     "50k",
+     "66k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "62K",
+     "41k",
+     "61k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "109K",
+     "118k",
+     "105k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "122K",
+     "118k",
+     "122k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "98K",
+     "118k",
+     "95k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "44K",
+     "68k",
+     "46k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "38K",
+     "47k",
+     "36k"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "90K",
+     "73k"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

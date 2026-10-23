@@ -1,0 +1,280 @@
+{
+ "slug": "pce",
+ "section": "Inflation Data",
+ "title": "PCE YoY (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › PCE YoY (USA) (21_10_2026 22：48：19).html",
+ "snapshot": "10/21/2026 10:47:47 PM",
+ "captured_at": "2026-10-21T22:48:19",
+ "kind": "store",
+ "store_key": "PCE YoY",
+ "placeholder": false,
+ "notes": [
+  "The August report was scheduled for release on September 30, 2026, but the official BEA figures were not available in the information provided. The latest verifiable BEA release covers July 2026 and showed inflation broadly firm rather than clearly cooling, warranting a neutral-to-mixed assessment.",
+  "Services spending rose by approximately $86.2 billion in July.",
+  "Headline PCE inflation increased 0.2% month over month and remained elevated at 3.7% year over year.",
+  "Core PCE increased 0.2% month over month and 3.3% year over year.",
+  "Personal income increased $115.1 billion, or 0.4%, while disposable income rose $125.9 billion, or 0.5%.",
+  "Goods spending fell by approximately $49.9 billion in July.",
+  "Real PCE increased less than 0.1% month over month, indicating limited inflation-adjusted consumption growth.",
+  "Headline inflation was unchanged year over year from June at 3.7%; core inflation was also unchanged from June at 3.3%."
+ ],
+ "table": {
+  "columns": [
+   "PCE Forecast",
+   "PCE",
+   "Target Inflation Rate"
+  ],
+  "dated": false,
+  "rows": [
+   {
+    "date": null,
+    "values": [
+     "3.00%",
+     "2.90%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.60%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.50%",
+     "2.60%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.70%",
+     "2.60%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.70%",
+     "2.70%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.70%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.90%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.60%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.70%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.60%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.50%",
+     "2.50%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.60%",
+     "2.70%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.70%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.90%",
+     "2.90%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.90%",
+     "2.90%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.90%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.80%",
+     "2.80%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "2.90%",
+     "3.00%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.10%",
+     "3.10%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.10%",
+     "3.10%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.30%",
+     "3.30%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.40%",
+     "3.40%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.30%",
+     "3.30%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.30%",
+     "3.30%",
+     "0.02"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.30%",
+     "3.00%",
+     "0.02"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

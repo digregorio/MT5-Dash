@@ -1,0 +1,215 @@
+{
+ "slug": "wage-growth",
+ "section": "Labor Market Data",
+ "title": "Wage Growth (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Wage Growth (USA) (21_10_2026 22：50：36).html",
+ "snapshot": "10/21/2026 10:49:34 PM",
+ "captured_at": "2026-10-21T22:50:36",
+ "kind": "table",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [
+  "Wage growth shows us by how much average hourly wages has increased or decreased expressed as a percentage. This is an important indicator for the labor market as well as inflation. Higher wages can be a healthy sign for a lower turnover rate but may also indicate higher inflation."
+ ],
+ "table": {
+  "columns": [
+   "US Average-Hourly-Earnings YoY"
+  ],
+  "dated": false,
+  "rows": [
+   {
+    "date": null,
+    "values": [
+     "4.3%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4.4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4.3%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4.1%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4.1%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.6%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.9%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.9%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4.1%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.9%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.9%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.9%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.65%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.7%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.7%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.8%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.6%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.4%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.2%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3.1%"
+    ]
+   },
+   {
+    "date": null,
+    "values": [
+     "3%"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

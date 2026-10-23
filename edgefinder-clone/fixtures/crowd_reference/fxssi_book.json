@@ -1,0 +1,87 @@
+{
+ "source": "FXSSI Current Ratio (worker disk copy)",
+ "observed_at": "2026-10-22T05:22:09.978928+00:00",
+ "note": "Frozen crowd book for the test suite. It is the disk copy the worker held when the 22/10/2026 captures were measured; it is not a reference print and no page serves it.",
+ "book": {
+  "AUDJPY": {
+   "long_pct": 53.0,
+   "short_pct": 47.0,
+   "source_signal": "neutral"
+  },
+  "AUDUSD": {
+   "long_pct": 45.0,
+   "short_pct": 55.0,
+   "source_signal": "neutral"
+  },
+  "EURAUD": {
+   "long_pct": 71.0,
+   "short_pct": 29.0,
+   "source_signal": "sell"
+  },
+  "EURCHF": {
+   "long_pct": 79.0,
+   "short_pct": 21.0,
+   "source_signal": "sell"
+  },
+  "EURGBP": {
+   "long_pct": 73.0,
+   "short_pct": 27.0,
+   "source_signal": "sell"
+  },
+  "EURJPY": {
+   "long_pct": 58.0,
+   "short_pct": 42.0,
+   "source_signal": "sell"
+  },
+  "EURUSD": {
+   "long_pct": 66.0,
+   "short_pct": 34.0,
+   "source_signal": "sell"
+  },
+  "GBPCHF": {
+   "long_pct": 53.0,
+   "short_pct": 47.0,
+   "source_signal": "neutral"
+  },
+  "GBPJPY": {
+   "long_pct": 55.0,
+   "short_pct": 45.0,
+   "source_signal": "neutral"
+  },
+  "GBPUSD": {
+   "long_pct": 43.0,
+   "short_pct": 57.0,
+   "source_signal": "buy"
+  },
+  "NZDUSD": {
+   "long_pct": 72.0,
+   "short_pct": 28.0,
+   "source_signal": "sell"
+  },
+  "USDCAD": {
+   "long_pct": 35.0,
+   "short_pct": 65.0,
+   "source_signal": "buy"
+  },
+  "USDCHF": {
+   "long_pct": 63.0,
+   "short_pct": 37.0,
+   "source_signal": "sell"
+  },
+  "USDJPY": {
+   "long_pct": 54.0,
+   "short_pct": 46.0,
+   "source_signal": "neutral"
+  },
+  "XAGUSD": {
+   "long_pct": 80.0,
+   "short_pct": 20.0,
+   "source_signal": "sell"
+  },
+  "XAUUSD": {
+   "long_pct": 75.0,
+   "short_pct": 25.0,
+   "source_signal": "sell"
+  }
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "contract": "edgefinder-top-setups-trade-ideas/v1",
+ "source": "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Trade Ideas (22_10_2026 06：38：54).html",
+ "captured_at": "2026-10-22T06:38:37",
+ "asset": "EURUSD",
+ "top_setups_algo_bias": "No data",
+ "algo_bias": "Neutral",
+ "technical_bias": "Bullish",
+ "entry_zone": {
+  "min": 1.12183,
+  "max": 1.12295
+ },
+ "stop_idea": 1.1216,
+ "target_idea": 1.12877,
+ "legend": [
+  "Trend +",
+  "Trend -",
+  "Close",
+  "Trend Close",
+  "Target",
+  "Stop Loss",
+  "Entry-Max",
+  "Entry-Min"
+ ],
+ "published_values": [
+  "plan panel only; the OHLC chart is drawn, not tabulated"
+ ],
+ "note": "The plan panel is printed as text for the selected asset; it is the reference model's own levels. The clone's ATR(14)+SMA(3/14) arithmetic is a reconstruction, compared row by row and never tuned to match."
+}

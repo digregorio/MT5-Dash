@@ -61,6 +61,9 @@ The dashboard is dynamically rendered. The exact visual inventory and connector 
 
 ## Project documents
 
+- [`docs/PARITY_REGISTER.md`](docs/PARITY_REGISTER.md) — **estado canônico de paridade**: o que foi provado igual ao original, o que é parcial, de onde vem cada dado e por que há divergência.
+- [`docs/MACRO_SCANNERS_PARITY_PLAN.md`](docs/MACRO_SCANNERS_PARITY_PLAN.md) — evidência das 5 páginas de Macro Scanners: fixtures, fórmulas decodificadas, 47/49 meses e 20/20 pares.
+- [`docs/ECONOMIC_HEATMAPS_AUDIT.md`](docs/ECONOMIC_HEATMAPS_AUDIT.md) — recriação das 9 páginas de Economic Heatmaps: tabela de releases célula a célula, regra de impacto 55/55, gauges/escores como captura (D-24) e reconciliação do store (D-25).
 - [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md) — product goals, users, scope, and non-goals.
 - [`docs/REFERENCE_AUDIT.md`](docs/REFERENCE_AUDIT.md) — evidence-based reference inventory and validation matrix.
 - [`docs/UX_SPEC.md`](docs/UX_SPEC.md) — screens, information architecture, interactions, and states.

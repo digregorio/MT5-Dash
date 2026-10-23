@@ -1,0 +1,275 @@
+{
+ "header": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026)",
+ "section": "Others",
+ "title": "AI News Feed",
+ "slug": "ai-news-feed",
+ "source": "pages/others/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › AI News Feed (22_10_2026 05：04：39).html",
+ "captured_at": "2026-10-22T05:04:39",
+ "summary_caption": "EdgeFinder AI Generated News Summary",
+ "selected_asset": "GOLD",
+ "selected_asset_count": 1,
+ "data_last_updated": "10/22/2026 5:04:13 AM",
+ "asset_columns": [
+  "#",
+  "Asset",
+  "Headlines",
+  "HeadlineUpdateTime",
+  "Test Score"
+ ],
+ "news_columns": [
+  "#",
+  "Date-time",
+  "Headlines",
+  "Body"
+ ],
+ "asset_headers_printed": [
+  "",
+  "Asset",
+  "Headlines",
+  "HeadlineUpdateTime",
+  "Test Score"
+ ],
+ "news_headers_printed": [
+  "",
+  "Date-time",
+  "Headlines",
+  "Body"
+ ],
+ "asset_rows": [
+  {
+   "rank": 1,
+   "asset": "GBPJPY",
+   "headline": "GBPJPY has a constructive bias because sterling strengthened while the yen recovered only modestly, leaving the cross supported by the pound’s relative outperformance. However, renewed safe-haven demand or a sharper US-dollar decline could strengthen the yen and pressure the pair.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 14.0,
+   "test_score_printed": "14"
+  },
+  {
+   "rank": 2,
+   "asset": "AUDJPY",
+   "headline": "Improving risk appetite supported higher-yielding currencies, while the yen remained comparatively weak near 158 per dollar. AUD/JPY therefore retained a bullish bias, but its elevated sensitivity to global equities made it vulnerable to any renewed AI-stock selloff.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 9.0,
+   "test_score_printed": "9"
+  },
+  {
+   "rank": 3,
+   "asset": "GBPCHF",
+   "headline": "GBP/CHF rose about 0.20% as strong UK employment data supported sterling, while the franc softened modestly in improving risk conditions. Near-term momentum favored the pair higher, although renewed equity weakness could restore demand for the safe-haven franc.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 9.0,
+   "test_score_printed": "9"
+  },
+  {
+   "rank": 4,
+   "asset": "CHFJPY",
+   "headline": "The yen gained against major currencies as domestic Japanese yields and institutional demand improved, while the Swiss franc was also among the strongest currencies during the risk-off move. Forecast bias is neutral to slightly lower for CHFJPY unless renewed geopolitical or equity stress increases demand for the franc.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 9.0,
+   "test_score_printed": "9"
+  },
+  {
+   "rank": 5,
+   "asset": "GBPAUD",
+   "headline": "Sterling strengthened after robust UK employment data, while improved risk appetite supported the Australian dollar and limited GBP gains. The bias was modestly bullish for GBP/AUD, but commodity strength and equity volatility could produce two-way trading.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 7.0,
+   "test_score_printed": "7"
+  },
+  {
+   "rank": 6,
+   "asset": "CADJPY",
+   "headline": "The yen strengthened modestly as strong Japanese bond-auction demand and fading U.S. rate-hike expectations supported Japanese assets, while oil-related volatility remains relevant for the commodity-sensitive Canadian dollar. The pair may face downside pressure if yen demand persists, although firmer crude could cushion CAD.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 7.0,
+   "test_score_printed": "7"
+  },
+  {
+   "rank": 7,
+   "asset": "GBPNZD",
+   "headline": "Sterling received support from strong UK jobs data, while no decisive New Zealand-specific catalyst appeared in the available reports. The pair therefore retained a mild upside bias, subject to shifts in global risk appetite and expectations for UK monetary policy.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 7.0,
+   "test_score_printed": "7"
+  },
+  {
+   "rank": 8,
+   "asset": "GBPUSD",
+   "headline": "Sterling rose roughly 0.9% weekly to about $1.335, outperforming as the dollar retreated and investors reassessed US monetary policy. The pair’s outlook is moderately bullish while risk sentiment remains stable, with resistance likely from renewed US inflation concerns.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 6.0,
+   "test_score_printed": "6"
+  },
+  {
+   "rank": 9,
+   "asset": "NZDJPY",
+   "headline": "The same risk-on conditions favored the New Zealand dollar over the yen, supporting NZD/JPY. The outlook remained modestly bullish, though any rise in safe-haven demand caused by higher US yields, geopolitical risk, or equity weakness could reverse gains.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 6.0,
+   "test_score_printed": "6"
+  },
+  {
+   "rank": 10,
+   "asset": "EURJPY",
+   "headline": "EURJPY is mildly bullish as the euro advanced while the yen’s recovery remained limited after several weeks of weakness. The outlook is vulnerable to European political risk and any broader risk-off move that increases demand for the yen.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 5.0,
+   "test_score_printed": "5"
+  },
+  {
+   "rank": 11,
+   "asset": "GB-POUND",
+   "headline": "Sterling rose to around $1.335 after stronger-than-expected U.K. labor-market data signaled improved employment conditions. Forecast: the pound has a constructive near-term bias, although gains could be restrained by U.K. rate uncertainty and renewed broad-based dollar strength.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 5.0,
+   "test_score_printed": "5"
+  },
+  {
+   "rank": 12,
+   "asset": "GBPCAD",
+   "headline": "Sterling benefited from UK labor-market strength, while the Canadian dollar was supported by higher oil prices and firmer commodity sentiment. The outlook was mixed, with GBP/CAD likely to remain sensitive to the relative impact of UK data versus energy-market strength.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 5.0,
+   "test_score_printed": "5"
+  },
+  {
+   "rank": 13,
+   "asset": "CH-FRANC",
+   "headline": "The Swiss franc was one of the strongest major currencies recently, supported by safe-haven demand and expectations that the Swiss National Bank is unlikely to cut rates below zero. Forecast: the franc should remain relatively resilient if equity-market volatility or geopolitical risk increases, though reduced risk aversion could reverse part of its gains.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 4.0,
+   "test_score_printed": "4"
+  },
+  {
+   "rank": 14,
+   "asset": "CADCHF",
+   "headline": "Higher oil prices supported the Canadian dollar, while a modest improvement in risk appetite reduced demand for the Swiss franc. The short-term bias was bullish for CAD/CHF, although geopolitical or equity-market stress remained the principal downside risk.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 4.0,
+   "test_score_printed": "4"
+  },
+  {
+   "rank": 15,
+   "asset": "AUDUSD",
+   "headline": "The Australian dollar edged higher to about $0.699 as improved investor confidence supported higher-yielding currencies. The near-term forecast is cautiously bullish, although an AI-led equity selloff or renewed risk aversion would likely weigh on AUDUSD.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 3.0,
+   "test_score_printed": "3"
+  },
+  {
+   "rank": 16,
+   "asset": "AUDNZD",
+   "headline": "No significant AUD/NZD-specific news or forecast appeared in the available coverage. The cross was likely range-bound, with the Australian dollar supported by risk sentiment while the New Zealand dollar lacked a clear independent catalyst.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 2.0,
+   "test_score_printed": "2"
+  },
+  {
+   "rank": 17,
+   "asset": "AU-DOLLAR",
+   "headline": "The Australian dollar is near a three-week high at about $0.7013 after RBA Deputy Governor Hauser said the inflation outlook had worsened materially, strengthening expectations of a possible November rate hike. Forecast: near-term upside is favored while hawkish RBA expectations persist, though weaker commodities or renewed U.S. dollar strength could limit gains.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 2.0,
+   "test_score_printed": "2"
+  },
+  {
+   "rank": 18,
+   "asset": "UK100",
+   "headline": "U.K. equities reached a seven-week high and were up about 1% in the October 15 market update, outperforming several technology-heavy markets. The index may retain relative support from its energy and defensive composition, although elevated bond yields and global risk aversion could limit gains.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 2.0,
+   "test_score_printed": "2"
+  },
+  {
+   "rank": 19,
+   "asset": "USDJPY",
+   "headline": "The dollar slipped against the yen during the latest week, with USDJPY near 157.8 after the yen recovered from four consecutive weekly declines. The bias is modestly bearish for USDJPY, though elevated US yields and the pair’s approach to 158 remain supportive of dollar strength.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 2.0,
+   "test_score_printed": "2"
+  },
+  {
+   "rank": 20,
+   "asset": "DOW",
+   "headline": "The Dow rose about 1% during the October 15 session as investors rotated toward non-technology sectors while AI-related concerns pressured high-growth shares. Near-term performance is likely to remain volatile, with earnings and concerns over AI financing determining whether the rotation broadens or reverses.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 2.0,
+   "test_score_printed": "2"
+  },
+  {
+   "rank": 21,
+   "asset": "US-DOLLAR",
+   "headline": "The dollar weakened during the week as expectations of a Federal Reserve rate hike faded, with the dollar index down about 0.35% for the week and the yen gaining modestly. The near-term forecast is neutral to mildly bearish unless inflation data or Federal Reserve commentary revive expectations for tighter policy.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 1.0,
+   "test_score_printed": "1"
+  },
+  {
+   "rank": 22,
+   "asset": "CA-DOLLAR",
+   "headline": "The Canadian dollar was broadly steady near C$1.4064 per U.S. dollar as traders anticipated a possible quarter-point Bank of Canada hike. Forecast: the loonie may strengthen modestly if the BoC hikes and oil prices remain firm, while falling crude or a more hawkish Fed would be negative.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 1.0,
+   "test_score_printed": "1"
+  },
+  {
+   "rank": 23,
+   "asset": "AUDCHF",
+   "headline": "A modest recovery in risk appetite helped higher-yielding currencies, including the Australian dollar, while the Swiss franc weakened slightly. This gave AUD/CHF a mild bullish bias, though the pair remained vulnerable to renewed technology-stock or geopolitical stress.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 1.0,
+   "test_score_printed": "1"
+  },
+  {
+   "rank": 24,
+   "asset": "AUDCAD",
+   "headline": "The Australian dollar benefited from firmer risk appetite, while the Canadian dollar drew support from elevated oil prices. AUD/CAD therefore had a balanced outlook, with crude prices favoring CAD and broader risk sentiment favoring AUD.",
+   "update_time": "Oct 21, 2026",
+   "test_score": 1.0,
+   "test_score_printed": "1"
+  }
+ ],
+ "news_rows": [
+  {
+   "rank": 1,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Oil Prices Rebound Above $109 on Middle East Supply Risks",
+   "body": "Brent crude rose about 0.8% to $109.64 a barrel, while WTI gained about 0.8% to $98.58. Traders remained focused on Red Sea shipping disruptions, threats to Saudi infrastructure, and uncertainty surrounding diplomatic efforts involving Iran."
+  },
+  {
+   "rank": 2,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Gold Extends Weekly Decline as Oil Fuels Inflation Concerns",
+   "body": "Gold traded near $4,115 an ounce after falling more than 1% since the start of the week. Higher oil prices and uncertainty over the Iran conflict complicated expectations for inflation and the Federal Reserve’s interest-rate path."
+  },
+  {
+   "rank": 3,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Equifax, Hasbro and 3M Rally on Strong Earnings; GM Falls",
+   "body": "Equifax shares jumped 11.3% after the company exceeded summer profit expectations, while Hasbro rose 11.2% after Magic: The Gathering generated more than $600 million in quarterly revenue for the first time. 3M gained 5.8% on stronger-than-expected profit, but General Motors dropped 6.8% despite beating profit forecasts."
+  },
+  {
+   "rank": 4,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Dollar Softens as Treasury Yields Ease",
+   "body": "The U.S. dollar index held near 101.78 after declining 0.2% in the previous session, while the 10-year Treasury yield eased to roughly 5.09%. Sterling strengthened after UK data showed unemployment falling to 4.7% and regular wage growth accelerating to 3.7%, increasing expectations of tighter Bank of England policy."
+  },
+  {
+   "rank": 5,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Wall Street Ends Higher, Though Technology Shares Lag",
+   "body": "The Dow Jones Industrial Average gained 1.02% to 52,495.88, while the S&P 500 rose 0.28% to 7,712.57; the Nasdaq Composite slipped 0.02% to 26,424.82. The divergence reflected continued strength in broader equities alongside volatility in artificial-intelligence and semiconductor shares."
+  },
+  {
+   "rank": 6,
+   "datetime": "Oct 21, 2026, 6:06:31 PM",
+   "headline": "Asian Stocks Rise as Strong Earnings Lift Global Risk Appetite",
+   "body": "Asian equities advanced after Wall Street gains, with MSCI’s Asia-Pacific index excluding Japan up 1.5%, South Korea’s benchmark up 4%, and Japan’s Nikkei 225 up 1.3%. Early U.S. earnings also supported sentiment, with 86% of reporting S&P 500 companies beating estimates."
+  }
+ ],
+ "pagination": {
+  "shown": 24,
+  "total": 54
+ },
+ "generator_note": "the export is the model's own output: 54 asset headlines with a 'Test Score' plus six market items; the text is generative, not a feed transcription"
+}

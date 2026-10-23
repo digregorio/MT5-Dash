@@ -1,0 +1,613 @@
+{
+ "contract": "edgefinder-top-setups-compact/v1",
+ "source": "pages/Top Setups/EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Top Setups (Compact) (22_10_2026 06：36：03).html",
+ "captured_at": "2026-10-22T06:18:52",
+ "columns": [
+  "symbol",
+  "bias",
+  "score",
+  "technical",
+  "cot",
+  "crowd",
+  "growth",
+  "inflation",
+  "jobs"
+ ],
+ "identity": {
+  "rows": 54,
+  "score_equals_groups": 53,
+  "failures": [
+   {
+    "asset": "JP-YEN",
+    "score": -4,
+    "groups_sum": -3,
+    "groups": [
+     0,
+     -1,
+     0,
+     -1,
+     0,
+     -1
+    ]
+   }
+  ]
+ },
+ "note": "Compact page: Score = Technicals + COT + Crowd + Growth + Inflation + Jobs. The identity holds on 53 of 54 printed rows; JP-YEN prints Score −4 with groups summing −3 (its Inflation cell is 0 where the wide table's four inflation marks sum to −1), so the reference's own pages disagree on that row and the capture is kept verbatim.",
+ "rows": {
+  "GBPJPY": {
+   "bias": "Very Bullish",
+   "score": 14,
+   "technical": 3,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 7,
+   "inflation": 2,
+   "jobs": 2
+  },
+  "AUDJPY": {
+   "bias": "Very Bullish",
+   "score": 9,
+   "technical": 3,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 6,
+   "inflation": 0,
+   "jobs": 0
+  },
+  "GBPCHF": {
+   "bias": "Very Bullish",
+   "score": 9,
+   "technical": 2,
+   "cot": -2,
+   "crowd": 1,
+   "growth": 5,
+   "inflation": 2,
+   "jobs": 1
+  },
+  "CHFJPY": {
+   "bias": "Very Bullish",
+   "score": 9,
+   "technical": 3,
+   "cot": 2,
+   "crowd": 1,
+   "growth": 2,
+   "inflation": 0,
+   "jobs": 1
+  },
+  "GBPNZD": {
+   "bias": "Very Bullish",
+   "score": 8,
+   "technical": 0,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 4,
+   "inflation": 2,
+   "jobs": 2
+  },
+  "CADJPY": {
+   "bias": "Very Bullish",
+   "score": 8,
+   "technical": 3,
+   "cot": 0,
+   "crowd": 1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": 1
+  },
+  "GBPAUD": {
+   "bias": "Very Bullish",
+   "score": 7,
+   "technical": 2,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 1,
+   "inflation": 2,
+   "jobs": 2
+  },
+  "GBPUSD": {
+   "bias": "Bullish",
+   "score": 6,
+   "technical": 1,
+   "cot": -2,
+   "crowd": 0,
+   "growth": 4,
+   "inflation": 1,
+   "jobs": 2
+  },
+  "EURJPY": {
+   "bias": "Bullish",
+   "score": 5,
+   "technical": 2,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 1,
+   "inflation": 1,
+   "jobs": 1
+  },
+  "GB-POUND": {
+   "bias": "Bullish",
+   "score": 5,
+   "technical": 1,
+   "cot": -2,
+   "crowd": 0,
+   "growth": 2,
+   "inflation": 3,
+   "jobs": 1
+  },
+  "GBPCAD": {
+   "bias": "Bullish",
+   "score": 5,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": 4,
+   "inflation": 2,
+   "jobs": 1
+  },
+  "NZDJPY": {
+   "bias": "Bullish",
+   "score": 5,
+   "technical": 3,
+   "cot": 0,
+   "crowd": -1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": 0
+  },
+  "CH-FRANC": {
+   "bias": "Bullish",
+   "score": 4,
+   "technical": 1,
+   "cot": 0,
+   "crowd": 1,
+   "growth": 1,
+   "inflation": 1,
+   "jobs": 0
+  },
+  "CADCHF": {
+   "bias": "Bullish",
+   "score": 4,
+   "technical": 2,
+   "cot": -2,
+   "crowd": 1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": 0
+  },
+  "AUDNZD": {
+   "bias": "Bullish",
+   "score": 4,
+   "technical": 0,
+   "cot": 0,
+   "crowd": 1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": 0
+  },
+  "AUDUSD": {
+   "bias": "Neutral",
+   "score": 3,
+   "technical": 1,
+   "cot": -2,
+   "crowd": 0,
+   "growth": 5,
+   "inflation": -1,
+   "jobs": 0
+  },
+  "AU-DOLLAR": {
+   "bias": "Neutral",
+   "score": 2,
+   "technical": 1,
+   "cot": -2,
+   "crowd": 0,
+   "growth": 3,
+   "inflation": 1,
+   "jobs": -1
+  },
+  "USDJPY": {
+   "bias": "Neutral",
+   "score": 2,
+   "technical": 0,
+   "cot": 2,
+   "crowd": 0,
+   "growth": 1,
+   "inflation": -1,
+   "jobs": 0
+  },
+  "UK100": {
+   "bias": "Neutral",
+   "score": 2,
+   "technical": 1,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 3,
+   "inflation": -3,
+   "jobs": 1
+  },
+  "DOW": {
+   "bias": "Neutral",
+   "score": 2,
+   "technical": 3,
+   "cot": 2,
+   "crowd": 1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "US-DOLLAR": {
+   "bias": "Neutral",
+   "score": 1,
+   "technical": -1,
+   "cot": 2,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": 2,
+   "jobs": -1
+  },
+  "CA-DOLLAR": {
+   "bias": "Neutral",
+   "score": 1,
+   "technical": 1,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 2,
+   "inflation": 1,
+   "jobs": 0
+  },
+  "EURO": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": 0,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 1,
+   "inflation": 2,
+   "jobs": 0
+  },
+  "EURUSD": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": 0,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 2,
+   "inflation": 0,
+   "jobs": 1
+  },
+  "CHINA50": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -3,
+   "cot": 0,
+   "crowd": -1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": 1
+  },
+  "AUDCHF": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -1,
+   "cot": -2,
+   "crowd": 0,
+   "growth": 4,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "GOLD": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -1,
+   "cot": 0,
+   "crowd": 1,
+   "growth": 1,
+   "inflation": -2,
+   "jobs": 1
+  },
+  "SILVER": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -1,
+   "cot": 0,
+   "crowd": 1,
+   "growth": 1,
+   "inflation": -2,
+   "jobs": 1
+  },
+  "AUDCAD": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": 3,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "DAX": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": 1,
+   "cot": 0,
+   "crowd": 0,
+   "growth": 1,
+   "inflation": -2,
+   "jobs": 0
+  },
+  "USDCAD": {
+   "bias": "Neutral",
+   "score": 0,
+   "technical": -1,
+   "cot": 2,
+   "crowd": 1,
+   "growth": -2,
+   "inflation": 1,
+   "jobs": -1
+  },
+  "USDZAR": {
+   "bias": "Neutral",
+   "score": -1,
+   "technical": -1,
+   "cot": 2,
+   "crowd": 0,
+   "growth": -2,
+   "inflation": 0,
+   "jobs": 0
+  },
+  "EURNZD": {
+   "bias": "Neutral",
+   "score": -2,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -2,
+   "inflation": 1,
+   "jobs": 1
+  },
+  "NZ-DOLLAR": {
+   "bias": "Neutral",
+   "score": -2,
+   "technical": 1,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 0,
+   "inflation": 1,
+   "jobs": -1
+  },
+  "US10T": {
+   "bias": "Neutral",
+   "score": -2,
+   "technical": 1,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 1,
+   "inflation": -2,
+   "jobs": 1
+  },
+  "SPX500": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": 0,
+   "cot": 0,
+   "crowd": 1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "NZDCHF": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": 2,
+   "cot": -2,
+   "crowd": -1,
+   "growth": -1,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "USDCHF": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -1,
+   "inflation": 1,
+   "jobs": -1
+  },
+  "BITCOIN": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": -1,
+   "cot": 1,
+   "crowd": 1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "NIKKEI": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": -1,
+   "cot": 2,
+   "crowd": -1,
+   "growth": -2,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "EURCAD": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -2,
+   "inflation": 1,
+   "jobs": 0
+  },
+  "NZDUSD": {
+   "bias": "Neutral",
+   "score": -3,
+   "technical": 1,
+   "cot": -2,
+   "crowd": -1,
+   "growth": 0,
+   "inflation": -1,
+   "jobs": 0
+  },
+  "EURCHF": {
+   "bias": "Bearish",
+   "score": -4,
+   "technical": -1,
+   "cot": -2,
+   "crowd": -1,
+   "growth": -1,
+   "inflation": 1,
+   "jobs": 0
+  },
+  "NZDCAD": {
+   "bias": "Bearish",
+   "score": -4,
+   "technical": 0,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -2,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "JP-YEN": {
+   "bias": "Bearish",
+   "score": -4,
+   "technical": 0,
+   "cot": -1,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": 0,
+   "jobs": -1
+  },
+  "USOIL": {
+   "bias": "Bearish",
+   "score": -4,
+   "technical": 1,
+   "cot": -1,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "NASDAQ": {
+   "bias": "Bearish",
+   "score": -5,
+   "technical": -1,
+   "cot": 0,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "ETHEREUM": {
+   "bias": "Bearish",
+   "score": -5,
+   "technical": -3,
+   "cot": 1,
+   "crowd": 1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "EURAUD": {
+   "bias": "Bearish",
+   "score": -5,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -5,
+   "inflation": 1,
+   "jobs": 1
+  },
+  "COPPER": {
+   "bias": "Bearish",
+   "score": -5,
+   "technical": 0,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "PLATINUM": {
+   "bias": "Bearish",
+   "score": -6,
+   "technical": -1,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "NATGAS": {
+   "bias": "Very Bearish",
+   "score": -7,
+   "technical": -3,
+   "cot": 0,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "RUSSELL": {
+   "bias": "Very Bearish",
+   "score": -7,
+   "technical": -3,
+   "cot": 0,
+   "crowd": 0,
+   "growth": -1,
+   "inflation": -2,
+   "jobs": -1
+  },
+  "EURGBP": {
+   "bias": "Very Bearish",
+   "score": -10,
+   "technical": -3,
+   "cot": 0,
+   "crowd": -1,
+   "growth": -4,
+   "inflation": -1,
+   "jobs": -1
+  }
+ },
+ "cross_page": {
+  "rows_checked": 54,
+  "mismatches": [
+   {
+    "asset": "GBPNZD",
+    "field": "crowd",
+    "compact": 0,
+    "wide_sum": 1
+   },
+   {
+    "asset": "GBPAUD",
+    "field": "technical",
+    "compact": 2,
+    "wide_sum": 3
+   },
+   {
+    "asset": "GBPAUD",
+    "field": "crowd",
+    "compact": 0,
+    "wide_sum": 1
+   },
+   {
+    "asset": "AUDNZD",
+    "field": "crowd",
+    "compact": 1,
+    "wide_sum": 0
+   },
+   {
+    "asset": "JP-YEN",
+    "field": "inflation",
+    "compact": 0,
+    "wide_sum": -1
+   }
+  ]
+ }
+}

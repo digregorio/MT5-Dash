@@ -1,0 +1,149 @@
+{
+ "source_page": "Carry Trade Scanner",
+ "snapshot": "2026-10-21T19:10:23",
+ "title": "Carry Trade Scanner",
+ "rows": [
+  {
+   "symbol": "AUDCHF",
+   "base_rate": 4.6,
+   "quote_rate": 0.0,
+   "divergence": 4.6,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "USDCHF",
+   "base_rate": 4.0,
+   "quote_rate": 0.0,
+   "divergence": 4.0,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "USDTRY",
+   "base_rate": 4.0,
+   "quote_rate": 37.0,
+   "divergence": 33.0,
+   "direction": "Sell"
+  },
+  {
+   "symbol": "GBPCHF",
+   "base_rate": 3.75,
+   "quote_rate": 0.0,
+   "divergence": 3.75,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "AUDJPY",
+   "base_rate": 4.6,
+   "quote_rate": 1.25,
+   "divergence": 3.35,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "USDZAR",
+   "base_rate": 4.0,
+   "quote_rate": 7.25,
+   "divergence": 3.25,
+   "direction": "Sell"
+  },
+  {
+   "symbol": "USDJPY",
+   "base_rate": 4.0,
+   "quote_rate": 1.25,
+   "divergence": 2.75,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "NZDCHF",
+   "base_rate": 2.75,
+   "quote_rate": 0.0,
+   "divergence": 2.75,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "EURCHF",
+   "base_rate": 2.65,
+   "quote_rate": 0.0,
+   "divergence": 2.65,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "GBPJPY",
+   "base_rate": 3.75,
+   "quote_rate": 1.25,
+   "divergence": 2.5,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "AUDCAD",
+   "base_rate": 4.6,
+   "quote_rate": 2.25,
+   "divergence": 2.35,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "CADCHF",
+   "base_rate": 2.25,
+   "quote_rate": 0.0,
+   "divergence": 2.25,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "EURAUD",
+   "base_rate": 2.65,
+   "quote_rate": 4.6,
+   "divergence": 1.95,
+   "direction": "Sell"
+  },
+  {
+   "symbol": "AUDNZD",
+   "base_rate": 4.6,
+   "quote_rate": 2.75,
+   "divergence": 1.85,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "USDCAD",
+   "base_rate": 4.0,
+   "quote_rate": 2.25,
+   "divergence": 1.75,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "NZDJPY",
+   "base_rate": 2.75,
+   "quote_rate": 1.25,
+   "divergence": 1.5,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "GBPCAD",
+   "base_rate": 3.75,
+   "quote_rate": 2.25,
+   "divergence": 1.5,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "EURJPY",
+   "base_rate": 2.65,
+   "quote_rate": 1.25,
+   "divergence": 1.4,
+   "direction": "Buy"
+  },
+  {
+   "symbol": "EURUSD",
+   "base_rate": 2.65,
+   "quote_rate": 4.0,
+   "divergence": 1.35,
+   "direction": "Sell"
+  },
+  {
+   "symbol": "CHFJPY",
+   "base_rate": 0.0,
+   "quote_rate": 1.25,
+   "divergence": 1.25,
+   "direction": "Sell"
+  }
+ ],
+ "explained": "Carry trading consists of buying a currency with a higher interest rate and selling a currency with a lower interest rate, profiting from the interest rate differential (the 'carry').",
+ "broker_note": "Our recommended brokers for swap/carry trading!"
+}

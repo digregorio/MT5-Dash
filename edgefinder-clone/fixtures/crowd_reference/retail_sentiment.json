@@ -1,0 +1,192 @@
+{
+ "source_page": "Retail Sentiment",
+ "snapshot": "2026-10-21T16:03:08",
+ "filter": "Category : Major Currency Pairs, Metals, Indices, Commodities",
+ "note": "This script is interrupted every morning, returning at 10:00h",
+ "note_stamp": "Oct 21, 2026, 9:31:47 AM",
+ "rows": [
+  {
+   "symbol": "CHINA50",
+   "long_pct": 96.13,
+   "short_pct": 3.87,
+   "label_y": 44.85,
+   "signal": "red",
+   "stripe_y": 42.0
+  },
+  {
+   "symbol": "NIKKEI",
+   "long_pct": 94.62,
+   "short_pct": 5.38,
+   "label_y": 80.95,
+   "signal": "red",
+   "stripe_y": 78.0
+  },
+  {
+   "symbol": "UK100",
+   "long_pct": 88.11,
+   "short_pct": 11.89,
+   "label_y": 117.05,
+   "signal": "red",
+   "stripe_y": 114.0
+  },
+  {
+   "symbol": "Iron Ore",
+   "long_pct": 83.53,
+   "short_pct": 16.47,
+   "label_y": 153.15,
+   "signal": "red",
+   "stripe_y": 151.0
+  },
+  {
+   "symbol": "USOIL",
+   "long_pct": 74.97,
+   "short_pct": 25.03,
+   "label_y": 189.25,
+   "signal": "red",
+   "stripe_y": 187.0
+  },
+  {
+   "symbol": "NZDUSD",
+   "long_pct": 74.0,
+   "short_pct": 26.0,
+   "label_y": 225.35,
+   "signal": "red",
+   "stripe_y": 223.0
+  },
+  {
+   "symbol": "COPPER",
+   "long_pct": 70.97,
+   "short_pct": 29.03,
+   "label_y": 261.45,
+   "signal": "red",
+   "stripe_y": 259.0
+  },
+  {
+   "symbol": "EURUSD",
+   "long_pct": 69.0,
+   "short_pct": 31.0,
+   "label_y": 297.55,
+   "signal": "red",
+   "stripe_y": 295.0
+  },
+  {
+   "symbol": "USDCHF",
+   "long_pct": 62.0,
+   "short_pct": 38.0,
+   "label_y": 333.65,
+   "signal": "red",
+   "stripe_y": 331.0
+  },
+  {
+   "symbol": "DAX",
+   "long_pct": 58.21,
+   "short_pct": 41.79,
+   "label_y": 369.75,
+   "signal": "grey",
+   "stripe_y": 367.0
+  },
+  {
+   "symbol": "USDJPY",
+   "long_pct": 54.0,
+   "short_pct": 46.0,
+   "label_y": 405.85,
+   "signal": "grey",
+   "stripe_y": 404.0
+  },
+  {
+   "symbol": "NASDAQ",
+   "long_pct": 47.15,
+   "short_pct": 52.85,
+   "label_y": 441.95,
+   "signal": "grey",
+   "stripe_y": 440.0
+  },
+  {
+   "symbol": "AUDUSD",
+   "long_pct": 45.0,
+   "short_pct": 55.0,
+   "label_y": 478.05,
+   "signal": "grey",
+   "stripe_y": 476.0
+  },
+  {
+   "symbol": "GBPUSD",
+   "long_pct": 44.0,
+   "short_pct": 56.0,
+   "label_y": 514.15,
+   "signal": "grey",
+   "stripe_y": 512.0
+  },
+  {
+   "symbol": "USDCAD",
+   "long_pct": 36.0,
+   "short_pct": 64.0,
+   "label_y": 550.25,
+   "signal": "blue",
+   "stripe_y": 548.0
+  },
+  {
+   "symbol": "RUSSELL",
+   "long_pct": 12.37,
+   "short_pct": 87.63,
+   "label_y": 586.35,
+   "signal": "blue",
+   "stripe_y": 584.0
+  },
+  {
+   "symbol": "SILVER",
+   "long_pct": 9.67,
+   "short_pct": 90.33,
+   "label_y": 622.45,
+   "signal": "blue",
+   "stripe_y": 621.0
+  },
+  {
+   "symbol": "DOW",
+   "long_pct": 9.49,
+   "short_pct": 90.51,
+   "label_y": 658.55,
+   "signal": "blue",
+   "stripe_y": 657.0
+  },
+  {
+   "symbol": "SPX500",
+   "long_pct": 9.33,
+   "short_pct": 90.67,
+   "label_y": 694.65,
+   "signal": "blue",
+   "stripe_y": 693.0
+  },
+  {
+   "symbol": "GOLD",
+   "long_pct": 8.91,
+   "short_pct": 91.09,
+   "label_y": 730.75,
+   "signal": "blue",
+   "stripe_y": 729.0
+  }
+ ],
+ "geometry": {
+  "chart": "1437x763",
+  "plot_left": 132,
+  "plot_right": 1331,
+  "plot_width": 1199,
+  "row_pitch": 36.26,
+  "first_row_y": 24,
+  "bar_height": 29,
+  "label_x_long": null,
+  "label_x_short": 1375,
+  "name_x": 113,
+  "stripe": {
+   "width": 222,
+   "height": 782,
+   "block_x": 21,
+   "block_w": 180
+  }
+ },
+ "signal_rule": {
+  "red": "long_pct >= 60",
+  "blue": "long_pct <= 40",
+  "grey": "otherwise"
+ }
+}

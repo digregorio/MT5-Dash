@@ -21,7 +21,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from providers.investing_calendar import EVENT_IDS, load_releases, update_releases
+from providers.investing_calendar import EVENT_IDS, all_indicator_specs, load_releases, update_releases
 
 logger = logging.getLogger("persist_releases")
 UTC = timezone.utc
@@ -52,22 +52,43 @@ def coverage() -> dict:
 
 
 def _append_job_log(summary: dict) -> None:
-    entry = {
+    # 3.3 structured per-key log: reason/keys/mode passthrough; tolerant to CLI call without them.
+    reason = summary.get("reason")
+    keys = summary.get("keys")
+    # normalize keys to list[str] when present
+    if keys is not None and not isinstance(keys, list):
+        try:
+            keys = list(keys)
+        except Exception:
+            keys = None
+    entry: dict[str, object] = {
         "provider": "persist_releases_job",
         "symbol": "macro_releases",
         "capability": "economic_calendar,consensus,forecast",
         "source": "investing.com",
-        "record_count": sum(item.get("fetched", 0) for item in summary["events"] if item.get("ok")),
-        "stored_rows": sum(item.get("releases", 0) for item in summary["events"] if item.get("ok")),
-        "status": "live" if summary["ok"] else "unavailable",
+        "record_count": sum(item.get("fetched", 0) for item in summary.get("events", []) if item.get("ok")),
+        "stored_rows": sum(item.get("releases", 0) for item in summary.get("events", []) if item.get("ok")),
+        "status": "live" if summary.get("ok") else "unavailable",
         "retrieved_at": datetime.now(tz=UTC).isoformat(),
         "observed_at": datetime.now(tz=UTC).isoformat(),
-        "warnings": [f"failed:{item['key']}:{item.get('reason')}" for item in summary["events"] if not item.get("ok")],
+        "warnings": [f"failed:{item['key']}:{item.get('reason')}" for item in summary.get("events", []) if not item.get("ok")],
+        "requested": summary.get("requested"),
+        "ok": summary.get("ok"),
+        "failed": summary.get("failed"),
     }
+    if reason is not None:
+        entry["reason"] = reason
+        entry["mode"] = reason  # alias for log search
+    if keys is not None:
+        entry["keys"] = keys
+    # future regional sweep may pass these; carry through if present
+    for extra_key in ("stale_keys", "post_due_keys"):
+        if extra_key in summary:
+            entry[extra_key] = summary[extra_key]
     log_dir = Path(os.getenv("STORE_DIR", "data/store"))
     log_dir.mkdir(parents=True, exist_ok=True)
     with (log_dir / "ingest_log.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry) + "\n")
+        handle.write(json.dumps(entry, default=str) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -84,9 +105,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     keys = [part.strip() for part in args.only.split(",") if part.strip()] or None
-    unknown = [key for key in (keys or []) if key not in EVENT_IDS]
+    # Validate against every mapped store key (14 US + 64 regional), not just
+    # the US set: refreshing one regional key must not require sweeping all 78
+    # (D-55). update_releases already accepts either set.
+    known = all_indicator_specs()
+    unknown = [key for key in (keys or []) if key not in known]
     if unknown:
-        parser.error(f"unknown indicator(s): {', '.join(unknown)}; known: {', '.join(EVENT_IDS)}")
+        parser.error(f"unknown indicator(s): {', '.join(unknown)}; known: {', '.join(known)}")
 
     summary = update_releases(keys)
     _append_job_log(summary)

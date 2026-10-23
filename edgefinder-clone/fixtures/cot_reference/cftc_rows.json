@@ -1,0 +1,4653 @@
+{
+ "source": "CFTC Legacy Futures-Only (6dca-aqww), noncommercial positions",
+ "weeks": 20,
+ "fetched_for": "2026-10-13 report (the reference snapshot's week)",
+ "by_code": {
+  "023651": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1741163,
+    "noncommercial_long": 277328,
+    "noncommercial_short": 510906,
+    "noncommercial_net": -233578,
+    "commercial_long": 610541,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1815990,
+    "noncommercial_long": 272279,
+    "noncommercial_short": 508718,
+    "noncommercial_net": -236439,
+    "commercial_long": 622339,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1782129,
+    "noncommercial_long": 276192,
+    "noncommercial_short": 507212,
+    "noncommercial_net": -231020,
+    "commercial_long": 609632,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1837146,
+    "noncommercial_long": 306362,
+    "noncommercial_short": 522892,
+    "noncommercial_net": -216530,
+    "commercial_long": 605834,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1820003,
+    "noncommercial_long": 307535,
+    "noncommercial_short": 529122,
+    "noncommercial_net": -221587,
+    "commercial_long": 595192,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1823243,
+    "noncommercial_long": 304203,
+    "noncommercial_short": 523970,
+    "noncommercial_net": -219767,
+    "commercial_long": 590217,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1807497,
+    "noncommercial_long": 301642,
+    "noncommercial_short": 510553,
+    "noncommercial_net": -208911,
+    "commercial_long": 576496,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1747730,
+    "noncommercial_long": 313777,
+    "noncommercial_short": 511709,
+    "noncommercial_net": -197932,
+    "commercial_long": 572041,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1727378,
+    "noncommercial_long": 310806,
+    "noncommercial_short": 514309,
+    "noncommercial_net": -203503,
+    "commercial_long": 564584,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1692411,
+    "noncommercial_long": 300711,
+    "noncommercial_short": 497846,
+    "noncommercial_net": -197135,
+    "commercial_long": 553481,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1705908,
+    "noncommercial_long": 287918,
+    "noncommercial_short": 485464,
+    "noncommercial_net": -197546,
+    "commercial_long": 560488,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1672441,
+    "noncommercial_long": 291343,
+    "noncommercial_short": 482142,
+    "noncommercial_net": -190799,
+    "commercial_long": 550424,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1679435,
+    "noncommercial_long": 295206,
+    "noncommercial_short": 466344,
+    "noncommercial_net": -171138,
+    "commercial_long": 545825,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1663336,
+    "noncommercial_long": 287255,
+    "noncommercial_short": 465867,
+    "noncommercial_net": -178612,
+    "commercial_long": 536312,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1669775,
+    "noncommercial_long": 273556,
+    "noncommercial_short": 438863,
+    "noncommercial_net": -165307,
+    "commercial_long": 541591,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1634535,
+    "noncommercial_long": 258667,
+    "noncommercial_short": 429470,
+    "noncommercial_net": -170803,
+    "commercial_long": 572881,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1613059,
+    "noncommercial_long": 247406,
+    "noncommercial_short": 424095,
+    "noncommercial_net": -176689,
+    "commercial_long": 569783,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1644546,
+    "noncommercial_long": 242337,
+    "noncommercial_short": 415813,
+    "noncommercial_net": -173476,
+    "commercial_long": 584849,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1637740,
+    "noncommercial_long": 240948,
+    "noncommercial_short": 434905,
+    "noncommercial_net": -193957,
+    "commercial_long": 586195,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1664003,
+    "noncommercial_long": 239308,
+    "noncommercial_short": 425423,
+    "noncommercial_net": -186115,
+    "commercial_long": 598716,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "043602": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5819512,
+    "noncommercial_long": 649216,
+    "noncommercial_short": 1637318,
+    "noncommercial_net": -988102,
+    "commercial_long": 4601238,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5742990,
+    "noncommercial_long": 686494,
+    "noncommercial_short": 1582975,
+    "noncommercial_net": -896481,
+    "commercial_long": 4503088,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5676556,
+    "noncommercial_long": 679107,
+    "noncommercial_short": 1579722,
+    "noncommercial_net": -900615,
+    "commercial_long": 4421603,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5407726,
+    "noncommercial_long": 601677,
+    "noncommercial_short": 1413429,
+    "noncommercial_net": -811752,
+    "commercial_long": 4280087,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5377777,
+    "noncommercial_long": 580778,
+    "noncommercial_short": 1402014,
+    "noncommercial_net": -821236,
+    "commercial_long": 4250772,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5225295,
+    "noncommercial_long": 558175,
+    "noncommercial_short": 1392958,
+    "noncommercial_net": -834783,
+    "commercial_long": 4112700,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5276634,
+    "noncommercial_long": 562537,
+    "noncommercial_short": 1471812,
+    "noncommercial_net": -909275,
+    "commercial_long": 4165548,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 6208739,
+    "noncommercial_long": 514737,
+    "noncommercial_short": 1353712,
+    "noncommercial_net": -838975,
+    "commercial_long": 4522410,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5596739,
+    "noncommercial_long": 536297,
+    "noncommercial_short": 1483258,
+    "noncommercial_net": -946961,
+    "commercial_long": 4414142,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5458890,
+    "noncommercial_long": 499227,
+    "noncommercial_short": 1414280,
+    "noncommercial_net": -915053,
+    "commercial_long": 4392463,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5265447,
+    "noncommercial_long": 467278,
+    "noncommercial_short": 1446521,
+    "noncommercial_net": -979243,
+    "commercial_long": 4270096,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5313478,
+    "noncommercial_long": 498864,
+    "noncommercial_short": 1374983,
+    "noncommercial_net": -876119,
+    "commercial_long": 4306731,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5272703,
+    "noncommercial_long": 508318,
+    "noncommercial_short": 1388024,
+    "noncommercial_net": -879706,
+    "commercial_long": 4254929,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5284601,
+    "noncommercial_long": 534555,
+    "noncommercial_short": 1366230,
+    "noncommercial_net": -831675,
+    "commercial_long": 4248102,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5315630,
+    "noncommercial_long": 548331,
+    "noncommercial_short": 1362593,
+    "noncommercial_net": -814262,
+    "commercial_long": 4274288,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5248455,
+    "noncommercial_long": 504782,
+    "noncommercial_short": 1313673,
+    "noncommercial_net": -808891,
+    "commercial_long": 4254050,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5271748,
+    "noncommercial_long": 506918,
+    "noncommercial_short": 1342184,
+    "noncommercial_net": -835266,
+    "commercial_long": 4298422,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5324590,
+    "noncommercial_long": 472044,
+    "noncommercial_short": 1383126,
+    "noncommercial_net": -911082,
+    "commercial_long": 4347629,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5251295,
+    "noncommercial_long": 533000,
+    "noncommercial_short": 1396807,
+    "noncommercial_net": -863807,
+    "commercial_long": 4222625,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "open_interest": 5323279,
+    "noncommercial_long": 565907,
+    "noncommercial_short": 1395482,
+    "noncommercial_net": -829575,
+    "commercial_long": 4253404,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "067651": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1900179,
+    "noncommercial_long": 344653,
+    "noncommercial_short": 244310,
+    "noncommercial_net": 100343,
+    "commercial_long": 928629,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1889422,
+    "noncommercial_long": 336706,
+    "noncommercial_short": 237646,
+    "noncommercial_net": 99060,
+    "commercial_long": 894330,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1878576,
+    "noncommercial_long": 361351,
+    "noncommercial_short": 251888,
+    "noncommercial_net": 109463,
+    "commercial_long": 873637,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1841811,
+    "noncommercial_long": 360810,
+    "noncommercial_short": 219704,
+    "noncommercial_net": 141106,
+    "commercial_long": 847389,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1955764,
+    "noncommercial_long": 371202,
+    "noncommercial_short": 235297,
+    "noncommercial_net": 135905,
+    "commercial_long": 895203,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1939911,
+    "noncommercial_long": 350118,
+    "noncommercial_short": 213539,
+    "noncommercial_net": 136579,
+    "commercial_long": 889086,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1921085,
+    "noncommercial_long": 332448,
+    "noncommercial_short": 202537,
+    "noncommercial_net": 129911,
+    "commercial_long": 885135,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1906740,
+    "noncommercial_long": 323243,
+    "noncommercial_short": 199794,
+    "noncommercial_net": 123449,
+    "commercial_long": 892144,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1888960,
+    "noncommercial_long": 320159,
+    "noncommercial_short": 198069,
+    "noncommercial_net": 122090,
+    "commercial_long": 894821,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1892429,
+    "noncommercial_long": 314846,
+    "noncommercial_short": 215650,
+    "noncommercial_net": 99196,
+    "commercial_long": 897344,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1886816,
+    "noncommercial_long": 308841,
+    "noncommercial_short": 196398,
+    "noncommercial_net": 112443,
+    "commercial_long": 887525,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1859795,
+    "noncommercial_long": 314992,
+    "noncommercial_short": 194884,
+    "noncommercial_net": 120108,
+    "commercial_long": 871589,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1864487,
+    "noncommercial_long": 310182,
+    "noncommercial_short": 228493,
+    "noncommercial_net": 81689,
+    "commercial_long": 896294,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1875496,
+    "noncommercial_long": 302429,
+    "noncommercial_short": 239746,
+    "noncommercial_net": 62683,
+    "commercial_long": 923364,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1905761,
+    "noncommercial_long": 317773,
+    "noncommercial_short": 242024,
+    "noncommercial_net": 75749,
+    "commercial_long": 924510,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1914443,
+    "noncommercial_long": 340698,
+    "noncommercial_short": 230167,
+    "noncommercial_net": 110531,
+    "commercial_long": 902424,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 1911877,
+    "noncommercial_long": 350026,
+    "noncommercial_short": 235393,
+    "noncommercial_net": 114633,
+    "commercial_long": 878059,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 2007709,
+    "noncommercial_long": 361004,
+    "noncommercial_short": 236521,
+    "noncommercial_net": 124483,
+    "commercial_long": 916343,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 2006635,
+    "noncommercial_long": 360524,
+    "noncommercial_short": 230223,
+    "noncommercial_net": 130301,
+    "commercial_long": 919786,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 2025180,
+    "noncommercial_long": 383310,
+    "noncommercial_short": 227436,
+    "noncommercial_net": 155874,
+    "commercial_long": 918113,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "076651": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 67866,
+    "noncommercial_long": 26819,
+    "noncommercial_short": 13846,
+    "noncommercial_net": 12973,
+    "commercial_long": 19833,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 65868,
+    "noncommercial_long": 27790,
+    "noncommercial_short": 13822,
+    "noncommercial_net": 13968,
+    "commercial_long": 18339,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 64046,
+    "noncommercial_long": 27190,
+    "noncommercial_short": 13701,
+    "noncommercial_net": 13489,
+    "commercial_long": 18638,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 65373,
+    "noncommercial_long": 27006,
+    "noncommercial_short": 11640,
+    "noncommercial_net": 15366,
+    "commercial_long": 20885,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 65478,
+    "noncommercial_long": 26250,
+    "noncommercial_short": 11030,
+    "noncommercial_net": 15220,
+    "commercial_long": 20331,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 67810,
+    "noncommercial_long": 26775,
+    "noncommercial_short": 10799,
+    "noncommercial_net": 15976,
+    "commercial_long": 21714,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 68059,
+    "noncommercial_long": 25692,
+    "noncommercial_short": 10692,
+    "noncommercial_net": 15000,
+    "commercial_long": 22103,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 64648,
+    "noncommercial_long": 26947,
+    "noncommercial_short": 11561,
+    "noncommercial_net": 15386,
+    "commercial_long": 20589,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 60129,
+    "noncommercial_long": 23514,
+    "noncommercial_short": 10475,
+    "noncommercial_net": 13039,
+    "commercial_long": 20058,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 56771,
+    "noncommercial_long": 23292,
+    "noncommercial_short": 9752,
+    "noncommercial_net": 13540,
+    "commercial_long": 19379,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 55848,
+    "noncommercial_long": 23151,
+    "noncommercial_short": 8390,
+    "noncommercial_net": 14761,
+    "commercial_long": 18375,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 53658,
+    "noncommercial_long": 21071,
+    "noncommercial_short": 9436,
+    "noncommercial_net": 11635,
+    "commercial_long": 18198,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 53721,
+    "noncommercial_long": 21807,
+    "noncommercial_short": 9323,
+    "noncommercial_net": 12484,
+    "commercial_long": 17892,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 53837,
+    "noncommercial_long": 22461,
+    "noncommercial_short": 8713,
+    "noncommercial_net": 13748,
+    "commercial_long": 17941,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 53645,
+    "noncommercial_long": 22825,
+    "noncommercial_short": 8953,
+    "noncommercial_net": 13872,
+    "commercial_long": 18023,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 53719,
+    "noncommercial_long": 24830,
+    "noncommercial_short": 9829,
+    "noncommercial_net": 15001,
+    "commercial_long": 17183,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 57738,
+    "noncommercial_long": 23376,
+    "noncommercial_short": 8281,
+    "noncommercial_net": 15095,
+    "commercial_long": 17432,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 62420,
+    "noncommercial_long": 23745,
+    "noncommercial_short": 9137,
+    "noncommercial_net": 14608,
+    "commercial_long": 19935,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 62457,
+    "noncommercial_long": 24826,
+    "noncommercial_short": 9814,
+    "noncommercial_net": 15012,
+    "commercial_long": 20452,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "open_interest": 65697,
+    "noncommercial_long": 25527,
+    "noncommercial_short": 8315,
+    "noncommercial_net": 17212,
+    "commercial_long": 18841,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "084691": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 108433,
+    "noncommercial_long": 34394,
+    "noncommercial_short": 11763,
+    "noncommercial_net": 22631,
+    "commercial_long": 33394,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 105130,
+    "noncommercial_long": 33648,
+    "noncommercial_short": 10495,
+    "noncommercial_net": 23153,
+    "commercial_long": 31745,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 107047,
+    "noncommercial_long": 33482,
+    "noncommercial_short": 11399,
+    "noncommercial_net": 22083,
+    "commercial_long": 34095,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 106474,
+    "noncommercial_long": 34701,
+    "noncommercial_short": 9257,
+    "noncommercial_net": 25444,
+    "commercial_long": 31176,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 103745,
+    "noncommercial_long": 35395,
+    "noncommercial_short": 10069,
+    "noncommercial_net": 25326,
+    "commercial_long": 31827,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 103250,
+    "noncommercial_long": 36245,
+    "noncommercial_short": 10196,
+    "noncommercial_net": 26049,
+    "commercial_long": 31064,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 104362,
+    "noncommercial_long": 35403,
+    "noncommercial_short": 8664,
+    "noncommercial_net": 26739,
+    "commercial_long": 31424,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 113801,
+    "noncommercial_long": 37871,
+    "noncommercial_short": 12610,
+    "noncommercial_net": 25261,
+    "commercial_long": 33970,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 120117,
+    "noncommercial_long": 38353,
+    "noncommercial_short": 14728,
+    "noncommercial_net": 23625,
+    "commercial_long": 34672,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 115127,
+    "noncommercial_long": 39275,
+    "noncommercial_short": 15629,
+    "noncommercial_net": 23646,
+    "commercial_long": 31801,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 111999,
+    "noncommercial_long": 36454,
+    "noncommercial_short": 14174,
+    "noncommercial_net": 22280,
+    "commercial_long": 33118,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 106719,
+    "noncommercial_long": 35314,
+    "noncommercial_short": 13097,
+    "noncommercial_net": 22217,
+    "commercial_long": 32507,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 106410,
+    "noncommercial_long": 36741,
+    "noncommercial_short": 13276,
+    "noncommercial_net": 23465,
+    "commercial_long": 32050,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 105023,
+    "noncommercial_long": 36246,
+    "noncommercial_short": 11172,
+    "noncommercial_net": 25074,
+    "commercial_long": 32919,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 104859,
+    "noncommercial_long": 39446,
+    "noncommercial_short": 11431,
+    "noncommercial_net": 28015,
+    "commercial_long": 31337,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 108964,
+    "noncommercial_long": 37805,
+    "noncommercial_short": 10437,
+    "noncommercial_net": 27368,
+    "commercial_long": 32133,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 108944,
+    "noncommercial_long": 35139,
+    "noncommercial_short": 11388,
+    "noncommercial_net": 23751,
+    "commercial_long": 30501,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 107721,
+    "noncommercial_long": 35611,
+    "noncommercial_short": 11067,
+    "noncommercial_net": 24544,
+    "commercial_long": 30683,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 103440,
+    "noncommercial_long": 32487,
+    "noncommercial_short": 10273,
+    "noncommercial_net": 22214,
+    "commercial_long": 26660,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "SILVER - COMMODITY EXCHANGE INC.",
+    "open_interest": 102809,
+    "noncommercial_long": 33933,
+    "noncommercial_short": 10007,
+    "noncommercial_net": 23926,
+    "commercial_long": 25782,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "085692": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 313832,
+    "noncommercial_long": 107559,
+    "noncommercial_short": 39039,
+    "noncommercial_net": 68520,
+    "commercial_long": 105636,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 304033,
+    "noncommercial_long": 108820,
+    "noncommercial_short": 39386,
+    "noncommercial_net": 69434,
+    "commercial_long": 103794,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 301201,
+    "noncommercial_long": 123305,
+    "noncommercial_short": 37894,
+    "noncommercial_net": 85411,
+    "commercial_long": 93132,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 301657,
+    "noncommercial_long": 129398,
+    "noncommercial_short": 38876,
+    "noncommercial_net": 90522,
+    "commercial_long": 92911,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 289463,
+    "noncommercial_long": 117165,
+    "noncommercial_short": 42031,
+    "noncommercial_net": 75134,
+    "commercial_long": 99634,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 297491,
+    "noncommercial_long": 129500,
+    "noncommercial_short": 37024,
+    "noncommercial_net": 92476,
+    "commercial_long": 89575,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 282640,
+    "noncommercial_long": 119686,
+    "noncommercial_short": 38817,
+    "noncommercial_net": 80869,
+    "commercial_long": 86045,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 283299,
+    "noncommercial_long": 121419,
+    "noncommercial_short": 36153,
+    "noncommercial_net": 85266,
+    "commercial_long": 88423,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 281563,
+    "noncommercial_long": 111399,
+    "noncommercial_short": 31651,
+    "noncommercial_net": 79748,
+    "commercial_long": 89723,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 297047,
+    "noncommercial_long": 114462,
+    "noncommercial_short": 34074,
+    "noncommercial_net": 80388,
+    "commercial_long": 92595,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 289395,
+    "noncommercial_long": 114304,
+    "noncommercial_short": 37181,
+    "noncommercial_net": 77123,
+    "commercial_long": 84671,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 274552,
+    "noncommercial_long": 103023,
+    "noncommercial_short": 35742,
+    "noncommercial_net": 67281,
+    "commercial_long": 87762,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 270048,
+    "noncommercial_long": 108034,
+    "noncommercial_short": 34057,
+    "noncommercial_net": 73977,
+    "commercial_long": 84122,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 259873,
+    "noncommercial_long": 99236,
+    "noncommercial_short": 34851,
+    "noncommercial_net": 64385,
+    "commercial_long": 87545,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 250948,
+    "noncommercial_long": 96440,
+    "noncommercial_short": 32168,
+    "noncommercial_net": 64272,
+    "commercial_long": 88070,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 254335,
+    "noncommercial_long": 97411,
+    "noncommercial_short": 32623,
+    "noncommercial_net": 64788,
+    "commercial_long": 91661,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 268800,
+    "noncommercial_long": 104205,
+    "noncommercial_short": 32585,
+    "noncommercial_net": 71620,
+    "commercial_long": 92377,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 270752,
+    "noncommercial_long": 106794,
+    "noncommercial_short": 31444,
+    "noncommercial_net": 75350,
+    "commercial_long": 91951,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 274331,
+    "noncommercial_long": 108035,
+    "noncommercial_short": 33585,
+    "noncommercial_net": 74450,
+    "commercial_long": 86211,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "COPPER- #1 - COMMODITY EXCHANGE INC.",
+    "open_interest": 276892,
+    "noncommercial_long": 111525,
+    "noncommercial_short": 32692,
+    "noncommercial_net": 78833,
+    "commercial_long": 84829,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "088691": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 396345,
+    "noncommercial_long": 245300,
+    "noncommercial_short": 37421,
+    "noncommercial_net": 207879,
+    "commercial_long": 54419,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 396109,
+    "noncommercial_long": 245403,
+    "noncommercial_short": 35068,
+    "noncommercial_net": 210335,
+    "commercial_long": 55802,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 406456,
+    "noncommercial_long": 249736,
+    "noncommercial_short": 31104,
+    "noncommercial_net": 218632,
+    "commercial_long": 58831,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 412800,
+    "noncommercial_long": 253982,
+    "noncommercial_short": 28129,
+    "noncommercial_net": 225853,
+    "commercial_long": 57458,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 409899,
+    "noncommercial_long": 258059,
+    "noncommercial_short": 27721,
+    "noncommercial_net": 230338,
+    "commercial_long": 56417,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 411227,
+    "noncommercial_long": 261007,
+    "noncommercial_short": 29047,
+    "noncommercial_net": 231960,
+    "commercial_long": 54403,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 415196,
+    "noncommercial_long": 260485,
+    "noncommercial_short": 32361,
+    "noncommercial_net": 228124,
+    "commercial_long": 61450,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 427957,
+    "noncommercial_long": 277159,
+    "noncommercial_short": 33825,
+    "noncommercial_net": 243334,
+    "commercial_long": 62453,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 406260,
+    "noncommercial_long": 256902,
+    "noncommercial_short": 34713,
+    "noncommercial_net": 222189,
+    "commercial_long": 69050,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 400309,
+    "noncommercial_long": 250936,
+    "noncommercial_short": 32996,
+    "noncommercial_net": 217940,
+    "commercial_long": 69385,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 371551,
+    "noncommercial_long": 227013,
+    "noncommercial_short": 29379,
+    "noncommercial_net": 197634,
+    "commercial_long": 71832,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 384603,
+    "noncommercial_long": 219622,
+    "noncommercial_short": 37552,
+    "noncommercial_net": 182070,
+    "commercial_long": 75460,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 383368,
+    "noncommercial_long": 224785,
+    "noncommercial_short": 40875,
+    "noncommercial_net": 183910,
+    "commercial_long": 80457,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 383689,
+    "noncommercial_long": 227310,
+    "noncommercial_short": 40628,
+    "noncommercial_net": 186682,
+    "commercial_long": 79639,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 371776,
+    "noncommercial_long": 233713,
+    "noncommercial_short": 39467,
+    "noncommercial_net": 194246,
+    "commercial_long": 59564,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 369541,
+    "noncommercial_long": 229619,
+    "noncommercial_short": 35600,
+    "noncommercial_net": 194019,
+    "commercial_long": 59118,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 352167,
+    "noncommercial_long": 217028,
+    "noncommercial_short": 35689,
+    "noncommercial_net": 181339,
+    "commercial_long": 64579,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 339330,
+    "noncommercial_long": 211127,
+    "noncommercial_short": 30907,
+    "noncommercial_net": 180220,
+    "commercial_long": 58220,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 332709,
+    "noncommercial_long": 207984,
+    "noncommercial_short": 34147,
+    "noncommercial_net": 173837,
+    "commercial_long": 58986,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "GOLD - COMMODITY EXCHANGE INC.",
+    "open_interest": 326052,
+    "noncommercial_long": 206096,
+    "noncommercial_short": 30076,
+    "noncommercial_net": 176020,
+    "commercial_long": 53851,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "090741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 378204,
+    "noncommercial_long": 89986,
+    "noncommercial_short": 184751,
+    "noncommercial_net": -94765,
+    "commercial_long": 254964,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 371048,
+    "noncommercial_long": 91109,
+    "noncommercial_short": 181272,
+    "noncommercial_net": -90163,
+    "commercial_long": 248311,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 347274,
+    "noncommercial_long": 85047,
+    "noncommercial_short": 163718,
+    "noncommercial_net": -78671,
+    "commercial_long": 229952,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 311085,
+    "noncommercial_long": 86030,
+    "noncommercial_short": 139240,
+    "noncommercial_net": -53210,
+    "commercial_long": 191370,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 358186,
+    "noncommercial_long": 73950,
+    "noncommercial_short": 111527,
+    "noncommercial_net": -37577,
+    "commercial_long": 250872,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 334861,
+    "noncommercial_long": 54444,
+    "noncommercial_short": 124943,
+    "noncommercial_net": -70499,
+    "commercial_long": 244052,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 334800,
+    "noncommercial_long": 36262,
+    "noncommercial_short": 144405,
+    "noncommercial_net": -108143,
+    "commercial_long": 266881,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 329544,
+    "noncommercial_long": 36266,
+    "noncommercial_short": 157788,
+    "noncommercial_net": -121522,
+    "commercial_long": 256449,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 359585,
+    "noncommercial_long": 22985,
+    "noncommercial_short": 181151,
+    "noncommercial_net": -158166,
+    "commercial_long": 292932,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 364104,
+    "noncommercial_long": 12854,
+    "noncommercial_short": 186216,
+    "noncommercial_net": -173362,
+    "commercial_long": 299975,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 365083,
+    "noncommercial_long": 13514,
+    "noncommercial_short": 192609,
+    "noncommercial_net": -179095,
+    "commercial_long": 305631,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 372447,
+    "noncommercial_long": 22500,
+    "noncommercial_short": 198810,
+    "noncommercial_net": -176310,
+    "commercial_long": 310521,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 365599,
+    "noncommercial_long": 27007,
+    "noncommercial_short": 201455,
+    "noncommercial_net": -174448,
+    "commercial_long": 301799,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 368792,
+    "noncommercial_long": 29712,
+    "noncommercial_short": 205991,
+    "noncommercial_net": -176279,
+    "commercial_long": 298826,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 363847,
+    "noncommercial_long": 31566,
+    "noncommercial_short": 204692,
+    "noncommercial_net": -173126,
+    "commercial_long": 292643,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 346500,
+    "noncommercial_long": 37989,
+    "noncommercial_short": 188795,
+    "noncommercial_net": -150806,
+    "commercial_long": 272249,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 342860,
+    "noncommercial_long": 39429,
+    "noncommercial_short": 186221,
+    "noncommercial_net": -146792,
+    "commercial_long": 267566,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 492468,
+    "noncommercial_long": 39686,
+    "noncommercial_short": 172587,
+    "noncommercial_net": -132901,
+    "commercial_long": 420471,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 383773,
+    "noncommercial_long": 37944,
+    "noncommercial_short": 157943,
+    "noncommercial_net": -119999,
+    "commercial_long": 300856,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 305869,
+    "noncommercial_long": 37723,
+    "noncommercial_short": 131834,
+    "noncommercial_net": -94111,
+    "commercial_long": 224548,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "092741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 137185,
+    "noncommercial_long": 27447,
+    "noncommercial_short": 49525,
+    "noncommercial_net": -22078,
+    "commercial_long": 93557,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 137185,
+    "noncommercial_long": 27818,
+    "noncommercial_short": 51558,
+    "noncommercial_net": -23740,
+    "commercial_long": 92327,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 133872,
+    "noncommercial_long": 24828,
+    "noncommercial_short": 49445,
+    "noncommercial_net": -24617,
+    "commercial_long": 94396,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 133495,
+    "noncommercial_long": 22189,
+    "noncommercial_short": 48941,
+    "noncommercial_net": -26752,
+    "commercial_long": 96091,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 171313,
+    "noncommercial_long": 20263,
+    "noncommercial_short": 49251,
+    "noncommercial_net": -28988,
+    "commercial_long": 94719,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 153683,
+    "noncommercial_long": 17273,
+    "noncommercial_short": 47258,
+    "noncommercial_net": -29985,
+    "commercial_long": 112612,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 136962,
+    "noncommercial_long": 19912,
+    "noncommercial_short": 42788,
+    "noncommercial_net": -22876,
+    "commercial_long": 88240,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 108923,
+    "noncommercial_long": 19938,
+    "noncommercial_short": 39884,
+    "noncommercial_net": -19946,
+    "commercial_long": 68219,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 113749,
+    "noncommercial_long": 14041,
+    "noncommercial_short": 41319,
+    "noncommercial_net": -27278,
+    "commercial_long": 77081,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 109874,
+    "noncommercial_long": 9773,
+    "noncommercial_short": 42235,
+    "noncommercial_net": -32462,
+    "commercial_long": 81284,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 109573,
+    "noncommercial_long": 11270,
+    "noncommercial_short": 44092,
+    "noncommercial_net": -32822,
+    "commercial_long": 82724,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 111939,
+    "noncommercial_long": 10117,
+    "noncommercial_short": 43579,
+    "noncommercial_net": -33462,
+    "commercial_long": 84049,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 107866,
+    "noncommercial_long": 9817,
+    "noncommercial_short": 44059,
+    "noncommercial_net": -34242,
+    "commercial_long": 82333,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 108412,
+    "noncommercial_long": 9909,
+    "noncommercial_short": 46865,
+    "noncommercial_net": -36956,
+    "commercial_long": 86231,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 107672,
+    "noncommercial_long": 10561,
+    "noncommercial_short": 47975,
+    "noncommercial_net": -37414,
+    "commercial_long": 87557,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 105912,
+    "noncommercial_long": 7975,
+    "noncommercial_short": 46933,
+    "noncommercial_net": -38958,
+    "commercial_long": 88174,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 108626,
+    "noncommercial_long": 7975,
+    "noncommercial_short": 49069,
+    "noncommercial_net": -41094,
+    "commercial_long": 90828,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 145747,
+    "noncommercial_long": 7594,
+    "noncommercial_short": 47652,
+    "noncommercial_net": -40058,
+    "commercial_long": 86716,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 115412,
+    "noncommercial_long": 7335,
+    "noncommercial_short": 44000,
+    "noncommercial_net": -36665,
+    "commercial_long": 94612,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 111432,
+    "noncommercial_long": 6245,
+    "noncommercial_short": 39154,
+    "noncommercial_net": -32909,
+    "commercial_long": 89813,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "096742": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 268532,
+    "noncommercial_long": 44185,
+    "noncommercial_short": 151149,
+    "noncommercial_net": -106964,
+    "commercial_long": 199291,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 265890,
+    "noncommercial_long": 45259,
+    "noncommercial_short": 142870,
+    "noncommercial_net": -97611,
+    "commercial_long": 197105,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 251740,
+    "noncommercial_long": 41396,
+    "noncommercial_short": 132471,
+    "noncommercial_net": -91075,
+    "commercial_long": 183786,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 244925,
+    "noncommercial_long": 54455,
+    "noncommercial_short": 137023,
+    "noncommercial_net": -82568,
+    "commercial_long": 162042,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 314293,
+    "noncommercial_long": 69331,
+    "noncommercial_short": 128046,
+    "noncommercial_net": -58715,
+    "commercial_long": 129681,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 318608,
+    "noncommercial_long": 73520,
+    "noncommercial_short": 132356,
+    "noncommercial_net": -58836,
+    "commercial_long": 205647,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 317961,
+    "noncommercial_long": 85386,
+    "noncommercial_short": 134961,
+    "noncommercial_net": -49575,
+    "commercial_long": 195463,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 318468,
+    "noncommercial_long": 93612,
+    "noncommercial_short": 138136,
+    "noncommercial_net": -44524,
+    "commercial_long": 185715,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 286371,
+    "noncommercial_long": 77343,
+    "noncommercial_short": 131916,
+    "noncommercial_net": -54573,
+    "commercial_long": 172609,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 256447,
+    "noncommercial_long": 65268,
+    "noncommercial_short": 121489,
+    "noncommercial_net": -56221,
+    "commercial_long": 159342,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 246577,
+    "noncommercial_long": 55012,
+    "noncommercial_short": 112826,
+    "noncommercial_net": -57814,
+    "commercial_long": 162731,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 267426,
+    "noncommercial_long": 61458,
+    "noncommercial_short": 126272,
+    "noncommercial_net": -64814,
+    "commercial_long": 179056,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 262281,
+    "noncommercial_long": 64282,
+    "noncommercial_short": 119843,
+    "noncommercial_net": -55561,
+    "commercial_long": 163251,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 265153,
+    "noncommercial_long": 51085,
+    "noncommercial_short": 122338,
+    "noncommercial_net": -71253,
+    "commercial_long": 181763,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 282969,
+    "noncommercial_long": 44564,
+    "noncommercial_short": 132467,
+    "noncommercial_net": -87903,
+    "commercial_long": 208613,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 295062,
+    "noncommercial_long": 37149,
+    "noncommercial_short": 139296,
+    "noncommercial_net": -102147,
+    "commercial_long": 232886,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 297226,
+    "noncommercial_long": 40772,
+    "noncommercial_short": 146491,
+    "noncommercial_net": -105719,
+    "commercial_long": 232430,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 323315,
+    "noncommercial_long": 42043,
+    "noncommercial_short": 113628,
+    "noncommercial_net": -71585,
+    "commercial_long": 174844,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 291371,
+    "noncommercial_long": 45743,
+    "noncommercial_short": 109956,
+    "noncommercial_net": -64213,
+    "commercial_long": 218025,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 271147,
+    "noncommercial_long": 53687,
+    "noncommercial_short": 105905,
+    "noncommercial_net": -52218,
+    "commercial_long": 182081,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "097741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 373502,
+    "noncommercial_long": 191256,
+    "noncommercial_short": 141049,
+    "noncommercial_net": 50207,
+    "commercial_long": 143945,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 368138,
+    "noncommercial_long": 190368,
+    "noncommercial_short": 128043,
+    "noncommercial_net": 62325,
+    "commercial_long": 140231,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 360720,
+    "noncommercial_long": 176266,
+    "noncommercial_short": 120826,
+    "noncommercial_net": 55440,
+    "commercial_long": 144855,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 378701,
+    "noncommercial_long": 192274,
+    "noncommercial_short": 120292,
+    "noncommercial_net": 71982,
+    "commercial_long": 143954,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 542802,
+    "noncommercial_long": 237951,
+    "noncommercial_short": 117592,
+    "noncommercial_net": 120359,
+    "commercial_long": 149757,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 499635,
+    "noncommercial_long": 178791,
+    "noncommercial_short": 167995,
+    "noncommercial_net": 10796,
+    "commercial_long": 249469,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 411882,
+    "noncommercial_long": 117169,
+    "noncommercial_short": 209396,
+    "noncommercial_net": -92227,
+    "commercial_long": 225189,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 384216,
+    "noncommercial_long": 128340,
+    "noncommercial_short": 191638,
+    "noncommercial_net": -63298,
+    "commercial_long": 197062,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 380811,
+    "noncommercial_long": 128932,
+    "noncommercial_short": 181825,
+    "noncommercial_net": -52893,
+    "commercial_long": 200835,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 391874,
+    "noncommercial_long": 134188,
+    "noncommercial_short": 176273,
+    "noncommercial_net": -42085,
+    "commercial_long": 208293,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 419393,
+    "noncommercial_long": 147228,
+    "noncommercial_short": 192701,
+    "noncommercial_net": -45473,
+    "commercial_long": 222390,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 432366,
+    "noncommercial_long": 101271,
+    "noncommercial_short": 264683,
+    "noncommercial_net": -163412,
+    "commercial_long": 266180,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 423796,
+    "noncommercial_long": 107590,
+    "noncommercial_short": 259715,
+    "noncommercial_net": -152125,
+    "commercial_long": 254110,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 396514,
+    "noncommercial_long": 115965,
+    "noncommercial_short": 238628,
+    "noncommercial_net": -122663,
+    "commercial_long": 219170,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 398103,
+    "noncommercial_long": 112247,
+    "noncommercial_short": 236025,
+    "noncommercial_net": -123778,
+    "commercial_long": 224327,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 438825,
+    "noncommercial_long": 111872,
+    "noncommercial_short": 266964,
+    "noncommercial_net": -155092,
+    "commercial_long": 256665,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 431030,
+    "noncommercial_long": 113698,
+    "noncommercial_short": 259802,
+    "noncommercial_net": -146104,
+    "commercial_long": 252278,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 520825,
+    "noncommercial_long": 117375,
+    "noncommercial_short": 267507,
+    "noncommercial_net": -150132,
+    "commercial_long": 253831,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 505075,
+    "noncommercial_long": 121520,
+    "noncommercial_short": 267338,
+    "noncommercial_net": -145818,
+    "commercial_long": 313351,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 505555,
+    "noncommercial_long": 114849,
+    "noncommercial_short": 244416,
+    "noncommercial_net": -129567,
+    "commercial_long": 312087,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "098662": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 51816,
+    "noncommercial_long": 32596,
+    "noncommercial_short": 19677,
+    "noncommercial_net": 12919,
+    "commercial_long": 13889,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 51095,
+    "noncommercial_long": 30526,
+    "noncommercial_short": 18515,
+    "noncommercial_net": 12011,
+    "commercial_long": 14771,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 48342,
+    "noncommercial_long": 29742,
+    "noncommercial_short": 17861,
+    "noncommercial_net": 11881,
+    "commercial_long": 13524,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 46328,
+    "noncommercial_long": 27768,
+    "noncommercial_short": 17438,
+    "noncommercial_net": 10330,
+    "commercial_long": 13356,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 43744,
+    "noncommercial_long": 25971,
+    "noncommercial_short": 15378,
+    "noncommercial_net": 10593,
+    "commercial_long": 13186,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 57858,
+    "noncommercial_long": 28407,
+    "noncommercial_short": 10803,
+    "noncommercial_net": 17604,
+    "commercial_long": 18620,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 50020,
+    "noncommercial_long": 28240,
+    "noncommercial_short": 11215,
+    "noncommercial_net": 17025,
+    "commercial_long": 16303,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 47953,
+    "noncommercial_long": 29042,
+    "noncommercial_short": 10360,
+    "noncommercial_net": 18682,
+    "commercial_long": 13957,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 47928,
+    "noncommercial_long": 29582,
+    "noncommercial_short": 10503,
+    "noncommercial_net": 19079,
+    "commercial_long": 12803,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 49541,
+    "noncommercial_long": 32651,
+    "noncommercial_short": 11242,
+    "noncommercial_net": 21409,
+    "commercial_long": 11516,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 52154,
+    "noncommercial_long": 35247,
+    "noncommercial_short": 12748,
+    "noncommercial_net": 22499,
+    "commercial_long": 11665,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 58251,
+    "noncommercial_long": 35339,
+    "noncommercial_short": 18142,
+    "noncommercial_net": 17197,
+    "commercial_long": 16789,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 53953,
+    "noncommercial_long": 33270,
+    "noncommercial_short": 17656,
+    "noncommercial_net": 15614,
+    "commercial_long": 14764,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 53293,
+    "noncommercial_long": 31641,
+    "noncommercial_short": 18468,
+    "noncommercial_net": 13173,
+    "commercial_long": 15926,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 53384,
+    "noncommercial_long": 31921,
+    "noncommercial_short": 18652,
+    "noncommercial_net": 13269,
+    "commercial_long": 15452,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 54306,
+    "noncommercial_long": 32524,
+    "noncommercial_short": 19508,
+    "noncommercial_net": 13016,
+    "commercial_long": 15332,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 54908,
+    "noncommercial_long": 34278,
+    "noncommercial_short": 21350,
+    "noncommercial_net": 12928,
+    "commercial_long": 14069,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 49411,
+    "noncommercial_long": 31180,
+    "noncommercial_short": 17983,
+    "noncommercial_net": 13197,
+    "commercial_long": 13531,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 50285,
+    "noncommercial_long": 27908,
+    "noncommercial_short": 26524,
+    "noncommercial_net": 1384,
+    "commercial_long": 16092,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "USD INDEX - ICE FUTURES U.S.",
+    "open_interest": 43090,
+    "noncommercial_long": 24584,
+    "noncommercial_short": 20826,
+    "noncommercial_net": 3758,
+    "commercial_long": 12943,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "099741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 874541,
+    "noncommercial_long": 222929,
+    "noncommercial_short": 360502,
+    "noncommercial_net": -137573,
+    "commercial_long": 521361,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 870291,
+    "noncommercial_long": 243020,
+    "noncommercial_short": 342352,
+    "noncommercial_net": -99332,
+    "commercial_long": 504296,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 853959,
+    "noncommercial_long": 238183,
+    "noncommercial_short": 301439,
+    "noncommercial_net": -63256,
+    "commercial_long": 503847,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 821689,
+    "noncommercial_long": 220708,
+    "noncommercial_short": 273042,
+    "noncommercial_net": -52334,
+    "commercial_long": 489579,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 920035,
+    "noncommercial_long": 209000,
+    "noncommercial_short": 235993,
+    "noncommercial_net": -26993,
+    "commercial_long": 485267,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 942464,
+    "noncommercial_long": 198509,
+    "noncommercial_short": 241125,
+    "noncommercial_net": -42616,
+    "commercial_long": 593162,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 865412,
+    "noncommercial_long": 203477,
+    "noncommercial_short": 228402,
+    "noncommercial_net": -24925,
+    "commercial_long": 533920,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 818524,
+    "noncommercial_long": 198919,
+    "noncommercial_short": 235271,
+    "noncommercial_net": -36352,
+    "commercial_long": 493442,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 804940,
+    "noncommercial_long": 196241,
+    "noncommercial_short": 255329,
+    "noncommercial_net": -59088,
+    "commercial_long": 486327,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 801884,
+    "noncommercial_long": 197186,
+    "noncommercial_short": 257196,
+    "noncommercial_net": -60010,
+    "commercial_long": 480008,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 799909,
+    "noncommercial_long": 201847,
+    "noncommercial_short": 259938,
+    "noncommercial_net": -58091,
+    "commercial_long": 475669,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 819806,
+    "noncommercial_long": 204975,
+    "noncommercial_short": 277422,
+    "noncommercial_net": -72447,
+    "commercial_long": 500674,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 800061,
+    "noncommercial_long": 220465,
+    "noncommercial_short": 261803,
+    "noncommercial_net": -41338,
+    "commercial_long": 468045,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 799495,
+    "noncommercial_long": 230307,
+    "noncommercial_short": 242912,
+    "noncommercial_net": -12605,
+    "commercial_long": 457594,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 794833,
+    "noncommercial_long": 223430,
+    "noncommercial_short": 239657,
+    "noncommercial_net": -16227,
+    "commercial_long": 460669,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 790076,
+    "noncommercial_long": 235658,
+    "noncommercial_short": 234559,
+    "noncommercial_net": 1099,
+    "commercial_long": 448473,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 785477,
+    "noncommercial_long": 247332,
+    "noncommercial_short": 217174,
+    "noncommercial_net": 30158,
+    "commercial_long": 431837,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 894671,
+    "noncommercial_long": 228005,
+    "noncommercial_short": 193652,
+    "noncommercial_net": 34353,
+    "commercial_long": 429479,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 871507,
+    "noncommercial_long": 219564,
+    "noncommercial_short": 205632,
+    "noncommercial_net": 13932,
+    "commercial_long": 511359,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 842424,
+    "noncommercial_long": 235442,
+    "noncommercial_short": 186576,
+    "noncommercial_net": 48866,
+    "commercial_long": 479684,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "112741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 125151,
+    "noncommercial_long": 24619,
+    "noncommercial_short": 71620,
+    "noncommercial_net": -47001,
+    "commercial_long": 94782,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 129883,
+    "noncommercial_long": 27821,
+    "noncommercial_short": 57167,
+    "noncommercial_net": -29346,
+    "commercial_long": 97032,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 114777,
+    "noncommercial_long": 23338,
+    "noncommercial_short": 40653,
+    "noncommercial_net": -17315,
+    "commercial_long": 83791,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 101377,
+    "noncommercial_long": 21571,
+    "noncommercial_short": 32951,
+    "noncommercial_net": -11380,
+    "commercial_long": 71430,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 135122,
+    "noncommercial_long": 32859,
+    "noncommercial_short": 22341,
+    "noncommercial_net": 10518,
+    "commercial_long": 51632,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 125978,
+    "noncommercial_long": 26110,
+    "noncommercial_short": 19878,
+    "noncommercial_net": 6232,
+    "commercial_long": 87479,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 107274,
+    "noncommercial_long": 11300,
+    "noncommercial_short": 19321,
+    "noncommercial_net": -8021,
+    "commercial_long": 90017,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 88964,
+    "noncommercial_long": 9545,
+    "noncommercial_short": 23784,
+    "noncommercial_net": -14239,
+    "commercial_long": 74400,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 89153,
+    "noncommercial_long": 6344,
+    "noncommercial_short": 38964,
+    "noncommercial_net": -32620,
+    "commercial_long": 78796,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 96840,
+    "noncommercial_long": 4949,
+    "noncommercial_short": 44535,
+    "noncommercial_net": -39586,
+    "commercial_long": 88296,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 101908,
+    "noncommercial_long": 5577,
+    "noncommercial_short": 46780,
+    "noncommercial_net": -41203,
+    "commercial_long": 93208,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 105128,
+    "noncommercial_long": 6841,
+    "noncommercial_short": 54509,
+    "noncommercial_net": -47668,
+    "commercial_long": 94695,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 108800,
+    "noncommercial_long": 8489,
+    "noncommercial_short": 58458,
+    "noncommercial_net": -49969,
+    "commercial_long": 96063,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 118190,
+    "noncommercial_long": 8936,
+    "noncommercial_short": 71702,
+    "noncommercial_net": -62766,
+    "commercial_long": 104557,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 113535,
+    "noncommercial_long": 10919,
+    "noncommercial_short": 76108,
+    "noncommercial_net": -65189,
+    "commercial_long": 99092,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 110331,
+    "noncommercial_long": 11581,
+    "noncommercial_short": 74861,
+    "noncommercial_net": -63280,
+    "commercial_long": 95317,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 103297,
+    "noncommercial_long": 12114,
+    "noncommercial_short": 66958,
+    "noncommercial_net": -54844,
+    "commercial_long": 86813,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 135171,
+    "noncommercial_long": 9266,
+    "noncommercial_short": 54427,
+    "noncommercial_net": -45161,
+    "commercial_long": 84023,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 149185,
+    "noncommercial_long": 11764,
+    "noncommercial_short": 43335,
+    "noncommercial_net": -31571,
+    "commercial_long": 124482,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 136648,
+    "noncommercial_long": 8460,
+    "noncommercial_short": 36706,
+    "noncommercial_net": -28246,
+    "commercial_long": 110580,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "122741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 37087,
+    "noncommercial_long": 17057,
+    "noncommercial_short": 4547,
+    "noncommercial_net": 12510,
+    "commercial_long": 16795,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 36413,
+    "noncommercial_long": 17721,
+    "noncommercial_short": 4260,
+    "noncommercial_net": 13461,
+    "commercial_long": 15391,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 34978,
+    "noncommercial_long": 19534,
+    "noncommercial_short": 2334,
+    "noncommercial_net": 17200,
+    "commercial_long": 11418,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 37849,
+    "noncommercial_long": 21035,
+    "noncommercial_short": 5337,
+    "noncommercial_net": 15698,
+    "commercial_long": 13141,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 44699,
+    "noncommercial_long": 20562,
+    "noncommercial_short": 5387,
+    "noncommercial_net": 15175,
+    "commercial_long": 12421,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 46838,
+    "noncommercial_long": 19484,
+    "noncommercial_short": 7031,
+    "noncommercial_net": 12453,
+    "commercial_long": 21728,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 36349,
+    "noncommercial_long": 17497,
+    "noncommercial_short": 5590,
+    "noncommercial_net": 11907,
+    "commercial_long": 14978,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 35719,
+    "noncommercial_long": 17341,
+    "noncommercial_short": 5444,
+    "noncommercial_net": 11897,
+    "commercial_long": 14827,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 32248,
+    "noncommercial_long": 14672,
+    "noncommercial_short": 6173,
+    "noncommercial_net": 8499,
+    "commercial_long": 13889,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 32605,
+    "noncommercial_long": 13498,
+    "noncommercial_short": 7266,
+    "noncommercial_net": 6232,
+    "commercial_long": 15474,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 29188,
+    "noncommercial_long": 10935,
+    "noncommercial_short": 5930,
+    "noncommercial_net": 5005,
+    "commercial_long": 14605,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 28361,
+    "noncommercial_long": 11768,
+    "noncommercial_short": 4833,
+    "noncommercial_net": 6935,
+    "commercial_long": 13106,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27605,
+    "noncommercial_long": 12080,
+    "noncommercial_short": 4619,
+    "noncommercial_net": 7461,
+    "commercial_long": 11719,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27642,
+    "noncommercial_long": 12807,
+    "noncommercial_short": 4891,
+    "noncommercial_net": 7916,
+    "commercial_long": 10847,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27185,
+    "noncommercial_long": 12667,
+    "noncommercial_short": 4449,
+    "noncommercial_net": 8218,
+    "commercial_long": 10803,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25927,
+    "noncommercial_long": 12215,
+    "noncommercial_short": 4277,
+    "noncommercial_net": 7938,
+    "commercial_long": 10451,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25725,
+    "noncommercial_long": 12955,
+    "noncommercial_short": 3175,
+    "noncommercial_net": 9780,
+    "commercial_long": 9199,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 32486,
+    "noncommercial_long": 13495,
+    "noncommercial_short": 5362,
+    "noncommercial_net": 8133,
+    "commercial_long": 9520,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 32054,
+    "noncommercial_long": 12922,
+    "noncommercial_short": 6451,
+    "noncommercial_net": 6471,
+    "commercial_long": 14064,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "SO AFRICAN RAND - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 31456,
+    "noncommercial_long": 12790,
+    "noncommercial_short": 6735,
+    "noncommercial_net": 6055,
+    "commercial_long": 12860,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "124603": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 90364,
+    "noncommercial_long": 19376,
+    "noncommercial_short": 11240,
+    "noncommercial_net": 8136,
+    "commercial_long": 57177,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 95576,
+    "noncommercial_long": 23625,
+    "noncommercial_short": 14134,
+    "noncommercial_net": 9491,
+    "commercial_long": 57201,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 88098,
+    "noncommercial_long": 22490,
+    "noncommercial_short": 12646,
+    "noncommercial_net": 9844,
+    "commercial_long": 51108,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 88087,
+    "noncommercial_long": 20365,
+    "noncommercial_short": 10295,
+    "noncommercial_net": 10070,
+    "commercial_long": 52042,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 101191,
+    "noncommercial_long": 25749,
+    "noncommercial_short": 10846,
+    "noncommercial_net": 14903,
+    "commercial_long": 58327,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 89114,
+    "noncommercial_long": 27696,
+    "noncommercial_short": 11370,
+    "noncommercial_net": 16326,
+    "commercial_long": 46079,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 86927,
+    "noncommercial_long": 26546,
+    "noncommercial_short": 9218,
+    "noncommercial_net": 17328,
+    "commercial_long": 44299,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 88454,
+    "noncommercial_long": 25680,
+    "noncommercial_short": 10123,
+    "noncommercial_net": 15557,
+    "commercial_long": 46333,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 90072,
+    "noncommercial_long": 26832,
+    "noncommercial_short": 9151,
+    "noncommercial_net": 17681,
+    "commercial_long": 46390,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 89844,
+    "noncommercial_long": 27413,
+    "noncommercial_short": 8938,
+    "noncommercial_net": 18475,
+    "commercial_long": 45935,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 91653,
+    "noncommercial_long": 31437,
+    "noncommercial_short": 11386,
+    "noncommercial_net": 20051,
+    "commercial_long": 42816,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 83013,
+    "noncommercial_long": 25463,
+    "noncommercial_short": 9124,
+    "noncommercial_net": 16339,
+    "commercial_long": 40661,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 82002,
+    "noncommercial_long": 24544,
+    "noncommercial_short": 10617,
+    "noncommercial_net": 13927,
+    "commercial_long": 41157,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 76483,
+    "noncommercial_long": 20912,
+    "noncommercial_short": 7708,
+    "noncommercial_net": 13204,
+    "commercial_long": 40332,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 79726,
+    "noncommercial_long": 21493,
+    "noncommercial_short": 10013,
+    "noncommercial_net": 11480,
+    "commercial_long": 43415,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 83306,
+    "noncommercial_long": 23784,
+    "noncommercial_short": 11715,
+    "noncommercial_net": 12069,
+    "commercial_long": 43903,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 78956,
+    "noncommercial_long": 19836,
+    "noncommercial_short": 10362,
+    "noncommercial_net": 9474,
+    "commercial_long": 43613,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 103128,
+    "noncommercial_long": 13444,
+    "noncommercial_short": 10577,
+    "noncommercial_net": 2867,
+    "commercial_long": 62069,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 79613,
+    "noncommercial_long": 12308,
+    "noncommercial_short": 14327,
+    "noncommercial_net": -2019,
+    "commercial_long": 51632,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "DJIA x $5 - CHICAGO BOARD OF TRADE",
+    "open_interest": 81760,
+    "noncommercial_long": 12949,
+    "noncommercial_short": 17406,
+    "noncommercial_net": -4457,
+    "commercial_long": 52720,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "133741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20752,
+    "noncommercial_long": 17320,
+    "noncommercial_short": 14786,
+    "noncommercial_net": 2534,
+    "commercial_long": 85,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21432,
+    "noncommercial_long": 18313,
+    "noncommercial_short": 15773,
+    "noncommercial_net": 2540,
+    "commercial_long": 81,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 19596,
+    "noncommercial_long": 17188,
+    "noncommercial_short": 14723,
+    "noncommercial_net": 2465,
+    "commercial_long": 39,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 22315,
+    "noncommercial_long": 17658,
+    "noncommercial_short": 14902,
+    "noncommercial_net": 2756,
+    "commercial_long": 66,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20773,
+    "noncommercial_long": 16744,
+    "noncommercial_short": 14276,
+    "noncommercial_net": 2468,
+    "commercial_long": 107,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21083,
+    "noncommercial_long": 17600,
+    "noncommercial_short": 16076,
+    "noncommercial_net": 1524,
+    "commercial_long": 64,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 19697,
+    "noncommercial_long": 16530,
+    "noncommercial_short": 15827,
+    "noncommercial_net": 703,
+    "commercial_long": 423,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 22216,
+    "noncommercial_long": 16582,
+    "noncommercial_short": 14633,
+    "noncommercial_net": 1949,
+    "commercial_long": 380,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21760,
+    "noncommercial_long": 17370,
+    "noncommercial_short": 14634,
+    "noncommercial_net": 2736,
+    "commercial_long": 209,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21185,
+    "noncommercial_long": 18184,
+    "noncommercial_short": 14319,
+    "noncommercial_net": 3865,
+    "commercial_long": 38,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20143,
+    "noncommercial_long": 17559,
+    "noncommercial_short": 13807,
+    "noncommercial_net": 3752,
+    "commercial_long": 38,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20019,
+    "noncommercial_long": 15572,
+    "noncommercial_short": 11668,
+    "noncommercial_net": 3904,
+    "commercial_long": 38,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20527,
+    "noncommercial_long": 16402,
+    "noncommercial_short": 13348,
+    "noncommercial_net": 3054,
+    "commercial_long": 97,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 19385,
+    "noncommercial_long": 15899,
+    "noncommercial_short": 12808,
+    "noncommercial_net": 3091,
+    "commercial_long": 71,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 18832,
+    "noncommercial_long": 16073,
+    "noncommercial_short": 12573,
+    "noncommercial_net": 3500,
+    "commercial_long": 38,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 18336,
+    "noncommercial_long": 16495,
+    "noncommercial_short": 12725,
+    "noncommercial_net": 3770,
+    "commercial_long": 72,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20554,
+    "noncommercial_long": 16348,
+    "noncommercial_short": 12824,
+    "noncommercial_net": 3524,
+    "commercial_long": 70,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21125,
+    "noncommercial_long": 17727,
+    "noncommercial_short": 14252,
+    "noncommercial_net": 3475,
+    "commercial_long": 110,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 19776,
+    "noncommercial_long": 17178,
+    "noncommercial_short": 14160,
+    "noncommercial_net": 3018,
+    "commercial_long": 106,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 19882,
+    "noncommercial_long": 17210,
+    "noncommercial_short": 14752,
+    "noncommercial_net": 2458,
+    "commercial_long": 184,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "13874+": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1948056,
+    "noncommercial_long": 224888,
+    "noncommercial_short": 367597,
+    "noncommercial_net": -142709,
+    "commercial_long": 1424316,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1949777,
+    "noncommercial_long": 213525,
+    "noncommercial_short": 369176,
+    "noncommercial_net": -155651,
+    "commercial_long": 1440895,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1909989,
+    "noncommercial_long": 210472,
+    "noncommercial_short": 355428,
+    "noncommercial_net": -144956,
+    "commercial_long": 1413851,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1903696,
+    "noncommercial_long": 215826,
+    "noncommercial_short": 350499,
+    "noncommercial_net": -134673,
+    "commercial_long": 1391646,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2483362,
+    "noncommercial_long": 224702,
+    "noncommercial_short": 341434,
+    "noncommercial_net": -116732,
+    "commercial_long": 1847134,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2107535,
+    "noncommercial_long": 235266,
+    "noncommercial_short": 329199,
+    "noncommercial_net": -93933,
+    "commercial_long": 1528054,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2079148,
+    "noncommercial_long": 231701,
+    "noncommercial_short": 321072,
+    "noncommercial_net": -89371,
+    "commercial_long": 1515278,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2074931,
+    "noncommercial_long": 229741,
+    "noncommercial_short": 307916,
+    "noncommercial_net": -78175,
+    "commercial_long": 1508843,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2099170,
+    "noncommercial_long": 270678,
+    "noncommercial_short": 286414,
+    "noncommercial_net": -15736,
+    "commercial_long": 1494128,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2146778,
+    "noncommercial_long": 282930,
+    "noncommercial_short": 275497,
+    "noncommercial_net": 7433,
+    "commercial_long": 1514567,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2140892,
+    "noncommercial_long": 277648,
+    "noncommercial_short": 305655,
+    "noncommercial_net": -28007,
+    "commercial_long": 1534034,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2007178,
+    "noncommercial_long": 252526,
+    "noncommercial_short": 271611,
+    "noncommercial_net": -19085,
+    "commercial_long": 1436790,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1958349,
+    "noncommercial_long": 251249,
+    "noncommercial_short": 272247,
+    "noncommercial_net": -20998,
+    "commercial_long": 1395138,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1959749,
+    "noncommercial_long": 253718,
+    "noncommercial_short": 296283,
+    "noncommercial_net": -42565,
+    "commercial_long": 1394140,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1987662,
+    "noncommercial_long": 242815,
+    "noncommercial_short": 286801,
+    "noncommercial_net": -43986,
+    "commercial_long": 1442524,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1986279,
+    "noncommercial_long": 247194,
+    "noncommercial_short": 285025,
+    "noncommercial_net": -37831,
+    "commercial_long": 1428803,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 1997951,
+    "noncommercial_long": 250700,
+    "noncommercial_short": 282856,
+    "noncommercial_net": -32156,
+    "commercial_long": 1447583,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2624882,
+    "noncommercial_long": 262596,
+    "noncommercial_short": 442739,
+    "noncommercial_net": -180143,
+    "commercial_long": 1949292,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2242004,
+    "noncommercial_long": 268106,
+    "noncommercial_short": 462660,
+    "noncommercial_net": -194554,
+    "commercial_long": 1610600,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "S&P 500 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 2183680,
+    "noncommercial_long": 270732,
+    "noncommercial_short": 485041,
+    "noncommercial_net": -214309,
+    "commercial_long": 1569828,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "146021": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25543,
+    "noncommercial_long": 22758,
+    "noncommercial_short": 20351,
+    "noncommercial_net": 2407,
+    "commercial_long": 213,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27681,
+    "noncommercial_long": 24635,
+    "noncommercial_short": 22358,
+    "noncommercial_net": 2277,
+    "commercial_long": 199,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27392,
+    "noncommercial_long": 25284,
+    "noncommercial_short": 22548,
+    "noncommercial_net": 2736,
+    "commercial_long": 52,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 29985,
+    "noncommercial_long": 26298,
+    "noncommercial_short": 23939,
+    "noncommercial_net": 2359,
+    "commercial_long": 166,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 28413,
+    "noncommercial_long": 24427,
+    "noncommercial_short": 21272,
+    "noncommercial_net": 3155,
+    "commercial_long": 30,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 26564,
+    "noncommercial_long": 24446,
+    "noncommercial_short": 21776,
+    "noncommercial_net": 2670,
+    "commercial_long": 75,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 24619,
+    "noncommercial_long": 22553,
+    "noncommercial_short": 20940,
+    "noncommercial_net": 1613,
+    "commercial_long": 201,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 26868,
+    "noncommercial_long": 22329,
+    "noncommercial_short": 19414,
+    "noncommercial_net": 2915,
+    "commercial_long": 445,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 22684,
+    "noncommercial_long": 19897,
+    "noncommercial_short": 15564,
+    "noncommercial_net": 4333,
+    "commercial_long": 82,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21970,
+    "noncommercial_long": 20460,
+    "noncommercial_short": 15179,
+    "noncommercial_net": 5281,
+    "commercial_long": 115,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20431,
+    "noncommercial_long": 19194,
+    "noncommercial_short": 14121,
+    "noncommercial_net": 5073,
+    "commercial_long": 6,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 23853,
+    "noncommercial_long": 19237,
+    "noncommercial_short": 14150,
+    "noncommercial_net": 5087,
+    "commercial_long": 0,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 23667,
+    "noncommercial_long": 20243,
+    "noncommercial_short": 16328,
+    "noncommercial_net": 3915,
+    "commercial_long": 28,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 22539,
+    "noncommercial_long": 21171,
+    "noncommercial_short": 17999,
+    "noncommercial_net": 3172,
+    "commercial_long": 28,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21746,
+    "noncommercial_long": 20441,
+    "noncommercial_short": 16533,
+    "noncommercial_net": 3908,
+    "commercial_long": 30,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21475,
+    "noncommercial_long": 20040,
+    "noncommercial_short": 16121,
+    "noncommercial_net": 3919,
+    "commercial_long": 0,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 26007,
+    "noncommercial_long": 21400,
+    "noncommercial_short": 17489,
+    "noncommercial_net": 3911,
+    "commercial_long": 310,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 26110,
+    "noncommercial_long": 21982,
+    "noncommercial_short": 18490,
+    "noncommercial_net": 3492,
+    "commercial_long": 125,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25138,
+    "noncommercial_long": 22564,
+    "noncommercial_short": 18782,
+    "noncommercial_net": 3782,
+    "commercial_long": 0,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "ETHER CASH SETTLED - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25516,
+    "noncommercial_long": 23542,
+    "noncommercial_short": 18925,
+    "noncommercial_net": 4617,
+    "commercial_long": 0,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "209742": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 279515,
+    "noncommercial_long": 83525,
+    "noncommercial_short": 35002,
+    "noncommercial_net": 48523,
+    "commercial_long": 145360,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 283586,
+    "noncommercial_long": 86745,
+    "noncommercial_short": 28622,
+    "noncommercial_net": 58123,
+    "commercial_long": 148690,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 270554,
+    "noncommercial_long": 81430,
+    "noncommercial_short": 30183,
+    "noncommercial_net": 51247,
+    "commercial_long": 142377,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 286321,
+    "noncommercial_long": 88507,
+    "noncommercial_short": 32357,
+    "noncommercial_net": 56150,
+    "commercial_long": 152580,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 325784,
+    "noncommercial_long": 85062,
+    "noncommercial_short": 51344,
+    "noncommercial_net": 33718,
+    "commercial_long": 175896,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 295151,
+    "noncommercial_long": 85927,
+    "noncommercial_short": 65032,
+    "noncommercial_net": 20895,
+    "commercial_long": 154226,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 300140,
+    "noncommercial_long": 89434,
+    "noncommercial_short": 63544,
+    "noncommercial_net": 25890,
+    "commercial_long": 155766,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 301987,
+    "noncommercial_long": 88632,
+    "noncommercial_short": 78593,
+    "noncommercial_net": 10039,
+    "commercial_long": 156048,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 297931,
+    "noncommercial_long": 83526,
+    "noncommercial_short": 93942,
+    "noncommercial_net": -10416,
+    "commercial_long": 157951,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 282662,
+    "noncommercial_long": 70328,
+    "noncommercial_short": 109630,
+    "noncommercial_net": -39302,
+    "commercial_long": 155291,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 303624,
+    "noncommercial_long": 82514,
+    "noncommercial_short": 97153,
+    "noncommercial_net": -14639,
+    "commercial_long": 169107,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 294781,
+    "noncommercial_long": 81531,
+    "noncommercial_short": 76617,
+    "noncommercial_net": 4914,
+    "commercial_long": 160602,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 286903,
+    "noncommercial_long": 74063,
+    "noncommercial_short": 69517,
+    "noncommercial_net": 4546,
+    "commercial_long": 164299,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 284971,
+    "noncommercial_long": 75623,
+    "noncommercial_short": 72902,
+    "noncommercial_net": 2721,
+    "commercial_long": 165156,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 285086,
+    "noncommercial_long": 75505,
+    "noncommercial_short": 73442,
+    "noncommercial_net": 2063,
+    "commercial_long": 162184,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 278558,
+    "noncommercial_long": 64639,
+    "noncommercial_short": 72243,
+    "noncommercial_net": -7604,
+    "commercial_long": 165984,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 265083,
+    "noncommercial_long": 64628,
+    "noncommercial_short": 73772,
+    "noncommercial_net": -9144,
+    "commercial_long": 156990,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 344441,
+    "noncommercial_long": 92176,
+    "noncommercial_short": 101084,
+    "noncommercial_net": -8908,
+    "commercial_long": 182983,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 305568,
+    "noncommercial_long": 91241,
+    "noncommercial_short": 92590,
+    "noncommercial_net": -1349,
+    "commercial_long": 164949,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "NASDAQ MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 314972,
+    "noncommercial_long": 87192,
+    "noncommercial_short": 102141,
+    "noncommercial_net": -14949,
+    "commercial_long": 178532,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "232741": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 339464,
+    "noncommercial_long": 98389,
+    "noncommercial_short": 215688,
+    "noncommercial_net": -117299,
+    "commercial_long": 207131,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 328682,
+    "noncommercial_long": 100138,
+    "noncommercial_short": 198726,
+    "noncommercial_net": -98588,
+    "commercial_long": 193742,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 309800,
+    "noncommercial_long": 109690,
+    "noncommercial_short": 172929,
+    "noncommercial_net": -63239,
+    "commercial_long": 165187,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 306488,
+    "noncommercial_long": 108533,
+    "noncommercial_short": 155347,
+    "noncommercial_net": -46814,
+    "commercial_long": 161396,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 493141,
+    "noncommercial_long": 114312,
+    "noncommercial_short": 153218,
+    "noncommercial_net": -38906,
+    "commercial_long": 169924,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 455468,
+    "noncommercial_long": 120532,
+    "noncommercial_short": 155402,
+    "noncommercial_net": -34870,
+    "commercial_long": 271564,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 391678,
+    "noncommercial_long": 114105,
+    "noncommercial_short": 153511,
+    "noncommercial_net": -39406,
+    "commercial_long": 235152,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 333906,
+    "noncommercial_long": 106864,
+    "noncommercial_short": 151319,
+    "noncommercial_net": -44455,
+    "commercial_long": 183852,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 288526,
+    "noncommercial_long": 88204,
+    "noncommercial_short": 132363,
+    "noncommercial_net": -44159,
+    "commercial_long": 158823,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 267222,
+    "noncommercial_long": 80538,
+    "noncommercial_short": 119761,
+    "noncommercial_net": -39223,
+    "commercial_long": 145363,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 240482,
+    "noncommercial_long": 74385,
+    "noncommercial_short": 107575,
+    "noncommercial_net": -33190,
+    "commercial_long": 127695,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 229784,
+    "noncommercial_long": 67819,
+    "noncommercial_short": 107783,
+    "noncommercial_net": -39964,
+    "commercial_long": 122985,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 225153,
+    "noncommercial_long": 66184,
+    "noncommercial_short": 103869,
+    "noncommercial_net": -37685,
+    "commercial_long": 115741,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 208457,
+    "noncommercial_long": 68377,
+    "noncommercial_short": 99087,
+    "noncommercial_net": -30710,
+    "commercial_long": 99130,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 204837,
+    "noncommercial_long": 71962,
+    "noncommercial_short": 96613,
+    "noncommercial_net": -24651,
+    "commercial_long": 93234,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 215837,
+    "noncommercial_long": 77788,
+    "noncommercial_short": 95488,
+    "noncommercial_net": -17700,
+    "commercial_long": 101790,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 214349,
+    "noncommercial_long": 82200,
+    "noncommercial_short": 95212,
+    "noncommercial_net": -13012,
+    "commercial_long": 97086,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 295545,
+    "noncommercial_long": 84342,
+    "noncommercial_short": 88467,
+    "noncommercial_net": -4125,
+    "commercial_long": 87946,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 314177,
+    "noncommercial_long": 92995,
+    "noncommercial_short": 74835,
+    "noncommercial_net": 18160,
+    "commercial_long": 172451,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 305391,
+    "noncommercial_long": 105176,
+    "noncommercial_short": 63364,
+    "noncommercial_net": 41812,
+    "commercial_long": 143693,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "239742": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 444784,
+    "noncommercial_long": 112145,
+    "noncommercial_short": 173148,
+    "noncommercial_net": -61003,
+    "commercial_long": 287096,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 425152,
+    "noncommercial_long": 87450,
+    "noncommercial_short": 175295,
+    "noncommercial_net": -87845,
+    "commercial_long": 296071,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 428048,
+    "noncommercial_long": 88901,
+    "noncommercial_short": 166341,
+    "noncommercial_net": -77440,
+    "commercial_long": 298415,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 415047,
+    "noncommercial_long": 82065,
+    "noncommercial_short": 157848,
+    "noncommercial_net": -75783,
+    "commercial_long": 295049,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 496762,
+    "noncommercial_long": 78550,
+    "noncommercial_short": 150900,
+    "noncommercial_net": -72350,
+    "commercial_long": 362572,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 431147,
+    "noncommercial_long": 66362,
+    "noncommercial_short": 149197,
+    "noncommercial_net": -82835,
+    "commercial_long": 323043,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 424663,
+    "noncommercial_long": 63898,
+    "noncommercial_short": 135561,
+    "noncommercial_net": -71663,
+    "commercial_long": 318961,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 413000,
+    "noncommercial_long": 65674,
+    "noncommercial_short": 117252,
+    "noncommercial_net": -51578,
+    "commercial_long": 305589,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 424956,
+    "noncommercial_long": 76902,
+    "noncommercial_short": 119117,
+    "noncommercial_net": -42215,
+    "commercial_long": 305004,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 419222,
+    "noncommercial_long": 77800,
+    "noncommercial_short": 120104,
+    "noncommercial_net": -42304,
+    "commercial_long": 300813,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 417259,
+    "noncommercial_long": 75483,
+    "noncommercial_short": 110210,
+    "noncommercial_net": -34727,
+    "commercial_long": 300158,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 417083,
+    "noncommercial_long": 84602,
+    "noncommercial_short": 100871,
+    "noncommercial_net": -16269,
+    "commercial_long": 293901,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 411524,
+    "noncommercial_long": 87779,
+    "noncommercial_short": 94738,
+    "noncommercial_net": -6959,
+    "commercial_long": 284720,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 405743,
+    "noncommercial_long": 76787,
+    "noncommercial_short": 101467,
+    "noncommercial_net": -24680,
+    "commercial_long": 290043,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 406632,
+    "noncommercial_long": 70290,
+    "noncommercial_short": 101299,
+    "noncommercial_net": -31009,
+    "commercial_long": 300305,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 399628,
+    "noncommercial_long": 72328,
+    "noncommercial_short": 97896,
+    "noncommercial_net": -25568,
+    "commercial_long": 293349,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 386817,
+    "noncommercial_long": 60724,
+    "noncommercial_short": 87562,
+    "noncommercial_net": -26838,
+    "commercial_long": 293228,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 492996,
+    "noncommercial_long": 57066,
+    "noncommercial_short": 77315,
+    "noncommercial_net": -20249,
+    "commercial_long": 352763,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 397144,
+    "noncommercial_long": 61317,
+    "noncommercial_short": 99283,
+    "noncommercial_net": -37966,
+    "commercial_long": 299892,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "RUSSELL E-MINI - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 413739,
+    "noncommercial_long": 78291,
+    "noncommercial_short": 93215,
+    "noncommercial_net": -14924,
+    "commercial_long": 298985,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ],
+  "240743": [
+   {
+    "report_date": "2026-10-13",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 23701,
+    "noncommercial_long": 5687,
+    "noncommercial_short": 2979,
+    "noncommercial_net": 2708,
+    "commercial_long": 11486,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-10-06",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 20996,
+    "noncommercial_long": 4728,
+    "noncommercial_short": 3914,
+    "noncommercial_net": 814,
+    "commercial_long": 10354,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-29",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 23003,
+    "noncommercial_long": 5060,
+    "noncommercial_short": 3724,
+    "noncommercial_net": 1336,
+    "commercial_long": 12312,
+    "retrieved_at": "2026-10-21T03:59:55.702195+00:00"
+   },
+   {
+    "report_date": "2026-09-22",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 21974,
+    "noncommercial_long": 4199,
+    "noncommercial_short": 2654,
+    "noncommercial_net": 1545,
+    "commercial_long": 11364,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-15",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 22625,
+    "noncommercial_long": 5542,
+    "noncommercial_short": 2918,
+    "noncommercial_net": 2624,
+    "commercial_long": 11643,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-08",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 42440,
+    "noncommercial_long": 5621,
+    "noncommercial_short": 2897,
+    "noncommercial_net": 2724,
+    "commercial_long": 21212,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-09-01",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 30948,
+    "noncommercial_long": 6639,
+    "noncommercial_short": 3944,
+    "noncommercial_net": 2695,
+    "commercial_long": 17753,
+    "retrieved_at": "2026-10-21T03:59:55.703194+00:00"
+   },
+   {
+    "report_date": "2026-08-25",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 31113,
+    "noncommercial_long": 6624,
+    "noncommercial_short": 3330,
+    "noncommercial_net": 3294,
+    "commercial_long": 18522,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-18",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 31049,
+    "noncommercial_long": 6003,
+    "noncommercial_short": 3480,
+    "noncommercial_net": 2523,
+    "commercial_long": 18360,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-11",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 28863,
+    "noncommercial_long": 5021,
+    "noncommercial_short": 3648,
+    "noncommercial_net": 1373,
+    "commercial_long": 17647,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-08-04",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 33506,
+    "noncommercial_long": 6455,
+    "noncommercial_short": 3265,
+    "noncommercial_net": 3190,
+    "commercial_long": 20543,
+    "retrieved_at": "2026-10-21T03:59:55.704194+00:00"
+   },
+   {
+    "report_date": "2026-07-28",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 35445,
+    "noncommercial_long": 9282,
+    "noncommercial_short": 3060,
+    "noncommercial_net": 6222,
+    "commercial_long": 20407,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-21",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 30441,
+    "noncommercial_long": 6713,
+    "noncommercial_short": 2751,
+    "noncommercial_net": 3962,
+    "commercial_long": 18106,
+    "retrieved_at": "2026-10-21T03:59:55.705194+00:00"
+   },
+   {
+    "report_date": "2026-07-14",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 28740,
+    "noncommercial_long": 6664,
+    "noncommercial_short": 2645,
+    "noncommercial_net": 4019,
+    "commercial_long": 16773,
+    "retrieved_at": "2026-10-21T03:59:55.706173+00:00"
+   },
+   {
+    "report_date": "2026-07-07",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 31181,
+    "noncommercial_long": 8307,
+    "noncommercial_short": 4480,
+    "noncommercial_net": 3827,
+    "commercial_long": 17242,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-30",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 27616,
+    "noncommercial_long": 6890,
+    "noncommercial_short": 2788,
+    "noncommercial_net": 4102,
+    "commercial_long": 15422,
+    "retrieved_at": "2026-10-21T03:59:55.707171+00:00"
+   },
+   {
+    "report_date": "2026-06-23",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 29282,
+    "noncommercial_long": 8414,
+    "noncommercial_short": 2623,
+    "noncommercial_net": 5791,
+    "commercial_long": 14813,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-16",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 25343,
+    "noncommercial_long": 9045,
+    "noncommercial_short": 1974,
+    "noncommercial_net": 7071,
+    "commercial_long": 11700,
+    "retrieved_at": "2026-10-21T03:59:55.708171+00:00"
+   },
+   {
+    "report_date": "2026-06-09",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 43323,
+    "noncommercial_long": 10306,
+    "noncommercial_short": 3692,
+    "noncommercial_net": 6614,
+    "commercial_long": 25457,
+    "retrieved_at": "2026-10-21T03:59:55.709173+00:00"
+   },
+   {
+    "report_date": "2026-06-02",
+    "contract": "NIKKEI STOCK AVERAGE YEN DENOM - CHICAGO MERCANTILE EXCHANGE",
+    "open_interest": 37503,
+    "noncommercial_long": 12840,
+    "noncommercial_short": 1716,
+    "noncommercial_net": 11124,
+    "commercial_long": 17084,
+    "retrieved_at": "2026-10-21T03:59:55.710176+00:00"
+   }
+  ]
+ }
+}

@@ -1,0 +1,246 @@
+{
+ "region": "JP",
+ "source_page": "JP Economic Heatmap",
+ "title": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › JP Economic Heatmap",
+ "snapshot": "10/21/2026 7:18:31 PM",
+ "captured_at": "2026-10-21T19:21:51",
+ "indicators": [
+  {
+   "rank": 1,
+   "indicator": "GDP Growth QoQ",
+   "weight": "43",
+   "date": "Sep 8, 26",
+   "surprise": "0.1%",
+   "actual": "0.4%",
+   "forecast": "0.3%",
+   "previous": "0.5%"
+  },
+  {
+   "rank": 2,
+   "indicator": "Manufacturing PMIs",
+   "weight": "20",
+   "date": "Oct 1, 26",
+   "surprise": "0",
+   "actual": "54.1",
+   "forecast": "54.1",
+   "previous": "54.1"
+  },
+  {
+   "rank": 3,
+   "indicator": "Services PMIs",
+   "weight": "16",
+   "date": "Oct 5, 26",
+   "surprise": "-0.3",
+   "actual": "51.3",
+   "forecast": "51.6",
+   "previous": "51.6"
+  },
+  {
+   "rank": 5,
+   "indicator": "CPI YoY",
+   "weight": "34",
+   "date": "Sep 17, 26",
+   "surprise": "0.0%",
+   "actual": "1.9%",
+   "forecast": "",
+   "previous": "1.9%"
+  },
+  {
+   "rank": 6,
+   "indicator": "PPI YoY",
+   "weight": "9",
+   "date": "Oct 12, 26",
+   "surprise": "-0.8%",
+   "actual": "6.8%",
+   "forecast": "7.6%",
+   "previous": "7.6%"
+  },
+  {
+   "rank": 9,
+   "indicator": "Unemployment Rate",
+   "weight": "20",
+   "date": "Oct 1, 26",
+   "surprise": "0.1%",
+   "actual": "2.5%",
+   "forecast": "2.4%",
+   "previous": "2.4%"
+  }
+ ],
+ "impacts": [
+  {
+   "rank": 2,
+   "usd": "Neutral",
+   "stocks": "Neutral"
+  },
+  {
+   "rank": 3,
+   "usd": "Bearish",
+   "stocks": "Bearish"
+  },
+  {
+   "rank": 4,
+   "usd": "Bearish",
+   "stocks": "Bearish"
+  },
+  {
+   "rank": 5,
+   "usd": "Neutral",
+   "stocks": "Neutral"
+  },
+  {
+   "rank": 6,
+   "usd": "Bearish",
+   "stocks": "Bullish"
+  },
+  {
+   "rank": 7,
+   "usd": "Bullish",
+   "stocks": "Bearish"
+  },
+  {
+   "rank": 9,
+   "usd": "Bearish",
+   "stocks": "Bearish"
+  }
+ ],
+ "gauges": [
+  {
+   "label": "JPY",
+   "value": 33.0,
+   "chart": "width=196 height=196 aria-label=&quot;A chart.&quot; style=overflow:hidden"
+  },
+  {
+   "label": "gauge grid",
+   "values": [
+    33.33,
+    33.33
+   ]
+  }
+ ],
+ "scores": [],
+ "raw_rows": [
+  [
+   "1",
+   "GDP Growth QoQ",
+   "43",
+   "Sep 8, 26",
+   "0.1%",
+   "0.4%",
+   "0.3%",
+   "0.5%"
+  ],
+  [
+   "2",
+   "Manufacturing PMIs",
+   "20",
+   "Oct 1, 26",
+   "0",
+   "54.1",
+   "54.1",
+   "54.1"
+  ],
+  [
+   "3",
+   "Services PMIs",
+   "16",
+   "Oct 5, 26",
+   "-0.3",
+   "51.3",
+   "51.6",
+   "51.6"
+  ],
+  [
+   "4",
+   "Retail Sales YoY",
+   "21",
+   "Sep 30, 26",
+   "-0.6",
+   "2.7",
+   "3.3",
+   "4"
+  ],
+  [
+   "5",
+   "CPI YoY",
+   "34",
+   "Sep 17, 26",
+   "0.0%",
+   "1.9%",
+   "",
+   "1.9%"
+  ],
+  [
+   "6",
+   "PPI YoY",
+   "9",
+   "Oct 12, 26",
+   "-0.8%",
+   "6.8%",
+   "7.6%",
+   "7.6%"
+  ],
+  [
+   "7",
+   "Household Spending",
+   "13",
+   "Oct 8, 26",
+   "0.5%",
+   "-3.1%",
+   "-3.6%",
+   "-3.6%"
+  ],
+  [
+   "9",
+   "Unemployment Rate",
+   "20",
+   "Oct 1, 26",
+   "0.1%",
+   "2.5%",
+   "2.4%",
+   "2.4%"
+  ],
+  [
+   "Bullish",
+   "Bullish"
+  ],
+  [
+   "5",
+   "Neutral",
+   "Neutral"
+  ],
+  [
+   "6",
+   "Bearish",
+   "Bullish"
+  ],
+  [
+   "7",
+   "Bullish",
+   "Bearish"
+  ],
+  [
+   "9",
+   "Bearish",
+   "Bearish"
+  ],
+  [
+   "2",
+   "Neutral",
+   "Neutral"
+  ],
+  [
+   "3",
+   "Bearish",
+   "Bearish"
+  ],
+  [
+   "4",
+   "Bearish",
+   "Bearish"
+  ],
+  [
+   "33.33%",
+   "33.33%"
+  ]
+ ]
+}

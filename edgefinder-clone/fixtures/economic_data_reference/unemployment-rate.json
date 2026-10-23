@@ -1,0 +1,23 @@
+{
+ "slug": "unemployment-rate",
+ "section": "Labor Market Data",
+ "title": "Unemployment Rate",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Unemployment Rate (21_10_2026 22：49：48).html",
+ "snapshot": "10/21/2026 10:49:34 PM",
+ "captured_at": "2026-10-21T22:49:48",
+ "kind": "store",
+ "store_key": "Unemployment Rate %",
+ "placeholder": true,
+ "notes": [
+  "The unemployment rate is the number of actively searching unemployed persons expressed as a percentage of the labor force. A higher percentage usually causes weakness in the dollar and US indices.",
+  "The labor market was mixed and weaker than expected on job creation: payrolls rose by only 29,000 versus a Reuters economist consensus of approximately 100,000, while unemployment increased slightly to 4.2%. The stable unemployment rate and continued wage growth prevented a weaker grade, but hiring momentum remained subdued.",
+  "Notable wage data were not included in the available release summary",
+  "Unemployment remained within a narrow 4.1%–4.3% range since March.",
+  "Nonfarm payrolls still posted a gain rather than a decline.",
+  "Manufacturing employment rose by 9,000 and remained up 72,000 from its December 2025 low.",
+  "Payroll growth of 29,000 was well below the approximately 100,000 jobs expected by economists.",
+  "Unemployment increased to 4.2%, with approximately 7.1 million people unemployed."
+ ],
+ "table": null,
+ "cross_section": null
+}

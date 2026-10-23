@@ -1,0 +1,201 @@
+{
+ "slug": "house-price-index",
+ "section": "US Housing Data",
+ "title": "House Price Index",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › House Price Index (21_10_2026 22：54：29).html",
+ "snapshot": "10/21/2026 10:54:20 PM",
+ "captured_at": "2026-10-21T22:54:29",
+ "kind": "table",
+ "store_key": null,
+ "placeholder": false,
+ "notes": [],
+ "table": {
+  "columns": [
+   "Last"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Feb 1, 2024",
+    "values": [
+     "421.4"
+    ]
+   },
+   {
+    "date": "Mar 1, 2024",
+    "values": [
+     "421.5"
+    ]
+   },
+   {
+    "date": "Apr 1, 2024",
+    "values": [
+     "423.3"
+    ]
+   },
+   {
+    "date": "May 1, 2024",
+    "values": [
+     "423.6"
+    ]
+   },
+   {
+    "date": "Jun 1, 2024",
+    "values": [
+     "424.1"
+    ]
+   },
+   {
+    "date": "Jul 1, 2024",
+    "values": [
+     "425.2"
+    ]
+   },
+   {
+    "date": "Aug 1, 2024",
+    "values": [
+     "427.04"
+    ]
+   },
+   {
+    "date": "Sep 1, 2024",
+    "values": [
+     "430.1"
+    ]
+   },
+   {
+    "date": "Oct 1, 2024",
+    "values": [
+     "432.1"
+    ]
+   },
+   {
+    "date": "Nov 1, 2024",
+    "values": [
+     "433.6"
+    ]
+   },
+   {
+    "date": "Dec 1, 2024",
+    "values": [
+     "435.95"
+    ]
+   },
+   {
+    "date": "Jan 1, 2025",
+    "values": [
+     "436.5"
+    ]
+   },
+   {
+    "date": "Feb 1, 2025",
+    "values": [
+     "437.3"
+    ]
+   },
+   {
+    "date": "Mar 1, 2025",
+    "values": [
+     "436.6"
+    ]
+   },
+   {
+    "date": "Apr 1, 2025",
+    "values": [
+     "434.9"
+    ]
+   },
+   {
+    "date": "May 1, 2025",
+    "values": [
+     "434.4"
+    ]
+   },
+   {
+    "date": "Jun 1, 2025",
+    "values": [
+     "433.8"
+    ]
+   },
+   {
+    "date": "Jul 1, 2025",
+    "values": [
+     "433.4"
+    ]
+   },
+   {
+    "date": "Aug 1, 2025",
+    "values": [
+     "435.3"
+    ]
+   },
+   {
+    "date": "Sep 1, 2025",
+    "values": [
+     "435.4"
+    ]
+   },
+   {
+    "date": "Oct 1, 2025",
+    "values": [
+     "436.7"
+    ]
+   },
+   {
+    "date": "Nov 1, 2025",
+    "values": [
+     "439.3"
+    ]
+   },
+   {
+    "date": "Dec 1, 2025",
+    "values": [
+     "440.4"
+    ]
+   },
+   {
+    "date": "Jan 1, 2026",
+    "values": [
+     "440.99"
+    ]
+   },
+   {
+    "date": "Feb 1, 2026",
+    "values": [
+     "441.4"
+    ]
+   },
+   {
+    "date": "Mar 1, 2026",
+    "values": [
+     "441.5"
+    ]
+   },
+   {
+    "date": "Apr 1, 2026",
+    "values": [
+     "441.4"
+    ]
+   },
+   {
+    "date": "May 1, 2026",
+    "values": [
+     "442.4"
+    ]
+   },
+   {
+    "date": "Jun 1, 2026",
+    "values": [
+     "442.5"
+    ]
+   },
+   {
+    "date": "Jul 1, 2026",
+    "values": [
+     "443.5"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}

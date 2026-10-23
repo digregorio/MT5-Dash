@@ -6,19 +6,23 @@ export const REPORT_PAGES = {
   forex: { label: 'Forex Scorecard', kind: 'forex' },
   'top-setups': { label: 'Top Setups', kind: 'top-setups' },
   'top-setups-compact': { label: 'Top Setups (Compact)', kind: 'top-setups-compact' },
-  'top-setups-macro': { label: 'Top Setups (Macro Only)', kind: 'generic', endpoint: '/api/scanner?limit=100', note: 'Macro-only view requires a dedicated macro ranking source.' },
+  'top-setups-macro': { label: 'Top Setups (Macro Only)', kind: 'top-setups-macro' },
+  indicator: { label: 'Top Setups Indicator', kind: 'indicator' },
   'score-history': { label: 'EdgeFinder Score History', kind: 'history' },
   'trade-ideas': { label: 'Trade Ideas', kind: 'ideas' },
+  'retail-sentiment': { label: 'Retail Sentiment', kind: 'crowd-retail' },
+  'retail-history': { label: 'Retail Sent. History', kind: 'crowd-retail-history' },
+  aaii: { label: 'AAII Sentiment', kind: 'crowd-aaii' },
   'latest-cot': { label: 'Latest COT Report', kind: 'cot-latest' },
   'cot-history': { label: 'COT Data History', kind: 'cot-history' },
   'cot-trends': { label: 'COT Trends', kind: 'cot-trends' },
   'cot-velocity': { label: 'COT Velocity', kind: 'cot-velocity' },
   'hedging-pressure': { label: 'Hedging Pressure', kind: 'hedging-pressure' },
   'cpi-year': { label: 'CPI Year x Year', kind: 'cpi' },
-  'eco-strength': { label: 'Eco Strength Index', kind: 'generic', note: 'No dedicated economic-strength source is configured.' },
-  'eco-surprise': { label: 'Eco Surprise Index', kind: 'generic', endpoint: '/api/calendar?currency=all&impact=all', note: 'Consensus history is unavailable; actual/forecast cells remain source-labelled.' },
-  'stock-surprise': { label: 'Stock Surprise Meter', kind: 'generic', note: 'No earnings-surprise source is configured.' },
-  carry: { label: 'Carry Trade Scanner', kind: 'generic', endpoint: '/api/carry-scanner' },
+  'eco-strength': { label: 'Eco Strength Index', kind: 'macro-eco-strength' },
+  'eco-surprise': { label: 'Eco Surprise Index', kind: 'macro-eco-surprise' },
+  'stock-surprise': { label: 'Stock Surprise Meter', kind: 'macro-stock-surprise' },
+  carry: { label: 'Carry Trade Scanner', kind: 'macro-carry-trade' },
   'au-heatmap': { label: 'AU Economic Heatmap', kind: 'heatmap', region: 'AU' },
   'cn-heatmap': { label: 'CN Economic Heatmap', kind: 'heatmap', region: 'CN' },
   'eu-heatmap': { label: 'EU Economic Heatmap', kind: 'heatmap', region: 'EU' },
@@ -28,27 +32,55 @@ export const REPORT_PAGES = {
   'ca-heatmap': { label: 'CA Economic Heatmap', kind: 'heatmap', region: 'CA' },
   'nz-heatmap': { label: 'NZ Economic Heatmap', kind: 'heatmap', region: 'NZ' },
   'ch-heatmap': { label: 'CH Economic Heatmap', kind: 'heatmap', region: 'CH' },
-  'manuf-pmi': { label: 'Manufacturing PMI', kind: 'generic', endpoint: '/api/releases/Manufacturing%20PMIS/history?limit=60' },
-  'retail-sales': { label: 'Retail Sales', kind: 'generic', endpoint: '/api/releases/Retail%20Sales%20MoM/history?limit=60' },
-  'consumer-confidence': { label: 'Consumer Confidence', kind: 'generic', endpoint: '/api/releases/Consumer%20Confidence/history?limit=60' },
+  'manuf-pmi': { label: 'Manufacturing PMI (store history)', kind: 'generic', endpoint: '/api/releases/Manufacturing%20PMIS/history?limit=60' },
+  /* Economic Data — one entry per snapshot in `pages/Economic Data/<section>`,
+     plus the index. Slugs are the fixture names, so `?page=<slug>` maps 1:1. */
+  'economic-data': { label: 'Economic Data', kind: 'economic-data' },
+  'gdp-growth': { label: 'GDP Growth', kind: 'economic-data' },
+  'gdp-growth-forecast': { label: 'GDP Growth Forecast', kind: 'economic-data' },
+  'balance-of-trade': { label: 'Balance of Trade', kind: 'economic-data' },
+  'manufacturing-pmi': { label: 'Manufacturing PMI', kind: 'economic-data' },
+  'retail-sales': { label: 'Retail Sales', kind: 'economic-data' },
+  'consumer-confidence': { label: 'Consumer Confidence', kind: 'economic-data' },
+  'services-pmi': { label: 'Services PMI', kind: 'economic-data' },
+  cpi: { label: 'CPI YoY', kind: 'economic-data' },
+  pce: { label: 'PCE YoY', kind: 'economic-data' },
+  ppi: { label: 'PPI YoY', kind: 'economic-data' },
+  nfp: { label: 'NFP', kind: 'economic-data' },
+  'unemployment-rate': { label: 'Unemployment Rate', kind: 'economic-data' },
+  'unemployment-claims': { label: 'Unemployment Claims', kind: 'economic-data' },
+  adp: { label: 'ADP', kind: 'economic-data' },
+  'wage-growth': { label: 'Wage Growth', kind: 'economic-data' },
+  'job-openings': { label: 'Job Openings', kind: 'economic-data' },
+  'interest-rates': { label: 'Interest Rates', kind: 'economic-data' },
+  'interest-rate-projections': { label: 'Interest Rate Projections', kind: 'economic-data' },
+  'yield-curve': { label: 'US Treasury Yield Curve', kind: 'economic-data' },
+  'house-price-index': { label: 'House Price Index', kind: 'economic-data' },
+  'housing-inventory': { label: 'Housing Inventory', kind: 'economic-data' },
+  'mortgage-applications': { label: 'Mortgage Applications', kind: 'economic-data' },
+  'global-housing-prices': { label: 'Global Housing Prices', kind: 'economic-data' },
+  'credit-spreads': { label: 'Credit Spreads Tracker', kind: 'economic-data' },
+  'btc-gold-ratio': { label: 'BTC/Gold Ratio', kind: 'economic-data' },
   'releases-coverage': { label: 'Releases Coverage / Data Quality', kind: 'generic', endpoint: '/api/releases' },
   'vol-regime': { label: 'Volatility Regime', kind: 'generic', endpoint: '/api/volatility-regime?top=66' },
   'carry-detail': { label: 'Carry Detail', kind: 'generic', endpoint: '/api/carry-scanner' },
-  'gdp-growth': { label: 'GDP Growth', kind: 'macro-series', note: 'The model has no fixed series mapping in the reference metadata.' },
-  'gdp-forecast': { label: 'GDP Growth Forecast', kind: 'generic', note: 'No licensed GDP forecast source is configured.' },
-  'services-pmi': { label: 'Services PMI', kind: 'macro-series', note: 'No dedicated PMI source is configured.' },
-  seasonality: { label: 'Monthly Seasonality', kind: 'seasonality' },
-  'market-heatmap': { label: 'Market Heatmap', kind: 'generic', endpoint: '/api/market-heatmap/{symbol}', symbolScoped: true },
-  'momentum-heatmap': { label: 'Momentum Heatmap', kind: 'generic', endpoint: '/api/market-heatmap/{symbol}', symbolScoped: true },
-  'volatility-heatmap': { label: 'Volatility Heatmap', kind: 'generic', endpoint: '/api/market-heatmap/{symbol}', symbolScoped: true },
-  calendar: { label: 'Economic Calendar', kind: 'calendar' },
-  'real-yield': { label: 'Real Yield History', kind: 'generic', endpoint: '/api/real-yield/US10Y' },
+  'gdp-forecast': { label: 'GDP Growth Forecast (legacy)', kind: 'generic', note: 'No licensed GDP forecast source is configured.' },
+  seasonality: { label: 'Seasonality (derived view)', kind: 'seasonality' },
+  'monthly-seasonality': { label: 'Monthly Seasonality', kind: 'seasonality-scanner' },
+  'annual-seasonality': { label: 'Annual Seasonality', kind: 'seasonality-scanner' },
+  'market-heatmap': { label: 'Market Heatmap', kind: 'others-market-heatmap', endpoint: '/api/others/market-heatmap' },
+  'momentum-heatmap': { label: 'Momentum Heatmap', kind: 'technical-momentum', endpoint: '/api/technical-scanners/momentum' },
+  'volatility-heatmap': { label: 'Volatility Heatmap', kind: 'technical-volatility', endpoint: '/api/technical-scanners/volatility' },
+  calendar: { label: 'Economic Calendar', kind: 'others-calendar', endpoint: '/api/others/economic-calendar' },
+  'real-yield': { label: 'Real Yield History', kind: 'macro-real-yield' },
   backtests: { label: 'Scenario Backtests', kind: 'backtests' },
-  updates: { label: 'Data Updates Log', kind: 'updates' },
+  updates: { label: 'Data Updates Log', kind: 'others-updates', endpoint: '/api/others/data-updates-log' },
+  'geopolitical-risk': { label: 'Geopolitical Risk Tracker', kind: 'others-geopolitical', endpoint: '/api/others/geopolitical-risk' },
+  'ai-news': { label: 'AI News Feed', kind: 'others-ai-news', endpoint: '/api/others/ai-news' },
 };
 
 export const pages = [...Object.keys(REPORT_PAGES), 'setups', 'heatmap', 'macro', 'methodology', 'health', 'cot', 'history', 'ideas', 'pcr', 'netvol', 'walls'];
-export const PCR_FALLBACK_COVERAGE = ['XAUUSD', 'USOIL', 'SPY', 'GLD'];
+export const PCR_FALLBACK_COVERAGE = ['SPX500', 'XAUUSD', 'USOIL', 'SPY', 'GLD'];
 
 export function readTheme() {
   const saved = window.localStorage.getItem('ef_theme');
@@ -79,6 +111,25 @@ export async function getJson(path, timeoutMs = 30000) {
   try {
     const response = await fetch(`${API}${path}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`API request failed (${response.status})`);
+    return await response.json();
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error(`no response after ${Math.round(timeoutMs / 1000)}s`);
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/* AI generations take tens of seconds; the default deadline would abort them. */
+export async function postJson(path, timeoutMs = 240000) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${API}${path}`, { method: 'POST', signal: controller.signal });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.detail || `API request failed (${response.status})`);
+    }
     return await response.json();
   } catch (error) {
     if (error?.name === 'AbortError') throw new Error(`no response after ${Math.round(timeoutMs / 1000)}s`);

@@ -283,6 +283,20 @@ class HealthResponse(ApiEnvelope):
 class DataHealthResponse(ApiEnvelope):
     items: list[ProviderHealth]
     storage_errors: dict[str, str] = Field(default_factory=dict)
+    # Release staleness (3.1): per-key freshness vs cadence; optional with defaults for back-compat.
+    release_staleness: list[dict[str, Any]] = Field(default_factory=list)
+    release_staleness_summary: dict[str, Any] | None = None
+
+
+class ReleaseStatusResponse(ApiEnvelope):
+    """Dedicated release-store status: sweep clock + per-key staleness + worker health."""
+
+    release_store_updated_at: datetime | None = None
+    last_full_sweep_at: datetime | None = None
+    last_regional_sweep_at: datetime | None = None
+    refresh_worker: dict[str, Any] = Field(default_factory=dict)
+    staleness: list[dict[str, Any]] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
 
 
 class InstrumentListResponse(ApiEnvelope):
@@ -351,6 +365,91 @@ class ChartResponse(ApiEnvelope):
     source: str
     status: DataStatus
     overlays: dict[str, float | None] = Field(default_factory=dict)
+
+
+class IndicatorBar(ContractModel):
+    date: str = Field(min_length=1)
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float | None = None
+    score: float | None = Field(default=None, ge=-10, le=10)
+    moving_averages: dict[str, float | None] = Field(default_factory=dict)
+
+
+class IndicatorScorePoint(ContractModel):
+    date: str = Field(min_length=1)
+    score: float = Field(ge=-10, le=10)
+    bias: str = Field(min_length=1)
+    reference_score: float | None = None
+    score_source: Literal["reference", "composite"] | None = None
+
+
+class IndicatorFlip(ContractModel):
+    date: str = Field(min_length=1)
+    threshold: float
+    direction: Literal["bullish", "bearish"]
+    previous_score: float = Field(ge=-10, le=10)
+    score: float = Field(ge=-10, le=10)
+
+
+class IndicatorResponse(ApiEnvelope):
+    symbol: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    range: str = Field(min_length=1)
+    bars: list[IndicatorBar]
+    moving_averages: list[int]
+    score_series: list[IndicatorScorePoint]
+    flips: list[IndicatorFlip]
+    latest_score: float | None = Field(default=None, ge=-10, le=10)
+    latest_bias: str | None = None
+    score_source: Literal["reference", "composite"] | None = None
+    latest_close: float
+    updated_at: datetime
+    source: str = Field(min_length=1)
+    status: DataStatus
+    coverage: dict[str, Any]
+    method_note: str = Field(min_length=1)
+
+
+class TradePlanBar(ContractModel):
+    date: str = Field(min_length=1)
+    open: float
+    high: float
+    low: float
+    close: float
+    trend_close: float | None = None
+    trend_plus: float | None = None
+    trend_minus: float | None = None
+
+
+class TradeEntryZone(ContractModel):
+    min: float
+    max: float
+    midpoint: float
+
+
+class TradePlanResponse(ApiEnvelope):
+    symbol: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    technical_bias: Literal["Bullish", "Bearish", "Neutral"]
+    setup_available: bool
+    entry_zone: TradeEntryZone | None = None
+    stop_idea: float | None = None
+    target_idea: float | None = None
+    reward_risk: float | None = Field(default=None, ge=0)
+    atr: float | None = Field(default=None, ge=0)
+    latest_close: float
+    precision: int = Field(ge=0, le=8)
+    sessions: int = Field(ge=1)
+    bars: list[TradePlanBar]
+    as_of: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    status: DataStatus
+    inputs: dict[str, Any]
+    method_note: str = Field(min_length=1)
+    not_advice_note: str = Field(min_length=1)
 
 
 class FactorsResponse(ApiEnvelope):
@@ -433,6 +532,87 @@ class EconomicHeatmapResponse(ApiEnvelope):
     rows: list[HeatmapRow]
     coverage_note: str | None = None
     consensus_note: str = Field(min_length=1)
+
+
+# --- Economic Heatmaps: the reference release-impact model ---------------------
+
+ImpactDirection = Literal["Bullish", "Bearish", "Neutral"]
+
+
+class HeatmapReleaseRow(ContractModel):
+    """One printed row plus the newest store reading of the same release."""
+
+    rank: int = Field(ge=1)
+    indicator: str = Field(min_length=1)
+    weight: str | None = None
+    date: str | None = None
+    date_iso: str | None = None
+    surprise: str | None = None
+    actual: str | None = None
+    forecast: str | None = None
+    previous: str | None = None
+    surprise_value: float | None = None
+    actual_value: float | None = None
+    forecast_value: float | None = None
+    previous_value: float | None = None
+    usd_impact: ImpactDirection
+    stocks_impact: ImpactDirection
+    key: str | None = None
+    unit: str | None = None
+    source: Literal["release store", "reference"]
+    status: Literal["match", "revised", "vintage", "newer", "missing", "unmapped", "empty"]
+    vintage_days: int | None = None
+    live: dict[str, Any] | None = None
+    divergences: list[dict[str, Any]]
+
+
+class HeatmapImpact(ContractModel):
+    rank: int = Field(ge=1)
+    indicator: str | None = None
+    usd: ImpactDirection
+    stocks: ImpactDirection
+    computed_usd: ImpactDirection | None = None
+    computed_stocks: ImpactDirection | None = None
+    verified: bool
+    source: Literal["computed", "reference"]
+
+
+class HeatmapGauge(ContractModel):
+    label: str = Field(min_length=1)
+    value: float = Field(ge=0, le=100)
+    printed: float | None = None
+    source: Literal["reference"]
+    table_beats: int = Field(ge=0)
+    table_rows: int = Field(ge=0)
+    table_value: float | None = Field(default=None, ge=0, le=100)
+    matches_table: bool
+
+
+class HeatmapScore(ContractModel):
+    symbol: str = Field(min_length=1)
+    value: float
+    source: Literal["reference"]
+
+
+class EconomicHeatmapReleasesResponse(ApiEnvelope):
+    region: str = Field(min_length=1)
+    source_page: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    snapshot: str = Field(min_length=1)
+    captured_at: str | None = None
+    as_of: str = Field(min_length=10)
+    status: DataStatus
+    currency: str = Field(min_length=3, max_length=3)
+    impact_column: str = Field(min_length=3, max_length=3)
+    description: str = Field(min_length=1)
+    rows: list[HeatmapReleaseRow]
+    impacts: list[HeatmapImpact]
+    gauges: list[HeatmapGauge]
+    scores: list[HeatmapScore]
+    coverage: dict[str, Any]
+    reconciliation: dict[str, Any]
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
 
 
 # --- CPI year-x-year (prints/NEW prints/CPI_yearxyear*.png) --------------------
@@ -529,11 +709,37 @@ class BacktestHorizons(ContractModel):
     month_12: float | None = Field(default=None, alias="12m")
 
 
+ReferenceStatus = Literal["match", "differs", "not-printed", "unverified", "unavailable"]
+
+
 class BacktestReferenceRow(ContractModel):
-    """The value the reference prints for this row, kept for auditing."""
+    """The value the reference prints for this row, kept for auditing.
+
+    ``source='capture'`` means the value was extracted from the saved export;
+    ``source='print'`` is a transcription whose image is not in the tree, so it
+    is labelled ``unverified`` and never counted as captured parity.
+    """
 
     occurrences: int = Field(ge=0)
     horizons: BacktestHorizons
+    printed_occurrences: str | None = None
+    printed_horizons: dict[str, str | None] = Field(default_factory=dict)
+    source: Literal["capture", "print"] = "capture"
+
+
+class ScenarioCapture(ContractModel):
+    """The captured export the printed columns come from."""
+
+    title: str = Field(min_length=1)
+    file: str
+    captured_at: str | None = None
+    captured_at_note: str = ""
+    as_of: str | None = None
+    as_of_note: str = ""
+    symbol: str = ""
+    printed_headers: list[str]
+    printed_rows: int = Field(ge=0)
+    note: str = ""
 
 
 class ScenarioBacktestRow(ContractModel):
@@ -548,7 +754,9 @@ class ScenarioBacktestRow(ContractModel):
     observations: dict[str, int] = Field(default_factory=dict)
     triggers_including_incomplete: int | None = Field(default=None, ge=0)
     reference: BacktestReferenceRow | None = None
+    reference_status: ReferenceStatus = "not-printed"
     reference_delta_occurrences: int | None = None
+    reference_delta_horizons: dict[str, float | None] = Field(default_factory=dict)
     reference_matches: bool | None = None
     divergence_note: str | None = None
 
@@ -560,12 +768,21 @@ class ScenarioCategory(ContractModel):
 
 
 class BacktestParity(ContractModel):
+    """Captured-row parity.  ``matched`` is strict (count + all five averages);
+    ``occurrences_matched`` is the weaker count-only agreement that pins the
+    trigger definition when the reference's sample ends on another session."""
+
     compared: int = Field(ge=0)
     matched: int = Field(ge=0)
+    occurrences_matched: int = Field(default=0, ge=0)
     divergent: int = Field(ge=0)
     unavailable: int = Field(ge=0)
+    not_printed: int = Field(default=0, ge=0)
+    unverified: int = Field(default=0, ge=0)
     matched_rows: list[str]
+    occurrence_matched_rows: list[str] = Field(default_factory=list)
     divergent_rows: list[str]
+    not_printed_rows: list[str] = Field(default_factory=list)
 
 
 class ScenarioBacktestsResponse(ApiEnvelope):
@@ -580,6 +797,7 @@ class ScenarioBacktestsResponse(ApiEnvelope):
     sample_bars: int = Field(ge=0)
     sample_source: str = Field(min_length=1)
     sample_detail: str = ""
+    capture: ScenarioCapture | None = None
     categories: list[ScenarioCategory]
     rows: list[ScenarioBacktestRow]
     all_row_keys: list[str]
@@ -608,7 +826,11 @@ class MethodologyResponse(ApiEnvelope):
 
 class ScoreHistoryPoint(ContractModel):
     calculated_at: datetime
+    # The edgefinder-v0 composite (legacy context score, −10…+10).
     score: float | None = Field(default=None, ge=-10, le=10)
+    # The EdgeFinder score the Top Setups table printed when the snapshot was
+    # taken (Σ of its 18 marks): the series every "EdgeFinder score" chart plots.
+    reference_score: float | None = None
 
 
 class ScoreHistoryResponse(ApiEnvelope):
@@ -617,6 +839,10 @@ class ScoreHistoryResponse(ApiEnvelope):
     status: DataStatus
     retrieved_at: datetime
     points: list[ScoreHistoryPoint]
+    # One point per session (the last snapshot of each UTC day) of the
+    # EdgeFinder score — the bars of the scorecards' "score over time" charts.
+    daily: list[dict[str, Any]] = Field(default_factory=list)
+    score_basis: str | None = None
 
 
 class UpdatesLogResponse(ApiEnvelope):
@@ -760,6 +986,83 @@ class MarketHeatmapResponse(ApiEnvelope):
     momentum_rows: list[EnrichmentRow]
     volatility_rows: list[EnrichmentRow]
     derivation_note: str = Field(min_length=1)
+
+
+# --- Technical Scanners (captured cross-sectional pages) -----------------------
+
+class TechnicalScannerRow(ContractModel):
+    """One printed momentum row plus its live overlay."""
+
+    asset: str = Field(min_length=1)
+    symbol: str | None = None
+    volatility: str = Field(min_length=1)
+    avg_move: str = Field(min_length=1)
+    avg_move_pct: float | None = None
+    sma: dict[str, str]
+    fills: dict[str, str] = Field(default_factory=dict)
+    live: dict[str, Any] | None = None
+    cells: dict[str, str] = Field(default_factory=dict)
+    reference_status: Literal["match", "differs", "missing"]
+
+
+class TechnicalMomentumParity(ContractModel):
+    rows: int = Field(ge=0)
+    compared: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    avg_move: dict[str, int]
+    sma: dict[str, dict[str, int]]
+    cells_compared: int = Field(ge=0)
+    cells_matched: int = Field(ge=0)
+
+
+class TechnicalMomentumResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    printed_headers: list[str]
+    header_note: str = ""
+    columns: list[str]
+    state_colors: dict[str, str] = Field(default_factory=dict)
+    rows: list[TechnicalScannerRow]
+    parity: TechnicalMomentumParity
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class TechnicalVolatilityBar(ContractModel):
+    index: int = Field(ge=0)
+    value: float
+    label: str | None = None
+    symbol: str | None = None
+    live: dict[str, Any] | None = None
+    delta: float | None = None
+    status: Literal["match", "differs", "missing", "not-labelled"]
+
+
+class TechnicalVolatilityParity(ContractModel):
+    bars: int = Field(ge=0)
+    labelled: int = Field(ge=0)
+    unlabelled: int = Field(ge=0)
+    compared: int = Field(ge=0)
+    matched: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    rank_correlation: float | None = None
+
+
+class TechnicalVolatilityResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    series_label: str = Field(min_length=1)
+    axis: dict[str, Any]
+    thresholds: dict[str, Any]
+    bars: list[TechnicalVolatilityBar]
+    parity: TechnicalVolatilityParity
+    distribution: dict[str, int | float]
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
 
 
 class RealYieldPoint(ContractModel):
@@ -1050,9 +1353,20 @@ class ScorecardMacroRow(ContractModel):
     # shows the base region's standalone release.
     fx_card_mark: int | None = Field(default=None, ge=-2, le=2)
     fx_card_sentiment: Literal["Bullish", "Bearish", "Neutral"] | None = None
+    # The same row's cell in the asset's Top Setups row (the mark the Top
+    # Setups table, the Forex Scorecard and the Asset Scorecard chip print).
+    edgefinder_mark: int | None = Field(default=None, ge=-2, le=2)
+    edgefinder_sentiment: Literal["Bullish", "Bearish", "Neutral"] | None = None
     # True on a FX pair's empty row (US-only label or no current base-region
     # release): the table prints 0 · 0 · 0 · 0 with a Neutral chip, no vote.
     standalone_empty: bool = False
+    # The economy and series the printed release belongs to (EU · "EU CPI YoY",
+    # US · "FRED (CPIAUCSL)"), and every leg behind the Top Setups cell — the
+    # quote leg of a pair included — so the value beside the chip is the
+    # release the chip was computed from.
+    region: str | None = None
+    series: str | None = None
+    legs: list[dict[str, Any]] | None = None
 
 
 class MacroGroupVerdict(ContractModel):
@@ -1170,6 +1484,9 @@ class ScoreSplit(ContractModel):
     # Which inputs were live and which were missing, so coverage is auditable.
     coverage: dict[str, Any] | None = None
     inputs: dict[str, Any] | None = None
+    # "top_setups_row" when the sections above are the asset's Top Setups row
+    # (the same record every page prints); "pack_reference_marks" otherwise.
+    score_source: str | None = None
 
 
 class BuysSellRow(ContractModel):
@@ -1300,9 +1617,14 @@ class CrowdSentiment(ContractModel):
 
     status: DataStatus
     symbol: str | None = None
+    # The Retail Sentiment page row this reading is (None for a pair the page
+    # does not list): one book per instrument on every page.
+    page_symbol: str | None = None
     long_pct: float | None = Field(default=None, ge=0, le=100)
     short_pct: float | None = Field(default=None, ge=0, le=100)
     bias: Literal["Bullish", "Bearish", "Neutral"] | None = None
+    # The Contrarian Signal stripe colour of the same rule (red / blue / grey).
+    signal: Literal["red", "blue", "grey"] | None = None
     source_signal: str | None = None
     source: str = Field(min_length=1)
     observed_at: str | None = None
@@ -1361,6 +1683,17 @@ class ScorecardPackResponse(ApiEnvelope):
     # normalised scale `summary_verdict` carries.
     reference_sections: dict[str, int | None] | None = None
     reference_fx: ReferenceFxDecomposition | None = None
+    # The asset's Top Setups row (score, the three section sums, the 18 cells
+    # and the readings behind them): the single record the Asset Scorecard
+    # sections, the Forex Scorecard cards and the score history all print.
+    # Null outside the 54-row Top Setups universe.
+    edgefinder: dict[str, Any] | None = None
+    # 60 dated sessions of the stored EdgeFinder score (gaps kept) — the Asset
+    # Scorecard's "Score history" bars.
+    score_history: dict[str, Any] | None = None
+    # The Forex Scorecard canvas (six cards, sub-rows, leaderboard, score
+    # history, realized volatility, targets), derived from `edgefinder` only.
+    fx_scorecard: dict[str, Any] | None = None
     cot: CotPack
     crowd_sentiment: CrowdSentiment
     technical_signal: TechnicalSignal
@@ -1379,6 +1712,12 @@ class TopSetupCell(ContractModel):
     value: int | None = Field(default=None, ge=-2, le=2)
     tone: Literal["bull", "bear", "neutral", "missing"]
     note: str = Field(min_length=1)
+    # The votes a composite cell is made of (COT: net-share and weekly-move).
+    components: dict[str, int | None] | None = None
+    # Macro cells: the release(s) the mark was read from — one leg for a single
+    # economy, base + quote for a pair — with region and series, so two rows
+    # sharing a label (EU CPI, US CPI) are never confused.
+    evidence: list[dict[str, Any]] | None = None
 
 
 class TopSetupColumn(ContractModel):
@@ -1394,6 +1733,12 @@ class TopSetupGroup(ContractModel):
 
 class TopSetupRow(ContractModel):
     symbol: str = Field(min_length=1)
+    # The name the reference table prints (GOLD, DOW, US-DOLLAR …); the
+    # canonical ``symbol`` stays the API identity. See api/top_setup_universe.
+    display_name: str | None = None
+    # The Category filter's bucket (FX, Currency Index, Index, Commodity,
+    # Rate, Crypto) — the reference's own grouping.
+    category: str | None = None
     name: str = Field(min_length=1)
     asset_class: str = Field(min_length=1)
     # Other names the same instrument goes by (US30 → DOW, DJI, DJIA, …), so the
@@ -1406,7 +1751,22 @@ class TopSetupRow(ContractModel):
     technical_score: int | None = None
     sentiment_score: int | None = None
     eco_score: int | None = None
+    # The macro block split into the Compact page's three columns; the three
+    # add up to eco_score. Null when the macro marks are unavailable.
+    growth_score: int | None = None
+    inflation_score: int | None = None
+    jobs_score: int | None = None
+    # The Macro Only page's verdict: the five bands applied to eco_score alone.
+    macro_bias: str | None = None
+    # Score change against the previous session (the reference's "1 Day
+    # Change" table). Null when no prior session snapshot exists — an unknown
+    # change is never printed as zero.
+    day_change: int | None = None
     cells: dict[str, TopSetupCell]
+    # The readings the marks were computed from (crowd book, COT books, trend
+    # and seasonality inputs, currency legs). Absent on tables persisted by an
+    # older worker.
+    inputs: dict[str, Any] | None = None
     macro_scope: MacroScope | None = None
     status: DataStatus
 
@@ -1477,6 +1837,14 @@ class CotBoardResponse(ApiEnvelope):
     page: str = Field(min_length=1)
     status: DataStatus
     source: str = Field(min_length=1)
+    # The reference page's own heading and method paragraph; the canvas prints
+    # them instead of inventing a subtitle.
+    title: str | None = None
+    note: str | None = None
+    # 100 % stacked Long/Short bars above the table, ordered by long share (not
+    # by Net % Change like the table). No contract-count axis: each bar is the
+    # full plot height, split by long_pct / short_pct.
+    chart: dict[str, Any] | None = None
     report_date: str | None = None
     last_update: str | None = None
     next_update: dict[str, Any]
@@ -1493,6 +1861,11 @@ class CotVelocityPanelValue(ContractModel):
 class CotVelocityPanel(ContractModel):
     key: str = Field(min_length=1)
     label: str = Field(min_length=1)
+    # One colour per panel (weekly #ef6261, monthly #bdbdbd, quarterly #669df6)
+    # and the tick ladder the reference draws, so the canvas never invents axes.
+    color: str | None = None
+    unit: str | None = None
+    ticks: list[float] = []
     values: list[CotVelocityPanelValue]
 
 
@@ -1500,6 +1873,7 @@ class CotVelocityBoardResponse(ApiEnvelope):
     page: str = Field(min_length=1)
     status: DataStatus
     source: str = Field(min_length=1)
+    title: str | None = None
     report_date: str | None = None
     last_update: str | None = None
     next_update: dict[str, Any]
@@ -1509,6 +1883,9 @@ class CotVelocityBoardResponse(ApiEnvelope):
 
 class CotTrendsBoardPoint(ContractModel):
     date: str = Field(min_length=1)
+    # The Trends x-axis is a publication axis: the reference puts Jul 31 (the
+    # Friday the 28/07 report was released) at the left edge, not Jul 28.
+    published_date: str | None = None
     long_pct: float | None = None
     net: int | None = None
 
@@ -1516,6 +1893,8 @@ class CotTrendsBoardPoint(ContractModel):
 class CotTrendsContract(ContractModel):
     symbol: str = Field(min_length=1)
     status: DataStatus
+    # The reference's own series colour, fixed per contract.
+    color: str | None = None
     points: list[CotTrendsBoardPoint]
 
 
@@ -1523,7 +1902,9 @@ class CotTrendsBoardResponse(ApiEnvelope):
     page: str = Field(min_length=1)
     status: DataStatus
     source: str = Field(min_length=1)
+    title: str | None = None
     metric: str = Field(min_length=1)
+    weeks: int | None = None
     report_date: str | None = None
     last_update: str | None = None
     next_update: dict[str, Any]
@@ -1550,9 +1931,14 @@ class CotContractHistoryResponse(ApiEnvelope):
     page: str = Field(min_length=1)
     status: DataStatus
     source: str = Field(min_length=1)
+    title: str | None = None
     symbol: str = Field(min_length=1)
     available: list[str]
     weeks: int = Field(ge=0)
+    # The reference's period filter (Apr 1 2025 → Dec 31 2026) and the combo
+    # chart's own axes/colours.
+    window: dict[str, Any] | None = None
+    chart: dict[str, Any] | None = None
     report_date: str | None = None
     last_update: str | None = None
     next_update: dict[str, Any]
@@ -1696,3 +2082,508 @@ class HedgingPressureHistoryResponse(ApiEnvelope):
     weeks: int = Field(ge=0)
     points: list[HedgingPressureHistoryPoint]
     in_commodity_universe: bool
+
+
+# --- Crowd Sentiment pages: retail book + AAII survey --------------------------
+
+
+class CrowdRetailRow(ContractModel):
+    """One instrument of the Retail Sentiment board."""
+
+    symbol: str = Field(min_length=1)
+    category: Literal["Major Currency Pairs", "Metals", "Indices", "Commodities"]
+    long_pct: float = Field(ge=0, le=100)
+    short_pct: float = Field(ge=0, le=100)
+    # The reference's Contrarian Signal stripe, recovered from the snapshot.
+    signal: Literal["red", "grey", "blue"]
+    bias: Literal["Bullish", "Bearish", "Neutral"]
+    source: str = Field(min_length=1)
+    observed_at: str = Field(min_length=1)
+
+
+class CrowdRetailCoverage(ContractModel):
+    rows: int = Field(ge=0)
+    live: int = Field(ge=0)
+    reference: int = Field(ge=0)
+    live_source: str = Field(min_length=1)
+    reference_snapshot: str = Field(min_length=1)
+    live_symbols: list[str]
+    unavailable: list[dict[str, str]]
+
+
+class CrowdRetailSentimentResponse(ApiEnvelope):
+    """Retail Sentiment page: the 100 % stacked book per instrument."""
+
+    status: Literal["live", "reference"]
+    title: str = Field(min_length=1)
+    filter: str = Field(min_length=1)
+    rows: list[CrowdRetailRow]
+    signal_thresholds: dict[str, float]
+    coverage: CrowdRetailCoverage
+    warnings: list[str]
+    note: str = Field(min_length=1)
+    note_stamp: str = Field(min_length=1)
+    geometry: dict[str, Any]
+    source_note: str = Field(min_length=1)
+
+
+class CrowdRetailHistoryPoint(ContractModel):
+    date: str = Field(min_length=1)
+    long_pct: float = Field(ge=0, le=100)
+    short_pct: float = Field(ge=0, le=100)
+    net_pct: float = Field(ge=-100, le=100)
+    price: float | None = None
+    price_source: str | None = None
+    source: str | None = None
+
+
+class CrowdRetailHistoryResponse(ApiEnvelope):
+    """Retail Sent. History page: one session per point, with the price line."""
+
+    status: Literal["live", "reference"]
+    title: str = Field(min_length=1)
+    symbol: str = Field(min_length=1)
+    points: list[CrowdRetailHistoryPoint]
+    sessions: int = Field(ge=0)
+    seeded_from: str | None = None
+    coverage: dict[str, int]
+    symbols: list[str]
+    geometry: dict[str, Any]
+    legend: list[str]
+    lower_legend: list[str]
+    source_note: str = Field(min_length=1)
+
+
+class CrowdAaiiWeek(ContractModel):
+    week_start: str = Field(min_length=1)
+    reported: str = Field(min_length=1)
+    week: str | None = None
+    bullish: float = Field(ge=0, le=100)
+    neutral: float = Field(ge=0, le=100)
+    bearish: float = Field(ge=0, le=100)
+    spread: float | None = None
+
+
+class CrowdAaiiCurrent(ContractModel):
+    week_ending: str | None = None
+    week_start: str | None = None
+    bullish: float = Field(ge=0, le=100)
+    neutral: float = Field(ge=0, le=100)
+    bearish: float = Field(ge=0, le=100)
+    spread: float | None = None
+    averages: dict[str, float] | None = None
+
+
+class CrowdAaiiResponse(ApiEnvelope):
+    """AAII Sentiment page: the weekly survey shares."""
+
+    status: DataStatus
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    weeks: list[CrowdAaiiWeek]
+    current: CrowdAaiiCurrent | None = None
+    averages: dict[str, float]
+    source: str = Field(min_length=1)
+    origin: str | None = None
+    retrieved_at: datetime | None = None
+    method_note: str = Field(min_length=1)
+    geometry: dict[str, Any]
+    colour_legend: list[dict[str, str]]
+
+
+# --- Macro Scanners (Eco Strength / Eco Surprise / Stock / Real Yield / Carry) --
+
+class MacroFundamentalRow(ContractModel):
+    currency: str = Field(min_length=1)
+    indicator: str = Field(min_length=1)
+    key: str = Field(min_length=1)
+    actual: float
+    score: int = Field(ge=0, le=25)
+
+
+class MacroScoreRow(ContractModel):
+    currency: str = Field(min_length=1)
+    bias: str = Field(min_length=1)
+    total: int = Field(ge=0, le=100)
+    delta: int | None = None
+    levels: dict[str, float | None]
+    level_dates: dict[str, str | None]
+    scores: dict[str, int]
+    real_yield: float
+    reference_total: int | None = Field(default=None, ge=0, le=100)
+    reference_bias: str | None = None
+    reference_levels: dict[str, float | None] | None = None
+    reference_delta: int | None = None
+    level_divergences: list[dict[str, Any]] | None = None
+
+
+class MacroHistory(ContractModel):
+    dates: list[str]
+    series: dict[str, list[float | None]]
+
+
+class EcoStrengthResponse(ApiEnvelope):
+    status: DataStatus
+    retrieved_at: datetime
+    snapshot: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    rows: list[MacroScoreRow]
+    fundamental: list[MacroFundamentalRow]
+    fundamental_total_rows: int = Field(ge=0)
+    history: MacroHistory
+    coverage: dict[str, Any]
+    reconciliation: dict[str, Any]
+    long_term_reference: list[dict[str, Any]]
+    long_term_note: str = Field(min_length=1)
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+
+class MacroSurpriseGauge(ContractModel):
+    label: str = Field(min_length=1)
+    value: float = Field(ge=0, le=100)
+    printed: float | None = None
+    source: str = Field(min_length=1)
+    beats: int | None = Field(default=None, ge=0)
+    releases: int | None = Field(default=None, ge=0)
+
+
+class MacroSurpriseAverage(ContractModel):
+    label: str = Field(min_length=1)
+    value: float | None = Field(default=None, ge=0, le=100)
+    printed: float | None = None
+    source: str = Field(min_length=1)
+
+
+class EcoSurpriseResponse(ApiEnvelope):
+    status: DataStatus
+    retrieved_at: datetime
+    snapshot: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    window_days: int = Field(ge=1)
+    gauges: list[MacroSurpriseGauge]
+    average: MacroSurpriseAverage
+    ranking: list[MacroSurpriseGauge]
+    history: MacroHistory
+    coverage: dict[str, Any]
+    global_note: str = Field(min_length=1)
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+
+class StockSurpriseGauge(ContractModel):
+    symbol: str = Field(min_length=1)
+    currency: str = Field(min_length=1)
+    market: str = Field(min_length=1)
+    value: float = Field(ge=0, le=100)
+    printed: float | None = None
+    source: str = Field(min_length=1)
+
+
+class StockSurpriseResponse(ApiEnvelope):
+    status: DataStatus
+    retrieved_at: datetime
+    snapshot: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    source_label: str = Field(min_length=1)
+    gauges: list[StockSurpriseGauge]
+    average: dict[str, Any]
+    about: str = Field(min_length=1)
+    average_note: str = Field(min_length=1)
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+
+class MacroRealYieldPoint(ContractModel):
+    period: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    interest_rate: float | None = None
+    cpi_yoy: float | None = None
+    cpi_carried_forward: bool = False
+    real_yield: float | None = None
+
+
+class MacroRealYieldResponse(ApiEnvelope):
+    status: DataStatus
+    retrieved_at: datetime
+    snapshot: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    points: list[MacroRealYieldPoint]
+    complete_months: int = Field(ge=0)
+    latest: MacroRealYieldPoint | None = None
+    legend: list[str]
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+
+class MacroCarryRow(ContractModel):
+    symbol: str = Field(min_length=1)
+    base: str = Field(min_length=1)
+    quote: str = Field(min_length=1)
+    base_rate: float
+    quote_rate: float
+    divergence: float = Field(ge=0)
+    direction: str = Field(min_length=1)
+    rate_source: str = Field(min_length=1)
+
+
+class MacroPolicyRate(ContractModel):
+    currency: str = Field(min_length=1)
+    rate: float
+    source: str = Field(min_length=1)
+
+
+class CarryTradeResponse(ApiEnvelope):
+    status: DataStatus
+    retrieved_at: datetime
+    snapshot: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    rows: list[MacroCarryRow]
+    missing_pairs: list[str]
+    rates: list[MacroPolicyRate]
+    explained: str = Field(min_length=1)
+    broker_note: str = Field(min_length=1)
+    method_note: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+
+# --- Others (pages/others: heatmap, calendar, updates log, geo risk, AI news) ---
+
+
+class OthersMarketCard(ContractModel):
+    cell: int = Field(ge=0)
+    grid: int = Field(ge=0)
+    asset: str = Field(min_length=1)
+    price: str = Field(min_length=1)
+    price_value: float | None
+    change: str = Field(min_length=1)
+    change_value: float | None
+    change_pct: str = Field(min_length=1)
+    change_pct_value: float | None
+    fill: str | None = None
+    live: dict[str, Any] | None = None
+    delta_pct: float | None = None
+    reference_status: Literal["match", "differs", "missing"]
+    live_tint: str | None = None
+
+
+class OthersMarketParity(ContractModel):
+    cards: int = Field(ge=0)
+    compared: int = Field(ge=0)
+    matched: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    proxy: int = Field(ge=0)
+    median_abs_delta_pct: float | None
+    max_abs_delta_pct: float | None
+    printed_max: float
+    printed_min: float
+    printed_up: int = Field(ge=0)
+    printed_down: int = Field(ge=0)
+    printed_flat: int = Field(ge=0)
+
+
+class OthersMarketHeatmapResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    section: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    status: DataStatus
+    cards_total: int = Field(ge=0)
+    grids: dict[str, Any]
+    cards: list[OthersMarketCard]
+    axis: dict[str, Any]
+    sort: dict[str, str]
+    filters: list[str]
+    fills: list[str]
+    fill_note: str = Field(min_length=1)
+    alias_pairs: list[list[str]]
+    alias_note: str = Field(min_length=1)
+    parity: OthersMarketParity
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class OthersCalendarEvent(ContractModel):
+    time: str | None = None
+    currency: str | None = None
+    event: str = Field(min_length=1)
+    actual: str | None = None
+    actual_tone: Literal["positive", "negative"] | None = None
+    expected: str | None = None
+    previous: str | None = None
+    store_key: str | None = None
+    store: dict[str, Any] | None = None
+    cells: dict[str, bool | None]
+    store_status: Literal["match", "differs", "scheduled", "store-pending", "not-in-store"]
+
+
+class OthersCalendarDay(ContractModel):
+    index: int = Field(ge=0)
+    day: str = Field(min_length=1)
+    date: str = Field(min_length=1)
+    fill: str | None = None
+    border: dict[str, Any]
+    events: list[OthersCalendarEvent]
+
+
+class OthersCalendarParity(ContractModel):
+    days: int = Field(ge=0)
+    events: int = Field(ge=0)
+    mapped: int = Field(ge=0)
+    match: int = Field(ge=0)
+    differs: int = Field(ge=0)
+    scheduled: int = Field(ge=0)
+    store_pending: int = Field(ge=0)
+    not_in_store: int = Field(ge=0)
+    tone_positive: int = Field(ge=0)
+    tone_negative: int = Field(ge=0)
+
+
+class OthersCalendarResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    section: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    status: DataStatus
+    weekday_headers: list[str]
+    date_range: str | None = None
+    days_total: int = Field(ge=0)
+    events_total: int = Field(ge=0)
+    today: str | None = None
+    day_note: str = Field(min_length=1)
+    days: list[OthersCalendarDay]
+    parity: OthersCalendarParity
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class OthersUpdateMetric(ContractModel):
+    metric: str = Field(min_length=1)
+    last_update: str = Field(min_length=1)
+    frequency: str = Field(min_length=1)
+    since: str = Field(min_length=1)
+    until: str = Field(min_length=1)
+    live: dict[str, Any] | None = None
+    age_days: int | None = None
+    status: Literal["ahead", "same-day", "behind", "stale", "missing"]
+
+
+class OthersUpdateQuote(ContractModel):
+    asset: str = Field(min_length=1)
+    latest_quote: str = Field(min_length=1)
+    price: str = Field(min_length=1)
+    price_value: float | None
+    live: dict[str, Any] | None = None
+
+
+class OthersUpdatesParity(ContractModel):
+    metrics: int = Field(ge=0)
+    with_live_source: int = Field(ge=0)
+    same_day: int = Field(ge=0)
+    behind: int = Field(ge=0)
+    stale: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    quotes_shown: int = Field(ge=0)
+    quotes_total: int = Field(ge=0)
+
+
+class OthersUpdatesLogResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    section: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    status: DataStatus
+    log_columns: list[str]
+    quote_columns: list[str]
+    metrics: list[OthersUpdateMetric]
+    quotes: list[OthersUpdateQuote]
+    quotes_total: int = Field(ge=0)
+    quotes_shown: int = Field(ge=0)
+    provider_error_row: str | None = None
+    provider_error_text: str | None = None
+    note: str = Field(min_length=1)
+    parity: OthersUpdatesParity
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class OthersGeoPoint(ContractModel):
+    index: int = Field(ge=0)
+    x: float
+    y: float
+    value: float
+
+
+class OthersGeoDistribution(ContractModel):
+    points: int = Field(ge=0)
+    min: float
+    max: float
+    mean: float
+    above_high_threshold: int = Field(ge=0)
+    below_low_threshold: int = Field(ge=0)
+
+
+class OthersGeoResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    section: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    status: DataStatus
+    series_label: str = Field(min_length=1)
+    axis: dict[str, Any]
+    thresholds: dict[str, int]
+    date_range: str | None = None
+    points_total: int = Field(ge=0)
+    points: list[OthersGeoPoint]
+    axis_labels: list[dict[str, Any]]
+    label_note: str = Field(min_length=1)
+    distribution: OthersGeoDistribution
+    live: dict[str, Any] | None = None
+    ai: dict[str, Any]
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class OthersAiNewsResponse(ApiEnvelope):
+    title: str = Field(min_length=1)
+    header: str = ""
+    section: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    captured_at: str = Field(min_length=1)
+    status: DataStatus
+    summary_caption: str = Field(min_length=1)
+    selected_asset: str = Field(min_length=1)
+    selected_asset_count: int = Field(ge=0)
+    data_last_updated: str | None = None
+    asset_columns: list[str]
+    news_columns: list[str]
+    asset_headers_printed: list[str]
+    news_headers_printed: list[str]
+    asset_rows: list[dict[str, Any]]
+    news_rows: list[dict[str, Any]]
+    pagination: dict[str, int]
+    generator_note: str = Field(min_length=1)
+    ai: dict[str, Any]
+    parity: dict[str, Any]
+    methodology_note: str = Field(min_length=1)
+    limitations: list[str]
+
+
+class OthersAiRunResponse(ApiEnvelope):
+    status: Literal["ai_generated"]
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    generated_at: datetime
+    summary: str | None = None
+    items: list[dict[str, Any]] | None = None
+    requested: int | None = None
+    score: int | None = None
+    band: str | None = None
+    rationale: str | None = None
+    factors: list[str] | None = None

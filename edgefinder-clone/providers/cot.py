@@ -63,6 +63,7 @@ CFTC_CONTRACT_MAP = {
     "DXY": "098662",        # USD INDEX - ICE FUTURES U.S.
     "US500": "13874A",      # E-MINI S&P 500
     "NAS100": "209742",     # NASDAQ-100 (MINI)
+    "RUSSELL": "239742",    # RUSSELL 2000 E-MINI - CME (verified vs REFERENCE_COT_INSTRUMENTS 239742 Legacy)
     "VIX": "1170E1",        # VIX FUTURES - CBOE FUTURES EXCHANGE
     # -- rates (CBOT Treasury futures) ----------------------------------------
     "US10Y": "043602",      # UST 10Y NOTE
@@ -109,7 +110,12 @@ REFERENCE_COT_INSTRUMENTS: tuple[tuple[str, str], ...] = (
     ("US10T", "043602"),      # UST 10Y NOTE - CBOT
     ("Gold", "088691"),       # GOLD - COMMODITY EXCHANGE INC.
     ("ZAR", "122741"),        # SO AFRICAN RAND
-    ("SPX", "13874A"),        # E-MINI S&P 500
+    # The reference's SPX row is the *Consolidated* S&P 500 contract, not the
+    # e-mini: the 2026-10-13 print (long 224,888 / short 367,597 / OI 1,948,056)
+    # is 13874+ cell for cell, while 13874A reads 224,804 / 365,799 / 1,931,607.
+    # The price catalog's US500 stays on 13874A — different question, and the
+    # contract test asserts the two never drift into each other.
+    ("SPX", "13874+"),        # S&P 500 CONSOLIDATED - CME
     ("NATGAS", "023651"),     # NAT GAS NYME
     ("COPPER", "085692"),     # COPPER- #1
     ("CHF", "092741"),        # SWISS FRANC
@@ -126,6 +132,28 @@ REFERENCE_COT_NAMES: tuple[str, ...] = tuple(name for name, _ in REFERENCE_COT_I
 REFERENCE_COT_CODES: dict[str, str] = dict(REFERENCE_COT_INSTRUMENTS)
 
 _PROBE_TIMEOUT_SECONDS = 10
+
+
+def publication_stamp(published: str | None) -> str | None:
+    """The publication Friday at the reference's 16:10:31 ET stamp.
+
+    CFTC positions are as of Tuesday; the report lands the following Friday.
+    The reference pages print that Friday at 4:10:31 PM Eastern, so the clone
+    carries the same instant (with its UTC offset) instead of a bare date.
+    """
+    if not published:
+        return None
+    try:
+        day = datetime.strptime(str(published)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+    stamp = day.replace(
+        hour=PUBLICATION_HOUR_ET,
+        minute=PUBLICATION_MINUTE_ET,
+        second=PUBLICATION_SECOND_ET,
+        tzinfo=_eastern(),
+    )
+    return stamp.isoformat()
 
 
 def published_date(report_date: str) -> str | None:
@@ -147,6 +175,24 @@ def published_date(report_date: str) -> str | None:
 
 def utcnow() -> datetime:
     return datetime.now(tz=UTC)
+
+
+# The reference pages stamp the data with their ETL refresh, which lands 40
+# minutes after the CFTC's own 15:30 ET release on the publication Friday.
+# Verified on the snapshot: "2026-10-16 4:10:31" plus the "64:30:46" countdown
+# to "Oct 23 20:10 UTC" is exactly 16:10 America/New_York.
+PUBLICATION_HOUR_ET = 16
+PUBLICATION_MINUTE_ET = 10
+PUBLICATION_SECOND_ET = 31
+
+
+def _eastern() -> "ZoneInfo":
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo("America/New_York")
+    except Exception:  # pragma: no cover - tzdata missing on a bare Windows box
+        return UTC  # type: ignore[return-value]
 
 
 def probe_cot_availability(contract_code: str, timeout: int = _PROBE_TIMEOUT_SECONDS) -> dict:

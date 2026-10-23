@@ -1,0 +1,166 @@
+{
+ "source_page": "aaii.com/sentimentsurvey/sent_results + /sentimentsurvey",
+ "captured_at": "2026-10-21T14:54:04.139840+00:00",
+ "note": "AAII's own published weekly table, captured 21/10/2026, kept as the parity witness for the reference page: every week the snapshot plots is one of these rows (reported Wednesday grouped to its Monday).",
+ "current": {
+  "week_ending": "2026-10-14",
+  "week_start": "2026-10-12",
+  "bullish": 38.7,
+  "neutral": 19.7,
+  "bearish": 41.6,
+  "averages": {
+   "bullish": 37.5,
+   "neutral": 31.0,
+   "bearish": 31.5
+  }
+ },
+ "weeks": [
+  {
+   "reported": "2026-10-14",
+   "week_start": "2026-10-12",
+   "bullish": 38.7,
+   "neutral": 19.7,
+   "bearish": 41.6
+  },
+  {
+   "reported": "2026-10-07",
+   "week_start": "2026-10-05",
+   "bullish": 40.3,
+   "neutral": 20.8,
+   "bearish": 39.0
+  },
+  {
+   "reported": "2026-09-30",
+   "week_start": "2026-09-28",
+   "bullish": 34.6,
+   "neutral": 18.9,
+   "bearish": 46.5
+  },
+  {
+   "reported": "2026-09-23",
+   "week_start": "2026-09-21",
+   "bullish": 32.7,
+   "neutral": 19.2,
+   "bearish": 48.1
+  },
+  {
+   "reported": "2026-09-16",
+   "week_start": "2026-09-14",
+   "bullish": 28.8,
+   "neutral": 17.9,
+   "bearish": 53.3
+  },
+  {
+   "reported": "2026-09-09",
+   "week_start": "2026-09-07",
+   "bullish": 38.0,
+   "neutral": 22.7,
+   "bearish": 39.3
+  },
+  {
+   "reported": "2026-09-02",
+   "week_start": "2026-08-31",
+   "bullish": 39.7,
+   "neutral": 22.7,
+   "bearish": 37.6
+  },
+  {
+   "reported": "2026-08-26",
+   "week_start": "2026-08-24",
+   "bullish": 32.9,
+   "neutral": 22.6,
+   "bearish": 44.4
+  },
+  {
+   "reported": "2026-08-19",
+   "week_start": "2026-08-17",
+   "bullish": 35.5,
+   "neutral": 24.6,
+   "bearish": 39.9
+  },
+  {
+   "reported": "2026-08-12",
+   "week_start": "2026-08-10",
+   "bullish": 34.7,
+   "neutral": 27.4,
+   "bearish": 37.9
+  },
+  {
+   "reported": "2026-08-05",
+   "week_start": "2026-08-03",
+   "bullish": 37.0,
+   "neutral": 25.0,
+   "bearish": 38.0
+  },
+  {
+   "reported": "2026-07-29",
+   "week_start": "2026-07-27",
+   "bullish": 31.0,
+   "neutral": 26.9,
+   "bearish": 42.1
+  },
+  {
+   "reported": "2026-07-22",
+   "week_start": "2026-07-20",
+   "bullish": 29.6,
+   "neutral": 28.1,
+   "bearish": 42.3
+  },
+  {
+   "reported": "2026-07-15",
+   "week_start": "2026-07-13",
+   "bullish": 44.9,
+   "neutral": 22.2,
+   "bearish": 32.9
+  },
+  {
+   "reported": "2026-07-08",
+   "week_start": "2026-07-06",
+   "bullish": 36.3,
+   "neutral": 26.5,
+   "bearish": 37.2
+  },
+  {
+   "reported": "2026-07-01",
+   "week_start": "2026-06-29",
+   "bullish": 31.4,
+   "neutral": 26.4,
+   "bearish": 42.3
+  },
+  {
+   "reported": "2026-06-24",
+   "week_start": "2026-06-22",
+   "bullish": 44.9,
+   "neutral": 18.9,
+   "bearish": 36.1
+  },
+  {
+   "reported": "2026-06-17",
+   "week_start": "2026-06-15",
+   "bullish": 36.6,
+   "neutral": 24.1,
+   "bearish": 39.4
+  },
+  {
+   "reported": "2026-06-10",
+   "week_start": "2026-06-08",
+   "bullish": 30.4,
+   "neutral": 22.0,
+   "bearish": 47.7
+  },
+  {
+   "reported": "2026-06-03",
+   "week_start": "2026-06-01",
+   "bullish": 36.3,
+   "neutral": 26.7,
+   "bearish": 37.0
+  },
+  {
+   "reported": "2026-05-27",
+   "week_start": "2026-05-25",
+   "bullish": 35.6,
+   "neutral": 22.6,
+   "bearish": 41.9
+  }
+ ]
+}

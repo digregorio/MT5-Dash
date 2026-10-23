@@ -1,0 +1,1986 @@
+{
+  "books": {
+    "AAPL": {
+      "proxy": "AAPL",
+      "rows": [
+        {
+          "call_volume": 433529,
+          "date": "2026-09-16",
+          "put_volume": 305937,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 370438,
+          "date": "2026-09-17",
+          "put_volume": 237544,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 782318,
+          "date": "2026-09-18",
+          "put_volume": 514640,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 226720,
+          "date": "2026-09-27",
+          "put_volume": 148118,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 568695,
+          "date": "2026-10-16",
+          "put_volume": 441482,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 154540,
+          "date": "2026-10-17",
+          "put_volume": 140552,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 154540,
+          "date": "2026-10-18",
+          "put_volume": 140552,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 154557,
+          "date": "2026-10-19",
+          "put_volume": 140554,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 96605,
+          "date": "2026-10-20",
+          "put_volume": 70321,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 142527,
+          "date": "2026-10-22",
+          "put_volume": 154911,
+          "status": "delayed"
+        }
+      ]
+    },
+    "AMZN": {
+      "proxy": "AMZN",
+      "rows": [
+        {
+          "call_volume": 495163,
+          "date": "2026-09-16",
+          "put_volume": 228681,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 369360,
+          "date": "2026-09-17",
+          "put_volume": 173792,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 425022,
+          "date": "2026-09-18",
+          "put_volume": 198369,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 213077,
+          "date": "2026-09-27",
+          "put_volume": 95990,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 144946,
+          "date": "2026-10-16",
+          "put_volume": 113540,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 58594,
+          "date": "2026-10-17",
+          "put_volume": 57106,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 58594,
+          "date": "2026-10-18",
+          "put_volume": 57106,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 58685,
+          "date": "2026-10-19",
+          "put_volume": 57106,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 122890,
+          "date": "2026-10-20",
+          "put_volume": 64938,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 125538,
+          "date": "2026-10-22",
+          "put_volume": 60479,
+          "status": "delayed"
+        }
+      ]
+    },
+    "AU200": {
+      "proxy": "EWA",
+      "rows": [
+        {
+          "call_volume": 269,
+          "date": "2026-09-16",
+          "put_volume": 239,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 284,
+          "date": "2026-09-17",
+          "put_volume": 1136,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 285,
+          "date": "2026-09-18",
+          "put_volume": 1077,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 295,
+          "date": "2026-09-27",
+          "put_volume": 346,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 284,
+          "date": "2026-10-16",
+          "put_volume": 203,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10,
+          "date": "2026-10-17",
+          "put_volume": 142,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10,
+          "date": "2026-10-18",
+          "put_volume": 142,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10,
+          "date": "2026-10-19",
+          "put_volume": 142,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 18,
+          "date": "2026-10-20",
+          "put_volume": 73,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 53,
+          "date": "2026-10-22",
+          "put_volume": 23,
+          "status": "delayed"
+        }
+      ]
+    },
+    "BTCUSD": {
+      "proxy": "IBIT",
+      "rows": [
+        {
+          "call_volume": 462949,
+          "date": "2026-09-16",
+          "put_volume": 549377,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 245878,
+          "date": "2026-09-17",
+          "put_volume": 266990,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 295701,
+          "date": "2026-09-18",
+          "put_volume": 218955,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 747046,
+          "date": "2026-09-20",
+          "put_volume": 287533,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 133703,
+          "date": "2026-09-27",
+          "put_volume": 52860,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 68029,
+          "date": "2026-10-16",
+          "put_volume": 94342,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 17934,
+          "date": "2026-10-17",
+          "put_volume": 55986,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 17934,
+          "date": "2026-10-18",
+          "put_volume": 55986,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 17936,
+          "date": "2026-10-19",
+          "put_volume": 55986,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 9410,
+          "date": "2026-10-20",
+          "put_volume": 14187,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 26944,
+          "date": "2026-10-22",
+          "put_volume": 18149,
+          "status": "delayed"
+        }
+      ]
+    },
+    "CH20": {
+      "proxy": "EWL",
+      "rows": [
+        {
+          "call_volume": 129,
+          "date": "2026-09-16",
+          "put_volume": 116,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 129,
+          "date": "2026-09-17",
+          "put_volume": 150,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 132,
+          "date": "2026-09-18",
+          "put_volume": 150,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 150,
+          "date": "2026-09-27",
+          "put_volume": 131,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 67,
+          "date": "2026-10-16",
+          "put_volume": 23,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 0,
+          "date": "2026-10-17",
+          "put_volume": 43,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 0,
+          "date": "2026-10-18",
+          "put_volume": 43,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2,
+          "date": "2026-10-19",
+          "put_volume": 43,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2,
+          "date": "2026-10-20",
+          "put_volume": 37,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1,
+          "date": "2026-10-22",
+          "put_volume": 33,
+          "status": "delayed"
+        }
+      ]
+    },
+    "CHINA50": {
+      "proxy": "FXI",
+      "rows": [
+        {
+          "call_volume": 209345,
+          "date": "2026-09-16",
+          "put_volume": 96901,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 150937,
+          "date": "2026-09-17",
+          "put_volume": 92408,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 124310,
+          "date": "2026-09-18",
+          "put_volume": 144110,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 5699,
+          "date": "2026-09-27",
+          "put_volume": 7044,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1983,
+          "date": "2026-10-16",
+          "put_volume": 2482,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1796,
+          "date": "2026-10-17",
+          "put_volume": 2899,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1796,
+          "date": "2026-10-18",
+          "put_volume": 2899,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1796,
+          "date": "2026-10-19",
+          "put_volume": 2899,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 662,
+          "date": "2026-10-20",
+          "put_volume": 2240,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 459,
+          "date": "2026-10-22",
+          "put_volume": 2724,
+          "status": "delayed"
+        }
+      ]
+    },
+    "COPPER": {
+      "proxy": "CPER",
+      "rows": [
+        {
+          "call_volume": 1914,
+          "date": "2026-09-16",
+          "put_volume": 1507,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1942,
+          "date": "2026-09-17",
+          "put_volume": 1549,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1775,
+          "date": "2026-09-18",
+          "put_volume": 2556,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 786,
+          "date": "2026-09-27",
+          "put_volume": 1798,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 359,
+          "date": "2026-10-16",
+          "put_volume": 362,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 650,
+          "date": "2026-10-17",
+          "put_volume": 398,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 650,
+          "date": "2026-10-18",
+          "put_volume": 398,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 650,
+          "date": "2026-10-19",
+          "put_volume": 2148,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 541,
+          "date": "2026-10-20",
+          "put_volume": 2123,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 49,
+          "date": "2026-10-22",
+          "put_volume": 2044,
+          "status": "delayed"
+        }
+      ]
+    },
+    "CORN": {
+      "proxy": "CORN",
+      "rows": [
+        {
+          "call_volume": 1660,
+          "date": "2026-09-16",
+          "put_volume": 1434,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1254,
+          "date": "2026-09-17",
+          "put_volume": 1299,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1194,
+          "date": "2026-09-18",
+          "put_volume": 1189,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2351,
+          "date": "2026-09-27",
+          "put_volume": 1037,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 37,
+          "date": "2026-10-16",
+          "put_volume": 70,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 957,
+          "date": "2026-10-17",
+          "put_volume": 1210,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 957,
+          "date": "2026-10-18",
+          "put_volume": 1210,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 957,
+          "date": "2026-10-19",
+          "put_volume": 1210,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 739,
+          "date": "2026-10-20",
+          "put_volume": 831,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 697,
+          "date": "2026-10-22",
+          "put_volume": 902,
+          "status": "delayed"
+        }
+      ]
+    },
+    "GER40": {
+      "proxy": "EWG",
+      "rows": [
+        {
+          "call_volume": 1012,
+          "date": "2026-09-16",
+          "put_volume": 2697,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1030,
+          "date": "2026-09-17",
+          "put_volume": 3087,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 938,
+          "date": "2026-09-18",
+          "put_volume": 3025,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 501,
+          "date": "2026-09-27",
+          "put_volume": 4372,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 121,
+          "date": "2026-10-16",
+          "put_volume": 185,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 416,
+          "date": "2026-10-17",
+          "put_volume": 1381,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 416,
+          "date": "2026-10-18",
+          "put_volume": 1381,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 416,
+          "date": "2026-10-19",
+          "put_volume": 1381,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 16,
+          "date": "2026-10-20",
+          "put_volume": 1241,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1034,
+          "date": "2026-10-22",
+          "put_volume": 1143,
+          "status": "delayed"
+        }
+      ]
+    },
+    "GLD": {
+      "proxy": "GLD",
+      "rows": [
+        {
+          "call_volume": 113689,
+          "date": "2026-09-16",
+          "put_volume": 67937,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629000,
+          "date": "2026-09-17",
+          "put_volume": 155008,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 106280,
+          "date": "2026-09-18",
+          "put_volume": 140650,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32033,
+          "date": "2026-09-27",
+          "put_volume": 19805,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 61355,
+          "date": "2026-10-16",
+          "put_volume": 43927,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 15019,
+          "date": "2026-10-17",
+          "put_volume": 14617,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 15019,
+          "date": "2026-10-18",
+          "put_volume": 14617,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14012,
+          "date": "2026-10-19",
+          "put_volume": 14861,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10582,
+          "date": "2026-10-20",
+          "put_volume": 6170,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 20859,
+          "date": "2026-10-22",
+          "put_volume": 5743,
+          "status": "delayed"
+        }
+      ]
+    },
+    "JPN225": {
+      "proxy": "EWJ",
+      "rows": [
+        {
+          "call_volume": 6194,
+          "date": "2026-09-16",
+          "put_volume": 9795,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 6464,
+          "date": "2026-09-17",
+          "put_volume": 9418,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 7224,
+          "date": "2026-09-18",
+          "put_volume": 13105,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 278,
+          "date": "2026-09-27",
+          "put_volume": 4259,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 505,
+          "date": "2026-10-16",
+          "put_volume": 2075,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 165,
+          "date": "2026-10-17",
+          "put_volume": 596,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 165,
+          "date": "2026-10-18",
+          "put_volume": 596,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 165,
+          "date": "2026-10-19",
+          "put_volume": 644,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32,
+          "date": "2026-10-20",
+          "put_volume": 279,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 35,
+          "date": "2026-10-22",
+          "put_volume": 87,
+          "status": "delayed"
+        }
+      ]
+    },
+    "META": {
+      "proxy": "META",
+      "rows": [
+        {
+          "call_volume": 586273,
+          "date": "2026-09-16",
+          "put_volume": 273918,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 217820,
+          "date": "2026-09-17",
+          "put_volume": 136755,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 324136,
+          "date": "2026-09-18",
+          "put_volume": 187117,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 240946,
+          "date": "2026-09-27",
+          "put_volume": 135453,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 208853,
+          "date": "2026-10-16",
+          "put_volume": 199158,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 74782,
+          "date": "2026-10-17",
+          "put_volume": 52024,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 74782,
+          "date": "2026-10-18",
+          "put_volume": 52024,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 74808,
+          "date": "2026-10-19",
+          "put_volume": 52055,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 905,
+          "date": "2026-10-20",
+          "put_volume": 199,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 180027,
+          "date": "2026-10-22",
+          "put_volume": 114657,
+          "status": "delayed"
+        }
+      ]
+    },
+    "MSFT": {
+      "proxy": "MSFT",
+      "rows": [
+        {
+          "call_volume": 189033,
+          "date": "2026-09-16",
+          "put_volume": 87486,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 117210,
+          "date": "2026-09-17",
+          "put_volume": 81451,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 163565,
+          "date": "2026-09-18",
+          "put_volume": 93586,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 238038,
+          "date": "2026-09-27",
+          "put_volume": 95383,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 179856,
+          "date": "2026-10-16",
+          "put_volume": 119550,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32524,
+          "date": "2026-10-17",
+          "put_volume": 31725,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32524,
+          "date": "2026-10-18",
+          "put_volume": 31725,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32524,
+          "date": "2026-10-19",
+          "put_volume": 31725,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 18232,
+          "date": "2026-10-20",
+          "put_volume": 14478,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 39644,
+          "date": "2026-10-22",
+          "put_volume": 27351,
+          "status": "delayed"
+        }
+      ]
+    },
+    "NAS100": {
+      "proxy": "QQQ",
+      "rows": [
+        {
+          "call_volume": 877421,
+          "date": "2026-09-16",
+          "put_volume": 1209279,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1228712,
+          "date": "2026-09-17",
+          "put_volume": 1718812,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1018331,
+          "date": "2026-09-18",
+          "put_volume": 1412465,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1107195,
+          "date": "2026-09-19",
+          "put_volume": 1316092,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 731157,
+          "date": "2026-09-27",
+          "put_volume": 831013,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2906972,
+          "date": "2026-10-16",
+          "put_volume": 2775079,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629420,
+          "date": "2026-10-17",
+          "put_volume": 720151,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629420,
+          "date": "2026-10-18",
+          "put_volume": 720151,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 487543,
+          "date": "2026-10-19",
+          "put_volume": 524867,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 535144,
+          "date": "2026-10-20",
+          "put_volume": 473506,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 480820,
+          "date": "2026-10-22",
+          "put_volume": 445569,
+          "status": "delayed"
+        }
+      ]
+    },
+    "NATGAS": {
+      "proxy": "UNG",
+      "rows": [
+        {
+          "call_volume": 22724,
+          "date": "2026-09-16",
+          "put_volume": 20418,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 23271,
+          "date": "2026-09-17",
+          "put_volume": 5279,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 19929,
+          "date": "2026-09-18",
+          "put_volume": 5204,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 6390,
+          "date": "2026-09-27",
+          "put_volume": 5180,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 4008,
+          "date": "2026-10-16",
+          "put_volume": 3076,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2009,
+          "date": "2026-10-17",
+          "put_volume": 1105,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2009,
+          "date": "2026-10-18",
+          "put_volume": 1105,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2013,
+          "date": "2026-10-19",
+          "put_volume": 1112,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 3283,
+          "date": "2026-10-20",
+          "put_volume": 1995,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 4149,
+          "date": "2026-10-22",
+          "put_volume": 3836,
+          "status": "delayed"
+        }
+      ]
+    },
+    "NVDA": {
+      "proxy": "NVDA",
+      "rows": [
+        {
+          "call_volume": 1088783,
+          "date": "2026-09-16",
+          "put_volume": 537878,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 987625,
+          "date": "2026-09-17",
+          "put_volume": 541452,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1245603,
+          "date": "2026-09-18",
+          "put_volume": 716559,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 618284,
+          "date": "2026-09-27",
+          "put_volume": 316282,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 684089,
+          "date": "2026-10-16",
+          "put_volume": 450300,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 273613,
+          "date": "2026-10-17",
+          "put_volume": 177804,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 273613,
+          "date": "2026-10-18",
+          "put_volume": 177804,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 239478,
+          "date": "2026-10-19",
+          "put_volume": 177840,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 203858,
+          "date": "2026-10-20",
+          "put_volume": 156974,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 379485,
+          "date": "2026-10-22",
+          "put_volume": 211583,
+          "status": "delayed"
+        }
+      ]
+    },
+    "PLATINUM": {
+      "proxy": "PPLT",
+      "rows": [
+        {
+          "call_volume": 8245,
+          "date": "2026-09-16",
+          "put_volume": 12768,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 9712,
+          "date": "2026-09-17",
+          "put_volume": 14462,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 8706,
+          "date": "2026-09-18",
+          "put_volume": 10812,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 3212,
+          "date": "2026-09-27",
+          "put_volume": 5788,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 565,
+          "date": "2026-10-16",
+          "put_volume": 5037,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 570,
+          "date": "2026-10-17",
+          "put_volume": 1056,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 570,
+          "date": "2026-10-18",
+          "put_volume": 1056,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 570,
+          "date": "2026-10-19",
+          "put_volume": 1347,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 653,
+          "date": "2026-10-20",
+          "put_volume": 331,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 240,
+          "date": "2026-10-22",
+          "put_volume": 313,
+          "status": "delayed"
+        }
+      ]
+    },
+    "QQQ": {
+      "proxy": "QQQ",
+      "rows": [
+        {
+          "call_volume": 877421,
+          "date": "2026-09-16",
+          "put_volume": 1209279,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1228712,
+          "date": "2026-09-17",
+          "put_volume": 1718812,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1018331,
+          "date": "2026-09-18",
+          "put_volume": 1412465,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 731157,
+          "date": "2026-09-27",
+          "put_volume": 831013,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2908004,
+          "date": "2026-10-16",
+          "put_volume": 2775972,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629420,
+          "date": "2026-10-17",
+          "put_volume": 720151,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629420,
+          "date": "2026-10-18",
+          "put_volume": 720151,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 487543,
+          "date": "2026-10-19",
+          "put_volume": 524867,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 535144,
+          "date": "2026-10-20",
+          "put_volume": 473506,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 480820,
+          "date": "2026-10-22",
+          "put_volume": 445569,
+          "status": "delayed"
+        }
+      ]
+    },
+    "RUSSELL": {
+      "proxy": "IWM",
+      "rows": [
+        {
+          "call_volume": 322630,
+          "date": "2026-09-16",
+          "put_volume": 711473,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 454760,
+          "date": "2026-09-17",
+          "put_volume": 838635,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 286869,
+          "date": "2026-09-18",
+          "put_volume": 732207,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 177225,
+          "date": "2026-09-27",
+          "put_volume": 121257,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 305663,
+          "date": "2026-10-16",
+          "put_volume": 498895,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 134653,
+          "date": "2026-10-17",
+          "put_volume": 171221,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 134653,
+          "date": "2026-10-18",
+          "put_volume": 171221,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 134713,
+          "date": "2026-10-19",
+          "put_volume": 171243,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 56451,
+          "date": "2026-10-20",
+          "put_volume": 61596,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 83177,
+          "date": "2026-10-22",
+          "put_volume": 71648,
+          "status": "delayed"
+        }
+      ]
+    },
+    "SPX500": {
+      "proxy": "^SPX",
+      "rows": [
+        {
+          "call_volume": 43056,
+          "date": "2026-10-22",
+          "put_volume": 63142,
+          "status": "delayed"
+        }
+      ]
+    },
+    "SPY": {
+      "proxy": "SPY",
+      "rows": [
+        {
+          "call_volume": 1208613,
+          "date": "2026-09-16",
+          "put_volume": 1679893,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1912518,
+          "date": "2026-09-17",
+          "put_volume": 2794595,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2190610,
+          "date": "2026-09-18",
+          "put_volume": 1875025,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1162595,
+          "date": "2026-09-27",
+          "put_volume": 1159310,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 3633156,
+          "date": "2026-10-16",
+          "put_volume": 4795899,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 783891,
+          "date": "2026-10-17",
+          "put_volume": 985980,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 783891,
+          "date": "2026-10-18",
+          "put_volume": 985980,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 565638,
+          "date": "2026-10-19",
+          "put_volume": 826736,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 561510,
+          "date": "2026-10-20",
+          "put_volume": 621578,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 606427,
+          "date": "2026-10-22",
+          "put_volume": 632442,
+          "status": "delayed"
+        }
+      ]
+    },
+    "TLT": {
+      "proxy": "TLT",
+      "rows": [
+        {
+          "call_volume": 377670,
+          "date": "2026-09-16",
+          "put_volume": 209847,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 573126,
+          "date": "2026-09-17",
+          "put_volume": 216670,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 550335,
+          "date": "2026-09-18",
+          "put_volume": 280195,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 283469,
+          "date": "2026-09-27",
+          "put_volume": 116131,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 109925,
+          "date": "2026-10-16",
+          "put_volume": 47652,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 45812,
+          "date": "2026-10-17",
+          "put_volume": 36439,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 45812,
+          "date": "2026-10-18",
+          "put_volume": 36439,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 45832,
+          "date": "2026-10-19",
+          "put_volume": 36504,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 30249,
+          "date": "2026-10-20",
+          "put_volume": 37181,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 42128,
+          "date": "2026-10-22",
+          "put_volume": 29378,
+          "status": "delayed"
+        }
+      ]
+    },
+    "TSLA": {
+      "proxy": "TSLA",
+      "rows": [
+        {
+          "call_volume": 907573,
+          "date": "2026-09-16",
+          "put_volume": 698976,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 547041,
+          "date": "2026-09-17",
+          "put_volume": 388654,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1328784,
+          "date": "2026-09-18",
+          "put_volume": 900828,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 564905,
+          "date": "2026-09-27",
+          "put_volume": 344472,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1249258,
+          "date": "2026-10-16",
+          "put_volume": 752438,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 404320,
+          "date": "2026-10-17",
+          "put_volume": 215073,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 404320,
+          "date": "2026-10-18",
+          "put_volume": 215073,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 333612,
+          "date": "2026-10-19",
+          "put_volume": 215073,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 188348,
+          "date": "2026-10-20",
+          "put_volume": 134181,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 324086,
+          "date": "2026-10-22",
+          "put_volume": 240621,
+          "status": "delayed"
+        }
+      ]
+    },
+    "UK100": {
+      "proxy": "EWU",
+      "rows": [
+        {
+          "call_volume": 189,
+          "date": "2026-09-16",
+          "put_volume": 369,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 273,
+          "date": "2026-09-17",
+          "put_volume": 2422,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 275,
+          "date": "2026-09-18",
+          "put_volume": 2429,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 312,
+          "date": "2026-09-27",
+          "put_volume": 764,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 421,
+          "date": "2026-10-16",
+          "put_volume": 293,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 541,
+          "date": "2026-10-17",
+          "put_volume": 14,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 541,
+          "date": "2026-10-18",
+          "put_volume": 14,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 541,
+          "date": "2026-10-19",
+          "put_volume": 16,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 541,
+          "date": "2026-10-20",
+          "put_volume": 19,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 43,
+          "date": "2026-10-22",
+          "put_volume": 17,
+          "status": "delayed"
+        }
+      ]
+    },
+    "US30": {
+      "proxy": "DIA",
+      "rows": [
+        {
+          "call_volume": 33945,
+          "date": "2026-09-16",
+          "put_volume": 29198,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 37861,
+          "date": "2026-09-17",
+          "put_volume": 36163,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 54900,
+          "date": "2026-09-18",
+          "put_volume": 23590,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 15617,
+          "date": "2026-09-27",
+          "put_volume": 14444,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 13586,
+          "date": "2026-10-16",
+          "put_volume": 18137,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10008,
+          "date": "2026-10-17",
+          "put_volume": 12394,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10008,
+          "date": "2026-10-18",
+          "put_volume": 12394,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10008,
+          "date": "2026-10-19",
+          "put_volume": 12394,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 7726,
+          "date": "2026-10-20",
+          "put_volume": 6359,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 7054,
+          "date": "2026-10-22",
+          "put_volume": 13530,
+          "status": "delayed"
+        }
+      ]
+    },
+    "US500": {
+      "proxy": "SPY",
+      "rows": [
+        {
+          "call_volume": 1208613,
+          "date": "2026-09-16",
+          "put_volume": 1679893,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1912518,
+          "date": "2026-09-17",
+          "put_volume": 2794595,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 2190610,
+          "date": "2026-09-18",
+          "put_volume": 1875025,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 1162595,
+          "date": "2026-09-27",
+          "put_volume": 1159310,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 3630576,
+          "date": "2026-10-16",
+          "put_volume": 4792802,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 783891,
+          "date": "2026-10-17",
+          "put_volume": 985980,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 783891,
+          "date": "2026-10-18",
+          "put_volume": 985980,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 565638,
+          "date": "2026-10-19",
+          "put_volume": 826736,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 561510,
+          "date": "2026-10-20",
+          "put_volume": 621578,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 606427,
+          "date": "2026-10-22",
+          "put_volume": 632442,
+          "status": "delayed"
+        }
+      ]
+    },
+    "USOIL": {
+      "proxy": "USO",
+      "rows": [
+        {
+          "call_volume": 128247,
+          "date": "2026-09-16",
+          "put_volume": 124186,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 99895,
+          "date": "2026-09-17",
+          "put_volume": 93070,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 89099,
+          "date": "2026-09-18",
+          "put_volume": 96703,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 41089,
+          "date": "2026-09-27",
+          "put_volume": 79658,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 45871,
+          "date": "2026-10-16",
+          "put_volume": 42884,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 23248,
+          "date": "2026-10-17",
+          "put_volume": 11915,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 23248,
+          "date": "2026-10-18",
+          "put_volume": 11915,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 23252,
+          "date": "2026-10-19",
+          "put_volume": 11964,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32945,
+          "date": "2026-10-20",
+          "put_volume": 15517,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 20197,
+          "date": "2026-10-22",
+          "put_volume": 21226,
+          "status": "delayed"
+        }
+      ]
+    },
+    "VIX": {
+      "proxy": "VXX",
+      "rows": [
+        {
+          "call_volume": 29568,
+          "date": "2026-09-16",
+          "put_volume": 8425,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 49036,
+          "date": "2026-09-17",
+          "put_volume": 24909,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 36345,
+          "date": "2026-09-18",
+          "put_volume": 8697,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 17116,
+          "date": "2026-09-27",
+          "put_volume": 4828,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 63584,
+          "date": "2026-10-16",
+          "put_volume": 27367,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 38954,
+          "date": "2026-10-17",
+          "put_volume": 11568,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 38955,
+          "date": "2026-10-18",
+          "put_volume": 11568,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 38955,
+          "date": "2026-10-19",
+          "put_volume": 11598,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 23086,
+          "date": "2026-10-20",
+          "put_volume": 11948,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 7716,
+          "date": "2026-10-22",
+          "put_volume": 2331,
+          "status": "delayed"
+        }
+      ]
+    },
+    "WHEAT": {
+      "proxy": "WEAT",
+      "rows": [
+        {
+          "call_volume": 4872,
+          "date": "2026-09-16",
+          "put_volume": 967,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 3779,
+          "date": "2026-09-17",
+          "put_volume": 1128,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 4874,
+          "date": "2026-09-18",
+          "put_volume": 1090,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 5423,
+          "date": "2026-09-27",
+          "put_volume": 825,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 231,
+          "date": "2026-10-16",
+          "put_volume": 157,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 230,
+          "date": "2026-10-17",
+          "put_volume": 43,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 230,
+          "date": "2026-10-18",
+          "put_volume": 43,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 230,
+          "date": "2026-10-19",
+          "put_volume": 45,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 111,
+          "date": "2026-10-20",
+          "put_volume": 10,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 605,
+          "date": "2026-10-22",
+          "put_volume": 22,
+          "status": "delayed"
+        }
+      ]
+    },
+    "XAGUSD": {
+      "proxy": "SLV",
+      "rows": [
+        {
+          "call_volume": 155110,
+          "date": "2026-09-16",
+          "put_volume": 87352,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 147945,
+          "date": "2026-09-17",
+          "put_volume": 100249,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 208024,
+          "date": "2026-09-18",
+          "put_volume": 176312,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 53858,
+          "date": "2026-09-27",
+          "put_volume": 43822,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 31668,
+          "date": "2026-10-16",
+          "put_volume": 21381,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14246,
+          "date": "2026-10-17",
+          "put_volume": 10474,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14246,
+          "date": "2026-10-18",
+          "put_volume": 10474,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14246,
+          "date": "2026-10-19",
+          "put_volume": 10478,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14315,
+          "date": "2026-10-20",
+          "put_volume": 6917,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 22933,
+          "date": "2026-10-22",
+          "put_volume": 13309,
+          "status": "delayed"
+        }
+      ]
+    },
+    "XAUUSD": {
+      "proxy": "GLD",
+      "rows": [
+        {
+          "call_volume": 113689,
+          "date": "2026-09-16",
+          "put_volume": 67937,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 629000,
+          "date": "2026-09-17",
+          "put_volume": 155008,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 106280,
+          "date": "2026-09-18",
+          "put_volume": 140650,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 109902,
+          "date": "2026-09-20",
+          "put_volume": 94515,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 32033,
+          "date": "2026-09-27",
+          "put_volume": 19805,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 61355,
+          "date": "2026-10-16",
+          "put_volume": 43927,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 15019,
+          "date": "2026-10-17",
+          "put_volume": 14617,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 15019,
+          "date": "2026-10-18",
+          "put_volume": 14617,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 14012,
+          "date": "2026-10-19",
+          "put_volume": 14861,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 10582,
+          "date": "2026-10-20",
+          "put_volume": 6170,
+          "status": "delayed"
+        },
+        {
+          "call_volume": 20859,
+          "date": "2026-10-22",
+          "put_volume": 5743,
+          "status": "delayed"
+        }
+      ]
+    }
+  },
+  "captured_at": "2026-10-23T03:19:32.594968+00:00",
+  "contract": "crowd-options-books/v1",
+  "source": "data/store/pcr_history (the worker's collected option-chain put/call volumes)"
+}

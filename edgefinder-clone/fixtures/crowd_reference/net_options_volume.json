@@ -1,0 +1,69 @@
+{
+ "source_page": "Net Options Volume",
+ "snapshot": "2026-10-21T16:09:06",
+ "symbol": "SPX500",
+ "title": "Net Options Volume (Call-Put Volume Spread)",
+ "note": "Note: Put-Call volume updates around 4-5 AM EST daily",
+ "cross_section": [
+  {
+   "symbol": "DAX",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "UK100",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "USDOLLAR",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "US10T",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "BITCOIN",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "SILVER",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "DOW",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "GOLD",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "SPX500",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "RUSSELL",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "NASDAQ",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "CHINA50",
+   "date": "Oct 20, 2026"
+  },
+  {
+   "symbol": "USOIL",
+   "date": "Oct 20, 2026"
+  }
+ ],
+ "axis": {
+  "min": 0,
+  "max": 300000,
+  "label": "300K"
+ },
+ "bars": [
+  1278836
+ ]
+}

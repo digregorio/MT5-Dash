@@ -1,0 +1,391 @@
+{
+ "source_page": "Retail Sent. History",
+ "snapshot": "2026-10-21T16:04:20",
+ "symbol": "EURUSD",
+ "points": [
+  {
+   "session": 0,
+   "long_pct": 24.4,
+   "short_pct": 75.6,
+   "net_pct": -51.1,
+   "price": 1.1692,
+   "date": "2026-08-24"
+  },
+  {
+   "session": 1,
+   "long_pct": 27.8,
+   "short_pct": 72.2,
+   "net_pct": -44.4,
+   "price": 1.1679,
+   "date": "2026-08-25"
+  },
+  {
+   "session": 2,
+   "long_pct": 26.7,
+   "short_pct": 73.3,
+   "net_pct": -46.7,
+   "price": 1.1685,
+   "date": "2026-08-26"
+  },
+  {
+   "session": 3,
+   "long_pct": 28.9,
+   "short_pct": 71.1,
+   "net_pct": -42.2,
+   "price": 1.1665,
+   "date": "2026-08-27"
+  },
+  {
+   "session": 4,
+   "long_pct": 31.7,
+   "short_pct": 68.3,
+   "net_pct": -36.7,
+   "price": 1.1667,
+   "date": "2026-08-28"
+  },
+  {
+   "session": 5,
+   "long_pct": 46.1,
+   "short_pct": 53.9,
+   "net_pct": -7.8,
+   "price": 1.1599,
+   "date": "2026-08-31"
+  },
+  {
+   "session": 6,
+   "long_pct": 46.1,
+   "short_pct": 53.9,
+   "net_pct": -7.8,
+   "price": 1.1628,
+   "date": "2026-09-01"
+  },
+  {
+   "session": 7,
+   "long_pct": 48.9,
+   "short_pct": 51.1,
+   "net_pct": -2.2,
+   "price": 1.1606,
+   "date": "2026-09-02"
+  },
+  {
+   "session": 8,
+   "long_pct": 42.8,
+   "short_pct": 57.2,
+   "net_pct": -14.4,
+   "price": 1.1596,
+   "date": "2026-09-03"
+  },
+  {
+   "session": 9,
+   "long_pct": 33.9,
+   "short_pct": 66.1,
+   "net_pct": -32.2,
+   "price": 1.1639,
+   "date": "2026-09-04"
+  },
+  {
+   "session": 10,
+   "long_pct": 36.7,
+   "short_pct": 63.3,
+   "net_pct": -26.7,
+   "price": 1.1624,
+   "date": "2026-09-07"
+  },
+  {
+   "session": 11,
+   "long_pct": 40.0,
+   "short_pct": 60.0,
+   "net_pct": -20.0,
+   "price": 1.1638,
+   "date": "2026-09-08"
+  },
+  {
+   "session": 12,
+   "long_pct": 36.1,
+   "short_pct": 63.9,
+   "net_pct": -27.8,
+   "price": 1.1638,
+   "date": "2026-09-09"
+  },
+  {
+   "session": 13,
+   "long_pct": 36.1,
+   "short_pct": 63.9,
+   "net_pct": -27.8,
+   "price": 1.1644,
+   "date": "2026-09-10"
+  },
+  {
+   "session": 14,
+   "long_pct": 40.0,
+   "short_pct": 60.0,
+   "net_pct": -20.0,
+   "price": 1.162,
+   "date": "2026-09-11"
+  },
+  {
+   "session": 15,
+   "long_pct": 53.9,
+   "short_pct": 46.1,
+   "net_pct": 7.8,
+   "price": 1.1604,
+   "date": "2026-09-14"
+  },
+  {
+   "session": 16,
+   "long_pct": 55.0,
+   "short_pct": 45.0,
+   "net_pct": 10.0,
+   "price": 1.1559,
+   "date": "2026-09-15"
+  },
+  {
+   "session": 17,
+   "long_pct": 52.2,
+   "short_pct": 47.8,
+   "net_pct": 4.4,
+   "price": 1.1548,
+   "date": "2026-09-16"
+  },
+  {
+   "session": 18,
+   "long_pct": 62.2,
+   "short_pct": 37.8,
+   "net_pct": 24.4,
+   "price": 1.148,
+   "date": "2026-09-17"
+  },
+  {
+   "session": 19,
+   "long_pct": 58.9,
+   "short_pct": 41.1,
+   "net_pct": 17.8,
+   "price": 1.1486,
+   "date": "2026-09-18"
+  },
+  {
+   "session": 20,
+   "long_pct": 60.0,
+   "short_pct": 40.0,
+   "net_pct": 20.0,
+   "price": 1.149,
+   "date": "2026-09-21"
+  },
+  {
+   "session": 21,
+   "long_pct": 63.9,
+   "short_pct": 36.1,
+   "net_pct": 27.8,
+   "price": 1.1475,
+   "date": "2026-09-22"
+  },
+  {
+   "session": 22,
+   "long_pct": 67.2,
+   "short_pct": 32.8,
+   "net_pct": 34.4,
+   "price": 1.1458,
+   "date": "2026-09-23"
+  },
+  {
+   "session": 23,
+   "long_pct": 71.1,
+   "short_pct": 28.9,
+   "net_pct": 42.2,
+   "price": 1.1392,
+   "date": "2026-09-24"
+  },
+  {
+   "session": 24,
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "net_pct": 38.9,
+   "price": 1.1385,
+   "date": "2026-09-25"
+  },
+  {
+   "session": 25,
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "net_pct": 38.9,
+   "price": 1.1388,
+   "date": "2026-09-28"
+  },
+  {
+   "session": 26,
+   "long_pct": 72.2,
+   "short_pct": 27.8,
+   "net_pct": 44.4,
+   "price": 1.1383,
+   "date": "2026-09-29"
+  },
+  {
+   "session": 27,
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "net_pct": 40.0,
+   "price": 1.1351,
+   "date": "2026-09-30"
+  },
+  {
+   "session": 28,
+   "long_pct": 75.0,
+   "short_pct": 25.0,
+   "net_pct": 50.0,
+   "price": 1.1337,
+   "date": "2026-10-01"
+  },
+  {
+   "session": 29,
+   "long_pct": 75.0,
+   "short_pct": 25.0,
+   "net_pct": 50.0,
+   "price": 1.126,
+   "date": "2026-10-02"
+  },
+  {
+   "session": 30,
+   "long_pct": 77.2,
+   "short_pct": 22.8,
+   "net_pct": 54.4,
+   "price": 1.1265,
+   "date": "2026-10-05"
+  },
+  {
+   "session": 31,
+   "long_pct": 73.3,
+   "short_pct": 26.7,
+   "net_pct": 46.7,
+   "price": 1.1227,
+   "date": "2026-10-06"
+  },
+  {
+   "session": 32,
+   "long_pct": 76.1,
+   "short_pct": 23.9,
+   "net_pct": 52.2,
+   "price": 1.1264,
+   "date": "2026-10-07"
+  },
+  {
+   "session": 33,
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "net_pct": 40.0,
+   "price": 1.1212,
+   "date": "2026-10-08"
+  },
+  {
+   "session": 34,
+   "long_pct": 67.2,
+   "short_pct": 32.8,
+   "net_pct": 34.4,
+   "price": 1.1223,
+   "date": "2026-10-09"
+  },
+  {
+   "session": 35,
+   "long_pct": 70.0,
+   "short_pct": 30.0,
+   "net_pct": 40.0,
+   "price": 1.1215,
+   "date": "2026-10-12"
+  },
+  {
+   "session": 36,
+   "long_pct": 72.2,
+   "short_pct": 27.8,
+   "net_pct": 44.4,
+   "price": 1.117,
+   "date": "2026-10-13"
+  },
+  {
+   "session": 37,
+   "long_pct": 68.3,
+   "short_pct": 31.7,
+   "net_pct": 36.7,
+   "price": 1.1215,
+   "date": "2026-10-14"
+  },
+  {
+   "session": 38,
+   "long_pct": 63.9,
+   "short_pct": 36.1,
+   "net_pct": 27.8,
+   "price": 1.1205,
+   "date": "2026-10-15"
+  },
+  {
+   "session": 39,
+   "long_pct": 65.0,
+   "short_pct": 35.0,
+   "net_pct": 30.0,
+   "price": 1.1223,
+   "date": "2026-10-16"
+  },
+  {
+   "session": 40,
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "net_pct": 38.9,
+   "price": 1.1236,
+   "date": "2026-10-19"
+  },
+  {
+   "session": 41,
+   "long_pct": 65.0,
+   "short_pct": 35.0,
+   "net_pct": 30.0,
+   "price": 1.1242,
+   "date": "2026-10-20"
+  },
+  {
+   "session": 42,
+   "long_pct": 69.4,
+   "short_pct": 30.6,
+   "net_pct": 38.9,
+   "price": 1.1245,
+   "date": "2026-10-21"
+  }
+ ],
+ "geometry": {
+  "stacked": {
+   "chart": "1452x311",
+   "plot_top": 40,
+   "plot_bottom": 223,
+   "baseline_y": 222,
+   "first_bar_x": 74,
+   "bar_width": 24.5,
+   "pitch": 30.4,
+   "y_axis": [
+    0,
+    100,
+    20
+   ]
+  },
+  "combo": {
+   "chart": "1457x435",
+   "plot": [
+    68,
+    43,
+    1323,
+    371
+   ],
+   "zero_y": 234.8,
+   "price_axis": [
+    1.11,
+    1.17,
+    0.01
+   ],
+   "net_px_per_pct": 3.0
+  }
+ },
+ "legend": [
+  "Price",
+  "Net Retail Positioning(Long%-Short%)"
+ ],
+ "lower_legend": [
+  "RetailSentiment Long",
+  "RetailSentiment Short"
+ ]
+}

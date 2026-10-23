@@ -1,0 +1,381 @@
+{
+ "source_page": "Real Yield History",
+ "snapshot": "2026-10-21T19:09:57",
+ "title": "Real Yield History",
+ "points": [
+  {
+   "period": "2022-10",
+   "label": "Oct '22",
+   "interest_rate": null,
+   "cpi_yoy": 7.7,
+   "real_yield": null
+  },
+  {
+   "period": "2022-11",
+   "label": "Nov '22",
+   "interest_rate": 4.0,
+   "cpi_yoy": 7.1,
+   "real_yield": -3.1
+  },
+  {
+   "period": "2022-12",
+   "label": "Dec '22",
+   "interest_rate": 4.5,
+   "cpi_yoy": 7.1,
+   "real_yield": -2.6
+  },
+  {
+   "period": "2023-01",
+   "label": "Jan '23",
+   "interest_rate": 4.5,
+   "cpi_yoy": 6.5,
+   "real_yield": -2.0
+  },
+  {
+   "period": "2023-02",
+   "label": "Feb '23",
+   "interest_rate": 4.75,
+   "cpi_yoy": 6.4,
+   "real_yield": -1.65
+  },
+  {
+   "period": "2023-03",
+   "label": "Mar '23",
+   "interest_rate": 5.0,
+   "cpi_yoy": 6.0,
+   "real_yield": -1.0
+  },
+  {
+   "period": "2023-04",
+   "label": "Apr '23",
+   "interest_rate": 5.0,
+   "cpi_yoy": 5.0,
+   "real_yield": 0.0
+  },
+  {
+   "period": "2023-05",
+   "label": "May '23",
+   "interest_rate": 5.25,
+   "cpi_yoy": 4.9,
+   "real_yield": 0.35
+  },
+  {
+   "period": "2023-06",
+   "label": "Jun '23",
+   "interest_rate": 5.25,
+   "cpi_yoy": 4.0,
+   "real_yield": 1.25
+  },
+  {
+   "period": "2023-07",
+   "label": "Jul '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.0,
+   "real_yield": 2.5
+  },
+  {
+   "period": "2023-08",
+   "label": "Aug '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.2,
+   "real_yield": 2.3
+  },
+  {
+   "period": "2023-09",
+   "label": "Sep '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.7,
+   "real_yield": 1.8
+  },
+  {
+   "period": "2023-10",
+   "label": "Oct '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.7,
+   "real_yield": 1.8
+  },
+  {
+   "period": "2023-11",
+   "label": "Nov '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.2,
+   "real_yield": 2.3
+  },
+  {
+   "period": "2023-12",
+   "label": "Dec '23",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.1,
+   "real_yield": 2.4
+  },
+  {
+   "period": "2024-01",
+   "label": "Jan '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.4,
+   "real_yield": 2.1
+  },
+  {
+   "period": "2024-02",
+   "label": "Feb '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.1,
+   "real_yield": 2.4
+  },
+  {
+   "period": "2024-03",
+   "label": "Mar '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.2,
+   "real_yield": 2.3
+  },
+  {
+   "period": "2024-04",
+   "label": "Apr '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.5,
+   "real_yield": 2.0
+  },
+  {
+   "period": "2024-05",
+   "label": "May '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.4,
+   "real_yield": 2.1
+  },
+  {
+   "period": "2024-06",
+   "label": "Jun '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.3,
+   "real_yield": 2.2
+  },
+  {
+   "period": "2024-07",
+   "label": "Jul '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 3.0,
+   "real_yield": 2.5
+  },
+  {
+   "period": "2024-08",
+   "label": "Aug '24",
+   "interest_rate": 5.5,
+   "cpi_yoy": 2.9,
+   "real_yield": 2.6
+  },
+  {
+   "period": "2024-09",
+   "label": "Sep '24",
+   "interest_rate": 5.0,
+   "cpi_yoy": 2.5,
+   "real_yield": 2.5
+  },
+  {
+   "period": "2024-10",
+   "label": "Oct '24",
+   "interest_rate": 5.0,
+   "cpi_yoy": 2.4,
+   "real_yield": 2.6
+  },
+  {
+   "period": "2024-11",
+   "label": "Nov '24",
+   "interest_rate": 4.75,
+   "cpi_yoy": 2.6,
+   "real_yield": 2.15
+  },
+  {
+   "period": "2024-12",
+   "label": "Dec '24",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.7,
+   "real_yield": 1.8
+  },
+  {
+   "period": "2025-01",
+   "label": "Jan '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.9,
+   "real_yield": 1.6
+  },
+  {
+   "period": "2025-02",
+   "label": "Feb '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 3.0,
+   "real_yield": 1.5
+  },
+  {
+   "period": "2025-03",
+   "label": "Mar '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.8,
+   "real_yield": 1.7
+  },
+  {
+   "period": "2025-04",
+   "label": "Apr '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.4,
+   "real_yield": 2.1
+  },
+  {
+   "period": "2025-05",
+   "label": "May '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.3,
+   "real_yield": 2.2
+  },
+  {
+   "period": "2025-06",
+   "label": "Jun '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.4,
+   "real_yield": 2.1
+  },
+  {
+   "period": "2025-07",
+   "label": "Jul '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.7,
+   "real_yield": 1.8
+  },
+  {
+   "period": "2025-08",
+   "label": "Aug '25",
+   "interest_rate": 4.5,
+   "cpi_yoy": 2.7,
+   "real_yield": 1.8
+  },
+  {
+   "period": "2025-09",
+   "label": "Sep '25",
+   "interest_rate": 4.25,
+   "cpi_yoy": 2.9,
+   "real_yield": 1.35
+  },
+  {
+   "period": "2025-10",
+   "label": "Oct '25",
+   "interest_rate": 4.0,
+   "cpi_yoy": 3.0,
+   "real_yield": 1.0
+  },
+  {
+   "period": "2025-11",
+   "label": "Nov '25",
+   "interest_rate": 4.0,
+   "cpi_yoy": 3.0,
+   "real_yield": 1.0
+  },
+  {
+   "period": "2025-12",
+   "label": "Dec '25",
+   "interest_rate": 3.75,
+   "cpi_yoy": 2.7,
+   "real_yield": 1.05
+  },
+  {
+   "period": "2026-01",
+   "label": "Jan '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 2.7,
+   "real_yield": 1.05
+  },
+  {
+   "period": "2026-02",
+   "label": "Feb '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 2.4,
+   "real_yield": 1.35
+  },
+  {
+   "period": "2026-03",
+   "label": "Mar '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 2.4,
+   "real_yield": 1.35
+  },
+  {
+   "period": "2026-04",
+   "label": "Apr '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 3.3,
+   "real_yield": 0.45
+  },
+  {
+   "period": "2026-05",
+   "label": "May '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 3.8,
+   "real_yield": -0.05
+  },
+  {
+   "period": "2026-06",
+   "label": "Jun '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 4.2,
+   "real_yield": -0.45
+  },
+  {
+   "period": "2026-07",
+   "label": "Jul '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 3.5,
+   "real_yield": 0.25
+  },
+  {
+   "period": "2026-08",
+   "label": "Aug '26",
+   "interest_rate": 3.75,
+   "cpi_yoy": 3.4,
+   "real_yield": 0.35
+  },
+  {
+   "period": "2026-09",
+   "label": "Sep '26",
+   "interest_rate": 4.0,
+   "cpi_yoy": 3.4,
+   "real_yield": 0.6
+  },
+  {
+   "period": "2026-10",
+   "label": "Oct '26",
+   "interest_rate": null,
+   "cpi_yoy": 3.7,
+   "real_yield": null
+  }
+ ],
+ "legend": [
+  "Interest rate",
+  "CPI YoY",
+  "Real Yield"
+ ],
+ "method_note": "Real Yield = policy interest rate − CPI YoY, both read at their monthly reference period. Missing months stay empty (Oct '22 has CPI only; Oct '26 has CPI only until the next rate decision).",
+ "geometry": {
+  "chart": "width=1422 height=777 aria-label=\"A chart.\" style=overflow:hidden",
+  "plot": {
+   "left": 50,
+   "top": 50,
+   "right": 1355,
+   "bottom": 700
+  },
+  "left_axis": {
+   "min": 0,
+   "max": 8,
+   "step": 1
+  },
+  "right_axis": {
+   "min": -4,
+   "max": 3,
+   "step": 1
+  },
+  "bar_count": 48,
+  "bar_fill": "#ffb300",
+  "line_fills": {
+   "#1976d2": "Interest rate",
+   "#b71c1c": "CPI YoY"
+  }
+ }
+}

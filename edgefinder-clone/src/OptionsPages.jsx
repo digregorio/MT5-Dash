@@ -7,7 +7,7 @@ export const OPTIONS_RANGES = [
   ['90', 'Last 90 sessions'],
 ];
 
-export const PCR_FALLBACK_COVERAGE = ['XAUUSD', 'USOIL', 'SPY', 'GLD'];
+export const PCR_FALLBACK_COVERAGE = ['SPX500', 'XAUUSD', 'USOIL', 'SPY', 'GLD'];
 
 export const fmt = (value, digits = 2) =>
   value == null ? '—' : Number(value).toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -113,7 +113,7 @@ export function NetOptionsVolumePage({ data, coverage, symbol, setSymbol, range,
         setRange={setRange}
         series={[]}
         retrievedAt={null}
-        details={<OptionsDetails summary="No options chain available">The chain of the symbol's proxy could not be read, so there is no session spread to plot.</OptionsDetails>}
+        details={<OptionsDetails summary="No sessions for this instrument">No captured session and no collected session exist for the symbol's option chain, so there is no call/put spread to plot. The page never estimates one: pick a symbol whose book has been captured (XAUUSD = the GOLD/GLD calibration) or enable a live chain.</OptionsDetails>}
       >
         <div className="op-empty">No options volume series for {symbol}.</div>
       </OptionsPage>

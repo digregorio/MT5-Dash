@@ -10,7 +10,9 @@ band. Both prints of 2026-09-16 are reproduced here:
     SPX500 COT net  0, COT change -1, crowd +1  -> Sentiment 0  (print: 0)
 
 Hermetic: no provider and no network (conftest blanks the keys and pins the
-options provider to the keyed, key-less path).
+options provider to the keyed, key-less path). Every reading is an input —
+including the print's own 4H leg (`four_hour`), which is passed explicitly so
+the prints reproduce regardless of what the stored 4H series currently votes.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ def _marks(cot: dict, crowd: dict, technical: str = "Bearish", seasonal: str = "
         {"rows": [], "groups": []},
         cot,
         crowd,
-        {"signal": technical},
+        {"signal": technical, "four_hour": {"signal": technical}},
         {"seasonality_signal": seasonal},
     )
 
@@ -87,8 +89,8 @@ def test_bitcoin_2026_09_17_print_is_technical_plus_sentiment_plus_macro():
     """The BITCOIN print: Technical −3 · Sentiment 2 · Macro −4 = EdgeFinder −5.
 
     Every input below is the print's own reading: COT net 52.26 / 47.74 (Neutral
-    band) with a 1.18 % weekly long-share change (Bullish), a Bearish trend and
-    seasonality, and the crowd side Bullish. The three macro group sums are the
+    band) with a 1.18 % weekly long-share change (Bullish), a Bearish trend on
+    both legs (daily and 4H), a Bearish seasonality, and the crowd side Bullish. The three macro group sums are the
     six-card table's: eco 0, inflation −2, jobs −2. This is the arithmetic that
     must hold for every asset — the reason a score can never disagree with the
     cards it is drawn from.
@@ -98,7 +100,7 @@ def test_bitcoin_2026_09_17_print_is_technical_plus_sentiment_plus_macro():
         _groups(eco_growth=0, inflation=-2, jobs_market=-2),
         {"long_share_pct": 52.26, "short_share_pct": 47.74, "change_pct": 1.18},
         {"bias": "Bullish"},
-        {"signal": "Bearish"},
+        {"signal": "Bearish", "four_hour": {"signal": "Bearish"}},
         {"seasonality_signal": "Bearish"},
     )
     assert marks["sections"] == {
@@ -142,7 +144,7 @@ def test_nzdusd_2026_09_17_print_cards_sum_to_its_gauge():
         _groups(eco_growth=-1, inflation=1, jobs_market=1),
         {"long_share_pct": 56.78, "short_share_pct": 43.22, "change_pct": 19.88},
         {"bias": "Bearish"},
-        {"signal": "Bearish"},
+        {"signal": "Bearish", "four_hour": {"signal": "Bearish"}},
         {"seasonality_signal": "Bearish"},
     )
     # Seasonality ???1 ?? 4H ???1 ?? daily ???1, as the print's two rows word it.

@@ -1,5 +1,9 @@
 # Plano de Implementação — Análise de Put-Call Ratio (5-Day MA) no EdgeFinder Clone
 
+> **Status consolidado:** [`PARITY_REGISTER.md`](PARITY_REGISTER.md). O cabeçalho
+> abaixo é o estado de 10/09/2026; a cobertura de opções e o default SPX500 foram
+> atualizados depois (ver REF-13/REF-14/REF-15).
+
 > **STATUS (10/09/2026): IMPLEMENTADO (Etapas 1, 2, 4, 5 — fixture-first) + ETAPA 3 CONCLUÍDA (provider live Tradier).**
 > Endpoint `GET /api/options/{symbol}/put-call-ratio` + `GET /api/options/{symbol}/positioning`
 > + `GET /api/options/coverage`; fixture golden em `fixtures/contracts/v1/put_call_ratio.json`

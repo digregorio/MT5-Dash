@@ -1,0 +1,191 @@
+{
+ "slug": "job-openings",
+ "section": "Labor Market Data",
+ "title": "Job Openings (USA)",
+ "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › Job Openings (USA) (21_10_2026 22：50：23).html",
+ "snapshot": "10/21/2026 10:49:34 PM",
+ "captured_at": "2026-10-21T22:50:23",
+ "kind": "table",
+ "store_key": "JOLTS Job Openings",
+ "placeholder": true,
+ "notes": [
+  "JOLTS jobs data shows the number of job openings there were within the given month. It’s one of the gauges that investors study in the labor market. Usually, strong jobs data creates an optimistic presence in the stock market or the risk-favored assets such as EURUSD or GBPUSD.",
+  "The August JOLTS report showed a stable but less forceful labor market: openings declined from July’s revised level, while hires, quits, and layoffs were broadly unchanged. Demand remains healthy, but the combination of fewer openings and modest turnover is consistent with a balanced-to-cooling labor market rather than an extremely tight one.",
+  "7.079 million, down 256,000 from July’s revised 7.335 million",
+  "Not stated in the official BLS JOLTS release. The report’s 7.079 million openings and 4.3% openings rate indicate substantial demand, but this ratio requires unemployment data from a separate BLS release.",
+  "Hires remained solid at 5.192 million and increased by 46,000.",
+  "Quits held at 3.089 million, with the quits rate unchanged at 1.9%.",
+  "Layoffs declined by 61,000 to 1.641 million, with the rate easing to 1.0%.",
+  "Job openings remained elevated at 7.079 million, or a 4.3% openings rate."
+ ],
+ "table": {
+  "columns": [
+   "Actual",
+   "Forecast",
+   "Revisions"
+  ],
+  "dated": true,
+  "rows": [
+   {
+    "date": "Jan 7, 2025",
+    "values": [
+     "8.10M",
+     "7.730M",
+     "8.156M"
+    ]
+   },
+   {
+    "date": "Feb 4, 2025",
+    "values": [
+     "7.60M",
+     "8.010M",
+     "7.508M"
+    ]
+   },
+   {
+    "date": "Mar 11, 2025",
+    "values": [
+     "7.74M",
+     "7.650M",
+     "7.762M"
+    ]
+   },
+   {
+    "date": "Apr 1, 2025",
+    "values": [
+     "7.57M",
+     "7.690M",
+     "7.480M"
+    ]
+   },
+   {
+    "date": "Apr 29, 2025",
+    "values": [
+     "7.19M",
+     "7.490M",
+     "7.200M"
+    ]
+   },
+   {
+    "date": "Jun 3, 2025",
+    "values": [
+     "7.39M",
+     "7.110M",
+     "7.395M"
+    ]
+   },
+   {
+    "date": "Jul 1, 2025",
+    "values": [
+     "7.77M",
+     "7.320M",
+     "7.712M"
+    ]
+   },
+   {
+    "date": "Jul 29, 2025",
+    "values": [
+     "7.44M",
+     "7.510M",
+     "7.357M"
+    ]
+   },
+   {
+    "date": "Sep 3, 2025",
+    "values": [
+     "7.18M",
+     "7.380M",
+     "7.208M"
+    ]
+   },
+   {
+    "date": "Dec 9, 2025",
+    "values": [
+     "7.67M",
+     "0.000M",
+     "7.449M"
+    ]
+   },
+   {
+    "date": "Jan 7, 2026",
+    "values": [
+     "7.15M",
+     "7.610M",
+     "6.928M"
+    ]
+   },
+   {
+    "date": "Feb 5, 2026",
+    "values": [
+     "6.54M",
+     "7.200M",
+     "6.550M"
+    ]
+   },
+   {
+    "date": "Mar 13, 2026",
+    "values": [
+     "6.95M",
+     "6.760M",
+     "7.240M"
+    ]
+   },
+   {
+    "date": "Mar 31, 2026",
+    "values": [
+     "6.88M",
+     "6.890M",
+     "6.922M"
+    ]
+   },
+   {
+    "date": "May 5, 2026",
+    "values": [
+     "6.87M",
+     "6.860M",
+     "6.887M"
+    ]
+   },
+   {
+    "date": "Jun 2, 2026",
+    "values": [
+     "7.62M",
+     "6.860M",
+     "7.585M"
+    ]
+   },
+   {
+    "date": "Jun 30, 2026",
+    "values": [
+     "7.59M",
+     "7.280M",
+     "7.537M"
+    ]
+   },
+   {
+    "date": "Aug 4, 2026",
+    "values": [
+     "7.36M",
+     "7.440M",
+     "7.182M"
+    ]
+   },
+   {
+    "date": "Sep 1, 2026",
+    "values": [
+     "7.27M",
+     "7.330M",
+     "7.335M"
+    ]
+   },
+   {
+    "date": "Sep 29, 2026",
+    "values": [
+     "7.08M",
+     "7.230M"
+    ]
+   }
+  ]
+ },
+ "cross_section": null
+}
