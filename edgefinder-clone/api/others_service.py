@@ -44,6 +44,7 @@ from typing import Any
 
 from data import history as history_store
 from providers import ai_commentary, investing_calendar as releases
+from providers.cot import published_date as cot_published_date
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures" / "others_reference"
@@ -260,7 +261,10 @@ CALENDAR_ALIASES = {
     "Non-Farm Employment Change": "Non-Farm Payroll",
     "Retail Sales m/m": "Retail Sales MoM",
 }
-_STORE_KEYS = {path.stem for path in (STORE / "releases").glob("*.json")}
+def _store_keys() -> set[str]:
+    """Key names in the release store — via the store module, so the frozen
+    snapshot (D-27) answers here too instead of the live directory."""
+    return {path.stem for path in releases.RELEASES_DIR.glob("*.json")}
 
 
 def calendar_key(currency: str | None, indicator: str) -> str | None:
@@ -272,7 +276,7 @@ def calendar_key(currency: str | None, indicator: str) -> str | None:
     if prefix is None:
         return None
     for candidate in (f"{prefix} {alias}".strip(), alias):
-        if candidate in _STORE_KEYS:
+        if candidate in _store_keys():
             return candidate
     return None
 
@@ -454,7 +458,7 @@ def _last_release(key: str, before: datetime | None = None) -> datetime | None:
 def _last_release_store(before: datetime | None = None) -> datetime | None:
     """Newest ``updated_at`` across the release store (the calendar's refresh)."""
     newest = None
-    for path in (STORE / "releases").glob("*.json"):
+    for path in releases.RELEASES_DIR.glob("*.json"):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
             moment = datetime.fromisoformat(str(payload.get("updated_at")))
@@ -497,6 +501,12 @@ def _last_pcr(symbol: str = "GLD", before: date | None = None) -> datetime | Non
     return datetime.fromisoformat(f"{series[-1]['date']}T00:00:00+00:00")
 
 
+def _cot_published_on(report: dict[str, Any]) -> str:
+    """The report's publication date (the CFTC Friday), or its own day."""
+    raw = str(report.get("report_date") or report.get("date") or "")[:10]
+    return cot_published_date(raw) or raw
+
+
 def _last_cot(symbol: str = "XAUUSD", before: date | None = None) -> datetime | None:
     folder = STORE / "cot_history"
     path = folder / f"{symbol}.json"
@@ -510,9 +520,15 @@ def _last_cot(symbol: str = "XAUUSD", before: date | None = None) -> datetime | 
     payload = json.loads(path.read_text(encoding="utf-8"))
     reports = payload.get("reports") or []
     if before is not None:
+        # Availability is the publication, not the report date: CFTC positions
+        # are as of Tuesday and the report lands the following Friday
+        # (``providers.cot.published_date``). A report whose Friday postdates
+        # the capture was not observable yet — the 20/10 report, published
+        # 23/10, moved this metric between two runs until this cut. Publication
+        # dates are facts of the CFTC cycle, so the answer stays put (D-38).
         cutoff = before.isoformat()
         reports = [report for report in reports
-                   if str(report.get("report_date") or report.get("date") or "")[:10] < cutoff]
+                   if _cot_published_on(report) <= cutoff]
     if not reports:
         return None
     # The newest report by its own date, not the last row: the legacy and

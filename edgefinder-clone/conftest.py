@@ -61,6 +61,38 @@ _FROZEN_BOOK = json.loads(
 )
 _sentiment.freeze_adapters(_FROZEN_BOOK)
 
+# The release store has no key to blank: every read goes to
+# data/store/releases, which is live and untracked (data/ is gitignored), and a
+# sweep revises prints (D-27) — the revised JP CPI ``previous`` of 23/10 moved
+# eleven pinned Top Setups cells between two runs of the same suite. The suite
+# reads the versioned snapshot instead (``scripts/snapshot_release_store.py``),
+# the release-store counterpart of the two frozen books above. The harnesses
+# that MEASURE the live store (``scripts/audit_asset_scorecard_parity.py``,
+# ``scripts/tools/top_setups_diff.py --live``) do not call this freeze.
+from providers import investing_calendar as _investing_calendar  # noqa: E402
+
+_investing_calendar.freeze_releases(
+    Path(__file__).resolve().parent / "fixtures" / "releases_reference" / "store"
+)
+
+# CFTC is keyless and public, so no blanked key keeps the suite offline: the
+# probe and the fetch reached it every run, and the weekly report rolled the
+# pinned fixture-mode counts (the 20/10 report landed 23/10 19:30 UTC and moved
+# the AS cot marks and the Top Setups cot cells between two runs). The suite
+# reads the reference's own report week instead
+# (``fixtures/cot_reference/cftc_rows.json``, the 2026-10-13 report back 20
+# weeks — ``scripts/snapshot_cot_rows.py``), the CFTC counterpart of the frozen
+# books above. The harnesses that measure the live feed
+# (``scripts/audit_asset_scorecard_parity.py``) do not call this freeze.
+from api import cot_service as _cot_service  # noqa: E402
+from api import enrichment_service as _enrichment_service  # noqa: E402
+
+_COT_SNAPSHOT = json.loads(
+    (Path(__file__).resolve().parent / "fixtures" / "cot_reference" / "cftc_rows.json").read_text(encoding="utf-8")
+)
+_enrichment_service.freeze_cot_history(_COT_SNAPSHOT)
+_cot_service.freeze_cot_series(_COT_SNAPSHOT)
+
 config.MARKET_DATA_API_KEY = None
 config.LIVE_PROVIDER_ENABLED = False
 config.FRED_API_KEY = None

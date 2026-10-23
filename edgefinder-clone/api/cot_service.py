@@ -136,8 +136,38 @@ def reset_cot_board_state() -> None:
 _LAST_ERROR: dict[str, str] = {}
 
 
+# One frozen board for the suite (``fixtures/cot_reference/cftc_rows.json``,
+# the ``scripts/snapshot_cot_rows.py`` output — the ``fetch_series`` shape),
+# the CFTC counterpart of the frozen crowd/options books: CFTC publishes weekly
+# (Fridays 15:30 ET) and the fetch is keyless, so no blanked key kept the suite
+# offline — the 20/10 report landed 23/10 19:30 UTC and moved the COT marks the
+# AS and Top Setups pins read (D-53) between two runs. The harnesses that
+# MEASURE the live feed (``scripts/audit_asset_scorecard_parity.py``) do not
+# call this freeze.
+_FROZEN_SERIES: dict[str, list[dict[str, Any]]] | None = None
+
+
+def freeze_cot_series(snapshot: dict) -> None:
+    """Make every board read serve the snapshot's rows (hermetic tests).
+
+    ``snapshot`` is the ``cftc_rows.json`` shape (``by_code``: the Legacy
+    Futures-Only rows of the reference's own report week), which is exactly
+    what ``CotAdapter.fetch_series`` returns, so a frozen board and a live one
+    cannot disagree on a field — only on vintage, which is the point. A test
+    that drives its own series monkeypatches ``_series`` over this
+    (``tests/test_cot_board.py``).
+    """
+    global _FROZEN_SERIES
+    _FROZEN_SERIES = {
+        str(code): [dict(row) for row in rows]
+        for code, rows in (snapshot.get("by_code") or {}).items()
+    }
+
+
 def _series(weeks: int = _HISTORY_WEEKS) -> dict[str, list[dict[str, Any]]]:
     """All reference contracts, newest first, cached for the TTL."""
+    if _FROZEN_SERIES is not None:
+        return {code: rows[: max(1, int(weeks))] for code, rows in _FROZEN_SERIES.items()}
     cached = _CACHE.get(_BOARD_KEY)
     if cached is not None:
         return cached

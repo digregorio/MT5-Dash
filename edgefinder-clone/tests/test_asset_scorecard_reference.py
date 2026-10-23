@@ -456,7 +456,11 @@ def test_the_fixture_mode_parity_of_the_model_readings(rows) -> None:
 
     The suite runs in fixture mode, where the macro rows are labelled development
     data, so this pins the readings that do not depend on that vintage: the
-    technical model, trend/seasonality/COT words and the two books. The live
+    technical model, trend/seasonality/COT words and the two books. The books
+    and the COT words read frozen sources (the FXSSI book and the reference's
+    own CFTC report week, ``fixtures/cot_reference/cftc_rows.json``) — the live
+    CFTC roll of 23/10 moved cot_word 24→11 and cot_book 22/23→0/23 before the
+    feed was frozen (D-53). The live
     audit (total, groups, macro and crowd mark) is dated in
     ``docs/PARITY_REGISTER.md`` and reproducible with
     ``scripts/audit_asset_scorecard_parity.py``; it is not estimated here. A zero

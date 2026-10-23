@@ -1,0 +1,10 @@
+{
+ "source": "data/store/releases (live release store, untracked)",
+ "taken_at": "2026-10-23T20:16:59.712509+00:00",
+ "since": "2019-01-01",
+ "tail": 24,
+ "files": 78,
+ "rows_kept": 6307,
+ "rows_dropped": 21444,
+ "note": "Verbatim per key (event identity and updated_at stamps preserved); only occurrences older than `since` are dropped, except each key's newest `tail` rows and undated rows. Read by the suite through investing_calendar.freeze_releases (conftest); the harnesses that measure the live store do not read this snapshot."
+}

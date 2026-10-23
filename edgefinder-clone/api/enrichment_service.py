@@ -571,6 +571,17 @@ def get_cot_history(symbol: str, report_count: int = 26) -> dict:
     symbol_upper = symbol.upper()
     if symbol_upper not in CFTC_CONTRACT_MAP:
         raise KeyError(symbol_upper)
+    if _FROZEN_COT is not None:
+        book = _FROZEN_COT.get(symbol_upper)
+        if book is not None:
+            return {
+                **book,
+                "reports": book["reports"][: max(1, min(int(report_count), 260))],
+                "status": "live",
+                "mapping_confirmed": True,
+                "mapping_note": None,
+                "license_scope": "public-government-data",
+            }
     cache_key = f"{symbol_upper}:{int(report_count)}"
     with _COT_LOCK:
         cached = _COT_CACHE.get(cache_key)
@@ -603,6 +614,61 @@ def get_cot_history(symbol: str, report_count: int = 26) -> dict:
             _COT_CACHE[cache_key] = (datetime.now(tz=UTC), stored)
         return stored
     return _fixture_cot(symbol_upper, report_count)
+
+
+# One frozen COT book for the suite (``fixtures/cot_reference/cftc_rows.json``,
+# the ``scripts/snapshot_cot_rows.py`` output), the CFTC counterpart of
+# ``providers.sentiment.freeze_adapters`` and
+# ``api.options_service.freeze_options_books``: CFTC publishes weekly (Fridays
+# 15:30 ET) and the fetch is keyless, so no blanked key kept the suite offline —
+# the 20/10 report landed 23/10 19:30 UTC and moved the pinned fixture-mode
+# counts (AS cot_word 24→11, cot_book 22/23→0/23; D-53) between two runs. The
+# harnesses that MEASURE the live feed (``scripts/audit_asset_scorecard_parity.py``)
+# do not call this freeze.
+_FROZEN_COT: dict[str, dict] | None = None
+
+
+def freeze_cot_history(snapshot: dict) -> None:
+    """Make every read serve the snapshot's reports (hermetic tests).
+
+    ``snapshot`` is the ``cftc_rows.json`` shape (``by_code``: the Legacy
+    Futures-Only rows of one report week). The rows are rebuilt into the exact
+    payload ``CotAdapter.fetch`` returns, so a frozen read and a live one cannot
+    disagree on a field — only on vintage, which is the point. A test that
+    drives the live chain below stands the freeze down with a monkeypatch on
+    ``_FROZEN_COT`` (``tests/test_phase5_history_enrichment.py``).
+    """
+    global _FROZEN_COT
+    by_code = snapshot.get("by_code") or {}
+    books: dict[str, dict] = {}
+    for symbol, code in CFTC_CONTRACT_MAP.items():
+        rows = by_code.get(code)
+        if not rows:
+            continue
+        reports = []
+        for row in rows:
+            noncomm_long = int(row.get("noncommercial_long") or 0)
+            noncomm_short = int(row.get("noncommercial_short") or 0)
+            reports.append({
+                "report_date": str(row.get("report_date") or "")[:10],
+                "contract": str(row.get("contract") or ""),
+                "cftc_code": str(code),
+                "open_interest": int(row.get("open_interest") or 0),
+                "noncommercial_long": noncomm_long,
+                "noncommercial_short": noncomm_short,
+                "commercial_long": int(row.get("commercial_long") or 0),
+                "net_noncommercial": noncomm_long - noncomm_short,
+            })
+        reports.sort(key=lambda report: report["report_date"], reverse=True)
+        fill_net_change_pct(reports, "net_noncommercial")
+        books[symbol.upper()] = {
+            "symbol": symbol.upper(),
+            "cftc_code": str(code),
+            "contract_name": reports[0]["contract"] if reports else "",
+            "retrieved_at": str((rows[0] or {}).get("retrieved_at") or ""),
+            "reports": reports,
+        }
+    _FROZEN_COT = books
 
 
 # A stored print is served as live for as long as it is plausibly the current

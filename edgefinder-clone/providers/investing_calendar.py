@@ -39,6 +39,26 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = Path(os.getenv("STORE_DIR", "data/cache/investing_raw"))
 RELEASES_DIR = Path(os.getenv("STORE_DIR", "data/store")) / "releases"
 
+# The frozen snapshot the suite reads (``scripts/snapshot_release_store.py``):
+# the store is live and untracked and every sweep revises prints (D-27) — the
+# revised JP CPI ``previous`` of 23/10 moved eleven pinned Top Setups cells
+# between two runs of the same suite. The FXSSI-book pattern: ``freeze_releases``
+# points every read at a versioned copy (``conftest.py``), and a write aimed at
+# that copy is refused instead of silently corrupting the fixture.
+_FROZEN_DIR: Path | None = None
+
+
+def freeze_releases(snapshot_dir: Path) -> None:
+    """Make every read serve the frozen snapshot (hermetic tests).
+
+    A test that needs to merge rows points ``RELEASES_DIR`` at a scratch dir
+    first (``tests/test_release_store.py``).
+    """
+    global RELEASES_DIR, _FROZEN_DIR
+    RELEASES_DIR = Path(snapshot_dir)
+    _FROZEN_DIR = RELEASES_DIR
+    _RELEASES_CACHE.clear()
+
 # Event ids verified against investing.com's own public URLs (the slug part of
 # /economic-calendar/<slug>-<id>). US releases only: the reference Scorecard's
 # macro rows are the United States set.
@@ -456,6 +476,11 @@ def _merge_releases(key: str, event_id: int, releases: list[dict[str, Any]],
     which event the numbers actually came from.
     """
     path = _store_path(key)
+    if _FROZEN_DIR is not None and path.is_relative_to(_FROZEN_DIR):
+        raise RuntimeError(
+            f"refusing to write into the frozen release snapshot ({path}); "
+            "point RELEASES_DIR at a scratch dir first"
+        )
     payload = _load_json(path)
     existing: dict[tuple[str, str], dict[str, Any]] = {}
     if isinstance(payload, dict) and isinstance(payload.get("releases"), list):

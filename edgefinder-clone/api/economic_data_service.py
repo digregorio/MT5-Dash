@@ -29,8 +29,9 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from providers import investing_calendar
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "economic_data_reference"
-RELEASES = Path(__file__).resolve().parents[1] / "data" / "store" / "releases"
 
 SECTION_ORDER = (
     "Economic Growth Data",
@@ -94,7 +95,8 @@ def _iso(value: str | None) -> str | None:
 
 
 def _release_doc(key: str) -> dict[str, Any] | None:
-    path = RELEASES / f"{key}.json"
+    # Via the store module, so the frozen snapshot (D-27) answers here too.
+    path = investing_calendar.RELEASES_DIR / f"{key}.json"
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))

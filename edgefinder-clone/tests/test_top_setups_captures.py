@@ -12,12 +12,14 @@ module locks the **later** capture set, which is what the register now cites:
 * the clone's fixture-mode table measured against this capture, at the exact
   numbers the register quotes.
 
-No provider is reached: ``conftest`` blanks the keys before import and serves the
+No provider is reached: ``conftest`` blanks the keys before import, serves the
 frozen FXSSI book (``fixtures/crowd_reference/fxssi_book.json``) to the keyless
-crowd adapter. The stored bars are cut at the capture's session, so the measured
-counts move when the code moves — or when the release store revises a print the
-macro cells read (D-27): those counters are re-measured per sweep, like the
-``test_others_service`` counters, and the columns pinned below do not move.
+crowd adapter, reads the release store from its versioned snapshot
+(``fixtures/releases_reference/store/``, D-27) and the CFTC feed from the
+reference's own report week (``fixtures/cot_reference/cftc_rows.json``). The
+stored bars are cut at the capture's session, so the measured counts move only
+when the code moves: a release sweep revising a print the macro cells read can
+no longer re-measure them, and the columns pinned below hold until a rule does.
 """
 from __future__ import annotations
 
@@ -61,11 +63,23 @@ CAPTURE_CUTOFF = date(2026, 10, 22)
 def bars_before_the_capture():
     """Every stored-bar read in this module stops at the capture's session."""
     original = history_store.daily_sample
+    original_load = history_store.load_daily_bars
 
     def _cut(symbol, min_rows=30, before=None):
         return original(symbol, min_rows=min_rows, before=before or CAPTURE_CUTOFF)
 
-    with mock.patch.object(history_store, "daily_sample", _cut):
+    def _cut_load(symbol, limit=2600):
+        # The trade plan reads the bar store directly (SMA 3/14 direction), so
+        # it used to be the one pin this fixture did not cover: the worker
+        # rewrites intraday bars and the 24/10 broker-day bar flipped
+        # ``technical_bias`` between two runs of 23/10. Cut at the capture, the
+        # plan answers with the bars the print could see (D-35) and holds.
+        cutoff = CAPTURE_CUTOFF.isoformat()
+        return [bar for bar in original_load(symbol, limit=limit)
+                if str(bar.get("date") or "")[:10] < cutoff]
+
+    with mock.patch.object(history_store, "daily_sample", _cut), \
+            mock.patch.object(history_store, "load_daily_bars", _cut_load):
         yield
 
 
@@ -210,7 +224,9 @@ def test_the_fixture_mode_measurement_against_the_22_10_capture(clone_rows) -> N
     # refresh filled the overdue CPI rows (S1: the local legs' CPI cells) and
     # the two rules this suite pins moved: the ±2 trend threshold at 0.4 %
     # (D-04/D-51: trend 34 → 39 of 54) and the JP Household Spending row under
-    # "PCE YoY" (D-55: pce 24 → 26). Register D-53 carries the trajectory.
+    # "PCE YoY" (D-55: pce 24 → 26). The release reading behind those cells is
+    # the frozen snapshot, so the count no longer moves with a sweep (D-27).
+    # Register D-53 carries the trajectory.
     #
     # The eleven JPY legs of the CPI column are release-store counters, not
     # code: they read the store's JP CPI YoY row, and the 23/10 03:10 UTC sweep

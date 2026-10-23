@@ -161,6 +161,9 @@ def test_cot_adapter_flags_schema_changes():
 # --- COT service --------------------------------------------------------------------
 
 def test_cot_service_serves_labeled_fixture_on_provider_failure(monkeypatch):
+    # The suite-level frozen COT book (D-53) answers before this chain; this
+    # test drives the chain itself, so the freeze stands down for its scope.
+    monkeypatch.setattr(enrichment_service, "_FROZEN_COT", None)
     monkeypatch.setattr(enrichment_service, "_COT", None)
     monkeypatch.setattr(enrichment_service, "_COT_PROBE_OK", False)  # offline mode
     # Provider *and* on-disk history unavailable: otherwise the stored print is
@@ -173,6 +176,9 @@ def test_cot_service_serves_labeled_fixture_on_provider_failure(monkeypatch):
 
 
 def test_cot_service_uses_adapter_when_available(monkeypatch):
+    # Same as above: the frozen book must not answer for the adapter path.
+    monkeypatch.setattr(enrichment_service, "_FROZEN_COT", None)
+
     class FakeAdapter:
         def fetch(self, symbol, report_count):
             return {

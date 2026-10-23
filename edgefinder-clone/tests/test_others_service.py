@@ -138,9 +138,11 @@ def test_the_updates_log_finds_a_live_source_for_14_of_the_18_metrics() -> None:
     One metric fewer than the capture-time 15: the "Economic calendar" metric's
     observation is the release store's own refresh stamp, which the regional
     release sweep overwrote *after* the capture — and the log answers as of the
-    capture, so no observation at-or-before it exists anymore. Every release
-    sweep moves this pair of counters; the printed rows and the sources behind
-    the other seventeen do not.
+    capture, so no observation at-or-before it exists anymore. That pair used
+    to move on every release sweep; the suite now reads the release store from
+    its versioned snapshot (``fixtures/releases_reference/store/``, D-27), so
+    both counters are pinned to the snapshot's vintage — as are the printed
+    rows and the sources behind the other seventeen.
     """
     payload = others_service.data_updates_log()
     parity = payload["parity"]
@@ -167,9 +169,11 @@ def test_the_updates_log_shows_the_observation_date_not_the_ingestion_stamp() ->
     assert cot["status"] == "stale"
     # The book's own newest report date, not the file's last row (D-38): the
     # 13/10 report is 9 days before the capture's day, not the 100 the
-    # oldest-first row order used to report. The exact age follows the CFTC
-    # publication cycle, so the pin is the cycle bound the fix guarantees and
-    # the bug (~100 days) cannot meet.
+    # oldest-first row order used to report. The 20/10 report — published
+    # 23/10, the day after the capture — is excluded by the publication cut,
+    # so this answers 13/10 however late the suite runs; the exact age follows
+    # the CFTC publication cycle, so the pin is the cycle bound the fix
+    # guarantees and the bug (~100 days) cannot meet.
     assert cot["age_days"] <= 14
 
 
