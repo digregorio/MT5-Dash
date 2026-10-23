@@ -14,7 +14,7 @@
 2. **A única regra que sobe o total sozinha é o limiar de ±2 do trend, de 0,5 % para 0,4 % (2.1).** O trend melhora nas três capturas (34→39, 28→38 e 30→33 de 54). Entre os itens dos níveis 0 a 2, é o único que aumenta linhas exatas: TS de 8 para 10/54 e AS de 5 para 8/25.
 3. **Total certo não é paridade.** Dos 17 Scores que batem com o print de 06:18, só 8 são linhas certas célula a célula; os outros 9 batem porque dois erros se anulam. Se uma coluna inteira ficasse igual ao print, o Score subiria no máximo +2 (crowd), e com o CPI *cairia* 5. Por isso este plano conta o total em **linhas exatas** e trata Score/Total como efeito colateral.
 4. **O pacote medido junto** (refresh regional + JP PCE + limiar do trend + confiança do consumidor da zona do euro) dá no AS **10/25 ativos exatos** (hoje 5), 290–291/306 marcas macro (283), ECO 20–21/25 (17), Technical 18/25 (14) e Total 10–11/25 (8). Sem a fonte nova de confiança do consumidor (4.1), o AS fica em 8/25 ativos exatos. No TS o pacote dá 796–803/972 células (777) e 10/54 linhas exatas (8). O Score do TS fica em 15–16/54 (hoje 17) porque os acertos por compensação somem.
-5. **No status das páginas**, 9 páginas têm o dado no próprio export (tabela de acessibilidade, SVG ou fixture já extraído) e ainda não estão travadas. Feitas todas, Dados vai de 45/10/4/0/7 para 54/8/4/0/0 (P1/P2/P3/P4/P5).
+5. **No status das páginas**, 9 páginas têm o dado no próprio export (tabela de acessibilidade, SVG ou fixture já extraído) e ainda não estão travadas. **3.1–3.4 travaram 8 delas em 23/10** (REF-15, REF-09, REF-48/53/54 e REF-30/33/47 — Dados P2/P5 → P1); resta REF-14 (3.5). Feitas todas, Dados vai de 45/10/4/0/7 para 54/8/4/0/0 (P1/P2/P3/P4/P5).
 
 ---
 
@@ -220,7 +220,9 @@ Estes itens não mudam os números do TS nem do AS; mudam o status das páginas.
 | 3.4 ★ | REF-30, REF-33, REF-47 (D-26) | SVG com barras e ticks numéricos: GDP Growth Forecast 2,2/2,0/2,2/2,4/2,8 %; Balance of Trade ≈ −104 a −115; Interest Rate Projections com 29 barras e 8 linhas | média | 3 × P5 → P1 (precedente: REF-08 e REF-63 são P1 por decodificação de SVG) |
 | 3.5 | REF-14 Net Options Volume (D-03) | corte de 13 instrumentos em `fixtures/crowd_reference/net_options_volume.json` | média, depois de uma decisão de produto (série × corte transversal) | P5 → P1 |
 
-Placar de Dados (P1/P2/P3/P4/P5): hoje 45/10/4/0/7 → 3.1: 46/9/4/0/7 → 3.2: 47/8/4/0/7 → 3.3: 50/8/4/0/4 → 3.4: 53/8/4/0/1 → 3.5: 54/8/4/0/0.
+**Executado em 23/10 (3.1–3.4):** 3.1 REF-15 — as 24 paredes (14 call + 10 put) e a curva de open interest de 131 strikes passaram do fixture para o serviço, com os valores travados por teste; 3.2 REF-09 — as 23 linhas inteiras redecodificadas com a âncora do centro do rótulo (D-52), **84 valores com erro máximo 0.0** contra o clone; 3.3 REF-48/53/54 — tabelas de acessibilidade extraídas (9.205 + 1.921, 252 × 4 com 969 células preenchidas + 365, 113 com 110 valores) e servidas verbatim; 3.4 REF-30/33/47 — barras e linhas decodificadas do SVG: GDP **2,2/2,0/2,2/2,4/2,8 %** (as medidas aqui), BoT **−105,38 … −114,91** (as “≈ −104 a −115” desta tabela são a leitura com o zero no baseline do rótulo; com a âncora do centro — o topo das barras senta no `0` — a série fica ~1,4 abaixo) e IRP **20 barras + 8 linhas** (USD 4,00→4,25 %, GBP 3,75→4,25 %, EUR 2,65→3,15 %, JPY 1,25→1,75 %; as duas vistas de linha batem em centavos e as “29 barras” contam as 24 marcas coloridas + parte dos rects estruturais).
+
+Placar de Dados (P1/P2/P3/P4/P5): **53/8/4/0/1 com 3.1–3.4 executados** (antes do Bloco C: 45/10/4/0/7; cadeia: 3.1 → 46/9/4/0/7, 3.2 → 47/8/4/0/7, 3.3 → 50/8/4/0/4, 3.4 → 53/8/4/0/1) → 3.5: 54/8/4/0/0.
 
 REF-41 (Unemployment Rate) fica em P2: a tabela de acessibilidade dela tem 22 linhas vazias.
 

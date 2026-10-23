@@ -5,7 +5,7 @@
  "source_page": "EdgeFinder Free Week (Oct. 19th-Oct 27th, 2026) › GDP Growth Forecast (21_10_2026 22：37：59).html",
  "snapshot": "10/21/2026 10:35:49 PM",
  "captured_at": "2026-10-21T22:37:59",
- "kind": "notes",
+ "kind": "svg",
  "store_key": null,
  "placeholder": false,
  "notes": [
@@ -14,5 +14,40 @@
   "Current Account to GDP: Represents the ratio of a country's current account balance to its GDP, reflecting trade and financial flows."
  ],
  "table": null,
- "cross_section": null
+ "cross_section": null,
+ "svg_charts": [
+  {
+   "chart": 0,
+   "kind": "bar",
+   "unit": "%",
+   "y_ticks": [
+    "2.8%",
+    "2.6%",
+    "2.4%",
+    "2.2%",
+    "2.0%",
+    "1.8%"
+   ],
+   "categories": [
+    "Q3, 2026",
+    "Q4, 2026",
+    "Q1, 2027",
+    "Q2, 2027",
+    "Q3, 2027"
+   ],
+   "series": [
+    {
+     "name": "USD",
+     "color": "#1976d2",
+     "values": [
+      2.2,
+      2.0,
+      2.2,
+      2.4,
+      2.8
+     ]
+    }
+   ]
+  }
+ ]
 }

@@ -40,6 +40,7 @@ REFERENCE_HISTORY = _fixture("retail_history")
 REFERENCE_AAII = _fixture("aaii")
 AAII_SOURCE = _fixture("aaii_source")
 REFERENCE_PCR = _fixture("put_call_ratio")
+REFERENCE_WALLS = _fixture("walls")
 
 
 class _Adapter:
@@ -318,6 +319,91 @@ def test_net_volume_never_invents_a_spx500_session():
     options_service.reset_options_state()
     with pytest.raises(KeyError):
         options_service.get_net_options_volume("SPX500")
+
+
+def test_the_walls_capture_is_served_verbatim_beside_the_live_book():
+    """The fixture the service reads is the page's own book (D-09).
+
+    The 14/10 wall lists ride as the capture's lists and the 131-strike curve
+    as its rows, exactly as ``scripts/extract_crowd_reference.py`` decoded the
+    accessibility table. The live fields stay empty without a provider: the
+    capture is evidence, never a calibration.
+    """
+    from api import options_service
+
+    options_service.reset_options_state()
+    payload = options_service.get_put_call_walls("SPY")
+    capture = payload["capture"]
+    assert capture["source_page"] == REFERENCE_WALLS["source_page"]
+    assert capture["snapshot"] == "2026-10-21T16:09:55"
+    assert capture["symbol"] == "SPY"
+    assert capture["call_walls"] == REFERENCE_WALLS["call_wall"]
+    assert capture["put_walls"] == REFERENCE_WALLS["put_wall"]
+    assert capture["curve"] == REFERENCE_WALLS["curve"]
+    assert payload["status"] == "disabled"
+    assert payload["strikes"] == []
+    assert payload["put_wall"] is None and payload["call_wall"] is None
+    # The capture is the SPY page's own; other books do not borrow it.
+    assert options_service.get_put_call_walls("XAUUSD")["capture"] is None
+
+
+def test_every_captured_wall_sits_on_the_captured_curve():
+    """The wall table and the curve are two prints of one book."""
+    curve = {row["strike"]: row for row in REFERENCE_WALLS["curve"]}
+    for wall in REFERENCE_WALLS["call_wall"]:
+        assert curve[wall["strike"]]["call_oi"] == wall["open_interest"]
+    for wall in REFERENCE_WALLS["put_wall"]:
+        assert curve[wall["strike"]]["put_oi"] == wall["open_interest"]
+
+
+def test_the_curve_is_the_chain_strike_grid_the_capture_prints():
+    """131 rows: every 5th strike from 695 to 845 plus every strike 700..824.
+
+    The accessibility table has no strike column; the row -> strike mapping is
+    re-derived from the 24 walls (located by their open interest) and the 19
+    axis ticks, and the row count pins the last row (695, the one grid strike
+    left below the dense band).
+    """
+    rows = REFERENCE_WALLS["curve"]
+    strikes = [row["strike"] for row in rows]
+    assert strikes == sorted(set(range(695, 846, 5)) | set(range(700, 825)), reverse=True)
+    assert len(rows) == REFERENCE_WALLS["curve_evidence"]["rows"] == 131
+    # The two "Current Price" columns are stored verbatim: zero across the
+    # curve except at the 770/769 rows where the capture draws the line's jump.
+    jumps = {row["strike"]: row["current_price"] for row in rows if any(row["current_price"])}
+    assert jumps == {770: [-137021, 137021], 769: [-84065, 84065]}
+    # The capture draws puts as negative bars; the fixture stores them positive.
+    assert sum(row["call_oi"] for row in rows) == 1_635_542
+    assert sum(row["put_oi"] for row in rows) == 2_067_416
+
+
+def test_the_clone_ranks_the_captured_book_as_the_reference_prints_it():
+    """The printed lists are the clone's own rule on the captured book.
+
+    The reference prints the top 14 calls at/above and the top 10 puts at/below
+    spot; those lists pin spot to the 760-770 range (750's calls and 770's puts
+    are the first ones left out). Any spot in that range gives the same two
+    lists, so the clone's own ranking — heaviest strikes per side of spot — has
+    to reproduce both their heads and the whole lists here.
+    """
+    from api import options_service
+
+    rows = [
+        {"strike": row["strike"], "call_oi": row["call_oi"], "put_oi": row["put_oi"],
+         "call_volume": 0, "put_volume": 0}
+        for row in REFERENCE_WALLS["curve"]
+    ]
+    calls = [level["strike"] for level in options_service._wall_levels(rows, 765.0, "call")]
+    puts = [level["strike"] for level in options_service._wall_levels(rows, 765.0, "put")]
+    assert calls == [wall["strike"] for wall in REFERENCE_WALLS["call_wall"][:3]]
+    assert puts == [wall["strike"] for wall in REFERENCE_WALLS["put_wall"][:3]]
+    # The whole printed lists: the heaviest of each side of the 760-770 spot.
+    call_pool = sorted((row for row in rows if row["strike"] >= 765), key=lambda row: -row["call_oi"])
+    put_pool = sorted((row for row in rows if row["strike"] <= 765), key=lambda row: -row["put_oi"])
+    assert [(row["strike"], row["call_oi"]) for row in call_pool[:14]] == [
+        (wall["strike"], wall["open_interest"]) for wall in REFERENCE_WALLS["call_wall"]]
+    assert [(row["strike"], row["put_oi"]) for row in put_pool[:10]] == [
+        (wall["strike"], wall["open_interest"]) for wall in REFERENCE_WALLS["put_wall"]]
 
 
 # --- HTTP contracts ------------------------------------------------------------

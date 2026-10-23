@@ -213,6 +213,41 @@ def test_trends_carries_the_publication_dates_the_x_axis_plots(board):
     assert all(point["published_date"] for point in points)
 
 
+def test_trends_reproduces_the_decoded_weekly_values(board):
+    """The 12 weekly values per contract are the chart's own, not a proxy.
+
+    Each line of "COT Trends (Long % over time)" is a right-angle step through
+    12 weekly points: 23 path vertices, where the even ones are the points
+    themselves. ``scripts/decode_cot_charts.py`` reads every vertex and dates
+    it from the x-axis labels; the decoded values then land exactly on the
+    clone's ``long_pct`` (measured error 0.00 p.p. across all 84 points, so the
+    0.1 below is half a rounding step of pixel slack, not a looser rule).
+
+    The one date that cannot match is the report of 15/09: the reference plots
+    it at Sep 19 (a Saturday) instead of the publication Friday Sep 18 — its
+    own mislabel, documented in docs/COT_PARITY_PLAN.md §2 and already excluded
+    in the History test above.
+    """
+    payload = board.get_cot_trends()
+    reference = {line["label"]: line for line in CHARTS["trends"]["lines"]}
+    mismatches = []
+    for contract in payload["contracts"]:
+        line = reference[contract["symbol"]]
+        assert len(line["values"]) == line["points"] == 23
+        weekly = line["weekly"]
+        if len(weekly) != len(contract["points"]):
+            mismatches.append(f"{contract['symbol']}: chart {len(weekly)} points vs clone {len(contract['points'])}")
+            continue
+        for row, point in zip(weekly, contract["points"]):
+            expected_date = "2026-09-19" if point["date"] == "2026-09-15" else point["published_date"]
+            if row["date"] != expected_date:
+                mismatches.append(f"{contract['symbol']}: chart {row['date']} vs clone {expected_date}")
+            if abs(row["value"] - point["long_pct"]) > 0.1:
+                mismatches.append(
+                    f"{contract['symbol']} {row['date']}: chart {row['value']} vs clone {point['long_pct']}")
+    assert not mismatches, mismatches
+
+
 def test_header_stamps_are_the_publication_friday_at_1610_et(board):
     payload = board.get_cot_board()
     assert payload["last_update"].startswith("2026-10-16T16:10:31")

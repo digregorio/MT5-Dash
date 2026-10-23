@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
 PAGES = Path(__file__).resolve().parents[1] / "pages" / "COT Data"
@@ -76,6 +77,17 @@ def linear(points: list[tuple[float, float]]) -> tuple[float, float]:
     (p1, v1), (p2, v2) = points
     b = (v2 - v1) / (p2 - p1)
     return v1 - b * p1, b
+
+
+def tick_centre(tick: dict) -> float:
+    """The gridline a tick label marks: its drawn centre, not its baseline.
+
+    The chart centres the digits on the gridline, so the text baseline sits
+    half a cap-height below it (0.35 em for Roboto). Reading the baseline
+    instead shifts a y-fit by that amount — 8.4 px at font 24, which is 1.48
+    p.p. on the COT Trends axis and a constant offset on every decoded point.
+    """
+    return tick["y"] - 0.35 * tick["size"]
 
 
 def decode_velocity() -> list[dict]:
@@ -147,12 +159,22 @@ def decode_trends() -> dict:
     html = page("COT Trends")
     svg = chart_svg(html, 1401)
     txt = texts(svg)
-    left = {t["text"]: t["y"] for t in txt if t["text"].endswith("%")}
-    a, b = linear([(left["0%"], 0.0), (left["100%"], 100.0)])
+    left = {t["text"]: t for t in txt if t["text"].endswith("%")}
+    a, b = linear([(tick_centre(left["0%"]), 0.0), (tick_centre(left["100%"]), 100.0)])
     # Legend colours live in the first group's <path> swatches, one per series.
     legend = re.findall(r"<g column-id=([^ >]+)><rect[^>]*></rect><g><text[^>]*>([^<]+)</text>"
                         r"</g><path d=[^ ]+ stroke=(#[0-9a-fA-F]+)", svg)
     series = [{"column": c, "label": l, "color": col} for c, l, col in legend]
+    # The x axis prints a date every four days (Jul 31 .. Oct 15), so label
+    # position maps linearly back to a date.
+    ticks = sorted((t["x"], t["text"]) for t in txt if re.fullmatch(r"[A-Z][a-z]{2} \d+", t["text"]))
+    (x0, label0), (x1, label1) = (ticks[0][0], ticks[0][1]), (ticks[-1][0], ticks[-1][1])
+    day0 = datetime.strptime(f"{label0} 2026", "%b %d %Y").date()
+    days_per_px = (datetime.strptime(f"{label1} 2026", "%b %d %Y").date() - day0).days / (x1 - x0)
+
+    def date_at(x: float) -> str:
+        return (day0 + timedelta(days=round((x - x0) * days_per_px))).isoformat()
+
     lines = []
     for item in series:
         colour = item["color"]
@@ -162,13 +184,24 @@ def decode_trends() -> dict:
         if not path:
             continue
         coords = [(float(x), float(y)) for x, y in re.findall(r"([\d.]+),([\d.]+)", path["d"])]
+        # Each line is a right-angle step through the 12 weekly points: the 23
+        # vertices pair up as horizontal segments (2k, 2k+1) with vertical
+        # jumps (2k+1, 2k+2), so the even vertices are the weekly points
+        # themselves and the odd ones are the segment corners.
+        if len(coords) != 23:
+            raise SystemExit(f"trends: {item['label']} has {len(coords)} vertices, expected 23")
+        for k in range(11):
+            if coords[2 * k][1] != coords[2 * k + 1][1] or coords[2 * k + 1][0] != coords[2 * k + 2][0]:
+                raise SystemExit(f"trends: {item['label']} is not a right-angle step line")
         lines.append({
             "label": item["label"],
             "color": colour,
             "points": len(coords),
-            "values": [round(a + b * y, 2) for _, y in coords[-6:]],
-            "first_y": coords[0][1] if coords else None,
-            "last_y": coords[-1][1] if coords else None,
+            "values": [round(a + b * y, 2) for _, y in coords],
+            "weekly": [
+                {"date": date_at(x), "value": round(a + b * y, 2)}
+                for x, y in coords[::2]
+            ],
         })
     dates = [t for t in txt if re.fullmatch(r"[A-Z][a-z]{2} \d+", t["text"])]
     return {"series": series, "lines": lines, "x_ticks": [d["text"] for d in dates],

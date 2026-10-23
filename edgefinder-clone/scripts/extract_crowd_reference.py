@@ -383,22 +383,155 @@ def net_options_volume() -> dict:
     }
 
 
+def walls_curve(html: str, call: list[dict], put: list[dict]) -> tuple[list[dict], dict]:
+    """The open-interest curve the export prints behind the wall chart.
+
+    The chart carries a "tabular representation of the data in the chart" (its
+    accessibility table): 131 rows of calls / puts open interest in strike
+    order but *no strike column* — the strikes are the chart's category axis,
+    whose labels are thinned to one row in seven (845, 822, 815, ..., 703).
+    The row -> strike mapping is re-derived here from two printed witnesses and
+    checked against all of them:
+
+    * the 24 walls of the page's own table, each located in the curve by its
+      open interest (the value pins the row, the row inherits the strike);
+    * the 19 axis ticks, which must land on every seventh row.
+
+    Both agree the chain is the union of two grids — every 5th strike from 695
+    to 845 and every strike from 700 to 824 — exactly 131 strikes: rows 0..4
+    are 845..825 (the 5-point grid above the dense band), rows 5..129 are
+    824..700 (the 1-point band), row 130 is 695 (the 5-point grid below it).
+    The open interest itself corroborates the grid: the 5-point strikes carry
+    the book (845..825 hold 25k..65k call contracts where their 1-point
+    neighbours hold 1k..3k, and the last row holds 52,922 puts against 2,149
+    at 701), so a non-grid last row does not fit either.
+
+    The capture draws puts as negative bars; they are stored as positive open
+    interest, like the wall tables. Its two "Current Price" columns are the
+    drawn price line's values: 0 across the curve except at rows 59-60 (the
+    770/769 strikes), where the line jumps (−137,021/+137,021 and
+    −84,065/+84,065). They are stored verbatim; the "Set Spot Price Line" flag
+    reads 0 in every row (no spot line was set).
+    """
+    tables = []
+    for match in re.finditer(
+        r'<div aria-label="A tabular representation of the data in the chart\."[^>]*><table>(.*?)</table>',
+        html,
+        re.S,
+    ):
+        rows = []
+        for row in re.findall(r"<tr>(.*?)(?=<tr>|\Z)", match.group(1), re.S):
+            cells = re.findall(r"<td>([^<]*)", row)
+            if cells:
+                rows.append(cells)
+        tables.append(rows)
+    if not tables or any(table != tables[0] for table in tables[1:]):
+        raise SystemExit("walls: the accessibility tables are missing or disagree")
+    rows = tables[0]
+    if len(rows) != 131 or any(len(row) != 5 for row in rows):
+        raise SystemExit(f"walls: expected 131 five-cell curve rows, got {len(rows)}")
+
+    def cell(value: str) -> int:
+        value = value.replace(",", "").strip()
+        return int(value) if value else 0
+
+    if any(cell(row[4]) for row in rows):
+        raise SystemExit("walls: the capture's Set Spot Price Line column is not empty")
+    if any(cell(row[1]) > 0 or cell(row[0]) < 0 for row in rows):
+        raise SystemExit("walls: the capture must draw puts as negative bars")
+    curve = [
+        {"call_oi": cell(row[0]), "put_oi": -cell(row[1]), "current_price": [cell(row[2]), cell(row[3])]}
+        for row in rows
+    ]
+
+    # The page's own wall table is the printed witness: a wall's open interest
+    # pins its row in the curve, and that row inherits the wall's strike.
+    anchors: dict[int, int] = {}
+    for walls, side in ((call, "call_oi"), (put, "put_oi")):
+        for wall in walls:
+            hits = [index for index, row in enumerate(curve) if row[side] == wall["open_interest"]]
+            if len(hits) != 1 or hits[0] in anchors:
+                raise SystemExit(f"walls: {side} {wall['open_interest']} pins {hits} of the curve rows")
+            anchors[hits[0]] = int(wall["strike"])
+
+    # Row -> strike for the anchored rows: piecewise-linear between the wall
+    # anchors (5 strikes per row across rows 2..4, 1 per row below).
+    strikes: dict[int, int] = {}
+    ordered_anchors = sorted(anchors.items())
+    for (row_a, strike_a), (row_b, strike_b) in zip(ordered_anchors, ordered_anchors[1:]):
+        step, rest = divmod(strike_a - strike_b, row_b - row_a)
+        if rest or step not in (1, 5):
+            raise SystemExit(f"walls: anchors {strike_a}@{row_a} -> {strike_b}@{row_b} are off-grid")
+        for row in range(row_a, row_b + 1):
+            value = strike_a - step * (row - row_a)
+            if strikes.setdefault(row, value) != value:
+                raise SystemExit(f"walls: row {row} is claimed by two anchors")
+    # Rows 0..1 continue the top segment's 5-strike grid (row 0 is the first
+    # axis tick, 845).
+    for row in (0, 1):
+        strikes[row] = strikes[2] + 5 * (2 - row)
+
+    # The axis ticks: one label per seventh row, derived by matching every
+    # printed tick against the rows above and checked as an even spacing.
+    chart = charts(html)[0]
+    ticks = sorted(
+        (item for item in text_items(chart["body"])
+         if re.fullmatch(r"\d{3}", item["text"]) and item["x"] < 100),
+        key=lambda item: item["y"],
+    )
+    tick_values = [int(item["text"]) for item in ticks]
+    tick_rows = {k: row for k, value in enumerate(tick_values)
+                 for row, strike in strikes.items() if strike == value}
+    spacings = {row // k for k, row in tick_rows.items() if k}
+    if len(tick_rows) != len(tick_values) or len(spacings) != 1:
+        raise SystemExit("walls: the axis ticks do not line up with the curve rows")
+    spacing = spacings.pop()
+    if any(tick_rows.get(k) != k * spacing for k in range(len(tick_values))):
+        raise SystemExit("walls: the axis ticks are not evenly spaced across the rows")
+
+    # The chain grid the rows fit: every 5th strike from 695 to 845 plus every
+    # strike from 700 to 824 — 131 strikes exactly. Rows 0..129 are its first
+    # 130, so the last row is the one grid strike left (695); the row count
+    # pins it (a 699 would need a 132-row every-5 grid unrepresented below the
+    # band).
+    grid = sorted(set(range(695, 846, 5)) | set(range(700, 825)), reverse=True)
+    built = [strikes[row] for row in sorted(strikes)]
+    if len(grid) != 131 or built != grid[:130]:
+        raise SystemExit("walls: the curve rows do not fit the chain strike grid")
+    built.append(grid[130])
+
+    out_rows = [
+        {"strike": strike, "call_oi": row["call_oi"], "put_oi": row["put_oi"],
+         "current_price": row["current_price"]}
+        for strike, row in zip(built, curve)
+    ]
+    evidence = {
+        "rows": len(out_rows),
+        "strike_grid": "every 5th strike from 695 to 845 plus every strike from 700 to 824 (union, descending)",
+        "axis_ticks": {str(k * spacing): value for k, value in enumerate(tick_values)},
+        "price_columns": "the two Current Price columns are the drawn price line's values (0 except rows 59-60); the Set Spot Price Line flag reads 0 everywhere",
+        "put_sign": "the chart draws puts as negative bars; stored as positive open interest",
+    }
+    return out_rows, evidence
+
+
 def walls() -> dict:
     html = page("Put & Call Walls")
     rows = html_rows(html)
-    chart = charts(html)[1]
     call = []
     put = []
     for side, strike, oi in (row[:3] for row in rows if len(row) == 3):
         item = {"strike": float(strike.replace(",", "")), "open_interest": int(oi.replace(",", ""))}
         (call if "Call" in side else put).append(item)
+    curve, evidence = walls_curve(html, call, put)
     return {
         "source_page": "Put & Call Walls (Open interest - options)",
         "snapshot": "2026-10-21T16:09:55",
         "symbol": "SPY",
         "call_wall": call,
         "put_wall": put,
-        "chart": chart["attrs"],
+        "curve": curve,
+        "curve_evidence": evidence,
     }
 
 

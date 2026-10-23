@@ -34,6 +34,7 @@ try {
     ['global-housing-prices', pages.EconomicDataPage, { data: read('global_housing_prices'), navigate: () => {} }],
     ['credit-spreads', pages.EconomicDataPage, { data: read('credit_spreads'), navigate: () => {} }],
     ['adp', pages.EconomicDataPage, { data: read('adp'), navigate: () => {} }],
+    ['gdp-growth-forecast', pages.EconomicDataPage, { data: read('gdp_growth_forecast'), navigate: () => {} }],
   ];
   const result = {};
   for (const [name, Component, props] of cases) {

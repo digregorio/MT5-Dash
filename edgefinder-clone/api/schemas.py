@@ -1259,6 +1259,39 @@ class WallLevel(ContractModel):
     distance_pct: float | None = None
 
 
+class CapturedWallLevel(ContractModel):
+    """One wall of the reference capture (the export prints no volume column)."""
+
+    strike: float = Field(gt=0)
+    open_interest: int = Field(ge=0)
+
+
+class CapturedWallCurveRow(ContractModel):
+    """One strike of the capture's open-interest curve (accessibility table)."""
+
+    strike: float = Field(gt=0)
+    call_oi: int = Field(ge=0)
+    put_oi: int = Field(ge=0)
+    # The export's two "Current Price" columns, verbatim: the drawn price
+    # line's values, 0 across the curve except where the capture draws its jump.
+    current_price: tuple[int, int] = (0, 0)
+
+
+class CapturedWallsBook(ContractModel):
+    """The frozen Put & Call Walls page served beside the live chain (D-09).
+
+    Evidence, never a calibration: the live book stays the chain's own.
+    """
+
+    source_page: str = Field(min_length=1)
+    snapshot: str = Field(min_length=1)
+    symbol: str = Field(min_length=1)
+    call_walls: list[CapturedWallLevel]
+    put_walls: list[CapturedWallLevel]
+    curve: list[CapturedWallCurveRow]
+    note: str = Field(min_length=1)
+
+
 class PutCallWallsResponse(ApiEnvelope):
     """Put & Call Walls page: per-strike open interest around spot."""
 
@@ -1282,6 +1315,9 @@ class PutCallWallsResponse(ApiEnvelope):
     total_put_oi: int = Field(ge=0)
     total_call_oi: int = Field(ge=0)
     put_call_oi_ratio: float | None = Field(default=None, ge=0)
+    # The frozen reference capture (SPY, 21/10), when the symbol has one. It
+    # rides beside the live book and never fills it (D-09).
+    capture: CapturedWallsBook | None = None
     source: str = Field(min_length=1)
     method_note: str = Field(min_length=1)
     warnings: list[str] = Field(default_factory=list)

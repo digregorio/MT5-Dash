@@ -18,7 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "render_economic_data.mjs"
 AS_OF = "2026-10-21"
-RENDERED = ("nfp", "cpi", "interest-rates", "global-housing-prices", "credit-spreads", "adp")
+RENDERED = ("nfp", "cpi", "interest-rates", "global-housing-prices", "credit-spreads", "adp",
+            "gdp-growth-forecast")
 
 
 @pytest.fixture(scope="module")
@@ -96,7 +97,11 @@ def test_a_chart_only_page_declares_the_gap_instead_of_rendering_nothing(rendere
     spreads = rendered["credit-spreads"]
     assert spreads["bytes"] > 800
     assert "Not reproduced" in spreads["text"]
-    assert "only the page's description is served" in spreads["text"]
+    assert "the chart drawing is not reconstructed" in spreads["text"]
+    # The published values now render as the captured table (REF-53): the
+    # latest rows of the 252-row series are the ones on screen.
+    assert "Captured table" in spreads["text"]
+    assert "76.83" in spreads["text"] and "78.57" in spreads["text"]
 
 
 def test_adp_renders_without_the_neighbouring_nfp_dates(rendered):
@@ -105,3 +110,14 @@ def test_adp_renders_without_the_neighbouring_nfp_dates(rendered):
     assert "Jan 10, 2025" not in adp["text"]
     assert "90K" in adp["text"] and "73k" in adp["text"]
     assert "reference prints “coming soon”" in adp["text"]
+
+
+def test_a_drawing_only_page_renders_its_decoded_chart_values(rendered):
+    forecast = rendered["gdp-growth-forecast"]
+    assert forecast["loading"] is False
+    assert forecast["tables"] == 1  # one decoded chart, one table
+    assert forecast["rows"] == 6  # header + five quarters
+    assert "Decoded chart values" in forecast["text"]
+    assert "Q3, 2027" in forecast["text"]
+    assert "2.2" in forecast["text"] and "2.8" in forecast["text"]
+    assert "Not reproduced" in forecast["text"]

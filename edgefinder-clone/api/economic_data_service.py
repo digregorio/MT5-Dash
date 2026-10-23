@@ -43,12 +43,12 @@ SECTION_ORDER = (
 
 # Divergence notes for what the clone does not reproduce. Keys are slugs.
 NOT_REPRODUCED = {
-    "gdp-growth-forecast": "Reference draws quarterly GDP nowcast bars with no printed values; no licensed forecast series is configured, so only the page's method notes are served.",
-    "balance-of-trade": "Reference draws quarterly trade-balance bars with no printed values; the chart is not reproduced.",
-    "interest-rate-projections": "Reference draws four central-bank rate paths by quarter; no policy-path consensus feed is configured, so the projection chart is not reproduced.",
-    "yield-curve": "Reference plots 53 years of the 10y-3m spread; its export also carries the plotted points in the chart's accessibility table (9,205 daily rows), which is not extracted yet, so only the method notes are served and the chart is not reconstructed.",
-    "btc-gold-ratio": "Reference plots the BTC/GOLD ratio against its moving average; its export carries the 113-row moving-average series in the chart's accessibility table, which is not extracted yet, so only the page's context is served.",
-    "credit-spreads": "Reference plots four credit/rates series; its export carries them in the charts' accessibility tables (252 rows of HYG/TLT closes and 20-day averages, 365 rows of a ratio average), which are not extracted yet and no licensed credit-spread feed is configured, so only the page's description is served.",
+    "gdp-growth-forecast": "The five quarterly bars (Q3 2026 - Q3 2027) are decoded from the export's chart SVG and locked by test; the drawing itself is not reconstructed and no licensed forecast series refreshes the numbers.",
+    "balance-of-trade": "The five quarterly bars (Q3 2026 - Q3 2027, all below zero) are decoded from the export's chart SVG and locked by test; the drawing itself is not reconstructed and no live trade-balance series is mapped.",
+    "interest-rate-projections": "The 20 quarterly bars and the 8 lines (four currencies over five quarters, drawn twice) are decoded from the export's chart SVG and locked by test; the drawing itself is not reconstructed and no policy-path consensus feed is mapped.",
+    "yield-curve": "The export's accessibility table publishes the plotted spread (9,205 daily rows since Jan 1990 plus a 1,921-row view) and both are served verbatim as the captured tables; the rows carry no dates of their own (the axis prints 53 date labels), the chart drawing is not reconstructed, and no licensed yield-curve feed refreshes the series.",
+    "btc-gold-ratio": "The export's accessibility table publishes the moving-average series (113 rows over the printed Jul 1 - Oct 21, 2026 window, dated row by row) and it is served verbatim as the captured table; the ratio itself is charted against spot with no printed values, and the chart drawing is not reconstructed.",
+    "credit-spreads": "The export's accessibility tables publish the four HYG/TLT series (252 rows; 969 of 1,008 cells filled) and a 365-row ratio average, both served verbatim as the captured tables; the rows carry no dates of their own, the chart drawing is not reconstructed, and no licensed credit-spread feed is configured.",
 }
 
 NUMBER = re.compile(r"^-?[\d,]+(?:\.\d+)?\s*(?:%|[kKmMbB])?$")
@@ -306,7 +306,10 @@ def index() -> dict[str, Any]:
             "pages": len(pages),
             "with_table": sum(1 for page in pages if _load(page["slug"])["table"]),
             "cross_section": sum(1 for page in pages if _load(page["slug"])["cross_section"]),
-            "notes_only": sum(1 for page in pages if page["kind"] == "notes"),
+            # The drawing-only pages: they serve notes plus the values decoded
+            # from their chart (kind "notes", "svg" since the decode), never a
+            # captured table.
+            "notes_only": sum(1 for page in pages if page["kind"] in {"notes", "svg"}),
             "placeholders": sum(1 for page in pages if page["placeholder"]),
         },
     }
@@ -328,6 +331,7 @@ def get_page(slug: str, as_of: str | None = None) -> dict[str, Any]:
         table = {
             "columns": table["columns"],
             "dated": table["dated"],
+            "window": table.get("window"),
             "rows": table["rows"],
             "headline": _headline(table),
         }
@@ -356,6 +360,13 @@ def get_page(slug: str, as_of: str | None = None) -> dict[str, Any]:
         "captured": captured,
         "table": table,
         "cross_section": payload.get("cross_section"),
+        # Every accessibility table the export publishes for the page (the
+        # chart's own data, verbatim) and the date labels its x axis prints.
+        "chart_tables": payload.get("chart_tables"),
+        "axis_labels": payload.get("axis_labels"),
+        # The drawing-only pages (D-26): bars and lines decoded from the chart
+        # SVG, where the export publishes no table at all.
+        "svg_charts": payload.get("svg_charts"),
         "notes": [note for note in payload.get("notes", [])
                   if not note.startswith("EdgeFinder Free Week")],
         "live": live,

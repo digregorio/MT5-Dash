@@ -27,8 +27,8 @@ def client():
 def test_the_index_serves_all_twenty_five_pages_in_six_sections(client):
     body = client.get("/api/economic-data").json()
     assert body["counts"] == {
-        "pages": 25, "with_table": 17, "cross_section": 1,
-        "notes_only": 6, "placeholders": 5,
+        "pages": 25, "with_table": 20, "cross_section": 1,
+        "notes_only": 3, "placeholders": 5,
     }
     assert [section["section"] for section in body["sections"]] == list(service.SECTION_ORDER)
     slugs = [page["slug"] for page in body["pages"]]
@@ -122,6 +122,39 @@ def test_the_chart_only_pages_declare_what_is_not_reproduced(client):
         assert body["not_reproduced"], slug
         assert body["status"] == "reference", slug
         assert body["notes"] or slug == "btc-gold-ratio", slug
+
+
+def test_the_published_charts_serve_their_captured_tables_verbatim(client):
+    """REF-48/53/54 (D-26): the served values are the accessibility tables.
+
+    The capture's own numbers ride unchanged — the page never reformats or
+    re-derives them — and the coverage counts the rows that were published.
+    """
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "fixtures" / "economic_data_reference"
+    for slug in ("yield-curve", "btc-gold-ratio", "credit-spreads"):
+        body = client.get(f"/api/economic-data/{slug}", params={"as_of": AS_OF}).json()
+        fixture = json.loads((root / f"{slug}.json").read_text(encoding="utf-8"))
+        assert body["table"]["rows"] == fixture["table"]["rows"], slug
+        assert body["chart_tables"] == fixture["chart_tables"], slug
+        assert body["coverage"]["rows"] == len(fixture["table"]["rows"]), slug
+
+
+def test_the_drawing_only_pages_serve_their_decoded_svg_values(client):
+    """REF-30/33/47 (D-26): where the export publishes no table, the geometry
+    decoded from the chart is the served data — verbatim from the fixture,
+    never re-derived on the way out."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "fixtures" / "economic_data_reference"
+    for slug in ("gdp-growth-forecast", "balance-of-trade", "interest-rate-projections"):
+        body = client.get(f"/api/economic-data/{slug}", params={"as_of": AS_OF}).json()
+        fixture = json.loads((root / f"{slug}.json").read_text(encoding="utf-8"))
+        assert body["svg_charts"] == fixture["svg_charts"], slug
+        assert body["table"] is None and body["cross_section"] is None, slug
 
 
 def test_gdp_pce_and_ppi_label_the_forecast_column_first() -> None:

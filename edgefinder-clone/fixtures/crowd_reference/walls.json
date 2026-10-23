@@ -102,5 +102,1212 @@
    "open_interest": 67265
   }
  ],
- "chart": "_ngcontent-ng-c2326116440 stroke=none border-radius=0px fill=rgba(46,45,51,1) height=35px width=208px style=clip-path:url(#cd-sq1yos3j5d-clipPath)"
+ "curve": [
+  {
+   "strike": 845,
+   "call_oi": 25367,
+   "put_oi": 15507,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 840,
+   "call_oi": 36102,
+   "put_oi": 6235,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 835,
+   "call_oi": 38719,
+   "put_oi": 2850,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 830,
+   "call_oi": 65186,
+   "put_oi": 12920,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 825,
+   "call_oi": 53559,
+   "put_oi": 6240,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 824,
+   "call_oi": 1935,
+   "put_oi": 2,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 823,
+   "call_oi": 1148,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 822,
+   "call_oi": 1879,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 821,
+   "call_oi": 2975,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 820,
+   "call_oi": 97141,
+   "put_oi": 11874,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 819,
+   "call_oi": 1533,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 818,
+   "call_oi": 1863,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 817,
+   "call_oi": 901,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 816,
+   "call_oi": 1249,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 815,
+   "call_oi": 57178,
+   "put_oi": 14731,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 814,
+   "call_oi": 470,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 813,
+   "call_oi": 824,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 812,
+   "call_oi": 998,
+   "put_oi": 74,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 811,
+   "call_oi": 783,
+   "put_oi": 8,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 810,
+   "call_oi": 148062,
+   "put_oi": 6382,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 809,
+   "call_oi": 625,
+   "put_oi": 25,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 808,
+   "call_oi": 1307,
+   "put_oi": 37,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 807,
+   "call_oi": 689,
+   "put_oi": 2,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 806,
+   "call_oi": 1096,
+   "put_oi": 1,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 805,
+   "call_oi": 59006,
+   "put_oi": 11005,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 804,
+   "call_oi": 1276,
+   "put_oi": 0,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 803,
+   "call_oi": 468,
+   "put_oi": 7,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 802,
+   "call_oi": 945,
+   "put_oi": 5,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 801,
+   "call_oi": 878,
+   "put_oi": 72,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 800,
+   "call_oi": 171029,
+   "put_oi": 14198,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 799,
+   "call_oi": 4093,
+   "put_oi": 160,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 798,
+   "call_oi": 6622,
+   "put_oi": 230,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 797,
+   "call_oi": 3534,
+   "put_oi": 642,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 796,
+   "call_oi": 5119,
+   "put_oi": 198,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 795,
+   "call_oi": 45411,
+   "put_oi": 8953,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 794,
+   "call_oi": 3363,
+   "put_oi": 140,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 793,
+   "call_oi": 5488,
+   "put_oi": 485,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 792,
+   "call_oi": 4501,
+   "put_oi": 210,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 791,
+   "call_oi": 2970,
+   "put_oi": 218,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 790,
+   "call_oi": 67503,
+   "put_oi": 17744,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 789,
+   "call_oi": 4306,
+   "put_oi": 682,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 788,
+   "call_oi": 2727,
+   "put_oi": 472,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 787,
+   "call_oi": 2408,
+   "put_oi": 811,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 786,
+   "call_oi": 3239,
+   "put_oi": 1074,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 785,
+   "call_oi": 51853,
+   "put_oi": 24187,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 784,
+   "call_oi": 2554,
+   "put_oi": 1014,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 783,
+   "call_oi": 2539,
+   "put_oi": 1676,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 782,
+   "call_oi": 3245,
+   "put_oi": 948,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 781,
+   "call_oi": 3885,
+   "put_oi": 2382,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 780,
+   "call_oi": 81198,
+   "put_oi": 44256,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 779,
+   "call_oi": 3150,
+   "put_oi": 3836,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 778,
+   "call_oi": 6566,
+   "put_oi": 4145,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 777,
+   "call_oi": 4289,
+   "put_oi": 4566,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 776,
+   "call_oi": 3725,
+   "put_oi": 2505,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 775,
+   "call_oi": 55966,
+   "put_oi": 41686,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 774,
+   "call_oi": 2839,
+   "put_oi": 3187,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 773,
+   "call_oi": 2264,
+   "put_oi": 2834,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 772,
+   "call_oi": 2248,
+   "put_oi": 4057,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 771,
+   "call_oi": 2787,
+   "put_oi": 5061,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 770,
+   "call_oi": 73693,
+   "put_oi": 67582,
+   "current_price": [
+    -137021,
+    137021
+   ]
+  },
+  {
+   "strike": 769,
+   "call_oi": 2974,
+   "put_oi": 5495,
+   "current_price": [
+    -84065,
+    84065
+   ]
+  },
+  {
+   "strike": 768,
+   "call_oi": 4826,
+   "put_oi": 5866,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 767,
+   "call_oi": 3380,
+   "put_oi": 4681,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 766,
+   "call_oi": 3565,
+   "put_oi": 5541,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 765,
+   "call_oi": 37120,
+   "put_oi": 51667,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 764,
+   "call_oi": 1078,
+   "put_oi": 3604,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 763,
+   "call_oi": 1308,
+   "put_oi": 3730,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 762,
+   "call_oi": 1021,
+   "put_oi": 1952,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 761,
+   "call_oi": 1138,
+   "put_oi": 2298,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 760,
+   "call_oi": 45025,
+   "put_oi": 86615,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 759,
+   "call_oi": 86,
+   "put_oi": 2662,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 758,
+   "call_oi": 134,
+   "put_oi": 2027,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 757,
+   "call_oi": 607,
+   "put_oi": 2677,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 756,
+   "call_oi": 87,
+   "put_oi": 3438,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 755,
+   "call_oi": 27143,
+   "put_oi": 43227,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 754,
+   "call_oi": 119,
+   "put_oi": 2702,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 753,
+   "call_oi": 114,
+   "put_oi": 2705,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 752,
+   "call_oi": 151,
+   "put_oi": 2942,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 751,
+   "call_oi": 197,
+   "put_oi": 3880,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 750,
+   "call_oi": 63849,
+   "put_oi": 139678,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 749,
+   "call_oi": 325,
+   "put_oi": 3377,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 748,
+   "call_oi": 200,
+   "put_oi": 3304,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 747,
+   "call_oi": 103,
+   "put_oi": 2006,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 746,
+   "call_oi": 317,
+   "put_oi": 3005,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 745,
+   "call_oi": 23275,
+   "put_oi": 51600,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 744,
+   "call_oi": 1077,
+   "put_oi": 2999,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 743,
+   "call_oi": 423,
+   "put_oi": 1847,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 742,
+   "call_oi": 217,
+   "put_oi": 2074,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 741,
+   "call_oi": 197,
+   "put_oi": 2254,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 740,
+   "call_oi": 19913,
+   "put_oi": 109345,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 739,
+   "call_oi": 258,
+   "put_oi": 19813,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 738,
+   "call_oi": 80,
+   "put_oi": 3866,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 737,
+   "call_oi": 31,
+   "put_oi": 2903,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 736,
+   "call_oi": 105,
+   "put_oi": 27073,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 735,
+   "call_oi": 16286,
+   "put_oi": 112477,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 734,
+   "call_oi": 181,
+   "put_oi": 15862,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 733,
+   "call_oi": 139,
+   "put_oi": 22565,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 732,
+   "call_oi": 256,
+   "put_oi": 9549,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 731,
+   "call_oi": 74,
+   "put_oi": 1796,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 730,
+   "call_oi": 20959,
+   "put_oi": 131530,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 729,
+   "call_oi": 41,
+   "put_oi": 13818,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 728,
+   "call_oi": 17,
+   "put_oi": 16096,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 727,
+   "call_oi": 16,
+   "put_oi": 7470,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 726,
+   "call_oi": 23,
+   "put_oi": 20054,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 725,
+   "call_oi": 13923,
+   "put_oi": 79114,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 724,
+   "call_oi": 12,
+   "put_oi": 1527,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 723,
+   "call_oi": 28,
+   "put_oi": 6340,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 722,
+   "call_oi": 7,
+   "put_oi": 2768,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 721,
+   "call_oi": 13,
+   "put_oi": 1325,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 720,
+   "call_oi": 17755,
+   "put_oi": 91647,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 719,
+   "call_oi": 14,
+   "put_oi": 1388,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 718,
+   "call_oi": 72,
+   "put_oi": 1777,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 717,
+   "call_oi": 15,
+   "put_oi": 3154,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 716,
+   "call_oi": 0,
+   "put_oi": 1895,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 715,
+   "call_oi": 9424,
+   "put_oi": 67265,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 714,
+   "call_oi": 87,
+   "put_oi": 1363,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 713,
+   "call_oi": 3,
+   "put_oi": 1605,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 712,
+   "call_oi": 29,
+   "put_oi": 2264,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 711,
+   "call_oi": 45,
+   "put_oi": 1672,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 710,
+   "call_oi": 16034,
+   "put_oi": 72729,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 709,
+   "call_oi": 0,
+   "put_oi": 1805,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 708,
+   "call_oi": 5,
+   "put_oi": 2248,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 707,
+   "call_oi": 1,
+   "put_oi": 2921,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 706,
+   "call_oi": 0,
+   "put_oi": 1192,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 705,
+   "call_oi": 10224,
+   "put_oi": 37309,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 704,
+   "call_oi": 2,
+   "put_oi": 2052,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 703,
+   "call_oi": 3,
+   "put_oi": 1288,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 702,
+   "call_oi": 22,
+   "put_oi": 1820,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 701,
+   "call_oi": 18,
+   "put_oi": 2149,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 700,
+   "call_oi": 37664,
+   "put_oi": 311691,
+   "current_price": [
+    0,
+    0
+   ]
+  },
+  {
+   "strike": 695,
+   "call_oi": 12431,
+   "put_oi": 52922,
+   "current_price": [
+    0,
+    0
+   ]
+  }
+ ],
+ "curve_evidence": {
+  "rows": 131,
+  "strike_grid": "every 5th strike from 695 to 845 plus every strike from 700 to 824 (union, descending)",
+  "axis_ticks": {
+   "0": 845,
+   "7": 822,
+   "14": 815,
+   "21": 808,
+   "28": 801,
+   "35": 794,
+   "42": 787,
+   "49": 780,
+   "56": 773,
+   "63": 766,
+   "70": 759,
+   "77": 752,
+   "84": 745,
+   "91": 738,
+   "98": 731,
+   "105": 724,
+   "112": 717,
+   "119": 710,
+   "126": 703
+  },
+  "price_columns": "the two Current Price columns are the drawn price line's values (0 except rows 59-60); the Set Spot Price Line flag reads 0 everywhere",
+  "put_sign": "the chart draws puts as negative bars; stored as positive open interest"
+ }
 }

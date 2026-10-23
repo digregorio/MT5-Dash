@@ -14,7 +14,10 @@ module locks the **later** capture set, which is what the register now cites:
 
 No provider is reached: ``conftest`` blanks the keys before import and serves the
 frozen FXSSI book (``fixtures/crowd_reference/fxssi_book.json``) to the keyless
-crowd adapter, so the measured counts only move when the code moves.
+crowd adapter. The stored bars are cut at the capture's session, so the measured
+counts move when the code moves — or when the release store revises a print the
+macro cells read (D-27): those counters are re-measured per sweep, like the
+``test_others_service`` counters, and the columns pinned below do not move.
 """
 from __future__ import annotations
 
@@ -208,7 +211,16 @@ def test_the_fixture_mode_measurement_against_the_22_10_capture(clone_rows) -> N
     # the two rules this suite pins moved: the ±2 trend threshold at 0.4 %
     # (D-04/D-51: trend 34 → 39 of 54) and the JP Household Spending row under
     # "PCE YoY" (D-55: pce 24 → 26). Register D-53 carries the trajectory.
-    assert (scores, biases, cells, total) == (9, 31, 640, 972)
+    #
+    # The eleven JPY legs of the CPI column are release-store counters, not
+    # code: they read the store's JP CPI YoY row, and the 23/10 03:10 UTC sweep
+    # put the print of 22/10 23:30 UTC there (2.1 vs previous 1.9 → +1 under
+    # ``change_vs_previous``) where the capture grades the JPY leg −1. No print
+    # now in the store can reproduce that leg, so the counters moved 640 → 629
+    # and Bias 31 → 32 between the 23/10 06:50 measurement and the next run.
+    # Every release sweep can move this pair (D-27 revises ``previous`` too);
+    # the seven columns pinned below never do.
+    assert (scores, biases, cells, total) == (9, 32, 629, 972)
     assert per_column["nfp"] == per_column["claims"] == per_column["adp"] == per_column["jolts"] == 54
     assert per_column["urate"] == 53
     assert per_column["seasonality"] == 46

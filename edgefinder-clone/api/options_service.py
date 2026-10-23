@@ -39,6 +39,10 @@ _FIXTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "contracts" /
 # spread for GOLD (= the GLD option book). Real live collection appends to both.
 _REFERENCE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "contracts" / "v1" / "options_volume_reference.json"
 REFERENCE_SOURCE = "Reference dashboard calibration (prints/NEW prints, 2026-09-16)"
+# The frozen Put & Call Walls capture (SPY, 21/10): the page's own wall lists
+# plus the 131-strike open-interest curve its chart publishes in the
+# accessibility table (decoded by scripts/extract_crowd_reference.py).
+_CAPTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "crowd_reference" / "walls.json"
 
 # Symbols with an options-market mapping in the fixture. Anything else is
 # reported as missing — never synthesized.
@@ -791,11 +795,43 @@ WALLS_METHOD = (
     "or below spot, the call wall the heaviest call open interest at or above it; "
     "the level lists rank the strikes on each side. Only strikes within ±15% of "
     "spot are plotted — the wings are too thin to read. The reference page is "
-    "captured (SPY, 21/10 16:09: 14 call walls, 10 put walls, "
-    "fixtures/crowd_reference/walls.json) but this service does not read that "
-    "capture: every number here is the live chain's own, never a calibration, "
-    "and only the top levels per side are listed (PARITY_REGISTER D-09)."
+    "captured (SPY, 21/10 16:09: 14 call walls, 10 put walls and its 131-strike "
+    "open-interest curve, fixtures/crowd_reference/walls.json) and served "
+    "verbatim in `capture`: the capture is evidence, never a calibration — every "
+    "live number here is the chain's own, and only the top levels per side are "
+    "listed (PARITY_REGISTER D-09)."
 )
+
+
+def _captured_book(symbol_upper: str) -> dict[str, Any] | None:
+    """The frozen reference capture of the symbol's walls page, or None.
+
+    Served verbatim beside the live book. The printed lists are the top 14
+    calls at/above and the top 10 puts at/below spot — the capture pins spot to
+    the 760-770 range (750's calls and 770's puts are the first left out) — and
+    the curve is the chart's own accessibility table in strike order, puts
+    stored as positive open interest. Evidence, never a calibration.
+    """
+    try:
+        captured = json.loads(_CAPTURE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if captured.get("symbol") != symbol_upper:
+        return None
+    return {
+        "source_page": captured["source_page"],
+        "snapshot": captured["snapshot"],
+        "symbol": captured["symbol"],
+        "call_walls": captured["call_wall"],
+        "put_walls": captured["put_wall"],
+        "curve": captured["curve"],
+        "note": (
+            "Frozen capture of the reference page (fixtures/crowd_reference/walls.json): "
+            "14 call walls, 10 put walls and the full 131-strike open-interest curve its "
+            "chart publishes in the accessibility table. Served verbatim beside the live "
+            "book and never mixed into it (PARITY_REGISTER D-09)."
+        ),
+    }
 
 
 def _wall_levels(rows: list[dict[str, Any]], spot: float | None, side: str) -> list[dict[str, Any]]:
@@ -853,6 +889,7 @@ def get_put_call_walls(symbol: str) -> dict:
         "total_put_oi": 0,
         "total_call_oi": 0,
         "put_call_oi_ratio": None,
+        "capture": _captured_book(symbol_upper),
         "source": "Option chain of the symbol's proxy (open interest, live collection)",
         "method_note": WALLS_METHOD,
         "warnings": [],

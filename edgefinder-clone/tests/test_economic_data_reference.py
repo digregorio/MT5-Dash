@@ -109,14 +109,140 @@ def test_the_housing_cross_section_is_the_ten_currency_table():
     assert cross["rows"][-1]["values"] == ["1.2%", "1.16%", "-7.47%", "-11.18%", "-9.98%"]
 
 
-def test_the_six_chart_only_pages_carry_their_own_method_notes():
-    for slug in ("balance-of-trade", "gdp-growth-forecast", "interest-rate-projections",
-                 "yield-curve", "btc-gold-ratio", "credit-spreads"):
+def test_the_three_drawing_only_pages_carry_their_decoded_svg_values():
+    """REF-30/33/47 (D-26): the drawing is data once decoded.
+
+    These pages print no values as text and their accessibility tables are
+    empty skeletons.  The bars and lines are decoded from the chart SVG and
+    locked below; the method notes and the gap declaration stay on the page.
+    """
+    for slug in ("balance-of-trade", "gdp-growth-forecast", "interest-rate-projections"):
         payload = _fixture(slug)
-        assert payload["kind"] == "notes", slug
+        assert payload["kind"] == "svg", slug
         assert payload["table"] is None and payload["cross_section"] is None, slug
+        assert payload["svg_charts"], slug
+        assert payload["notes"], slug
+
+
+def test_the_gdp_growth_forecast_bars_are_the_five_printed_quarters():
+    bars = _fixture("gdp-growth-forecast")["svg_charts"][0]
+    assert bars["kind"] == "bar" and bars["unit"] == "%"
+    assert bars["y_ticks"][0] == "2.8%" and bars["y_ticks"][-1] == "1.8%"
+    assert bars["categories"] == ["Q3, 2026", "Q4, 2026", "Q1, 2027", "Q2, 2027", "Q3, 2027"]
+    assert [(series["name"], series["values"]) for series in bars["series"]] == [
+        ("USD", [2.2, 2.0, 2.2, 2.4, 2.8])]
+
+
+def test_the_balance_of_trade_bars_decode_below_zero():
+    bars = _fixture("balance-of-trade")["svg_charts"][0]
+    assert bars["kind"] == "bar" and bars["unit"] == ""
+    assert bars["categories"] == ["Q3, 2026", "Q4, 2026", "Q1, 2027", "Q2, 2027", "Q3, 2027"]
+    values = bars["series"][0]["values"]
+    # The plan's ≈ −104 a −115 anchored zero at the tick label's baseline; the
+    # bars' own tops sit on the label *centre* (y=46 vs 45.5 — the REF-09/D-52
+    # anchor), which reads the series about 1.4 units lower.  The anchor is
+    # settled by the Interest Rate Projections lines below, which only land on
+    # exact cents from the label centre, never from the baseline.
+    assert values == [-105.38, -108.84, -108.84, -115.99, -114.91]
+    assert all(value < -100 for value in values)
+
+
+def test_the_interest_rate_projections_agree_across_the_three_charts():
+    """20 bars + 8 lines (the plan's count): four currencies over five quarters,
+    drawn as bars and twice as lines — all three views must agree."""
+    charts = _fixture("interest-rate-projections")["svg_charts"]
+    assert [chart["kind"] for chart in charts] == ["bar", "line", "line"]
+    quarters = ["Q3, 2026", "Q4, 2026", "Q1, 2027", "Q2, 2027", "Q3, 2027"]
+    assert charts[0]["categories"] == charts[1]["categories"] == quarters
+    # The wide line chart clips its last x label in the export ("Q3,…").
+    assert charts[2]["categories"] == [*quarters[:-1], "Q3,…"]
+    exact = {
+        "USD": [4.0, 4.25, 4.25, 4.25, 4.25],
+        "GBP": [3.75, 4.0, 4.25, 4.25, 4.25],
+        "EUR": [2.65, 2.9, 3.15, 3.15, 3.15],
+        "JPY": [1.25, 1.25, 1.5, 1.5, 1.75],
+    }
+    # Each chart maps its own palette (the legends print in different orders),
+    # so the colour↔name pairing is locked per chart, not per page.
+    assert [(series["name"], series["color"]) for series in charts[2]["series"]] == [
+        ("USD", "#1976d2"), ("GBP", "#b71c1c"), ("EUR", "#ffb300"), ("JPY", "#388e3c")]
+    assert [(series["name"], series["color"]) for series in charts[1]["series"]] == [
+        ("EUR", "#1976d2"), ("GBP", "#b71c1c"), ("JPY", "#ffb300"), ("USD", "#388e3c")]
+    for chart in charts[1:]:
+        assert {series["name"]: series["values"] for series in chart["series"]} == exact, chart["chart"]
+    # The bars are the same series drawn on whole pixels (one pixel is 0.0081 %
+    # in the 0.0–4.5 % scale), so they trail the exact line values by ≤ 1 px.
+    drawn = {series["name"]: series["values"] for series in charts[0]["series"]}
+    assert set(drawn) == set(exact)
+    for name, values in exact.items():
+        for bar, line in zip(drawn[name], values):
+            assert abs(bar - line) <= 0.011, (name, bar, line)
+
+
+def test_the_three_published_charts_carry_their_accessibility_tables():
+    """REF-48/53/54 (D-26): the chart's own table is the page's data.
+
+    These pages print no visible table; the export publishes the plotted
+    points in each chart's accessibility table, extracted here in full.
+    """
+    for slug in ("yield-curve", "btc-gold-ratio", "credit-spreads"):
+        payload = _fixture(slug)
+        assert payload["kind"] == "chart", slug
+        assert payload["table"] is not None and payload["chart_tables"], slug
         # BTC/GOLD prints only its chart and window, with no method text.
         assert payload["notes"] or slug == "btc-gold-ratio", slug
+
+
+def test_the_yield_curve_table_is_the_published_daily_spread():
+    payload = _fixture("yield-curve")
+    table = payload["table"]
+    assert table["columns"] == ["Not inverted", "Inversion", "Inversion"]
+    assert table["dated"] is False and table["window"] is None
+    assert len(table["rows"]) == 9205
+    # One spread value on one side of zero plus the baseline flag per row.
+    assert sum(1 for row in table["rows"] for cell in row["values"] if cell.strip()) == 18_424
+    assert table["rows"][0]["values"] == ["0.11%", "", "0"]
+    assert table["rows"][-1]["values"] == ["0.86%", "", "0"]
+    # The export also carries a second (zoomed) view of the same series.
+    views = payload["chart_tables"]
+    assert [(view["columns"], len(view["rows"])) for view in views] == [
+        (["Not inverted", "Inversion", "Inversion"], 9205),
+        (["Not inverted", "Inversion", "Inversion"], 1921),
+    ]
+    # The rows carry no dates of their own; the axis prints the 53 labels that
+    # date the span (from Jan 2, 1990).
+    assert len(payload["axis_labels"]) == 53
+    assert payload["axis_labels"][0] == "Jan 2, 1990"
+
+
+def test_the_credit_spreads_tables_are_the_published_series():
+    payload = _fixture("credit-spreads")
+    table = payload["table"]
+    assert table["columns"] == ["HYG Close", "HYG 20d MA", "TLT Close", "TLT 20d MA"]
+    assert table["dated"] is False
+    assert len(table["rows"]) == 252
+    assert sum(1 for row in table["rows"] for cell in row["values"] if cell.strip()) == 969
+    assert table["rows"][0]["values"] == ["80.76", "", "92", ""]
+    assert table["rows"][-1]["values"] == ["76.83", "77.22", "80.13", "78.57"]
+    # The second chart publishes its ratio average as its own table.
+    ratio = payload["chart_tables"][1]
+    assert ratio["columns"] == ["MovingAverage1"]
+    assert len(ratio["rows"]) == 365 and ratio["filled_cells"] == 365
+    assert ratio["rows"][0] == ["0.88"] and ratio["rows"][-1] == ["0.98"]
+
+
+def test_the_btc_gold_ratio_rows_are_dated_by_the_printed_window():
+    payload = _fixture("btc-gold-ratio")
+    table = payload["table"]
+    assert table["window"] == "Jul 1, 2026 - Oct 21, 2026"
+    assert table["dated"] is True
+    assert len(table["rows"]) == 113
+    assert table["rows"][0]["date"] == "2026-07-01"
+    assert table["rows"][-1]["date"] == "2026-10-21"
+    values = [row["values"][0] for row in table["rows"]]
+    assert values[:3] == ["162.89", "164.4", "164.73"]
+    assert sum(1 for value in values if value.strip()) == 110
+    assert values[-3:] == ["", "", ""]  # the window's last three days print no value
 
 
 def test_the_five_coming_soon_pages_are_flagged_not_dropped():

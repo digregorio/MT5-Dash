@@ -1348,7 +1348,8 @@ def put_call_walls(symbol: str) -> dict[str, Any]:
 
     The third page of the reference's "Crowd Sentiment" group. It reads open
     interest (the outstanding book), so without a provider chain the page comes
-    back ``disabled``/``error`` with its reason instead of a fixture.
+    back ``disabled``/``error`` with its reason instead of an estimated book —
+    the frozen SPY capture still rides beside it as ``capture`` (D-09).
     """
     normalized = symbol.strip().upper()
     try:

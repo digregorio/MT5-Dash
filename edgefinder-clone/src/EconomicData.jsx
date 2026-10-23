@@ -111,7 +111,9 @@ export function EconomicDataIndexPage({ data, navigate }) {
           onClick={() => navigate?.(page.slug)}>
           <strong>{page.title}</strong>
           <span>{page.kind === 'store' ? 'Store series' : page.kind === 'table' ? 'Captured table'
-            : page.kind === 'cross' ? 'Cross-section' : 'Chart only'} · {page.snapshot}</span>
+            : page.kind === 'cross' ? 'Cross-section' : page.kind === 'chart' ? 'Chart series'
+            : page.kind === 'svg' ? 'Chart values (decoded)'
+            : 'Chart only'} · {page.snapshot}</span>
           {page.placeholder ? <em>reference prints “coming soon”</em> : null}
         </button>)}
       </div>
@@ -198,6 +200,30 @@ export function EconomicDataPage({ data, navigate }) {
         render: row => index === 0 ? row.label : row.values[index - 1] ?? '—',
       }))} rows={data.cross_section.rows.map((row, index) => ({ ...row, key: `${row.label}-${index}` }))} />
       <p className="macro-source">QoQ and multi-year changes as printed for the ten currencies in the snapshot.</p>
+    </section> : null}
+
+    {data.svg_charts?.length ? <section className="macro-card">
+      <h2>Decoded chart values</h2>
+      {data.svg_charts.map(chart => <div key={chart.chart}>
+        <h3>Chart {chart.chart + 1} · {chart.kind === 'bar' ? 'quarterly bars' : 'quarterly lines'}
+          {chart.unit ? ` (${chart.unit})` : ''}</h3>
+        <Table
+          columns={[
+            { key: 'label', label: 'Period' },
+            ...chart.series.map(series => ({ key: series.name, label: series.name, align: 'num' })),
+          ]}
+          rows={chart.categories.map((category, index) => ({
+            key: `${chart.chart}-${index}`,
+            label: category,
+            ...Object.fromEntries(chart.series.map(series => [series.name, series.values[index] ?? '—'])),
+          }))}
+        />
+      </div>)}
+      <p className="macro-source">
+        Values decoded from the export’s chart geometry — bars between the zero line and their
+        value, line vertices read against the printed ticks — and locked by test. The drawing
+        itself is not reproduced.
+      </p>
     </section> : null}
 
     {data.live ? <section className="macro-card">
