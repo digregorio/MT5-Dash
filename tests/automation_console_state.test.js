@@ -40,4 +40,41 @@ test('automation console draft isolation', async t => {
     assert.equal(changedEditor.inputModes.stop_loss, 'percent');
     assert.equal(reconcileEditorState(changedEditor, polledPlan, true), changedEditor);
   });
+
+  await t.test('mirrors explicit false flags even when a rule value is retained', () => {
+    const plan = fromPlan({
+      enabled: false,
+      stop_loss_enabled: false, stop_loss_value: -50,
+      take_profit_enabled: false, take_profit_value: 100,
+      seek_zero_enabled: false,
+      seek_zero_trigger_negative_enabled: false, seek_zero_trigger_negative_value: -10,
+      equity_seeker_enabled: false, equity_seeker_target: 160,
+    });
+
+    assert.equal(plan.enabled, false);
+    assert.equal(plan.stop_loss_enabled, false);
+    assert.equal(plan.take_profit_enabled, false);
+    assert.equal(plan.seek_zero_enabled, false);
+    assert.equal(plan.seek_zero_trigger_negative_enabled, false);
+    assert.equal(plan.equity_seeker_enabled, false);
+    assert.equal(plan.stop_loss_value, -50);
+    assert.equal(plan.take_profit_value, 100);
+    assert.equal(plan.equity_seeker_target, 160);
+  });
+
+  await t.test('infers flags only for legacy payloads without an explicit flag', () => {
+    const plan = fromPlan({
+      enabled: true,
+      stop_loss: -50,
+      take_profit: 100,
+      zero_recovery: -10,
+      equity_target: 160,
+    });
+
+    assert.equal(plan.stop_loss_enabled, true);
+    assert.equal(plan.take_profit_enabled, true);
+    assert.equal(plan.seek_zero_enabled, true);
+    assert.equal(plan.seek_zero_trigger_negative_enabled, true);
+    assert.equal(plan.equity_seeker_enabled, true);
+  });
 });

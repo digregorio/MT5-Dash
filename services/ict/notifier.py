@@ -1,0 +1,189 @@
+"""Desktop notifications for ICT ideas: a Windows toast window plus a sound.
+
+* The toast is shown through the PowerShell application id that Windows already has
+  registered, so it appears even though the dashboard is not an installed app. An
+  unregistered id (what the shared ``desktop.py`` provider uses) is dropped silently by
+  Windows 10/11.
+* The toast XML is built here with escaping and handed to PowerShell in an environment
+  variable: no market text is ever interpolated into a script.
+* The toast itself is silent; each kind of event has its own short tone sequence, played in
+  a background thread, so the important events can be told apart without looking.
+* A daily budget bounds the noise. Confirmations and trade outcomes are never dropped by it.
+* Phone push (ntfy) is off unless ``ICT_NOTIFY_NTFY=true``.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from typing import Any, Optional
+from xml.sax.saxutils import escape
+
+import config
+
+logger = logging.getLogger("ict_notifier")
+
+TOAST_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+_TOAST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+$doc.LoadXml($env:ICT_TOAST_XML)
+$toast = New-Object Windows.UI.Notifications.ToastNotification $doc
+if ($env:ICT_TOAST_TAG) { $toast.Tag = $env:ICT_TOAST_TAG; $toast.Group = 'ict' }
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:ICT_TOAST_APP).Show($toast)
+"""
+
+# (frequency Hz, milliseconds); frequency 0 is a rest.
+SOUNDS: dict[str, list[tuple[int, int]]] = {
+    "confirmed": [(880, 110), (1175, 110), (1568, 240), (0, 90), (1568, 110), (1760, 260)],
+    "in_zone": [(988, 150), (0, 90), (988, 150)],
+    "armed": [(784, 170)],
+    "target": [(1318, 120), (1568, 120), (2093, 300)],
+    "stop": [(659, 180), (0, 40), (440, 340)],
+    "timeout": [(740, 220)],
+    "cancelled": [(523, 140)],
+}
+HARD_KINDS = {"confirmed", "target", "stop", "timeout"}
+STICKY_KINDS = {"confirmed", "in_zone"}
+
+
+def toast_xml(title: str, lines: list[str], url: Optional[str] = None, sticky: bool = False) -> str:
+    texts = [f'<text hint-maxLines="2">{escape(title)}</text>'] + [f"<text>{escape(line)}</text>" for line in lines[:2] if line]
+    launch = f' launch="{escape(url, {chr(34): "&quot;"})}" activationType="protocol"' if url else ""
+    scenario = ' scenario="reminder"' if sticky else ""
+    actions = ""
+    if url:
+        actions = ('<actions><action content="Abrir no painel" activationType="protocol" '
+                   f'arguments="{escape(url, {chr(34): "&quot;"})}"/>'
+                   '<action content="Dispensar" activationType="system" arguments="dismiss"/></actions>')
+    return (f'<toast duration="long"{scenario}{launch}><visual><binding template="ToastGeneric">{"".join(texts)}'
+            f"</binding></visual>{actions}<audio silent=\"true\"/></toast>")
+
+
+class IctNotifier:
+    """Never raises; returns whether the notification went out and why not."""
+
+    def __init__(self, *, desktop: Optional[bool] = None, sound: Optional[bool] = None, per_day: Optional[int] = None,
+                 ntfy: Optional[bool] = None) -> None:
+        self.desktop = config.ENABLE_DESKTOP_NOTIFICATIONS if desktop is None else desktop
+        self.sound = getattr(config, "ENABLE_SOUND_ALERTS", True) if sound is None else sound
+        self.per_day = int(getattr(config, "ICT_PUSH_PER_DAY", 20) if per_day is None else per_day)
+        self.windows = sys.platform == "win32"
+        self.dry_run = os.getenv("ICT_NOTIFY_DRY_RUN", "false").lower() == "true"
+        self._sound_lock = threading.Lock()
+        self._day = ""
+        self.count = 0
+        self.dropped = 0
+        self.last: Optional[dict[str, Any]] = None
+        self.ntfy = None
+        use_ntfy = getattr(config, "ICT_NOTIFY_NTFY", False) if ntfy is None else ntfy
+        if use_ntfy and getattr(config, "NTFY_TOPIC", None):
+            try:
+                from services.notifications.ntfy import NtfyNotificationProvider
+                self.ntfy = NtfyNotificationProvider(enabled=True, server=config.NTFY_SERVER, topic=config.NTFY_TOPIC,
+                                                     default_priority=config.NTFY_PRIORITY)
+            except Exception:  # noqa: BLE001
+                logger.debug("ntfy provider unavailable", exc_info=True)
+
+    def _roll_day(self) -> None:
+        day = datetime.now().date().isoformat()
+        if day != self._day:
+            self._day, self.count, self.dropped = day, 0, 0
+
+    def status(self) -> dict[str, Any]:
+        self._roll_day()
+        return {"day": self._day, "sent": self.count, "budget": self.per_day, "dropped": self.dropped, "desktop": bool(self.desktop),
+                "sound": bool(self.sound), "ntfy": self.ntfy is not None, "last": self.last}
+
+    def notify(self, kind: str, title: str, lines: list[str], *, tag: Optional[str] = None, url: Optional[str] = None) -> dict[str, Any]:
+        self._roll_day()
+        if self.per_day > 0 and self.count >= self.per_day and kind not in HARD_KINDS:
+            self.dropped += 1
+            return {"sent": False, "reason": "budget"}
+        if not (self.desktop or self.sound or self.ntfy):
+            return {"sent": False, "reason": "disabled"}
+        self.count += 1
+        self.last = {"kind": kind, "title": title, "at": datetime.now().isoformat(timespec="seconds")}
+        if self.dry_run:
+            logger.info("[dry-run] %s | %s", title, " | ".join(lines))
+            return {"sent": True, "reason": "dry_run"}
+        if self.desktop:
+            self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
+        if self.sound:
+            self._play(kind)
+        if self.ntfy is not None:
+            try:
+                self.ntfy.send(title, "\n".join(lines), priority="high" if kind in HARD_KINDS else "default")
+            except Exception:  # noqa: BLE001
+                logger.debug("ntfy send failed", exc_info=True)
+        return {"sent": True, "reason": None}
+
+    # -------------------------------------------------------------- channels
+    def _toast(self, title: str, lines: list[str], *, tag: Optional[str], url: Optional[str], sticky: bool) -> None:
+        if not self.windows:
+            logger.info("toast (non-Windows): %s | %s", title, " | ".join(lines))
+            return
+        env = {**os.environ, "ICT_TOAST_XML": toast_xml(title, lines, url, sticky), "ICT_TOAST_APP": TOAST_APP_ID,
+               "ICT_TOAST_TAG": (tag or "")[:60]}
+        try:
+            proc = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _TOAST_SCRIPT],
+                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            logger.warning("toast could not start PowerShell: %s", exc)
+            return
+
+        def _reap() -> None:
+            try:
+                _, err = proc.communicate(timeout=30)
+                if proc.returncode:
+                    logger.warning("toast failed (%s): %s", proc.returncode, (err or b"").decode("utf-8", "ignore").strip()[:300])
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                logger.warning("toast timed out")
+
+        threading.Thread(target=_reap, name="ict-toast", daemon=True).start()
+
+    def _play(self, kind: str) -> None:
+        pattern = SOUNDS.get(kind) or SOUNDS["armed"]
+        if not self.windows:
+            return
+
+        def _run() -> None:
+            try:
+                import winsound
+            except ImportError:
+                return
+            with self._sound_lock:
+                for freq, ms in pattern:
+                    try:
+                        if freq <= 0:
+                            time.sleep(ms / 1000)
+                        else:
+                            winsound.Beep(int(freq), int(ms))
+                    except RuntimeError:
+                        winsound.MessageBeep()
+                        return
+
+        threading.Thread(target=_run, name="ict-sound", daemon=True).start()
+
+
+def main() -> int:
+    """``py -m services.ict.notifier`` shows a test toast and plays the confirmation sound."""
+    notifier = IctNotifier(per_day=0)
+    result = notifier.notify("confirmed", "ICT · teste · COMPRA confirmada no M5",
+                             ["Entrada 1.08450 · Stop 1.08210 · Alvo PDH 1.09010 (2.3R)", "Notificação de teste do painel"],
+                             tag="ict-test", url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#ict")
+    time.sleep(4)
+    print(result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

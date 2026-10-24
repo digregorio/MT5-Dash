@@ -335,17 +335,9 @@ class SmartMoneyAutomation:
         ]
         message = "\n".join(message_lines)
         
-        # Send desktop notification
+        # Signal alerts are desktop/ntfy/history only; the Smart Money sound
+        # was removed from the active catalog as unused code.
         self.alert_service.send_desktop_notification(title, message)
-        
-        # Send sound alert
-        frequency = 1500 if signal.action == "BUY" else 1000
-        duration = 800
-        self.alert_service.send_sound_alert(
-            frequency=frequency,
-            duration=duration,
-            alert_type="smart_money_signal"
-        )
         
         # Send mobile notification (ntfy)
         ntfy_priority = "high"

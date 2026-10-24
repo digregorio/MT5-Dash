@@ -21,15 +21,34 @@ const TABS = {
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
 };
 
+// "#ict" or "#ict/<idea>" opens a tab directly (the ICT toast links here).
+const tabFromHash = () => {
+  const key = (window.location.hash || '').replace(/^#/, '').split('/')[0];
+  return TABS[key] ? key : 'operational';
+};
+
 function App() {
   const [snapshot, setSnapshot] = useState(null);
   const [health, setHealth] = useState(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('operational');
+  const [tab, setTabState] = useState(tabFromHash);
   const [watchlist, setWatchlist] = useState([]);
   const [history, setHistory] = useState([]);
   const [cycle, setCycle] = useState(null);
   const currency = snapshot?.account?.currency || 'USD';
+
+  const setTab = key => {
+    setTabState(key);
+    if (tabFromHash() !== key) {
+      try { window.history.replaceState(null, '', key === 'operational' ? window.location.pathname : `#${key}`); } catch { /* sandboxed */ }
+    }
+  };
+
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -179,12 +198,7 @@ function Extremes({ data, onReset, resetBusy, resetNotice }) {
         </button>
       </div>
       {resetNotice && <div className="helper">{resetNotice}</div>}
-      {data?.operation_cycle?.started_at && (
-        <div className="cycle-line">
-          <span>Ciclo atual desde <b>{new Date(data.operation_cycle.started_at).toLocaleString()}</b>
-            {data.operation_cycle.reason ? ` · ${data.operation_cycle.reason}` : ''}</span>
-        </div>
-      )}
+      <CycleLine cycle={data?.operation_cycle} />
       <div className="extremes-grid">
         <Extreme title="Maior lucro" value={p.max_profit} at={p.max_profit_at} currency={currency} />
         <Extreme title="Maior loss" value={p.min_profit} at={p.min_profit_at} currency={currency} />
@@ -195,13 +209,55 @@ function Extremes({ data, onReset, resetBusy, resetNotice }) {
   );
 }
 
+const when = value => (value ? new Date(value).toLocaleString() : '—');
+
+// One operation = the period with at least one position open. The worker
+// decides it from the position tickets; this line only reports its state.
+function CycleLine({ cycle }) {
+  if (!cycle) return null;
+  const symbols = (cycle.symbols || []).join(', ');
+  if (cycle.status === 'open') {
+    const count = Number(cycle.open_positions || 0);
+    return (
+      <div className="cycle-line cycle-open">
+        <span><i className="cycle-dot" aria-hidden="true" />Operação em andamento desde <b>{when(cycle.started_at)}</b>
+          {` · ${count} ${count === 1 ? 'posição aberta' : 'posições abertas'}`}{symbols ? ` em ${symbols}` : ''}</span>
+        {cycle.start_reason && <small>Início: {cycle.start_reason}</small>}
+      </div>
+    );
+  }
+  if (cycle.status === 'closed') {
+    const manualFlat = cycle.start_kind === 'manual_reset' && cycle.closed_at === cycle.started_at;
+    return (
+      <div className="cycle-line cycle-closed">
+        {manualFlat
+          ? <span>Sem posições abertas · métricas zeradas em <b>{when(cycle.started_at)}</b></span>
+          : <span>Sem posições abertas · operação encerrada em <b>{when(cycle.closed_at)}</b>
+              {cycle.started_at ? ` (iniciada em ${when(cycle.started_at)})` : ''}{symbols ? ` · ${symbols}` : ''}</span>}
+        <small>Os valores abaixo zeram sozinhos quando a próxima operação abrir.</small>
+      </div>
+    );
+  }
+  if (cycle.status === 'none') {
+    return <div className="cycle-line"><span>Nenhuma operação registrada. As métricas começam na próxima abertura de posição.</span></div>;
+  }
+  // Snapshot from a worker that predates the cycle tracker.
+  if (!cycle.started_at) return null;
+  return (
+    <div className="cycle-line">
+      <span>Ciclo atual desde <b>{when(cycle.started_at)}</b>{cycle.reason ? ` · ${cycle.reason}` : ''}</span>
+    </div>
+  );
+}
+
 function Extreme({ title, value, at, currency }) {
+  const known = value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
   const numValue = Number(value);
   return (
     <div className="extreme">
       <small>{title}</small>
-      <strong className={numValue >= 0 ? 'positive' : 'negative'}>{money(value, currency)}</strong>
-      <span>{at ? new Date(at).toLocaleString() : '—'}</span>
+      <strong className={!known ? '' : numValue >= 0 ? 'positive' : 'negative'}>{known ? money(numValue, currency) : '—'}</strong>
+      <span>{known ? when(at) : 'aguardando a próxima operação'}</span>
     </div>
   );
 }

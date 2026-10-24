@@ -42,6 +42,95 @@ def test_automation_watch_recovers_after_mt5_reconnect():
         watch.stop()
 
 
+def test_watch_treats_a_concurrent_plan_revision_change_as_benign():
+    from services.automation_watch import AutomationWatch
+
+    class Plan:
+        enabled = True
+        operation_started = False
+        stop_loss_enabled = True
+
+        def rules(self):
+            return ['stop_loss']
+
+    class Control:
+        plan = Plan()
+        runtime = SimpleNamespace(armed=False, fired_rule=None, busy=False)
+        revision = 'before-save'
+
+        def arm(self, *args, **kwargs):
+            raise ValueError('plan_revision_changed')
+
+        def unavailable(self, error):
+            self.error = error
+
+    control = Control()
+    watch = AutomationWatch(SimpleNamespace(connected=True), control)
+
+    assert watch._ensure_armed({'positions_count': 1}) is True
+    assert not hasattr(control, 'error')
+
+
+def test_watch_does_not_latch_auto_arm_errors_after_a_plan_is_deactivated():
+    from services.automation_watch import AutomationWatch
+
+    class EnabledPlan:
+        enabled = True
+        operation_started = False
+        stop_loss_enabled = True
+
+        def rules(self):
+            return ['stop_loss']
+
+    class DisabledPlan:
+        enabled = False
+        operation_started = False
+        stop_loss_enabled = False
+
+        def rules(self):
+            return []
+
+    class Control:
+        plan = EnabledPlan()
+        runtime = SimpleNamespace(armed=False, fired_rule=None, busy=False)
+        revision = 'enabled-plan'
+
+        def arm(self, *args, **kwargs):
+            self.plan = DisabledPlan()
+            raise ValueError('Habilite ao menos uma proteção')
+
+        def unavailable(self, error):
+            self.error = error
+
+    control = Control()
+    watch = AutomationWatch(SimpleNamespace(connected=True), control)
+
+    assert watch._ensure_armed({'positions_count': 1}) is True
+    assert not hasattr(control, 'error')
+
+
+def test_boot_reconciliation_does_not_clear_a_plan_without_a_confirmed_flat_read():
+    from services.operational_runtime import OperationalRuntime
+
+    calls = []
+    runtime = object.__new__(OperationalRuntime)
+    runtime.automation = SimpleNamespace(
+        plan=SimpleNamespace(enabled=True, operation_started=True),
+        revert_to_disabled=lambda: calls.append('reverted'),
+    )
+    runtime.mt5 = SimpleNamespace(
+        get_positions=lambda force_refresh=False: pd.DataFrame(),
+        last_positions_snapshot_valid=False,
+    )
+
+    runtime._reconcile_on_boot()
+    assert calls == []
+
+    runtime.mt5.last_positions_snapshot_valid = True
+    runtime._reconcile_on_boot()
+    assert calls == ['reverted']
+
+
 def test_runtime_snapshot_does_not_claim_dead_poll_thread_is_alive():
     from services.operational_runtime import OperationalRuntime
 

@@ -1,6 +1,11 @@
-import pytest
-import pandas as pd
+"""Runtime wiring of the operation cycle: poll -> tracker -> snapshot / commands / API."""
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pandas as pd
+import pytest
+
+ACCOUNT_KEY = "PEPPERSTONEBS:51567397:PepperstoneBS-MT5-Live01"
 
 
 def test_automations_start_completely_disabled(tmp_path, monkeypatch):
@@ -9,233 +14,240 @@ def test_automations_start_completely_disabled(tmp_path, monkeypatch):
     for name in ('ALERTS_FILE', 'PROFIT_TRACKING_FILE', 'ACCOUNT_RECORDS_FILE', 'TRADE_JOURNAL_FILE'):
         monkeypatch.setattr(ds, name, tmp_path / name.lower())
     from services.data_storage import DataStorage
-    
+
     storage = DataStorage()
-    mt5 = MagicMock()
-    positions = MagicMock()
-    alerts = MagicMock(data_storage=storage)
-    
     assert 'automation' not in storage.load_alerts_config()
 
 
-def test_operation_cycle_detects_new_assets_and_resets(tmp_path, monkeypatch):
+class FakeMT5:
+    connected = True
+
+    def __init__(self):
+        self.account = {"balance": 1000.0, "equity": 1000.0, "profit": 0.0, "currency": "USD", "account_key": ACCOUNT_KEY}
+        self.positions = pd.DataFrame()
+        self.last_positions_snapshot_valid = True
+
+    def hold(self, profit, equity, *tickets, symbol="XAUUSD", balance=None):
+        self.account = {**self.account, "profit": profit, "equity": equity,
+                        "balance": balance if balance is not None else round(equity - profit, 2)}
+        self.positions = pd.DataFrame([{"ticket": t, "symbol": symbol, "profit": profit} for t in tickets])
+
+    def get_account_info(self):
+        return dict(self.account)
+
+    def get_positions(self, force_refresh=False):
+        return self.positions.copy()
+
+    def queue_depths(self):
+        return {}
+
+    def shutdown(self):
+        pass
+
+
+@pytest.fixture
+def storage(tmp_path, monkeypatch):
     import services.data_storage as ds
     monkeypatch.setattr(ds, 'DATA_DIR', tmp_path)
-    for name in ('ALERTS_FILE', 'PROFIT_TRACKING_FILE', 'ACCOUNT_RECORDS_FILE', 'TRADE_JOURNAL_FILE'):
-        monkeypatch.setattr(ds, name, tmp_path / name.lower())
-    from services.data_storage import DataStorage
-    from services.profit_manager import ProfitManager
+    monkeypatch.setattr(ds, 'OPERATION_CYCLE_FILE', tmp_path / 'operation_cycle.json')
+    return ds.DataStorage()
+
+
+def _runtime(storage, mt5):
     from services.operational_runtime import OperationalRuntime
-
-    storage = DataStorage()
-    mt5 = MagicMock()
-    mt5.connected = True
-    mt5.last_positions_snapshot_valid = True
-    mt5.get_account_info.return_value = {'balance': 1000.0, 'equity': 1000.0, 'profit': 0.0, 'currency': 'USD'}
-    
-    pos_mgr = MagicMock()
-    profit = ProfitManager(mt5, pos_mgr, storage)
-    alerts = MagicMock(data_storage=storage)
-    auto = MagicMock()
-    journal = MagicMock()
-    safety = MagicMock()
-
     runtime = OperationalRuntime(
-        storage=storage, mt5=mt5, positions=pos_mgr, profit=profit,
-        alerts=alerts, automation=auto, journal=journal, notifications=None
+        storage=storage, mt5=mt5, positions=MagicMock(), alerts=MagicMock(),
+        automation=MagicMock(), journal=MagicMock(), notifications=None,
     )
     runtime.running = True
     runtime.state = "MONITORING"
-
-    # 1. Start flat (0 positions)
-    flat_df = pd.DataFrame()
-    reset = runtime._check_new_trade_cycle(flat_df, account={'balance': 1000, 'equity': 1000, 'profit': 0})
-    assert reset is False
-    assert runtime._cycle_positions_count == 0
-
-    # 2. Enter EURUSD operation
-    eur_df = pd.DataFrame([{'ticket': 101, 'symbol': 'EURUSD', 'profit': 15.0}])
-    reset = runtime._check_new_trade_cycle(eur_df, account={'balance': 1000, 'equity': 1015, 'profit': 15.0})
-    assert reset is True  # flat -> open resets metrics
-    assert runtime.profit.max_profit == 15.0
-    assert runtime.profit.max_equity == 1015.0
-
-    # Update profit while trading EURUSD
-    runtime.profit.update_profit_tracking(current_profit=45.0)
-    runtime.profit.update_account_tracking(balance=1000, equity=1045, profit=45.0)
-    assert runtime.profit.max_profit == 45.0
-    assert runtime.profit.max_equity == 1045.0
-
-    # Next poll on same asset EURUSD - should not reset
-    reset = runtime._check_new_trade_cycle(eur_df, account={'balance': 1000, 'equity': 1045, 'profit': 45.0})
-    assert reset is False
-
-    # 3. New asset operated: USDJPY (switched or new asset)
-    jpy_df = pd.DataFrame([{'ticket': 202, 'symbol': 'USDJPY', 'profit': 5.0}])
-    reset = runtime._check_new_trade_cycle(jpy_df, account={'balance': 1000, 'equity': 1005, 'profit': 5.0})
-    assert reset is True  # new asset detected!
-    # Extremes must be reset to the new operation's baseline!
-    assert runtime.profit.max_profit == 5.0
-    assert runtime.profit.min_profit == 5.0
-    assert runtime.profit.max_equity == 1005.0
-    assert runtime.profit.min_equity == 1005.0
-
-    # 4. Operation ends (open -> flat): extremes and curve PERSIST for review.
-    runtime.profit.update_profit_tracking(current_profit=-8.0)
-    runtime.profit.update_account_tracking(balance=1000, equity=992, profit=-8.0)
-    closed_max = runtime.profit.max_profit
-    closed_min = runtime.profit.min_profit
-    closed_max_eq = runtime.profit.max_equity
-    reset = runtime._check_new_trade_cycle(pd.DataFrame(), account={'balance': 1000, 'equity': 992, 'profit': -8.0})
-    assert reset is True  # cycle closed (timestamp advances)...
-    assert runtime.profit.max_profit == closed_max  # ...but extremes preserved
-    assert runtime.profit.min_profit == closed_min
-    assert runtime.profit.max_equity == closed_max_eq
-
-    # 5. A NEW trade starts (flat -> open): NOW the extremes reset.
-    reset = runtime._check_new_trade_cycle(
-        pd.DataFrame([{'ticket': 303, 'symbol': 'XAUUSD', 'profit': 2.0}]),
-        account={'balance': 1000, 'equity': 1002, 'profit': 2.0},
-    )
-    assert reset is True
-    assert runtime.profit.max_profit == 2.0
-    assert runtime.profit.min_profit == 2.0
-    assert runtime.profit.max_equity == 1002.0
-    assert runtime.profit.min_equity == 1002.0
+    return runtime
 
 
-def test_command_reset_tracking(tmp_path, monkeypatch):
+def _extremes(snapshot):
+    p, a = snapshot["profit_statistics"], snapshot["account_statistics"]
+    return p["max_profit"], p["min_profit"], a["max_equity"], a["min_equity"]
+
+
+def test_poll_publishes_one_cycle_with_its_own_extremes(storage):
+    mt5 = FakeMT5()
+    runtime = _runtime(storage, mt5)
+    snap = runtime.poll_once()
+    assert snap["operation_cycle"]["status"] == "none"
+
+    mt5.hold(15.0, 1015.0, 101)
+    snap = runtime.poll_once()
+    first_cycle = snap["operation_cycle"]["cycle_id"]
+    assert snap["operation_cycle"]["status"] == "open"
+    assert _extremes(snap) == (15.0, 15.0, 1015.0, 1015.0)
+
+    mt5.hold(45.0, 1045.0, 101)
+    runtime.poll_once()
+    mt5.hold(-8.0, 992.0, 101)
+    snap = runtime.poll_once()
+    assert _extremes(snap) == (45.0, -8.0, 1045.0, 992.0)
+
+    mt5.hold(0.0, 992.0)  # operation closed
+    snap = runtime.poll_once()
+    assert snap["operation_cycle"]["status"] == "closed"
+    assert _extremes(snap) == (45.0, -8.0, 1045.0, 992.0)  # kept for review
+
+    mt5.hold(2.0, 994.0, 303, symbol="BTCUSD")  # next operation
+    snap = runtime.poll_once()
+    assert snap["operation_cycle"]["cycle_id"] != first_cycle
+    assert snap["operation_cycle"]["status"] == "open"
+    assert _extremes(snap) == (2.0, 2.0, 994.0, 994.0)
+
+
+def test_worker_restart_between_flat_and_open_resets_the_metrics(storage):
+    """The 23/10 incident end to end: two worker processes, one shared data dir."""
+    mt5 = FakeMT5()
+    first = _runtime(storage, mt5)
+    mt5.hold(53.29, 104.10, 342365900, 342366013, balance=50.81)
+    first.poll_once()
+    mt5.hold(-32.51, 18.30, 342365900, 342366013, balance=50.81)
+    first.poll_once()
+    mt5.hold(0.0, 102.80, balance=102.80)
+    first.poll_once()
+    first.stop()
+
+    # Positions opened while no worker was running.
+    mt5.hold(1.25, 11.25, 342393183, 342393185, symbol="BTCUSD", balance=10.0)
+    second = _runtime(storage, mt5)
+    snap = second.poll_once()
+    cycle = snap["operation_cycle"]
+    assert cycle["status"] == "open" and cycle["start_kind"] == "new_operation"
+    assert cycle["symbols"] == ["BTCUSD"]
+    assert _extremes(snap) == (1.25, 1.25, 11.25, 11.25)
+
+
+def test_reset_tracking_command_starts_a_new_cycle_from_a_fresh_reading(storage):
+    mt5 = FakeMT5()
+    runtime = _runtime(storage, mt5)
+    mt5.hold(150.0, 1150.0, 303, symbol="BTCUSD")
+    runtime.poll_once()
+    mt5.hold(20.0, 1020.0, 303, symbol="BTCUSD")
+    runtime.poll_once()
+
+    result = runtime.execute_command("RESET_TRACKING")
+    assert result["reset"] is True
+    assert result["cycle"]["start_kind"] == "manual_reset"
+    assert result["cycle"]["started_at"]
+    snap = runtime.snapshot(account=mt5.get_account_info(), positions=mt5.get_positions(), valid_override=True)
+    assert _extremes(snap) == (20.0, 20.0, 1020.0, 1020.0)
+    assert storage.load_operation_cycle()["cycle_id"] == result["cycle"]["cycle_id"]
+
+    # Same positions after the reset: no automatic reset on the next poll.
+    mt5.hold(25.0, 1025.0, 303, symbol="BTCUSD")
+    snap = runtime.poll_once()
+    assert snap["operation_cycle"]["cycle_id"] == result["cycle"]["cycle_id"]
+    assert _extremes(snap) == (25.0, 20.0, 1025.0, 1020.0)
+
+
+def test_reset_tracking_rejects_an_invalid_positions_reading(storage):
+    mt5 = FakeMT5()
+    runtime = _runtime(storage, mt5)
+    mt5.last_positions_snapshot_valid = False
+    with pytest.raises(RuntimeError):
+        runtime.execute_command("RESET_TRACKING")
+
+
+def test_invalid_reading_never_reaches_the_tracker(storage):
+    mt5 = FakeMT5()
+    runtime = _runtime(storage, mt5)
+    mt5.hold(5.0, 1005.0, 7)
+    runtime.poll_once()
+    mt5.hold(0.0, 1000.0)
+    mt5.last_positions_snapshot_valid = False  # failed read that looks flat
+    snap = runtime.poll_once()
+    assert snap["operation_cycle"]["status"] == "open"
+
+
+def test_history_cycle_filter_scopes_the_curve_and_hides_membership(tmp_path, monkeypatch):
     import services.data_storage as ds
-    monkeypatch.setattr(ds, 'DATA_DIR', tmp_path)
-    for name in ('ALERTS_FILE', 'PROFIT_TRACKING_FILE', 'ACCOUNT_RECORDS_FILE', 'TRADE_JOURNAL_FILE'):
-        monkeypatch.setattr(ds, name, tmp_path / name.lower())
-    from services.data_storage import DataStorage
-    from services.profit_manager import ProfitManager
-    from services.operational_runtime import OperationalRuntime
-
-    storage = DataStorage()
-    mt5 = MagicMock()
-    mt5.connected = True
-    mt5.last_positions_snapshot_valid = True
-    mt5.get_account_info.return_value = {'balance': 1000.0, 'equity': 1020.0, 'profit': 20.0, 'currency': 'USD'}
-    mt5.get_positions.return_value = pd.DataFrame([{'ticket': 303, 'symbol': 'BTCUSD', 'profit': 20.0}])
-
-    pos_mgr = MagicMock()
-    profit = ProfitManager(mt5, pos_mgr, storage)
-    alerts = MagicMock(data_storage=storage)
-    auto = MagicMock()
-    journal = MagicMock()
-    safety = MagicMock()
-
-    runtime = OperationalRuntime(
-        storage=storage, mt5=mt5, positions=pos_mgr, profit=profit,
-        alerts=alerts, automation=auto, journal=journal, notifications=None
-    )
-    runtime.running = True
-
-    # Simulate accumulated extremes
-    profit.update_profit_tracking(current_profit=150.0)
-    profit.update_account_tracking(balance=1000, equity=1150, profit=150.0)
-    assert profit.max_profit == 150.0
-    assert profit.max_equity == 1150.0
-
-    # User clicks "Zerar métricas" -> executes RESET_TRACKING
-    res = runtime.execute_command("RESET_TRACKING")
-    assert res["reset"] is True
-    assert profit.max_profit == 20.0
-    assert profit.min_profit == 20.0
-    assert profit.max_equity == 1020.0
-    assert profit.min_equity == 1020.0
-
-
-def test_operation_cycle_persisted_and_in_snapshot(tmp_path, monkeypatch):
-    import services.data_storage as ds
-    monkeypatch.setattr(ds, 'DATA_DIR', tmp_path)
-    for name in ('ALERTS_FILE', 'PROFIT_TRACKING_FILE', 'ACCOUNT_RECORDS_FILE', 'TRADE_JOURNAL_FILE', 'OPERATION_CYCLE_FILE'):
-        monkeypatch.setattr(ds, name, tmp_path / name.lower(), raising=False)
-    import pandas as pd
-    from unittest.mock import MagicMock
-    from services.data_storage import DataStorage
-    from services.profit_manager import ProfitManager
-    from services.operational_runtime import OperationalRuntime
-
-    storage = DataStorage()
-    mt5 = MagicMock()
-    mt5.connected = True
-    mt5.last_positions_snapshot_valid = True
-    mt5.get_account_info.return_value = {'balance': 1000.0, 'equity': 1000.0, 'profit': 0.0, 'currency': 'USD'}
-    mt5.get_positions.return_value = pd.DataFrame()
-    mt5.queue_depths.return_value = {"high": 0, "bulk": 0}
-
-    profit = ProfitManager(mt5, MagicMock(), storage)
-    runtime = OperationalRuntime(
-        storage=storage, mt5=mt5, positions=MagicMock(), profit=profit,
-        alerts=MagicMock(data_storage=storage), automation=MagicMock(), journal=MagicMock(),
-        notifications=None,
-    )
-    runtime.running = True
-    runtime.state = "MONITORING"
-
-    runtime._check_new_trade_cycle(pd.DataFrame(), account={'profit': 0})
-    assert storage.load_operation_cycle().get("started_at") is None
-    runtime._check_new_trade_cycle(pd.DataFrame([{'ticket': 1, 'symbol': 'XAUUSD', 'profit': 3.0}]), account={'profit': 3.0})
-    cycle = storage.load_operation_cycle()
-    assert cycle["started_at"] is not None
-    assert "flat -> open" in cycle["reason"]
-    snap = runtime.snapshot()
-    assert snap["operation_cycle"]["started_at"] == cycle["started_at"]
-
-
-def test_history_cycle_filter(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import api.main as module
-
-    client = TestClient(module.app)
-    res = client.get("/api/history?limit=10&cycle=true")
-    assert res.status_code == 200
-    body = res.json()
-    assert "cycle" in body and "scoped" in body and "items" in body
-
-
-def test_cycle_reset_clears_persisted_snapshots(tmp_path, monkeypatch):
-    """RESET_TRACKING must clear the SQLite snapshot curve, not just in-memory extremes."""
-    import services.data_storage as ds
-    monkeypatch.setattr(ds, 'DATA_DIR', tmp_path)
-    for name in ('ALERTS_FILE', 'PROFIT_TRACKING_FILE', 'ACCOUNT_RECORDS_FILE', 'TRADE_JOURNAL_FILE', 'OPERATION_CYCLE_FILE'):
-        monkeypatch.setattr(ds, name, tmp_path / name.lower(), raising=False)
-    from services.data_storage import DataStorage
-    from services.profit_manager import ProfitManager
-    from services.operational_runtime import OperationalRuntime
     from services.storage.sqlite_store import SQLiteStore
 
-    storage = DataStorage()
+    monkeypatch.setattr(ds, 'OPERATION_CYCLE_FILE', tmp_path / 'operation_cycle.json')
     sql = SQLiteStore(tmp_path / "ops.sqlite")
-    monkeypatch.setattr(storage, "_sql", sql, raising=False)
-    # Seed old snapshots so the curve has historical points
-    for i in range(5):
-        sql.append_snapshot({"timestamp": f"2026-09-29T00:0{i}:00", "account": {}, "profit": float(i), "positions": []})
-    assert len(sql.list_snapshots(limit=10)) == 5
+    monkeypatch.setattr(module.storage, "_sql", sql, raising=False)
+    for stamp, profit in (("2026-10-23T22:00:00", -5.0), ("2026-10-23T23:40:00", 1.0), ("2026-10-23T23:41:00", 2.0)):
+        sql.append_snapshot({"timestamp": stamp, "account": {}, "profit": profit, "positions": []})
+    module.storage.save_operation_cycle_state({
+        "schema_version": 2, "cycle_id": "abc", "status": "open", "started_at": "2026-10-23T23:35:35",
+        "open_tickets": [1], "known_tickets": [1, 2, 3], "extremes": {},
+    })
 
-    mt5 = MagicMock()
-    mt5.connected = True
-    mt5.last_positions_snapshot_valid = True
-    mt5.get_account_info.return_value = {'balance': 1000.0, 'equity': 1000.0, 'profit': 0.0, 'currency': 'USD'}
-    profit = ProfitManager(mt5, MagicMock(), storage)
-    runtime = OperationalRuntime(
-        storage=storage, mt5=mt5, positions=MagicMock(), profit=profit,
-        alerts=MagicMock(data_storage=storage), automation=MagicMock(), journal=MagicMock(),
-        notifications=None,
-    )
-    runtime.running = True
-    runtime.state = "MONITORING"
-    # Force a fresh cycle via manual reset
-    cycle = runtime._start_operation_cycle("manual reset", set(), set(), account={'balance': 1000.0, 'equity': 1000.0, 'profit': 0.0})
-    remaining = sql.list_snapshots(limit=10)
-    # Old snapshots cleared; only the new cycle baseline remains
-    assert len(remaining) == 1
-    assert remaining[0]["timestamp"] == cycle["started_at"]
-    assert storage.load_operation_cycle()["started_at"] == cycle["started_at"]
+    body = TestClient(module.app).get("/api/history?limit=10&cycle=true").json()
+    assert body["scoped"] is True
+    assert [item["profit"] for item in body["items"]] == [2.0, 1.0]
+    assert body["cycle"]["cycle_id"] == "abc"
+    assert "known_tickets" not in body["cycle"]
 
+
+def test_notifications_alert_new_extremes_from_the_tracker_only():
+    from services.notification_service import NotificationService
+    from services.operation_cycle import OperationCycleTracker
+
+    class Alerts:
+        def __init__(self):
+            self.calls = []
+
+        def alert_new_max_profit(self, current, previous):
+            self.calls.append(("max", current, previous))
+
+        def alert_new_min_profit(self, current, previous):
+            self.calls.append(("min", current, previous))
+
+    tracker = OperationCycleTracker(None, save_interval=0.0)
+    service = object.__new__(NotificationService)
+    service._operation_cycle = tracker
+    service._alert_service = Alerts()
+    service._state_store = MagicMock()
+    service._event_manager = MagicMock()
+    service._alert_cycle_id = None
+    service._alert_max_profit = None
+    service._alert_min_profit = None
+    service._cycle_closed_count = 3
+    service._cycle_closed_profit = 12.0
+
+    def read(profit, *tickets):
+        rows = pd.DataFrame([{"ticket": t, "symbol": "XAUUSD"} for t in tickets])
+        tracker.observe({"profit": profit, "equity": 100 + profit}, rows)
+        service._announce_session_extremes(profit)
+
+    read(2.0, 1)  # first reading of an operation: silent baseline
+    assert service._alert_service.calls == []
+    assert (service._cycle_closed_count, service._cycle_closed_profit) == (0, 0.0)
+    read(5.0, 1)
+    read(-1.0, 1)
+    assert service._alert_service.calls == [("max", 5.0, 2.0), ("min", -1.0, 2.0)]
+
+    service._cycle_closed_count, service._cycle_closed_profit = 1, -4.0
+    tracker.reset({"profit": 0.5, "equity": 100.5}, pd.DataFrame([{"ticket": 1, "symbol": "XAUUSD"}]))
+    service._announce_session_extremes(0.5)  # manual reset: silent, realized result kept
+    assert len(service._alert_service.calls) == 2
+    assert (service._cycle_closed_count, service._cycle_closed_profit) == (1, -4.0)
+
+    read(0.0)  # flat
+    read(0.2, 9)  # next operation: silent baseline, realized result restarts
+    assert len(service._alert_service.calls) == 2
+    assert (service._cycle_closed_count, service._cycle_closed_profit) == (0, 0.0)
+    read(0.9, 9)
+    assert service._alert_service.calls[-1] == ("max", 0.9, 0.2)
+
+
+def test_notification_service_starts_without_a_profit_manager():
+    from services.notification_service import NotificationService
+    service = object.__new__(NotificationService)
+    service._thread = None
+    service._running = False
+    service._mt5_service = SimpleNamespace(connected=False)
+    service._stop_event = MagicMock()
+    service._check_interval = 3600.0
+    service._run_loop = lambda: None
+    assert service.start() is True
 
 
 def test_sync_history_async_endpoints():

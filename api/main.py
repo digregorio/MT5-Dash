@@ -242,6 +242,8 @@ def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, d
     """Operational curve. cycle=true starts at the current operation cycle
     (auto-reset on every new trade), so the chart follows the live trade."""
     op_cycle = storage.load_operation_cycle()
+    # Cycle membership (every ticket the operation ever held) is worker-internal.
+    op_cycle = {key: value for key, value in op_cycle.items() if key != "known_tickets"} if isinstance(op_cycle, dict) else {}
     started = op_cycle.get("started_at")
     if cycle and started:
         items = storage.sql.list_snapshots(limit=limit, start=started)
@@ -660,72 +662,305 @@ def ict_alerts(since: Optional[str] = None, symbol: Optional[str] = None, type: 
     return {"items": storage.sql.list_alerts(since=since, limit=limit, symbol=symbol, alert_type=type, min_score=min_score)}
 
 
+# ---------------------------------------------------------------- ICT ideas (phases 1-2)
+def _ict_offset() -> float:
+    from config import MT5_SERVER_UTC_OFFSET_HOURS
+    status = storage.sql.get_value("ict_worker_status", {}) or {}
+    try:
+        return float(status.get("server_utc_offset_hours"))
+    except (TypeError, ValueError):
+        return float(MT5_SERVER_UTC_OFFSET_HOURS)
+
+
+def _server_to_utc(value: Any, offset: float) -> Optional[str]:
+    from datetime import timedelta, timezone
+    from services.ict.ideas import _dt
+    t = _dt(value)
+    return (t - timedelta(hours=offset)).replace(tzinfo=timezone.utc).isoformat(timespec="seconds") if t else None
+
+
+def _ict_prices() -> dict[str, Any]:
+    payload = storage.sql.get_value("ict_last_prices", {}) or {}
+    return payload.get("prices") or {}
+
+
+def _idea_deadline(idea: dict[str, Any]) -> Optional[dict[str, Any]]:
+    from datetime import timedelta
+    from services.ict import ideas as ict_ideas
+    wait_zone, wait_confirm, hold = ict_ideas.WINDOWS.get(idea.get("timeframe"), ict_ideas.WINDOWS["H1"])
+    state = idea.get("state")
+    if state == "armada":
+        start, span, label = idea.get("detected_at"), wait_zone, "retração até"
+    elif state == "na_zona":
+        start, span, label = (idea.get("zone_entry") or {}).get("at"), wait_confirm, "confirmação M5 até"
+    elif state == "confirmada":
+        start, span, label = (idea.get("confirmation") or {}).get("at"), hold, "tempo máximo"
+    else:
+        return None
+    t = ict_ideas._dt(start)
+    return {"label": label, "at": ict_ideas._iso(t + span)} if t else None
+
+
+def _idea_live(idea: dict[str, Any], prices: dict[str, Any]) -> Optional[dict[str, Any]]:
+    quote = prices.get(idea.get("symbol"))
+    lv = idea.get("levels") or {}
+    try:
+        price, entry, stop, target = float(quote["price"]), float(lv["entry_ref"]), float(lv["stop"]), float(lv["target"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    long_ = idea.get("direction") == "long"
+    sign = 1 if long_ else -1
+    risk = abs(entry - stop) or None
+    span = abs(target - entry) or None
+    out = {"price": price, "time": quote.get("time"),
+           "from_entry_r": round(sign * (price - entry) / risk, 2) if risk else None,
+           "to_target_progress": round(sign * (price - entry) / span, 3) if span else None,
+           "atr_from_entry": round(sign * (price - entry) / float(lv["atr"]), 2) if lv.get("atr") else None}
+    conf = idea.get("confirmation") or {}
+    if idea.get("state") == "confirmada" and conf.get("price") is not None:
+        c_risk = abs(float(conf["price"]) - stop)
+        out["open_r"] = round(sign * (price - float(conf["price"])) / c_risk, 2) if c_risk else None
+    return out
+
+
+def _idea_view(idea: dict[str, Any], offset: float, prices: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+    from services.ict import ideas as ict_ideas
+    deadline = _idea_deadline(idea)
+    events = [{**e, "at_utc": _server_to_utc(e.get("at"), offset)} for e in idea.get("events") or []]
+    base = {
+        "detected_at_utc": _server_to_utc(idea.get("detected_at"), offset),
+        "resolved_at_utc": _server_to_utc(idea.get("resolved_at"), offset),
+        "state_label": ict_ideas.STATE_LABEL.get(idea.get("state"), idea.get("state")),
+        "deadline": {**deadline, "at_utc": _server_to_utc(deadline["at"], offset)} if deadline else None,
+        "live": _idea_live(idea, prices) if idea.get("state") in ict_ideas.ACTIVE_STATES else None,
+        "events": events,
+        "rr": (idea.get("features") or {}).get("rr"),
+    }
+    if full:
+        return {**idea, **base}
+    keys = ("idea_id", "source", "symbol", "canonical_symbol", "timeframe", "direction", "bias", "tier", "score", "state", "state_reason",
+            "detected_at", "resolved_at", "zone", "levels", "probability", "confirmation", "zone_entry", "trade", "limit_trade", "outcome",
+            "result_r", "limit_outcome", "limit_r", "notified", "eligible", "fresh", "digits", "killzone", "m5_coverage", "engine_version",
+            "confluences", "tracking", "updated_at", "features")
+    out = {k: idea.get(k) for k in keys}
+    lv = dict(out.get("levels") or {})
+    lv.pop("targets", None)
+    out["levels"] = lv
+    out["confluent"] = [{k: c.get(k) for k in ("setup_id", "timeframe", "zone_kind", "score", "tier")} for c in idea.get("confluent") or []]
+    return {**out, **base}
+
+
+_STATE_ORDER = {"confirmada": 0, "na_zona": 1, "armada": 2}
+
+
+@app.get("/api/ict/ideas")
+def ict_ideas_list(scope: str = Query("board", pattern="^(board|history)$"), source: str = Query("live", pattern="^(live|replay)$"),
+                   symbol: Optional[str] = None, timeframe: Optional[str] = None, state: Optional[str] = None,
+                   days: int = Query(3, ge=1, le=120), limit: int = Query(300, ge=1, le=2000)):
+    """``board``: ideas in progress plus those resolved in the last ``days``; ``history``: everything, newest first."""
+    from datetime import datetime, timedelta
+    from services.ict.ideas import FINAL_STATES
+    from services.trade_enrichment import server_now
+    offset = _ict_offset()
+    prices = _ict_prices()
+    states = [s for s in (state or "").split(",") if s]
+    if scope == "board":
+        active = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or ["armada", "na_zona", "confirmada"],
+                                        limit=limit)
+        since = (server_now(offset) - timedelta(days=days)).isoformat(timespec="seconds")
+        recent = [] if states else storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=list(FINAL_STATES),
+                                                          resolved_since=since, limit=limit)
+        # Within a state: what would notify first (eligible), then the confluence score, then the model's expected R.
+        active.sort(key=lambda i: (_STATE_ORDER.get(i.get("state"), 9), not i.get("eligible"), -int(i.get("score") or 0),
+                                   -float(((i.get("probability") or {}).get("exp_r")) or -9)))
+        recent.sort(key=lambda i: str(i.get("resolved_at") or i.get("detected_at") or ""), reverse=True)
+        items = active + recent
+    else:
+        items = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or None, limit=limit)
+    prices_meta = storage.sql.get_value("ict_last_prices", {}) or {}
+    return {"items": [_idea_view(i, offset, prices) for i in items], "counts": storage.sql.idea_counts(source),
+            "server_utc_offset_hours": offset, "prices_updated_at": prices_meta.get("updated_at"),
+            "generated_at": datetime.now().isoformat(timespec="seconds")}
+
+
+@app.get("/api/ict/ideas/{idea_id}")
+def ict_idea_detail(idea_id: str):
+    idea = storage.sql.get_idea(idea_id)
+    if idea is None:
+        raise HTTPException(404, "Idea not found")
+    offset = _ict_offset()
+    view = _idea_view(idea, offset, _ict_prices(), full=True)
+    history = [i for i in storage.sql.list_ideas(source=idea.get("source") or "live", symbol=idea.get("symbol"), limit=60)
+               if i.get("idea_id") != idea_id and i.get("state") not in _STATE_ORDER][:12]
+    view["symbol_history"] = [_idea_view(i, offset, {}) for i in history]
+    return view
+
+
+def _stats_by(rows: list[dict[str, Any]], key, kind: str) -> list[dict[str, Any]]:
+    from services.ict.ideas import outcome_stats
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(str(key(row)), []).append(row)
+    out = [{"group": name, **outcome_stats(items, kind)} for name, items in groups.items()]
+    return sorted((g for g in out if g["n"]), key=lambda g: -g["n"])
+
+
+@app.get("/api/ict/track-record")
+def ict_track_record(days: int = Query(90, ge=1, le=3650)):
+    """Measured results of the ideas: live (M5 entry and limit entry) and the historical replay."""
+    from datetime import datetime, timedelta
+    from services.ict import calibration as ict_calibration
+    from services.ict.ideas import outcome_stats
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    sections: dict[str, Any] = {}
+    for source in ("live", "replay"):
+        rows = storage.sql.ideas_for_training((source,))
+        if source == "live":
+            rows = [r for r in rows if str(r.get("detected_at") or "") >= since]
+        tier = lambda r: ict_calibration.tier_of(r.get("score"))  # noqa: E731
+        sections[source] = {kind: {"all": outcome_stats(rows, kind),
+                                   "by_timeframe": _stats_by(rows, lambda r: r.get("timeframe"), kind),
+                                   "by_tier": _stats_by(rows, tier, kind),
+                                   "by_direction": _stats_by(rows, lambda r: r.get("direction"), kind),
+                                   "by_zone": _stats_by(rows, lambda r: (r.get("features") or {}).get("zone_kind"), kind),
+                                   "by_pool": _stats_by(rows, lambda r: (r.get("features") or {}).get("pool_class"), kind)}
+                            for kind in ("m5", "limit")}
+        sections[source]["counts"] = storage.sql.idea_counts(source)
+    models = storage.sql.get_value("ict_calibration_models", {}) or {}
+    calibration = {kind: {k: m.get(k) for k in ("kind", "trained_at", "n", "ship", "gate_ready", "reason", "base_rate", "validation", "top_features")}
+                   for kind, m in models.items() if isinstance(m, dict)}
+    offset = _ict_offset()
+    recent = [_idea_view(i, offset, {}) for i in storage.sql.list_ideas(source="live", states=["alvo", "stop", "tempo"], limit=30)]
+    status = storage.sql.get_value("ict_worker_status", {}) or {}
+    return {"days": days, "live": sections["live"], "replay": sections["replay"], "calibration": calibration,
+            "backfill": storage.sql.get_value("ict_backfill_report", None), "recent_trades": recent,
+            "notifications": status.get("notifications"), "config": status.get("config"),
+            "definition": "sucesso = alvo de liquidez antes do stop; M5 = entrada no fechamento que confirma; limite = ordem na borda da zona"}
+
+
+def _intact_pools(bars: list[dict[str, Any]], pools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Liquidity still resting at the last bar (no bar traded through it after it formed)."""
+    from services.ict.engine import pool_class
+    out = []
+    for pool in pools:
+        try:
+            price, start = float(pool["price"]), int(pool.get("index", 0)) + 1
+        except (KeyError, TypeError, ValueError):
+            continue
+        after = bars[start:]
+        if after:
+            taken = max(float(b["high"]) for b in after) >= price if pool.get("side") == "buy_side" else min(float(b["low"]) for b in after) <= price
+            if taken:
+                continue
+        out.append({"name": pool.get("kind"), "side": pool.get("side"), "price": price, "time": pool.get("time"), "class": pool_class(pool.get("kind"))})
+    return out
+
+
 @app.get("/api/ict/chart")
-def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50, le=1000)):
-    """Draw from fresh worker bars, falling back to persisted closed bars when MT5 is down."""
+def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50, le=1000), idea_id: Optional[str] = None):
+    """Bars plus the engine's reading of them; with ``idea_id`` the window frames that idea and carries its levels.
+
+    Live bars come from the worker; persisted closed bars are the fallback (MT5 down) and the only
+    source for past ideas and for M5.
+    """
+    from datetime import timedelta
+    import config as app_config
+    from services.ict import engine as ict_engine
+    from services.ict import ideas as ict_ideas
     timeframe = timeframe.upper()
     requested_symbol = symbol
-    cached = storage.sql.list_bars(symbol, timeframe, limit=count)
-    # A broker can expose one canonical instrument under several symbols over
-    # time. Old active setups may point at a symbol that is no longer selected
-    # by the current universe resolver. Resolve that identity before declaring
-    # the chart unavailable, otherwise a valid setup becomes a dead button.
-    candidates = [symbol]
+    offset = _ict_offset()
+    idea = storage.sql.get_idea(idea_id) if idea_id else None
+    if idea_id and idea is None:
+        raise HTTPException(404, "Idea not found")
+    if idea is not None:
+        symbol = idea["symbol"]
+    minutes = ict_ideas.TF_MINUTES.get(timeframe, 15)
+    window: Optional[tuple[str, Optional[str]]] = None
+    if idea is not None:
+        anchors = [ict_ideas._dt(t) for t in ((idea.get("zone") or {}).get("time"), (idea.get("sweep") or {}).get("time"), idea.get("detected_at"))]
+        start = min((a for a in anchors if a), default=None)
+        end = ict_ideas._dt(idea.get("resolved_at")) if idea.get("state") in ict_ideas.FINAL_STATES else None
+        if start is not None:
+            window = (ict_ideas._iso(start - timedelta(minutes=minutes * 80)), ict_ideas._iso(end + timedelta(minutes=minutes * 40)) if end else None)
+
+    def cached_for(sym: str) -> list[dict[str, Any]]:
+        if window is None:
+            return storage.sql.list_bars(sym, timeframe, limit=count)
+        rows = storage.sql.list_bars_since(sym, timeframe, window[0], limit=1500)
+        rows = [b for b in rows if window[1] is None or str(b.get("time")) <= window[1]]
+        return rows[-1000:]
+
+    cached = cached_for(symbol)
+    # A broker can expose one canonical instrument under several symbols over time: resolve
+    # that identity before declaring the chart unavailable.
     if not cached:
         canonical = canonical_symbol(symbol)
-        health_rows = storage.sql.list_ict_health()
-        candidates.extend(
-            row["symbol"] for row in sorted(
-                health_rows,
-                key=lambda row: str(row.get("analyzed_at") or row.get("updated_at") or ""),
-                reverse=True,
-            )
-            if row.get("status") == "mapped"
-            and row.get("symbol")
-            and canonical_symbol(row.get("symbol")) == canonical
-            and row.get("symbol") not in candidates
-        )
-        for candidate in candidates[1:]:
-            cached = storage.sql.list_bars(candidate, timeframe, limit=count)
-            if cached:
-                symbol = candidate
-                break
+        rows = sorted(storage.sql.list_ict_health(), key=lambda row: str(row.get("analyzed_at") or row.get("updated_at") or ""), reverse=True)
+        for row in rows:
+            candidate = row.get("symbol")
+            if row.get("status") == "mapped" and candidate and candidate != symbol and canonical_symbol(candidate) == canonical:
+                cached = cached_for(candidate)
+                if cached:
+                    symbol = candidate
+                    break
     data = None
-    try:
-        snapshot = _worker_snapshot_resilient()
-        if snapshot.get("connected"):
-            result = _command("GET_RATES", {"symbol": symbol, "timeframe": timeframe, "count": count})
-            data = result.get("result") if result.get("status") == "completed" else None
-    except HTTPException:
-        data = None
-    bars = data.get("bars", []) if isinstance(data, dict) else cached
-    source = "worker" if isinstance(data, dict) else "sqlite_last_good"
+    live_window = window is None or window[1] is None
+    if live_window and timeframe != "M5":
+        try:
+            snapshot = _worker_snapshot_resilient()
+            if snapshot.get("connected"):
+                result = _command("GET_RATES", {"symbol": symbol, "timeframe": timeframe, "count": count})
+                data = result.get("result") if result.get("status") == "completed" else None
+        except HTTPException:
+            data = None
+    bars = cached
+    if isinstance(data, dict) and data.get("bars"):
+        fresh = data["bars"]
+        if window is not None and cached:
+            merged = {str(b["time"]): b for b in cached}
+            merged.update({str(b["time"]): b for b in fresh})
+            bars = [merged[k] for k in sorted(merged)][-1000:]
+        else:
+            bars = fresh
+    source = "worker" if isinstance(data, dict) and data.get("bars") else "sqlite_last_good"
     if not bars:
         raise HTTPException(404, "No cached ICT bars for this symbol and timeframe")
-    zones = storage.sql.list_zones(symbol=symbol, timeframe=timeframe, status="active", limit=100)
-    from services.ict import engine as ict_engine
-    # Chart re-uses the worker's HTF bias when available; single-timeframe
-    # fallback remains available when health has not been published yet.
     htf_bias = None
     try:
-        health_rows = storage.sql.list_ict_health()
-        for row in health_rows:
+        for row in storage.sql.list_ict_health():
             if str(row.get("symbol") or "").upper() == symbol.upper() and row.get("bias") in {"bullish", "bearish"}:
                 htf_bias = row.get("bias")
                 break
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("HTF bias lookup failed, falling back to structure: %s", exc)
-        htf_bias = None
-    analysis = ict_engine.analyze_timeframe(symbol, timeframe, bars, bias=htf_bias)
-    # Surface HTF bias used and whether it came from health vs structure.
-    analysis["_htf_bias_source"] = "health" if htf_bias is not None else "structure"
+    engine_config = dict(getattr(app_config, "ICT_ENGINE_CONFIG", {}) or {})
+    h4 = storage.sql.list_bars(symbol, "H4", limit=400) if timeframe != "H4" else bars[-400:]
+    tail = bars[-400:]
+    analysis = ict_engine.analyze_timeframe(symbol, timeframe, tail, bias=htf_bias, self_bias=htf_bias is None, config=engine_config,
+                                            context={"server_utc_offset_hours": offset},
+                                            ref_levels=ict_engine.reference_levels(h4) if h4 else None)
+    zones = storage.sql.list_zones(symbol=symbol, timeframe=timeframe, status="active", limit=100) if timeframe != "M5" else []
+    killzones = []
+    if minutes <= 60:
+        killzones = [{"name": w["name"], "start": w["start_time"], "end": w["end_time"], "high": w["high"], "low": w["low"], "closed": w["closed"]}
+                     for w in ict_engine.killzone_windows(tail, offset)]
+    idea_overlay = None
+    if idea is not None:
+        idea_overlay = {k: idea.get(k) for k in ("idea_id", "timeframe", "direction", "state", "state_reason", "zone", "levels", "confirmation",
+                                                  "zone_entry", "trade", "limit_trade", "sweep", "mss", "leg", "events", "detected_at",
+                                                  "resolved_at", "digits", "tier", "score", "confluent")}
     return {
-        "symbol": symbol, "requested_symbol": requested_symbol, "timeframe": timeframe, "bars": bars[-count:], "forming": data.get("forming") if isinstance(data, dict) else None,
+        "symbol": symbol, "requested_symbol": requested_symbol, "timeframe": timeframe, "bars": bars if window is not None else bars[-count:],
+        "forming": data.get("forming") if isinstance(data, dict) else None,
         "zones": zones, "source": source, "quality": "live" if source == "worker" else "stale",
         "generated_at": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
-        "structure": analysis.get("structure"), "swings": analysis.get("swings", []), "liquidity": analysis.get("liquidity", []), "sweeps": analysis.get("sweeps", []),
+        "server_utc_offset_hours": offset,
+        "structure": analysis.get("structure"), "swings": analysis.get("swings", []), "liquidity": analysis.get("liquidity", []),
+        "intact_liquidity": _intact_pools(tail, analysis.get("liquidity", [])), "sweeps": analysis.get("sweeps", []),
         "dealing_range": analysis.get("dealing_range"), "setups": analysis.get("setups", []), "atr": analysis.get("atr"), "bias": analysis.get("bias"),
-        "htf_bias": htf_bias, "htf_bias_source": analysis.get("_htf_bias_source"),
+        "bias_source": analysis.get("bias_source"), "htf_bias": htf_bias, "htf_bias_source": "health" if htf_bias is not None else "structure",
+        "killzones": killzones, "idea": idea_overlay, "price": (_ict_prices().get(symbol) or {}).get("price"),
     }
 
 

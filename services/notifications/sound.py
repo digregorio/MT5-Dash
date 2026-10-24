@@ -5,22 +5,37 @@ Handles audio alerts with configurable patterns and throttling.
 
 import logging
 import time
-from typing import Optional
 
 from services.notifications.base import NotificationProvider
 
 logger = logging.getLogger(__name__)
 
 
-# Sound pattern constants
+# Sound pattern constants. These names are also the persisted sound_settings
+# keys, so changing one requires a migration in data_storage/alerts_config.
 SOUND_DEFAULT = "default"
-SOUND_PROFIT_CROSS_0 = "profit_cross_0"
 SOUND_TP_HIT = "tp_hit"
 SOUND_SL_HIT = "sl_hit"
-SOUND_MAX_PROFIT = "max_profit"
-SOUND_MIN_PROFIT = "min_profit"
-SOUND_CROSS_ZERO_UP = "zero_cross_up"
-SOUND_CROSS_ZERO_DOWN = "zero_cross_down"
+SOUND_MAX_PROFIT = "new_max_profit"
+SOUND_MIN_PROFIT = "new_min_profit"
+SOUND_CROSS_ZERO_UP = "profit_cross_zero_up"
+SOUND_CROSS_ZERO_DOWN = "profit_cross_zero_down"
+SOUND_ALL_POSITIONS_CLOSED_PROFIT = "all_positions_closed_profit"
+SOUND_ALL_POSITIONS_CLOSED_LOSS = "all_positions_closed_loss"
+
+# These sounds are complete melodic sequences: frequency/duration settings do
+# not apply to them. Keeping the set in one place prevents the API/UI from
+# pretending that those fields can customize a sequence.
+PATTERN_SOUND_TYPES = frozenset({
+    SOUND_TP_HIT,
+    SOUND_SL_HIT,
+    SOUND_MAX_PROFIT,
+    SOUND_MIN_PROFIT,
+    SOUND_CROSS_ZERO_UP,
+    SOUND_CROSS_ZERO_DOWN,
+    SOUND_ALL_POSITIONS_CLOSED_PROFIT,
+    SOUND_ALL_POSITIONS_CLOSED_LOSS,
+})
 
 
 class SoundNotificationProvider(NotificationProvider):
@@ -55,8 +70,10 @@ class SoundNotificationProvider(NotificationProvider):
             message: Not used for sound (for interface compatibility).
             **kwargs:
                 - alert_type: Sound pattern type (see SOUND_* constants).
-                - frequency: Custom frequency in Hz (37-32767).
-                - duration: Custom duration in ms (50-5000).
+                - frequency: Custom frequency in Hz (37-32767); ignored by
+                  melodic pattern types.
+                - duration: Custom duration in ms (50-5000); ignored by
+                  melodic pattern types.
         
         Returns:
             True if sound was played successfully.
@@ -86,7 +103,7 @@ class SoundNotificationProvider(NotificationProvider):
         return self._play_sound(alert_type, frequency, duration)
     
     def _play_sound(self, alert_type: str, frequency: int, duration: int) -> bool:
-        """Play the sound based on type or custom frequency/duration."""
+        """Play a fixed melodic pattern or a configurable single beep."""
         try:
             import winsound
             
@@ -105,13 +122,6 @@ class SoundNotificationProvider(NotificationProvider):
                 winsound.Beep(740, 100)   # F#5
                 winsound.Beep(622, 100)   # D#5
                 winsound.Beep(523, 300)   # C5
-                return True
-                
-            elif alert_type == SOUND_PROFIT_CROSS_0:
-                # Legacy ascending tone
-                winsound.Beep(600, 150)
-                time.sleep(0.05)
-                winsound.Beep(1000, 300)
                 return True
                 
             elif alert_type == SOUND_TP_HIT:
@@ -141,7 +151,27 @@ class SoundNotificationProvider(NotificationProvider):
                 winsound.Beep(300, 300)
                 winsound.Beep(200, 500)
                 return True
-            
+
+            elif alert_type == SOUND_ALL_POSITIONS_CLOSED_PROFIT:
+                # Victory fanfare: rising major arpeggio with a final flourish.
+                winsound.Beep(523, 110)   # C5
+                winsound.Beep(659, 110)   # E5
+                winsound.Beep(784, 110)   # G5
+                winsound.Beep(1046, 180)  # C6
+                time.sleep(0.05)
+                winsound.Beep(1318, 120)  # E6
+                winsound.Beep(1568, 320)  # G6
+                return True
+
+            elif alert_type == SOUND_ALL_POSITIONS_CLOSED_LOSS:
+                # Sad descending cadence, audibly different from SL/min loss.
+                winsound.Beep(392, 200)   # G4
+                winsound.Beep(330, 200)   # E4
+                winsound.Beep(262, 260)   # C4
+                time.sleep(0.06)
+                winsound.Beep(196, 500)   # G3
+                return True
+
             # Standard single beep with custom/default parameters
             frequency = max(37, min(32767, int(frequency)))
             duration = max(50, min(5000, int(duration)))

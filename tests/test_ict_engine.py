@@ -31,8 +31,11 @@ def _bullish_setup_series(with_displacement: bool = True) -> list[dict]:
         bars.append(_bar(t, 99.8, 99.85, 99.5, 99.55)); t += timedelta(minutes=15)
         bars.append(_bar(t, 99.55, 102.4, 99.5, 102.3)); t += timedelta(minutes=15)
         bars.append(_bar(t, 102.3, 103.0, 101.2, 102.8)); t += timedelta(minutes=15)
+        # Retrace toward the zone after the displacement (price still in the first half of the
+        # way from the entry to the liquidity target, as a live setup must be).
         for k in range(6):
-            bars.append(_bar(t, 102.8 + k * 0.1, 103.1 + k * 0.1, 102.6 + k * 0.1, 102.9 + k * 0.1)); t += timedelta(minutes=15)
+            o = 102.8 - k * 0.24
+            bars.append(_bar(t, o, o + 0.1, o - 0.34, o - 0.24)); t += timedelta(minutes=15)
     else:
         for k in range(10):
             bars.append(_bar(t, 99.3 + k * 0.05, 99.45 + k * 0.05, 99.2 + k * 0.05, 99.35 + k * 0.05)); t += timedelta(minutes=15)
@@ -74,16 +77,21 @@ def test_dealing_range_equilibrium_and_ote():
 
 
 def test_setup_requires_sweep_displacement_and_zone_in_discount():
+    from services.trade_enrichment import killzone_label
+    from services.trade_enrichment import parse_time
     result = engine.analyze_timeframe("TEST", "M15", _bullish_setup_series(True), bias="bullish", now=datetime(2026, 3, 2, 10, 0))
     assert result["setups"]
     best = result["setups"][0]
     assert best["direction"] == "long" and best["score"] >= 60
     assert any("Sweep" in c for c in best["confluences"])
     assert any("Displacement" in c for c in best["confluences"])
-    assert any("Killzone" in c for c in best["confluences"])
-    assert best["invalidation"] == best["zone_bottom"]
-    assert best["entry"] > best["sl"] and best["tp1"] > best["entry"]
-    assert best["r_multiple"] > 0
+    # Killzone is read at the MSS bar (causal), never from the wall clock of the analysis.
+    assert best["killzone_active"] == bool(killzone_label(parse_time(best["created_bar_time"])))
+    # Proximal-edge entry, structural stop beyond the zone, target on resting liquidity.
+    assert best["entry"] == best["zone_top"]
+    assert best["invalidation"] == best["sl"] < best["zone_bottom"]
+    assert best["levels"]["target_name"] and best["tp1"] > best["entry"]
+    assert best["r_multiple"] >= engine.DEFAULT_CONFIG["min_rr"]
     assert best["score"] == min(100, int(round(sum(item["points"] for item in best["score_breakdown"]) * best["multiplier"])))
     assert best["gates"]["sweep"] and best["gates"]["mss"] and best["gates"]["htf_aligned"]
 
@@ -108,7 +116,8 @@ def test_setup_does_not_use_displacement_after_mss():
     structure = {"events": [{"index": 21, "direction": "bullish", "type": "CHOCH", "price": 101, "time": bars[21]["time"]}]}
     later_displacement = [{"index": 24, "time": bars[24]["time"], "direction": "bullish", "atr_multiple": 2, "with_fvg": True}]
     rng = {"high": 103, "low": 98, "equilibrium": 100.5, "ote_bottom": 99.5, "ote_top": 100.2, "position": "discount"}
-    setups = engine.build_setups("TEST", "M15", bars, "bullish", structure, [zone], [sweep], later_displacement, rng, engine._cfg(None))
+    loose = engine._cfg({"min_rr": 0, "min_zone_atr": 0})   # this test is about sequencing, not levels
+    setups = engine.build_setups("TEST", "M15", bars, "bullish", structure, [zone], [sweep], later_displacement, rng, loose)
     assert setups and setups[0]["gates"]["displacement_fvg"] is False
 
 
@@ -122,7 +131,8 @@ def test_setup_without_displacement_never_reaches_tier_a():
     sweep = {"index": 15, "side": "sell_side", "direction": "bullish", "pool": "EQL", "pool_price": 99, "major": True, "time": bars[15]["time"]}
     structure = {"events": [{"index": 21, "direction": "bullish", "type": "CHOCH", "price": 101, "time": bars[21]["time"]}]}
     rng = {"high": 103, "low": 98, "equilibrium": 100.5, "ote_bottom": 99.5, "ote_top": 100.2, "position": "discount"}
-    setups = engine.build_setups("TEST", "M15", bars, "bullish", structure, [zone], [sweep], [], rng, engine._cfg(None), now=datetime(2026, 3, 2, 10, 0))
+    loose = engine._cfg({"min_rr": 0, "min_zone_atr": 0})
+    setups = engine.build_setups("TEST", "M15", bars, "bullish", structure, [zone], [sweep], [], rng, loose, now=datetime(2026, 3, 2, 10, 0))
     assert setups and setups[0]["score"] <= 59
     assert setups[0]["gates"]["displacement_fvg"] is False
     assert setups[0]["tier"] not in {"A", "A+"}
@@ -228,3 +238,113 @@ def test_killzone_label_is_new_york_anchored_when_offset_known():
     # broker fora do padrao UTC+2/+3: ancorado em NY ainda acerta (legado erraria)
     assert killzone_label(datetime(2026, 1, 15, 14, 0), 0.0) == "ny_am_kz"
     assert killzone_label(datetime(2026, 1, 15, 14, 0)) is None
+
+
+# ------------------------------------------- Fase 0 (plano de 24/10/2026)
+def test_edgefinder_vocabulary_is_understood():
+    assert engine.normalize_direction("constructive") == "bullish"
+    assert engine.normalize_direction("strongly_unfavorable") == "bearish"
+    assert engine.normalize_direction("mixed") == "neutral"
+    assert engine.normalize_direction("") is None
+    bars = _bullish_setup_series(True)
+    calm = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish")["setups"][0]
+    aligned = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish", context={"edgefinder_direction": "constructive"})["setups"][0]
+    against = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish", context={"edgefinder_direction": "unfavorable"})["setups"][0]
+    assert aligned["score"] >= calm["score"]
+    assert any(item["rule"] == "edgefinder_aligned" for item in aligned["score_breakdown"])
+    assert not any(item["rule"] == "edgefinder_aligned" for item in calm["score_breakdown"])
+    assert aligned["features"]["edgefinder"] == "aligned" and against["features"]["edgefinder"] == "against"
+    assert against["score"] == calm["score"]
+
+
+def test_ltf_trend_is_never_presented_as_htf_bias():
+    bars = _bullish_setup_series(True)
+    without = engine.analyze_timeframe("TEST", "M15", bars)               # no HTF bias, not the HTF itself
+    assert without["setups"] == [] and without["bias_state"] == "needs_htf" and without["zones"]
+    own = engine.analyze_timeframe("TEST", "H4", bars, self_bias=True)    # the HTF uses its own trend
+    assert own["setups"] and own["bias_source"] == "self"
+    assert own["setups"][0]["gates"]["htf_aligned"] is False
+
+
+def test_fvg_close_filter_drops_wick_only_gaps():
+    t = datetime(2026, 3, 2, 1, 0)
+    weak = [_bar(t, 100, 101, 99.5, 100.5), _bar(t + timedelta(minutes=15), 100.5, 103, 100.4, 100.8),
+            _bar(t + timedelta(minutes=30), 102, 103.5, 101.6, 103)]
+    strong = [weak[0], _bar(t + timedelta(minutes=15), 100.5, 103, 100.4, 102.8), weak[2]]
+    assert engine.fair_value_gaps(weak, 1.0, 0.15, close_filter=False)
+    assert engine.fair_value_gaps(weak, 1.0, 0.15, close_filter=True) == []        # middle closed below 101 (gap edge)
+    gap = engine.fair_value_gaps(strong, 1.0, 0.15, close_filter=True)[0]
+    assert gap["bottom"] == 101 and gap["top"] == 101.6 and gap["size_atr"] > 0
+
+
+def test_equal_highs_are_one_cluster_and_breaks_cancel_it():
+    t0 = datetime(2026, 3, 2, 1, 0)
+    def mk(i, h):
+        return _bar(t0 + timedelta(minutes=15 * i), h - 0.5, h, h - 1.0, h - 0.4)
+    bars = [mk(i, 100.0) for i in range(30)]
+    swings = [{"index": 5, "time": bars[5]["time"], "price": 105.0, "kind": "high", "confirmed_index": 8},
+              {"index": 12, "time": bars[12]["time"], "price": 105.05, "kind": "high", "confirmed_index": 15},
+              {"index": 20, "time": bars[20]["time"], "price": 104.98, "kind": "high", "confirmed_index": 23}]
+    eqh = [p for p in engine.liquidity_pools(bars, swings, 1.0, 0.15) if p["kind"] == "EQH"]
+    assert len(eqh) == 1 and eqh[0]["touches"] == 3 and eqh[0]["price"] == 105.05
+    broken = [dict(b) for b in bars]
+    broken[16] = mk(16, 106.0)          # a bar traded far above the level between the pivots
+    eqh = [p for p in engine.liquidity_pools(broken, swings, 1.0, 0.15) if p["kind"] == "EQH"]
+    assert all(p["touches"] == 2 for p in eqh)      # only the pair formed before the break survives
+
+
+def test_killzone_highs_lows_stay_until_taken_and_previous_week_needs_a_complete_week():
+    start = datetime(2026, 3, 2, 0, 0)                  # Monday, server time UTC+2
+    bars = []
+    for i in range(4 * 24 * 4):                          # four days of M15
+        price = 100 + (i % 40) * 0.01
+        bars.append(_bar(start + timedelta(minutes=15 * i), price, price + 0.05, price - 0.05, price))
+    pools = engine.liquidity_pools(bars, [], 0.1, 0.15, offset_hours=2.0, session_days=3)
+    kinds = {p["kind"] for p in pools}
+    assert {"LONDON_H", "LONDON_L", "NYAM_H", "NYPM_L"} <= kinds
+    assert not ({"PWH", "PWL"} & kinds)                 # four days never hold a complete previous week
+    assert {"PDH", "PDL"} <= kinds
+    levels = engine.reference_levels(bars)
+    assert set(levels) == {"PDH", "PDL"}
+
+
+def test_mss_must_break_the_swing_before_the_sweep():
+    bars = _range_bars(datetime(2026, 3, 2, 1, 0), 40)
+    swings = [{"index": 10, "time": bars[10]["time"], "price": 101.2, "kind": "high", "confirmed_index": 13}]
+    sweep = {"index": 15, "side": "sell_side", "direction": "bullish", "pool": "EQL", "pool_price": 98.9, "extreme": 98.7, "time": bars[15]["time"]}
+    structure = {"events": []}
+    cfg = engine._cfg(None)
+    for i in range(16, 40):                               # nothing closes above 101.2 -> no MSS
+        bars[i] = _bar(datetime.fromisoformat(bars[i]["time"]), 100.0, 100.4, 99.6, 100.0)
+    assert engine._find_mss(bars, swings, structure, sweep, "bullish", cfg) is None
+    bars[22] = _bar(datetime.fromisoformat(bars[22]["time"]), 100.0, 101.6, 99.9, 101.5)
+    mss = engine._find_mss(bars, swings, structure, sweep, "bullish", cfg)
+    assert mss and mss["index"] == 22 and mss["price"] == 101.2 and mss["swing_index"] == 10
+    bars[19] = _bar(datetime.fromisoformat(bars[19]["time"]), 100.0, 100.2, 98.5, 99.5)   # new low below the sweep extreme
+    assert engine._find_mss(bars, swings, structure, sweep, "bullish", cfg) is None
+
+
+def test_target_is_the_first_resting_liquidity_at_min_rr():
+    bars = _range_bars(datetime(2026, 3, 2, 1, 0), 30, base=100.0, amp=0.5)
+    pools = [{"kind": "ASIA_H", "side": "buy_side", "price": 100.9, "index": 2},    # 0.6R: too close
+             {"kind": "PDH", "side": "buy_side", "price": 101.6, "index": 2},       # 1.3R+ beyond the window high
+             {"kind": "PWH", "side": "buy_side", "price": 102.5, "index": 2}]
+    levels = engine.intact_levels(bars, pools, "buy_side", 100.3, len(bars) - 1)
+    assert [lv["name"] for lv in levels] == ["EXT_H", "ASIA_H", "PDH", "PWH"]      # nearest first, window high included
+    assert [lv["class"] for lv in levels] == ["external", "session", "htf", "htf"]
+    taken = [dict(b) for b in bars]
+    taken[10] = _bar(datetime.fromisoformat(taken[10]["time"]), 100.0, 101.7, 99.9, 100.1)   # PDH traded through
+    assert "PDH" not in [lv["name"] for lv in engine.intact_levels(taken, pools, "buy_side", 100.3, len(bars) - 1)]
+
+
+def test_zone_left_behind_is_not_a_setup():
+    bars = _bullish_setup_series(True)
+    t = datetime.fromisoformat(bars[-1]["time"]) + timedelta(minutes=15)
+    for k in range(4):   # price runs on toward the target instead of retracing
+        o = 101.4 + k * 0.5
+        bars.append(_bar(t, o, o + 0.6, o - 0.1, o + 0.5)); t += timedelta(minutes=15)
+    strict = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish")
+    assert strict["setups"] == []
+    assert strict["setup_rejections"].get("preço já percorreu demais o caminho até o alvo")
+    loose = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish", config={"max_target_progress": 1.0})
+    assert loose["setups"] and loose["setups"][0]["features"]["target_progress"] > 0.5

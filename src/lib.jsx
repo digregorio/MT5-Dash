@@ -3,7 +3,16 @@ import React from 'react';
 export const api = async (u, o = {}) => {
   const r = await fetch(u, { cache: 'no-store', ...o, headers: { 'Content-Type': 'application/json', ...(o.headers || {}) } });
   const b = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = Error(b.detail || 'Falha na API'); e.status = r.status; throw e; }
+  if (!r.ok) {
+    const detail = b.detail;
+    const text = typeof detail === 'string'
+      ? detail
+      : detail?.message || detail?.error || (Array.isArray(detail?.errors) ? detail.errors.join(' ') : null) || 'Falha na API';
+    const e = Error(text);
+    e.status = r.status;
+    e.detail = detail;
+    throw e;
+  }
   return b;
 };
 

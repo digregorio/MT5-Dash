@@ -35,6 +35,12 @@ class AutomationPlan:
     seek_zero_trigger_positive_value: float | None = None
     equity_seeker_enabled: bool = False
     equity_seeker_target: float | None = None
+    has_been_armed: bool = False
+    armed_at: float | None = None
+    # True once the plan has actually seen an open position. It is persisted so
+    # a worker restart can tell "pre-configured while flat" (keep) apart from
+    # "left armed by a finished operation" (clear).
+    operation_started: bool = False
 
     @classmethod
     def parse(cls, payload):
@@ -58,10 +64,23 @@ class AutomationPlan:
                 values[flag] = values[alias] not in (None, '')
         if 'seek_zero_enabled' not in values:
             values['seek_zero_enabled'] = any(values.get(k) not in (None, '') for k in ('zero_recovery', 'zero_protection'))
+        # has_been_armed and armed_at default to False/None if not provided
+        if 'has_been_armed' not in values:
+            values['has_been_armed'] = False
+        if 'armed_at' not in values:
+            values['armed_at'] = None
+        if 'operation_started' not in values:
+            values['operation_started'] = False
+        boolean_fields = {field.name for field in fields(cls) if field.name.endswith('enabled')}
+        boolean_fields.update({'has_been_armed', 'operation_started'})
         parsed = {}
         for field in fields(cls):
-            if field.name.endswith('enabled'):
+            if field.name in boolean_fields:
                 value = values.get(field.name, False)
+                # Legacy files could store lifecycle markers as 0/1 because
+                # they used to be parsed as numbers. Rule flags remain strict.
+                if field.name in ('has_been_armed', 'operation_started') and type(value) is int and value in (0, 1):
+                    value = bool(value)
                 if type(value) is not bool:
                     raise ValueError(f'{field.name}: expected boolean')
                 parsed[field.name] = value
@@ -93,6 +112,8 @@ class AutomationPlan:
                 errors.append('Seek Zero: gatilho positivo deve ser maior que zero')
         if self.equity_seeker_enabled and (self.equity_seeker_target is None or self.equity_seeker_target <= 0):
             errors.append('Equity Seeker: meta deve ser positiva')
+        if self.take_profit_enabled and self.equity_seeker_enabled:
+            errors.append('Take Profit e Equity Seeker são alvos alternativos para o mesmo TP: habilite apenas um')
         if self.enabled and not self.rules():
             errors.append('Plano habilitado precisa de ao menos uma regra')
         return errors

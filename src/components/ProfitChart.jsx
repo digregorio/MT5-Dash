@@ -73,7 +73,7 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
           <span className="loss-key">Loss</span>
         </div>
         {cycle?.started_at && !showFull && (
-          <span className="stale-badge">Ciclo desde {dateTime(cycle.started_at)}{cycle.reason ? ` · ${cycle.reason}` : ''}</span>
+          <span className="stale-badge">Operação desde {dateTime(cycle.started_at)}{cycle.status === 'closed' ? ' · encerrada' : ''}</span>
         )}
         <span>{points.length} leituras · escala ±{money(max, currency)}</span>
       </div>

@@ -6,8 +6,6 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pytest
-
 import config
 from services.ict import alert_worker as aw
 from services.storage.sqlite_store import SQLiteStore
@@ -23,8 +21,9 @@ _bullish_setup_series = _engine_tests._bullish_setup_series
 class FakeBridge:
     """Answers read-only commands like the worker would."""
 
-    def __init__(self, bars, tick_time: str, connected=True):
+    def __init__(self, bars, tick_time: str, connected=True, m5_bars=None):
         self.bars = bars
+        self.m5_bars = m5_bars or []
         self.tick_time = tick_time
         self.connected = connected
         self.commands = []
@@ -45,8 +44,9 @@ class FakeBridge:
         if action == "GET_ASSETS":
             return {"success": True, "result": [{"symbol": "GOLD"}, {"symbol": "XAUUSDm"}, {"symbol": "US30.cash"}, {"symbol": "EURUSD"}]}
         if action == "GET_RATES":
-            return {"success": True, "result": {"symbol": payload["symbol"], "timeframe": payload["timeframe"], "bars": self.bars,
-                                                "last_closed_time": self.bars[-1]["time"], "server_utc_offset_hours": 2.0}}
+            bars = self.m5_bars if payload["timeframe"] == "M5" else self.bars
+            return {"success": True, "result": {"symbol": payload["symbol"], "timeframe": payload["timeframe"], "bars": bars,
+                                                "last_closed_time": bars[-1]["time"] if bars else None, "server_utc_offset_hours": 2.0}}
         if action == "GET_TICKS":
             last = self.bars[-1]["close"]
             return {"success": True, "result": {"ticks": {s: {"bid": last - 0.4, "ask": last - 0.38, "time": self.tick_time} for s in payload["symbols"]}}}
@@ -62,8 +62,12 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    def send(self, title, message, severity):
-        self.sent.append((title, severity))
+    def notify(self, kind, title, lines, *, tag=None, url=None):
+        self.sent.append((kind, title))
+        return {"sent": True, "reason": None}
+
+    def status(self):
+        return {"sent": len(self.sent)}
 
 
 def _contracts(tmp_path, status="live"):
@@ -78,7 +82,8 @@ def _worker(tmp_path, bridge, contracts, monkeypatch):
     monkeypatch.setattr(config, "ICT_TIMEFRAMES", ["H4", "M15"])
     monkeypatch.setattr(config, "ICT_HTF_TIMEFRAME", "H4")
     monkeypatch.setattr(config, "ICT_TICK_POLL_SECONDS", 0)
-    monkeypatch.setattr(config, "ICT_MIN_SETUP_SCORE", 60)
+    monkeypatch.setattr(config, "ICT_IDEA_MIN_SCORE", 55)
+    monkeypatch.setattr(config, "ICT_NOTIFY_MIN_SCORE", 70)
     monkeypatch.setattr(config, "SHARED_CONTRACTS_DIR", tmp_path / "out")
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     store = SQLiteStore(tmp_path / "ops.sqlite")
@@ -91,7 +96,7 @@ def _server_now_iso(offset_hours=2.0):
     return (datetime.now(tz=timezone.utc).replace(tzinfo=None) + timedelta(hours=offset_hours)).isoformat(timespec="seconds")
 
 
-def test_cycle_maps_universe_persists_zones_and_alerts_on_proximity(tmp_path, monkeypatch):
+def test_cycle_maps_universe_persists_zones_setups_and_ideas(tmp_path, monkeypatch):
     bars = _bullish_setup_series(True)
     bridge = FakeBridge(bars, tick_time=_server_now_iso())
     worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
@@ -109,54 +114,108 @@ def test_cycle_maps_universe_persists_zones_and_alerts_on_proximity(tmp_path, mo
 
     zones = store.list_zones(symbol="XAUUSD", timeframe="M15")
     assert zones and all(z["broker_symbol"] == "GOLD" for z in zones)
-    setups = store.list_setups(min_score=60)
+    setups = store.list_setups()
     assert setups and setups[0]["direction"] == "long"
 
-    # proximity: tick sits 0.4 below last close, far above the zones -> maybe no alert; force a zone near price
     status = store.get_value("ict_worker_status")
     assert status["state"] == "RUNNING"
     assert status["universe"]["mapped"] == 3
+    assert status["server_utc_offset_hours"] == 2.0 and status["engine_version"]
+    assert "ideas" in status and "notifications" in status
     assert (tmp_path / "out" / "zones.v1.json").exists()
     assert all(action in {"GET_ASSETS", "GET_RATES", "GET_TICKS"} for action, _ in bridge.commands)
 
 
-def test_first_cycle_is_silent_then_structural_alerts_fire(tmp_path, monkeypatch):
+def test_setups_become_ideas_and_m5_is_read_only_near_the_zone(tmp_path, monkeypatch):
     bars = _bullish_setup_series(True)
-    # First cycle sees the range + sweep only; the displacement/MSS/OB arrive on the second cycle.
-    bridge = FakeBridge(bars[:-9], tick_time="2020-01-01T00:00:00")  # stale tick -> no PRICE_* alerts
-    worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
-    worker.run_cycle(force=True)
-    assert store.list_alerts() == []  # baseline cycle never spams historical structures
+    bridge = FakeBridge(bars, tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    # The synthetic bars are from March: the lifecycle clock must be too, or every idea is past its horizon.
+    monkeypatch.setattr(aw, "server_now_from_offset", lambda _offset: datetime.fromisoformat(bars[-1]["time"]) + timedelta(minutes=40))
+    store.upsert_bars("GOLD", "M15", bars, keep=0)
+    t = bars[-1]["time"]
+    last = bars[-1]["close"]
 
-    bridge.bars = bars  # new closed bars arrive
-    worker.next_structure_run.clear()
-    worker.run_cycle(force=True)
-    types = {a["type"] for a in store.list_alerts()}
-    assert types & {"ZONE_CREATED", "MSS_CONFIRMED", "SWEEP_DETECTED", "SETUP_READY"}
-    assert not (types & {"PRICE_APPROACHING", "PRICE_IN_ZONE", "PRICE_AT_CE"})
-    assert any(sev in {"warning", "high"} for _, sev in notifier.sent)
+    def setup(sid, entry, symbol_offset=0.0):
+        return {"setup_id": sid, "zone_id": f"z{sid}", "zone_kind": "OB", "bias": "bullish", "direction": "long", "score": 75, "tier": "A",
+                "zone_bottom": entry - 0.3, "zone_top": entry, "symbol": "GOLD", "timeframe": "M15", "confluences": ["c"],
+                "levels": {"entry_ref": entry, "stop": entry - 0.8, "target": entry + 3.3, "target_name": "EQH", "atr": 1.0},
+                "created_bar_time": t, "detected_bar_time": t, "features": {"rr": 4.1}}
+
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("far", last - 2.5)]), "bullish")
+    idea = store.get_idea("far")
+    assert idea["state"] == "armada" and idea["symbol"] == "GOLD" and idea["canonical_symbol"] == "XAUUSD"
+    assert [a["type"] for a in store.list_alerts()] == ["IDEA_ARMED"]
+
+    bridge.commands.clear()
+    worker.track_ideas()
+    assert [a for a, _ in bridge.commands] == []               # 2.5 ATR above the zone: the M15 bars are enough
+
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("near", last - 0.4)]), "bullish")
+    worker.next_m5_run.clear()
+    worker.track_ideas()
+    m5_calls = [p for a, p in bridge.commands if a == "GET_RATES"]
+    assert m5_calls == [{"symbol": "GOLD", "timeframe": "M5", "count": 300}]
+    assert set(worker.tracker.active) == {"far", "near"}       # both still followed
+    worker.track_ideas()                                       # same M5 bar: not read again
+    assert len([a for a, _ in bridge.commands if a == "GET_RATES"]) == 1
+    worker.next_m5_run.clear()
+    worker.track_ideas()                                       # next M5 close: a short refresh
+    assert [p["count"] for a, p in bridge.commands if a == "GET_RATES"] == [300, 120]
+
+
+def test_m5_reads_pause_while_the_mt5_worker_is_behind_and_back_off_after_failures(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    bridge = FakeBridge(bars, tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    monkeypatch.setattr(aw, "server_now_from_offset", lambda _offset: datetime.fromisoformat(bars[-1]["time"]) + timedelta(minutes=40))
+    store.upsert_bars("GOLD", "M15", bars, keep=0)
+    last, t = bars[-1]["close"], bars[-1]["time"]
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [{
+        "setup_id": "s1", "zone_id": "z1", "zone_kind": "OB", "bias": "bullish", "direction": "long", "score": 75, "tier": "A",
+        "zone_bottom": last - 0.6, "zone_top": last - 0.3, "symbol": "GOLD", "timeframe": "M15", "confluences": [],
+        "levels": {"entry_ref": last - 0.3, "stop": last - 1.0, "target": last + 3.0, "target_name": "EQH", "atr": 1.0},
+        "created_bar_time": t, "detected_bar_time": t, "features": {"rr": 4.7}}]), "bullish")
+    bridge.commands.clear()
+    monkeypatch.setattr(worker, "ticks_fresh", lambda: False)
+    worker.track_ideas()
+    assert bridge.commands == []                               # snapshot stale: no extra load on MT5
+
+    monkeypatch.setattr(worker, "ticks_fresh", lambda: True)
+    monkeypatch.setattr(worker, "_command", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("GET_RATES timed out")))
+    worker.next_m5_run.clear()
+    worker.track_ideas()
+    assert worker.m5_backoff["GOLD"] > __import__("time").time() + 600
+    assert any("GOLD M5" in e for e in worker.errors)
+
+
+def test_structural_events_feed_only_after_the_first_cycle_and_never_notify(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    bridge = FakeBridge(bars, tick_time="2020-01-01T00:00:00")
+    worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    ev1 = {"time": bars[-6]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0, "swing_time": bars[-8]["time"], "index": 1}
+    ev2 = {"time": bars[-3]["time"], "type": "BOS", "direction": "bullish", "price": 101.0, "swing_time": bars[-5]["time"], "index": 2}
+    sw = {"time": bars[-4]["time"], "pool": "EQL", "pool_price": 99.0, "direction": "bullish", "major": True, "raid_bars": 2}
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1]), "bullish")
+    assert store.list_alerts() == []                           # baseline cycle never replays history
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1, ev2], sweeps=[sw]), "bullish")
+    types = [a["type"] for a in store.list_alerts()]
+    assert types.count("MSS_CONFIRMED") == 1 and types.count("SWEEP_DETECTED") == 1
+    assert notifier.sent == []
     jsonl = tmp_path / "data" / "ict" / "alerts.v1.jsonl"
     assert jsonl.exists() and len(jsonl.read_text(encoding="utf-8").strip().splitlines()) == len(store.list_alerts())
 
 
-def test_proximity_alert_with_fresh_tick_and_cooldown(tmp_path, monkeypatch):
+def test_no_zone_proximity_alerts_any_more(tmp_path, monkeypatch):
     bars = _bullish_setup_series(True)
     bridge = FakeBridge(bars, tick_time=_server_now_iso())
     worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
     worker.run_cycle(force=True)
-    # Plant a high-score zone right at the tick price to exercise PRICE_IN_ZONE.
-    price = bars[-1]["close"] - 0.39
-    store.upsert_zones([{"zone_id": "planted", "symbol": "GOLD", "broker_symbol": "GOLD", "canonical_symbol": "XAUUSD", "timeframe": "M15", "kind": "OB", "bias": "bullish",
-                         "top": price + 0.05, "bottom": price - 0.05, "ce": price, "status": "active", "score": 90, "time": bars[-1]["time"], "atr_hint": 1.0, "confluences": ["planted"]}])
-    worker.last_tick_poll = 0
-    worker.poll_ticks(worker.contracts.context())
-    alerts = [a for a in store.list_alerts() if a["zone_id"] == "planted"]
-    assert alerts and alerts[0]["type"] in {"PRICE_IN_ZONE", "PRICE_AT_CE"}
-    assert alerts[0]["chart_ref"]["symbol"] == "GOLD"
-    count = len(store.list_alerts())
-    worker.last_tick_poll = 0
-    worker.poll_ticks(worker.contracts.context())  # same zone/type within cooldown -> deduped
-    assert len(store.list_alerts()) == count
+    worker.next_structure_run.clear()
+    worker.run_cycle(force=True)
+    types = {a["type"] for a in store.list_alerts()}
+    assert not (types & {"PRICE_APPROACHING", "PRICE_IN_ZONE", "PRICE_AT_CE", "ZONE_CREATED", "SETUP_READY", "ZONE_INVALIDATED"})
+    assert all(kind in {"armed", "in_zone", "confirmed", "target", "stop", "timeout", "cancelled"} for kind, _ in notifier.sent)
 
 
 def test_fixture_contracts_are_ignored(tmp_path, monkeypatch):
@@ -171,7 +230,7 @@ def test_fixture_contracts_are_ignored(tmp_path, monkeypatch):
 
 def test_waits_when_mt5_worker_unavailable(tmp_path, monkeypatch):
     # D0/D1: no snapshot at all -> WAITING_WORKER; disconnected but alive ->
-    # structural-only (zones/setups), PRICE_* paused (no GET_TICKS).
+    # structural-only (zones/setups/ideas), live prices paused (no GET_TICKS).
     class DeadBridge(FakeBridge):
         def read_snapshot(self, max_age=None):
             return None
@@ -197,9 +256,18 @@ def test_minutes_to_next_event():
     assert aw.minutes_to_next_event(events, {"JPY"}, now) is None
 
 
+def test_next_close_delay_follows_the_server_clock():
+    # 12:03:00 server time (UTC+2) -> the M5 bar closes at 12:05:00, checked 10 s later.
+    epoch = datetime(2026, 10, 20, 10, 3, tzinfo=timezone.utc).timestamp()
+    assert aw._next_close_delay(300, 2.0, epoch) == 130
+    assert aw._next_close_delay(300, 2.0, epoch + 115) == 30   # never sooner than 30 s
+
+
 def test_alert_worker_and_api_never_import_mt5_or_runtime():
     root = Path(__file__).resolve().parents[1]
-    for rel in ("services/ict/alert_worker.py", "services/ict/engine.py", "api/main.py", "services/storage/sqlite_store.py", "services/trade_analytics_service.py"):
+    for rel in ("services/ict/alert_worker.py", "services/ict/engine.py", "services/ict/ideas.py", "services/ict/idea_tracker.py",
+                "services/ict/calibration.py", "services/ict/notifier.py", "services/ict/backfill.py", "api/main.py",
+                "services/storage/sqlite_store.py", "services/trade_analytics_service.py"):
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
         names = set()
         for node in ast.walk(tree):
@@ -212,85 +280,9 @@ def test_alert_worker_and_api_never_import_mt5_or_runtime():
         assert not any("edgefinder" in n.lower() for n in names), rel
 
 
-# ------------------------------------------- improvements ported from smc_alerts.py
 def _minimal_result(zones, setups, events=None, sweeps=None):
     return {"status": "ok", "zones": zones, "setups": setups, "structure": {"events": events or []},
             "sweeps": sweeps or [], "retired_zone_ids": [], "atr": 1.0}
-
-
-def _zone(zid, score, t):
-    return {"zone_id": zid, "kind": "OB", "bias": "bullish", "status": "active", "top": 100.2,
-            "bottom": 99.9, "ce": 100.05, "score": score, "time": t, "symbol": "GOLD",
-            "canonical_symbol": "XAUUSD", "timeframe": "M15", "confluences": ["c"]}
-
-
-def _setup(sid, zid, score, t):
-    return {"setup_id": sid, "zone_id": zid, "zone_kind": "OB", "bias": "bullish", "direction": "long",
-            "score": score, "zone_bottom": 99.9, "zone_top": 100.2, "symbol": "GOLD",
-            "canonical_symbol": "XAUUSD", "timeframe": "M15", "confluences": ["c"],
-            "invalidation": 99.9, "targets": [101.0, 102.0]}
-
-
-def test_structural_alerts_fire_on_score_band_transitions(tmp_path, monkeypatch):
-    bars = _bullish_setup_series(True)
-    t = bars[-1]["time"]
-    bridge = FakeBridge(bars, tick_time="2020-01-01T00:00:00")   # stale tick -> so estrutural
-    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
-    ev = {"time": bars[-5]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0,
-          "swing_time": bars[-8]["time"], "index": 1}
-    # ciclo 1 (baseline, silencioso): zona 50 e setup 55 abaixo do limiar / amadurecendo
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
-                              _minimal_result([_zone("z1", 50, t)], [_setup("s1", "z1", 55, t)], events=[ev]), "bullish")
-    assert store.list_alerts() == []
-    # ciclo 2: amadurecem e cruzam o limiar -> alertas de transicao (F11)
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
-                              _minimal_result([_zone("z1", 75, t)], [_setup("s1", "z1", 75, t)], events=[ev]), "bullish")
-    types = [a["type"] for a in store.list_alerts()]
-    assert types.count("ZONE_CREATED") == 1 and types.count("SETUP_READY") == 1
-    # ciclo 3: mesma banda -> silencio (nao repete por ciclo)
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
-                              _minimal_result([_zone("z1", 78, t)], [_setup("s1", "z1", 78, t)], events=[ev]), "bullish")
-    assert len(store.list_alerts()) == 2
-    # ciclo 4: sobe para a banda A+ -> exatamente um upgrade
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15",
-                              _minimal_result([_zone("z1", 85, t)], [_setup("s1", "z1", 85, t)], events=[ev]), "bullish")
-    types = [a["type"] for a in store.list_alerts()]
-    assert types.count("ZONE_CREATED") == 2 and types.count("SETUP_READY") == 2
-    assert any("upgrade" in a["message"] for a in store.list_alerts())
-
-
-def test_all_new_structural_events_alert_not_only_the_last(tmp_path, monkeypatch):
-    bars = _bullish_setup_series(True)
-    bridge = FakeBridge(bars, tick_time="2020-01-01T00:00:00")
-    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
-    ev1 = {"time": bars[-6]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0,
-           "swing_time": bars[-8]["time"], "index": 1}
-    ev2 = {"time": bars[-3]["time"], "type": "BOS", "direction": "bullish", "price": 101.0,
-           "swing_time": bars[-5]["time"], "index": 2}
-    sw = {"time": bars[-4]["time"], "pool": "EQL", "pool_price": 99.0, "direction": "bullish",
-          "major": True, "raid_bars": 2}
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], []), "bullish")
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1, ev2], sweeps=[sw]), "bullish")
-    types = [a["type"] for a in store.list_alerts()]
-    assert types.count("MSS_CONFIRMED") == 2 and types.count("SWEEP_DETECTED") == 1
-
-
-def test_price_alerts_have_per_symbol_daily_cap(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "ICT_PRICE_ALERTS_PER_DAY", 2)
-    bridge = FakeBridge(_bullish_setup_series(True), tick_time="2020-01-01T00:00:00")
-    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
-    for i in range(5):
-        worker._alert("PRICE_IN_ZONE", "GOLD", "XAUUSD", "M15",
-                      zone={"zone_id": f"pz{i}", "kind": "OB", "bias": "bullish", "score": 80},
-                      message="m", explanation=[])
-    assert len([a for a in store.list_alerts() if a["type"] == "PRICE_IN_ZONE"]) == 2
-    # cota e por simbolo; alertas estruturais nunca sao limitados
-    worker._alert("PRICE_IN_ZONE", "US30.cash", "US30", "M15",
-                  zone={"zone_id": "pz9", "kind": "OB", "bias": "bullish", "score": 80}, message="m", explanation=[])
-    worker._alert("ZONE_CREATED", "GOLD", "XAUUSD", "M15",
-                  zone={"zone_id": "zc", "kind": "OB", "bias": "bullish", "score": 80}, message="m", explanation=[])
-    types = [a["type"] for a in store.list_alerts()]
-    assert types.count("PRICE_IN_ZONE") == 3 and types.count("ZONE_CREATED") == 1
 
 
 def test_news_blackout_is_symmetric():

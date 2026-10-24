@@ -5,7 +5,7 @@ This service handles non-critical background tasks:
 2. Checking Price Alerts
 3. Scanning for Signals (Smart Money, Indicators)
 4. Monitoring Trade History for TP fills
-5. Managing Profit "Cross Zero" alerts
+5. Managing Profit "Cross Zero" and flat-account alerts
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from services.circuit_breaker import CircuitBreaker, get_mt5_circuit_breaker
 from services.events import (
     EventManager,
     ProfitUpdatedEvent,
-    SLTPTriggeredEvent, # For Auto-Reset events
 )
 from services.metrics import MetricsService, get_metrics_service
 from services.state_store import StateStore, get_state_store
@@ -36,7 +35,7 @@ class NotificationService:
     def __init__(
         self,
         mt5_service: Any = None,
-        profit_manager: Any = None,
+        operation_cycle: Any = None,
         alert_service: Any = None,
         price_alert_service: Any = None,
         data_storage: Any = None,
@@ -51,7 +50,10 @@ class NotificationService:
         check_interval: float = 1.0  # Can be slower than Safety Service
     ):
         self._mt5_service = mt5_service
-        self._profit_manager = profit_manager
+        # Owner of the session extremes (OperationCycleTracker, fed by the
+        # operational runtime). This service only reads it to announce new
+        # extremes; it never decides when an operation starts or ends.
+        self._operation_cycle = operation_cycle
         self._alert_service = alert_service
         self._price_alert_service = price_alert_service
         self._data_storage = data_storage
@@ -86,10 +88,6 @@ class NotificationService:
         self._last_margin_warning_at = 0.0
         self._margin_warning_cooldown = 60.0
         
-        self._zero_profit_start_time = None
-        self._auto_reset_primed = False
-        self._auto_reset_threshold = 60.0
-        
         self._last_signal_scan_time = 0.0
         self._signal_scan_interval = 60.0  # 60s for multi-strategy scan
         
@@ -104,12 +102,19 @@ class NotificationService:
         self._last_trade_snapshot_tickets = set()
         self._last_trade_snapshot_profit = None
 
-        # New trade cycle detection: when every position closes (flat) and a
-        # new position opens, max/min extremes are re-seeded so the dashboard
-        # only reflects the new trades, not the previous cycle.
-        self._cycle_positions_count = None
-        self._cycle_position_tickets = None
-        self._cycle_position_symbols = None
+        # New max/min alerts follow the cycle tracker: a different cycle_id
+        # re-seeds this baseline silently, so the first reading of a new
+        # operation never beeps and no alert depends on which thread saw the
+        # extreme first.
+        self._alert_cycle_id: Optional[str] = None
+        self._alert_max_profit: Optional[float] = None
+        self._alert_min_profit: Optional[float] = None
+        # Realized result accumulated from journal finalizations during the
+        # current operation. Used when the account goes flat; restarts with
+        # each new operation (not with a manual metrics reset).
+        self._cycle_closed_count = 0
+        self._cycle_closed_profit = 0.0
+        self._last_positions_profit = 0.0
         
         # Session transition tracking
         self._last_session_check_time = 0.0
@@ -126,7 +131,7 @@ class NotificationService:
     def start(self) -> bool:
         if self.is_running: return False
         
-        if not self._mt5_service or not self._profit_manager:
+        if not self._mt5_service:
             logger.error("NotificationService: Missing core dependencies")
             return False
             
@@ -185,23 +190,13 @@ class NotificationService:
             current_profit = account_info.get('profit', 0.0) if account_info else 0.0
             
             if account_info:
-                # Fetch one valid position snapshot before updating session metrics.
+                # Fetch one valid position snapshot for this cycle.
                 positions = self._mt5_service.get_positions(force_refresh=True)
-                # Detect entry/exit transitions before recording this sample so
-                # the first sample of a new operation seeds fresh extremes.
-                self._check_new_trade_cycle(positions, account_info)
-                # Update only after a possible new-operation reset.
-                self._update_profit_tracking(current_profit)
-                # Track highest/lowest balance & equity with timestamps.
-                if self._profit_manager and self._is_valid_positions_snapshot():
-                    try:
-                        self._profit_manager.update_account_tracking(
-                            balance=float(account_info.get('balance', 0.0) or 0.0),
-                            equity=float(account_info.get('equity', 0.0) or 0.0),
-                            profit=current_profit,
-                        )
-                    except (AttributeError, TypeError, ValueError) as exc:
-                        logger.error(f"Account tracking error: {exc}")
+                if positions is not None and not positions.empty:
+                    self._last_positions_profit = self._positions_total_profit(positions)
+                # Session max/min belong to the operation cycle tracker; this
+                # loop only announces new extremes.
+                self._announce_session_extremes(current_profit)
 
                 # Calculate total swap from open positions
                 total_swap = 0.0
@@ -227,7 +222,10 @@ class NotificationService:
                 # The journal is driven only by a valid positions snapshot. It
                 # finalizes tickets that disappeared and flushes closed entries
                 # atomically for the operator's trade diary.
-                self._update_trade_journal(account_info, positions)
+                journal_result = self._update_trade_journal(account_info, positions)
+                if journal_result and journal_result.get("closed_count"):
+                    self._cycle_closed_count += int(journal_result["closed_count"])
+                    self._cycle_closed_profit += float(journal_result.get("closed_profit") or 0.0)
 
                 # Persist trade snapshots so the operator can review history.
                 # Throttled: immediate on position set change, otherwise every 60s.
@@ -248,14 +246,25 @@ class NotificationService:
                             self._last_margin_warning_at = now
                     self._alert_service.check_financial_alerts(current_profit, float(account_info.get('equity', 0.0) or 0.0))
                 
-            # 3. Check Price Alerts (Throttled 2s) + new-position beep.
-            # check_new_positions was dead code (defined, never wired): new
-            # trades opened silently. It diffs counts against last seen, so a
-            # worker restart replays at most one beep per genuinely new ticket.
-            if account_info and self._is_valid_positions_snapshot():
+            # 3. Position transitions (new tickets or flat account).
+            # check_new_positions diffs counts against the last valid snapshot;
+            # the first snapshot only seeds the counter, so a worker restart
+            # never replays pre-existing positions as new.
+            if account_info and positions is not None and self._is_valid_positions_snapshot():
                 try:
-                    count = 0 if positions is None or getattr(positions, 'empty', True) else len(positions)
-                    self._alert_service.check_new_positions(count, positions)
+                    count = 0 if getattr(positions, 'empty', True) else len(positions)
+                    closed_count = self._cycle_closed_count
+                    closed_profit = (
+                        self._cycle_closed_profit
+                        if closed_count
+                        else self._last_positions_profit
+                    )
+                    self._alert_service.check_new_positions(
+                        count,
+                        positions,
+                        closed_profit=closed_profit,
+                        closed_count=closed_count or None,
+                    )
                 except (AttributeError, KeyError, TypeError, ValueError) as exc:
                     logger.debug("New-position check skipped: %s", exc)
             self._check_price_alerts_safe()
@@ -266,17 +275,14 @@ class NotificationService:
             # 5. Check History for Filled TPs (Throttled 5s)
             self._check_tp_execution()
             
-            # 6. Check Auto-Reset (New Session)
-            self._check_auto_reset(current_profit)
-            
-            # 7. Background Scanning
+            # 6. Background Scanning
             self._run_signal_scan_safe()
             self._run_indicator_scan_safe()
             
-            # 8. Check Economic Calendar (1m interval)
+            # 7. Check Economic Calendar (1m interval)
             self._check_economic_calendar(positions=positions if account_info else None)
             
-            # 9. Check Session Transitions
+            # 8. Check Session Transitions
             self._check_session_transitions()
             
         except (AttributeError, KeyError, TypeError) as e:
@@ -284,27 +290,53 @@ class NotificationService:
             # We rarely trip circuit breaker here to avoid blocking critical safety if this fails?
             # Actually, if getters fail, they likely fail for everything.
 
-    def _update_trade_journal(self, account_info, positions) -> None:
-        """Observe positions and enrich newly closed tickets with MT5 deals."""
+    def _update_trade_journal(self, account_info, positions) -> Optional[Dict[str, Any]]:
+        """Observe positions and return the realized result of closed tickets."""
         if not self._trade_journal or positions is None:
-            return
+            return None
         try:
             snapshot_valid = bool(getattr(self._mt5_service, "last_positions_snapshot_valid", True))
             if not snapshot_valid:
-                return
+                return None
             position_records = positions.to_dict(orient="records") if not positions.empty else []
             open_ids = self._trade_journal.open_trade_ids()
             current_ids = {f"position:{int(item.get('ticket'))}" for item in position_records if item.get('ticket') is not None}
             closed_ids = open_ids - current_ids
             close_deals = self._load_trade_close_deals(closed_ids)
-            self._trade_journal.observe(
+            result = self._trade_journal.observe(
                 account_info,
                 position_records,
                 close_deals=close_deals,
                 snapshot_valid=snapshot_valid,
             )
+            closed = list((result or {}).get("closed") or [])
+            if not closed:
+                return {"closed_count": 0, "closed_profit": 0.0}
+            closed_profit = 0.0
+            for trade_id in closed:
+                record = self._trade_journal.get_trade(trade_id)
+                net_profit = (record or {}).get("result", {}).get("net_profit")
+                closed_profit += float(net_profit or 0.0)
+            return {"closed_count": len(closed), "closed_profit": closed_profit}
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             logger.error("Trade journal observation failed: %s", exc, exc_info=True)
+            return None
+
+    @staticmethod
+    def _positions_total_profit(positions) -> float:
+        """Aggregate floating P/L for the fallback when deals are unavailable."""
+        if positions is None or getattr(positions, "empty", True):
+            return 0.0
+        total = 0.0
+        for column in ("profit", "swap", "commission"):
+            if column not in positions.columns:
+                continue
+            for value in positions[column].tolist():
+                try:
+                    total += float(value or 0.0)
+                except (TypeError, ValueError):
+                    continue
+        return total
 
     def _load_trade_close_deals(self, closed_ids):
         """Fetch deals only when a position disappeared; idle cycles do no IO."""
@@ -369,109 +401,63 @@ class NotificationService:
     def _is_valid_positions_snapshot(self):
         return bool(getattr(self._mt5_service, "last_positions_snapshot_valid", False))
 
-    def _check_new_trade_cycle(self, positions, account_info=None):
-        """Re-seed max/min tracking when a new trade cycle begins.
+    def _announce_session_extremes(self, current_profit: float):
+        """Alert on a new session max/min profit using the cycle tracker's values.
 
-        When every open position closes (account flat) and then a new position
-        opens, the profit/equity extremes and chart history are reset so the
-        dashboard only considers the new trades. The first observation never
-        resets (the worker may start mid-cycle).
-
-        Only a *valid* positions snapshot may count as "flat": a transient MT5
-        failure returns an empty DataFrame with ``last_positions_snapshot_valid``
-        False, which must never be mistaken for an account-wide close (that
-        would wipe the session's max/min mid-cycle).
+        The tracker alone decides when an operation starts and holds its
+        extremes. Values are compared with the last announced ones of the same
+        ``cycle_id``; a different id re-seeds the baseline without alerting.
         """
-        if positions is None:
-            return  # No snapshot this cycle: do not change the flat state
-        snapshot_valid = bool(
-            getattr(self._mt5_service, "last_positions_snapshot_valid", True)
-        )
-        if not snapshot_valid:
-            return  # Failed read: never treat it as "all positions closed"
-        count = 0 if getattr(positions, 'empty', True) else len(positions)
-        tickets = set() if count == 0 else {str(v) for v in positions['ticket'].tolist() if 'ticket' in positions.columns}
-        symbols = set() if count == 0 else {str(v).strip().upper() for v in positions['symbol'].tolist() if 'symbol' in positions.columns}
-        if self._cycle_positions_count is None:
-            # A process can start with open positions. Seed the current
-            # operation from the first valid snapshot, never old disk values.
-            self._cycle_positions_count = count
-            self._cycle_position_tickets = tickets
-            self._cycle_position_symbols = symbols
-            # Do not reset on worker/dashboard restart. Persisted metrics are
-            # authoritative until a real flat -> open transition is observed.
+        tracker = self._operation_cycle
+        if tracker is None:
             return
-        should_reset = False
-        if self._cycle_positions_count == 0 and count > 0:
-            logger.info("New trade cycle detected (flat -> open): resetting session metrics")
-            should_reset = True
-        elif self._cycle_positions_count > 0 and count > 0:
-            if self._cycle_position_tickets and tickets and not (tickets & self._cycle_position_tickets):
-                logger.info("New trade tickets detected: resetting session metrics")
-                should_reset = True
-            elif self._cycle_position_symbols and symbols and symbols != self._cycle_position_symbols:
-                logger.info("New assets being operated: resetting session metrics")
-                should_reset = True
-        elif self._cycle_positions_count > 0 and count == 0:
-            logger.info("Trade cycle closed: preserving history until next operation")
-        self._cycle_positions_count = count
-        self._cycle_position_tickets = tickets
-        self._cycle_position_symbols = symbols
-
-        if should_reset and self._profit_manager:
-            self._profit_manager.reset_tracking(account_info=account_info, force_flush=True)
-
-    def _update_profit_tracking(self, current_profit: float):
-        if not self._profit_manager or not self._alert_service:
+        try:
+            cycle = tracker.public_state()
+        except Exception as exc:  # noqa: BLE001 - alerts must never stop this loop
+            logger.debug("Operation cycle unavailable for alerts: %s", exc)
             return
-        """Update profit tracking and UI state."""
-        new_max_profit = None
-        new_min_profit = None
-        
-        def on_new_max(current, old):
-            nonlocal new_max_profit
-            new_max_profit = current
-            if self._alert_service:
-                self._alert_service.alert_new_max_profit(current, old)
-        
-        def on_new_min(current, old):
-            nonlocal new_min_profit
-            new_min_profit = current
-            if self._alert_service:
-                self._alert_service.alert_new_min_profit(current, old)
-        
-        tracking_result = self._profit_manager.update_profit_tracking(
-            on_new_max=on_new_max,
-            on_new_min=on_new_min,
+        cycle_id = cycle.get("cycle_id")
+        extremes = cycle.get("extremes") or {}
+        max_profit = extremes.get("max_profit")
+        min_profit = extremes.get("min_profit")
+        new_max = new_min = False
+        if cycle_id != self._alert_cycle_id:
+            if cycle.get("start_kind") != "manual_reset":
+                # A new operation: its realized result starts from zero. A
+                # manual metrics reset keeps the operation's realized result.
+                self._cycle_closed_count = 0
+                self._cycle_closed_profit = 0.0
+            self._alert_cycle_id = cycle_id
+            self._alert_max_profit = max_profit
+            self._alert_min_profit = min_profit
+        else:
+            if max_profit is not None and (self._alert_max_profit is None or max_profit > self._alert_max_profit):
+                previous = self._alert_max_profit
+                self._alert_max_profit = max_profit
+                if previous is not None and self._alert_service:
+                    new_max = True
+                    self._alert_service.alert_new_max_profit(max_profit, previous)
+            if min_profit is not None and (self._alert_min_profit is None or min_profit < self._alert_min_profit):
+                previous = self._alert_min_profit
+                self._alert_min_profit = min_profit
+                if previous is not None and self._alert_service:
+                    new_min = True
+                    self._alert_service.alert_new_min_profit(min_profit, previous)
+
+        self._state_store.update_profit_data(
             current_profit=current_profit,
+            max_profit=max_profit,
+            min_profit=min_profit,
+            new_max=new_max,
+            new_min=new_min,
         )
-        
-        stats = self._profit_manager.get_profit_statistics(current_profit=current_profit)
-        
-        # Only update history lists if tracking result indicates a change
-        # This reduces StateStore writes and observer notifications
-        update_kwargs = {
-            'current_profit': current_profit,
-            'max_profit': stats.get('max_profit'),
-            'min_profit': stats.get('min_profit'),
-            'new_max': tracking_result.get('new_max', False),
-            'new_min': tracking_result.get('new_min', False)
-        }
-        
-        # Only update history if profit tracking found a change (new max/min or profit changed)
-        if tracking_result.get('profit_changed', True):  # Default True for safety
-            update_kwargs['profit_history'] = getattr(self._profit_manager, 'profit_history', [])
-            update_kwargs['equity_history'] = getattr(self._profit_manager, 'equity_history', [])
-        
-        self._state_store.update_profit_data(**update_kwargs)
-        
         self._event_manager.publish(ProfitUpdatedEvent(
             current_profit=current_profit,
-            max_profit=stats.get('max_profit'),
-            min_profit=stats.get('min_profit'),
+            max_profit=max_profit,
+            min_profit=min_profit,
             timestamp=time.time(),
-            new_max=tracking_result.get('new_max', False),
-            new_min=tracking_result.get('new_min', False)
+            new_max=new_max,
+            new_min=new_min,
         ))
 
     def _check_price_alerts_safe(self):
@@ -575,30 +561,6 @@ class NotificationService:
                 self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])
         except (AttributeError, KeyError, ValueError) as e:
             logger.error(f"Error checking TP execution: {e}", exc_info=True)
-
-    def _check_auto_reset(self, current_profit: float):
-        is_zero = abs(current_profit) < 0.001
-        
-        if is_zero:
-            if self._zero_profit_start_time is None:
-                self._zero_profit_start_time = time.time()
-            elif (time.time() - self._zero_profit_start_time > self._auto_reset_threshold 
-                  and not self._auto_reset_primed):
-                self._auto_reset_primed = True
-                logger.info("Auto-reset primed (Profit 0 for 60s)")
-        else:
-            if self._auto_reset_primed:
-                logger.info(f"Auto-reset triggering! Profit {current_profit}")
-                self._profit_manager.reset_tracking()
-                self._event_manager.publish(SLTPTriggeredEvent(
-                    trigger_type='auto_reset',
-                    current_profit=current_profit,
-                    threshold=0.0,
-                    result={'message': 'Profit tracking auto-reset'},
-                    timestamp=time.time()
-                ))
-                self._auto_reset_primed = False
-            self._zero_profit_start_time = None
 
     def _run_signal_scan_safe(self):
         """Run multi-strategy signal scan using RealtimeScanner."""

@@ -2,6 +2,7 @@
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
@@ -9,11 +10,14 @@ import uuid
 from services.automation_domain import AutomationPlan, decide, thresholds, validate_sample
 from services.automation_repository import AutomationRepository
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class AutomationRuntime:
     armed: bool = False
     busy: bool = False
+    saw_position: bool = False
     fired_rule: str | None = None
     last_event: str | None = None
     last_error: str | None = None
@@ -52,6 +56,33 @@ class AutomationControl:
         except ValueError as exc:
             return {'valid': False, 'errors': [str(exc)], 'warnings': [], 'plan': None, 'enabled_rules': []}
 
+    def clear_stale_plan(self):
+        """Clear a plan left behind by a finished operation after a restart.
+
+        Runtime scope tracking is volatile. The persisted ``operation_started``
+        marker lets a new worker process know that the plan belonged to an
+        operation that has already ended, while a plan pre-configured on a flat
+        account (``operation_started`` false) is preserved.
+        """
+        with self._lock:
+            if not self.plan.enabled or not self.plan.operation_started:
+                return False
+            # Only clear if the plan was armed before and we're flat
+            if not self.plan.has_been_armed:
+                return False
+            # If armed_at is in the future or unknown, don't clear yet
+            if self.plan.armed_at is None:
+                return False
+            # If we recently armed (within 3 seconds), don't clear
+            if time.time() - self.plan.armed_at < 3:
+                return False
+            # Save empty plan
+            empty_plan = AutomationPlan()
+            self.plan = self.repository.save(empty_plan)
+            self.runtime = AutomationRuntime()
+            self._event('auto_disarmed_flat', positions_count=0, plan_cleared=True)
+            return True
+
     def _event(self, event, **detail):
         at = time.time()
         self.repository.append_event({'event': event, 'at': at, 'armed': self.runtime.armed,
@@ -71,6 +102,27 @@ class AutomationControl:
                 raise RuntimeError('manual_reset_required')
             self.runtime.armed = False
             self.plan = self.repository.save(AutomationPlan.parse(payload))
+            self.runtime = AutomationRuntime()
+            self._event('plan_saved', enabled_rules=self.plan.rules())
+            return self.snapshot()
+
+    def revert_to_disabled(self):
+        """Persist current values with every switch off.
+
+        A plan whose install/arm failed must not leave enabled rules in the
+        file for the next trade (stale active rules). Values are kept so the
+        operator can retry from the draft; nothing stays operational.
+        """
+        with self._lock:
+            data = asdict(self.plan)
+            for key in data:
+                if key == 'enabled' or key.endswith('_enabled'):
+                    data[key] = False
+            # Reset armed markers for next trade
+            data['has_been_armed'] = False
+            data['armed_at'] = None
+            data['operation_started'] = False
+            self.plan = self.repository.save(AutomationPlan.parse(data))
             self.runtime = AutomationRuntime()
             self._event('plan_saved', enabled_rules=self.plan.rules())
             return self.snapshot()
@@ -104,6 +156,7 @@ class AutomationControl:
                     raise ValueError('account_changed')
                 return self.snapshot(account)
             r.account_key = key
+            r.saw_position = bool(account.get('positions_count'))
             r.initial_equity = account['equity']
             target = self.plan.equity_seeker_target
             r.equity_side = ('up' if account['equity'] < target else 'down' if account['equity'] > target else None) if target else None
@@ -111,6 +164,23 @@ class AutomationControl:
             self._event('arm_authorized')  # audit must be durable before enabling
             r.armed = True
             self._event('armed')
+            # Mark plan as having been armed for lifecycle tracking. A plan
+            # armed while flat remains "pre-configured": operation_started is
+            # only set once a position exists, so its first flat read does not
+            # destroy it.
+            data = asdict(self.plan)
+            data['has_been_armed'] = True
+            data['armed_at'] = time.time()
+            data['operation_started'] = bool(self.plan.operation_started or r.saw_position)
+            marked = AutomationPlan.parse(data)
+            self.plan = marked
+            try:
+                self.plan = self.repository.save(marked)
+            except OSError:
+                # The in-memory arm is authoritative: a marker write failure
+                # must not throw away protection that is already active. The
+                # worst case is a lost restart hint, not a lost protection.
+                logger.exception('Failed to persist automation lifecycle markers')
             return self.snapshot(account)
 
     def reset(self):
@@ -126,41 +196,71 @@ class AutomationControl:
             if not self.runtime.fired_rule:
                 self.runtime.last_error = str(error)
 
+    def _mark_operation_started(self):
+        """Persist that this plan has actually seen an open position.
+
+        Runs once per operation. A persistence failure must not stop live
+        protection; the volatile ``saw_position`` flag still guards this
+        process, and a restart falls back to the conservative armed markers.
+        """
+        r = self.runtime
+        if r.saw_position:
+            return
+        r.saw_position = True
+        if self.plan.operation_started:
+            return
+        data = asdict(self.plan)
+        data['operation_started'] = True
+        try:
+            self.plan = self.repository.save(AutomationPlan.parse(data))
+        except OSError:
+            pass
+
     def evaluate(self, account, execute):
         with self._lock:
             r = self.runtime
             r.last_checked_at = time.time()
             if r.busy:
                 return {'triggered': False, 'reason': 'not_authorized'}
-            # A confirmed-flat sample ends the operation's scope ENTIRELY — for
-            # armed plans AND for a latched fired_rule from a fired close.
-            # Keeping it latched froze the state in "cooldown" forever and
-            # forced manual_reset_required on the next trade (the closed
-            # operation's ticket history survived into the new one). This
-            # branch runs BEFORE the armed/fired guard so a latched state is
-            # cleared by the first flat read, not stuck behind it.
-            if (account.get('positions_count') == 0 and self.auto_disarm_when_flat
-                    and (r.armed or r.fired_rule)):
+            # A confirmed-flat read ends the operation's scope ENTIRELY — but
+            # only for a scope that actually contained an open position (or a
+            # dispatched close). A plan armed while the account is flat is a
+            # pre-configuration for the next operation and must survive.
+            if account.get('positions_count') == 0 and self.auto_disarm_when_flat:
                 try:
                     key = validate_sample(account)
                 except ValueError as exc:
                     r.last_error = str(exc)
                     return {'triggered': False, 'reason': str(exc)}
-                if key == r.account_key:
-                    r.armed = False
-                    r.fired_rule = None
-                    r.attempt_id = None
-                    r.seek_zero_side = None
-                    r.equity_side = None
-                    # Desativa completamente o que foi definido na operação
-                    # anterior: um estado flat zera os switches do plano
-                    # (enabled=False e cada regra desabilitada), impedindo que
-                    # valores remanescentes (como TP/SL/Equity Seeker antigos)
-                    # continuem configurados para a próxima operação.
-                    empty_plan = AutomationPlan()
-                    self.plan = self.repository.save(empty_plan)
-                    self._event('auto_disarmed_flat', positions_count=0, plan_cleared=True)
-                    return {'triggered': False, 'reason': 'waiting_position'}
+                if r.saw_position or r.fired_rule:
+                    if key == r.account_key:
+                        r.armed = False
+                        r.fired_rule = None
+                        r.saw_position = False
+                        r.attempt_id = None
+                        r.seek_zero_side = None
+                        r.equity_side = None
+                        r.last_error = None
+                        r.account_key = None
+                        # Desativa completamente o que foi definido na operação
+                        # anterior: um estado flat zera os switches do plano
+                        # (enabled=False e cada regra desabilitada), impedindo
+                        # que valores remanescentes (como TP/SL/Equity Seeker
+                        # antigos) continuem configurados para a próxima
+                        # operação.
+                        self.plan = self.repository.save(AutomationPlan())
+                        self._event('auto_disarmed_flat', positions_count=0, plan_cleared=True)
+                        return {'triggered': False, 'reason': 'waiting_position'}
+                else:
+                    # A restarted worker has no volatile scope. The persisted
+                    # operation_started marker distinguishes a plan left by a
+                    # finished operation (clear) from a flat pre-configuration
+                    # (keep).
+                    try:
+                        if self.clear_stale_plan():
+                            return {'triggered': False, 'reason': 'waiting_position'}
+                    except OSError:
+                        pass
             if r.fired_rule or not r.armed:
                 return {'triggered': False, 'reason': 'not_authorized'}
             try:
@@ -175,10 +275,9 @@ class AutomationControl:
             if account['positions_count'] == 0:
                 r.seek_zero_side = None
                 r.equity_side = None
-                if r.armed and self.auto_disarm_when_flat:
-                    r.armed = False
-                    self._event('auto_disarmed_flat', positions_count=0)
                 return {'triggered': False, 'reason': 'waiting_position'}
+            if not r.saw_position:
+                self._mark_operation_started()
             rule, r.equity_side, r.seek_zero_side = decide(self.plan, account, r.equity_side, r.seek_zero_side)
             if rule is None:
                 return {'triggered': False}
@@ -212,8 +311,8 @@ class AutomationControl:
         finally:
             with self._lock:
                 r.busy = False
-                # A failed close must remain visibly recoverable. The next
-                # watch cycle can re-arm and retry without hiding open risk.
+                # A failed close remains latched and visibly recoverable; only
+                # an explicit operator reset/retry may re-arm it.
                 if r.last_error and r.fired_rule:
                     r.armed = False
 
@@ -241,7 +340,7 @@ class AutomationControl:
                     value = 0 if side else p.seek_zero_trigger_negative_value if p.seek_zero_trigger_negative_enabled else p.seek_zero_trigger_positive_value
                 current = account.get('equity' if name == 'equity_seeker' else 'profit')
                 distance = abs(current - value) if current is not None and value is not None else None
-                enabled = getattr(p, name + '_enabled')
+                enabled = bool(p.enabled and getattr(p, name + '_enabled'))
                 rule_state = state(enabled)
                 if rule_state == 'monitoring' and name in ('seek_zero', 'equity_seeker') and side is None:
                     rule_state = 'waiting_direction'
@@ -251,8 +350,8 @@ class AutomationControl:
                                      'triggered': r.fired_rule == name, 'side': side}
             return {'format': 'automation-control/3', 'plan': asdict(p), 'revision': self.revision,
                     'armed': r.armed, 'enabled': p.enabled, 'busy': r.busy,
-                    'state': state(bool(p.rules())), 'protections': protections,
-                    'configured_vs_armed': {'configured': bool(p.rules()), 'armed': r.armed},
+                    'state': state(bool(p.enabled and p.rules())), 'protections': protections,
+                    'configured_vs_armed': {'configured': bool(p.enabled and p.rules()), 'armed': r.armed},
                     'last_check_at': r.last_checked_at, 'last_checked_at': r.last_checked_at,
                     'last_event': r.last_event, 'last_event_at': r.last_event_at, 'last_error': r.last_error,
                     'fired_rule': r.fired_rule, 'seek_zero_side': r.seek_zero_side,

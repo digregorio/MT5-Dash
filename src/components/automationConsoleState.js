@@ -24,20 +24,24 @@ export function fromPlan(plan) {
   const equity = value.equity_seeker_target ?? value.equity_target;
   const recovery = value.seek_zero_trigger_negative_value ?? value.zero_recovery;
   const protection = value.seek_zero_trigger_positive_value ?? value.zero_protection;
+  // Mirror the persisted flags exactly. Only compact legacy payloads that do
+  // not carry a flag may infer it from a present value; an explicit `false`
+  // must never be turned back on by a remembered (disabled) value.
+  const flag = (key, legacyValue) => value[key] === true || (value[key] == null && legacyValue != null);
   return {
     enabled: value.enabled === true,
-    stop_loss_enabled: value.stop_loss_enabled === true || stop != null,
+    stop_loss_enabled: flag('stop_loss_enabled', stop),
     stop_loss_value: stop ?? '',
     stop_loss_percentage: value.stop_loss_percentage ?? '',
-    take_profit_enabled: value.take_profit_enabled === true || take != null,
+    take_profit_enabled: flag('take_profit_enabled', take),
     take_profit_value: take ?? '',
     take_profit_percentage: value.take_profit_percentage ?? '',
-    seek_zero_enabled: value.seek_zero_enabled === true || recovery != null || protection != null,
-    seek_zero_trigger_negative_enabled: value.seek_zero_trigger_negative_enabled === true || recovery != null,
+    seek_zero_enabled: flag('seek_zero_enabled', recovery ?? protection),
+    seek_zero_trigger_negative_enabled: flag('seek_zero_trigger_negative_enabled', recovery),
     seek_zero_trigger_negative_value: recovery ?? '',
-    seek_zero_trigger_positive_enabled: value.seek_zero_trigger_positive_enabled === true || protection != null,
+    seek_zero_trigger_positive_enabled: flag('seek_zero_trigger_positive_enabled', protection),
     seek_zero_trigger_positive_value: protection ?? '',
-    equity_seeker_enabled: value.equity_seeker_enabled === true || equity != null,
+    equity_seeker_enabled: flag('equity_seeker_enabled', equity),
     equity_seeker_target: equity ?? '',
   };
 }
@@ -74,6 +78,8 @@ export function sameJson(left, right) {
 export function reconcileEditorState(editor, serverPlan, touched, pendingSavedPlan = null) {
   if (touched || (pendingSavedPlan && !samePlan(serverPlan, pendingSavedPlan)) || samePlan(editor.draft, serverPlan)) return editor;
   const modes = inputModesFromPlan(serverPlan);
-  if (sameJson(editor.inputModes, modes)) return editor;
-  return { draft: serverPlan, inputModes: modes };
+  // The draft must follow the persisted plan even when the input mode did not
+  // change. Returning the old editor because only the mode matched left the
+  // UI showing an empty/stale plan after the worker loaded a saved one.
+  return { draft: serverPlan, inputModes: sameJson(editor.inputModes, modes) ? editor.inputModes : modes };
 }

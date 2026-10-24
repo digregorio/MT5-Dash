@@ -11,7 +11,7 @@ function pulseCommit() {
 
 const n = value => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 const STATE_LABELS = {
-  unconfigured: 'Não configurado', configured: 'Ativação pendente', waiting_position: 'Aguardando posição',
+  unconfigured: 'Não configurado', configured: 'Aguardando confirmação do worker', waiting_position: 'Aguardando posição',
   waiting_data: 'Aguardando dados da conta', waiting_direction: 'Inferindo direção', monitoring: 'Monitorando',
   triggered: 'Disparo em execução', cooldown: 'Disparo confirmado', error: 'Erro na proteção', degraded: 'MT5 desconectado',
 };
@@ -36,6 +36,7 @@ function localValidation(plan) {
     if (plan.seek_zero_trigger_positive_enabled && (n(plan.seek_zero_trigger_positive_value) == null || n(plan.seek_zero_trigger_positive_value) <= 0)) errors.push('Gatilho de proteção deve ser positivo.');
   }
   if (plan.equity_seeker_enabled && (n(plan.equity_seeker_target) == null || n(plan.equity_seeker_target) <= 0)) errors.push('A meta de equity deve ser positiva.');
+  if (plan.take_profit_enabled && plan.equity_seeker_enabled) errors.push('Take Profit e Equity Seeker disputam o mesmo TP: habilite apenas um.');
   const configured = plan.stop_loss_enabled || plan.take_profit_enabled || plan.seek_zero_enabled || plan.equity_seeker_enabled;
   if (plan.enabled && !configured) errors.push('Ative e configure ao menos uma proteção.');
   return errors;
@@ -45,10 +46,20 @@ function statusFor(remote, key, enabled, configured, armed, hasPositions, connec
   const state = remote?.protections?.[key]?.state;
   if (state && STATE_LABELS[state]) return STATE_LABELS[state];
   if (!enabled || !configured) return 'Não configurado';
-  if (!armed) return 'Ativação pendente';
-  if (!connected) return 'MT5 desconectado';
+  if (!armed) return 'Aguardando confirmação do worker';
+  if (connected === false) return 'MT5 desconectado';
   if (!hasPositions) return 'Aguardando posição';
   return 'Monitorando';
+}
+
+function workerErrorLabel(value) {
+  if (!value) return '';
+  const text = String(value);
+  if (text.startsWith('plan_unreadable')) return 'O plano persistido não pôde ser lido. Salve o plano novamente para restaurar a proteção.';
+  if (text.startsWith('auto_arm_blocked')) return 'O worker não conseguiu ativar este plano. Ajuste a configuração ou reinicie o estado.';
+  if (text === 'mt5_disconnected') return 'MT5 desconectado.';
+  if (text === 'account_or_positions_unavailable') return 'A conta ou as posições ainda não estão disponíveis.';
+  return text;
 }
 
 function AutomationConsole({ commandsEnabled }) {
@@ -61,6 +72,7 @@ function AutomationConsole({ commandsEnabled }) {
   const [telemetry, setTelemetry] = useState(null);
   const draftTouched = useRef(false);
   const pendingSavedPlan = useRef(null);
+  const serverPlanEmpty = useRef(true);
   const refreshInFlight = useRef(false);
   const mounted = useRef(true);
   const [events, setEvents] = useState([]);
@@ -82,9 +94,18 @@ function AutomationConsole({ commandsEnabled }) {
   const hasPositions = positions.length > 0;
   const workerAlive = telemetry?.worker_alive !== false;
   const connected = telemetry?.connected ?? null;
-   const available = commandsEnabled === true && planLoaded && workerAlive && connected === true && telemetry?.stale_data === false;
   const recoverable = Boolean(remote?.last_error && remote?.fired_rule && !remote?.busy);
   const armed = remote?.armed === true;
+  const planEnabled = draft.enabled;
+  const backendPlanEnabled = persisted.enabled;
+  // The live status is backend truth, never the draft. A draft switch that has
+  // not been saved must not make the console claim protection (or its absence).
+  const protectionActive = backendPlanEnabled && armed;
+  const needsActivation = planEnabled && !armed;
+  const actionable = commandsEnabled === true && planLoaded && workerAlive && !validationBusy && !activeAction;
+  const canSave = actionable && !recoverable && (dirty || needsActivation) && (!planEnabled || connected === true);
+  const workerError = remote?.last_error && !['mt5_disconnected', 'account_or_positions_unavailable'].includes(remote.last_error)
+    ? workerErrorLabel(remote.last_error) : '';
 
   const refresh = useCallback(async (showLoading = false) => {
     if (refreshInFlight.current) return;
@@ -110,7 +131,7 @@ function AutomationConsole({ commandsEnabled }) {
             positions: response.positions || [],
             connected: response.connected === true,
             worker_alive: response.worker_alive !== false,
-            stale_data: response.stale_data !== false,
+            stale_data: response.stale_data === true,
           };
           return sameJson(current, value) ? current : value;
         });
@@ -118,20 +139,32 @@ function AutomationConsole({ commandsEnabled }) {
         // Do not schedule editor state updates on every telemetry poll.
         // Special case: if the server plan was completely cleared (e.g. on auto_disarmed_flat),
         // reset the editor state so old inputs from previous trade don't linger on screen.
-        const planIsEmpty = !nextPlan.enabled && !nextPlan.stop_loss_enabled && !nextPlan.take_profit_enabled && !nextPlan.seek_zero_enabled && !nextPlan.equity_seeker_enabled;
-        if (!draftTouched.current || planIsEmpty) {
-          if (planIsEmpty) {
-            draftTouched.current = false;
+        const hasServerPlan = next?.plan && typeof next.plan === 'object';
+        const planIsEmpty = hasServerPlan && !nextPlan.enabled && !nextPlan.stop_loss_enabled && !nextPlan.take_profit_enabled && !nextPlan.seek_zero_enabled && !nextPlan.equity_seeker_enabled;
+        if (hasServerPlan) {
+          // Hydrate when untouched, or when the worker auto-cleared a plan
+          // because the operation ended. An already-empty server plan (or a
+          // save the worker rejected and reverted) must not wipe a draft the
+          // operator is editing.
+          const wasEmpty = serverPlanEmpty.current;
+          serverPlanEmpty.current = planIsEmpty;
+          const autoCleared = !wasEmpty && planIsEmpty && next?.last_event === 'auto_disarmed_flat';
+          if (!draftTouched.current || autoCleared) {
+            if (autoCleared) draftTouched.current = false;
+            setEditor(current => reconcileEditorState(current, nextPlan, false, pendingSavedPlan.current));
           }
-          setEditor(current => reconcileEditorState(current, nextPlan, false, pendingSavedPlan.current));
         }
       }
       if (eventsResult.status === 'fulfilled') {
         const nextEvents = eventsResult.value.items || [];
         setEvents(current => sameJson(current, nextEvents) ? current : nextEvents);
       }
-      const failedRequest = results.find(result => result.status === 'rejected');
-      if (failedRequest) throw failedRequest.reason;
+      // An events-only failure must not make the worker look dead or disable
+      // the configuration controls. Only the automation snapshot is critical.
+      if (automationResult.status === 'rejected') throw automationResult.reason;
+      if (eventsResult.status === 'rejected') {
+        setMessage(current => current?.kind === 'error' ? current : { kind: 'warning', text: `Atividade recente não atualizada: ${eventsResult.reason?.message || 'falha na API'}` });
+      }
     } catch (error) {
       if (mounted.current) {
         setTelemetry(current => current ? { ...current, worker_alive: false, stale_data: true } : current);
@@ -154,9 +187,31 @@ function AutomationConsole({ commandsEnabled }) {
     return () => { mounted.current = false; clearTimeout(timer); };
   }, [refresh]);
 
+  const RULE_VALUES = {
+    stop_loss_enabled: ['stop_loss_value', 'stop_loss_percentage'],
+    take_profit_enabled: ['take_profit_value', 'take_profit_percentage'],
+    equity_seeker_enabled: ['equity_seeker_target'],
+    seek_zero_enabled: ['seek_zero_trigger_negative_enabled', 'seek_zero_trigger_positive_enabled', 'seek_zero_trigger_negative_value', 'seek_zero_trigger_positive_value'],
+    seek_zero_trigger_negative_enabled: ['seek_zero_trigger_negative_value'],
+    seek_zero_trigger_positive_enabled: ['seek_zero_trigger_positive_value'],
+  };
   const update = useCallback((key, value) => {
     draftTouched.current = true;
-    setEditor(current => ({ ...current, draft: { ...current.draft, [key]: value } }));
+    setEditor(current => {
+      const draft = { ...current.draft, [key]: value };
+      // Take Profit and Equity Seeker are alternative targets for the same
+      // server-side TP. Enabling one turns the other off in the editor so the
+      // invalid combination never reaches the API.
+      const alternative = key === 'take_profit_enabled' ? 'equity_seeker_enabled'
+        : key === 'equity_seeker_enabled' ? 'take_profit_enabled' : null;
+      if (value === true && alternative) {
+        draft[alternative] = false;
+        for (const f of RULE_VALUES[alternative]) draft[f] = f.endsWith('_enabled') ? false : '';
+      }
+      // Regra desativada não guarda valor: evita ressuscitar número stale do trade anterior.
+      if (value === false && RULE_VALUES[key]) for (const f of RULE_VALUES[key]) draft[f] = f.endsWith('_enabled') ? false : '';
+      return { ...current, draft };
+    });
     setServerErrors([]);
     setMessage(null);
   }, []);
@@ -175,60 +230,76 @@ function AutomationConsole({ commandsEnabled }) {
   const savePlan = async () => {
     const clientErrors = localValidation(draft);
     if (clientErrors.length) { setShowValidation(true); setServerErrors(clientErrors); setMessage({ kind: 'error', text: 'Revise os campos destacados antes de salvar.' }); return; }
+    if (planEnabled && connected !== true) {
+      setMessage({ kind: 'warning', text: 'Conecte o MT5 antes de salvar um plano habilitado. Você ainda pode salvar o plano desabilitado.' });
+      return;
+    }
     setValidationBusy(true); setActiveAction('save'); setMessage(null); setServerErrors([]);
     try {
       const checked = await post('/api/automation/validate', 'POST', draft);
       if (!checked.valid) {
         setShowValidation(true);
         setServerErrors(checked.errors || ['O plano não passou pela validação.']);
-        setMessage({ kind: 'error', text: 'O plano não foi enviado. Corrija os dados indicados.' });
+        setMessage({ kind: 'error', text: 'Revise os campos destacados antes de salvar.' });
         return;
       }
       const response = await post('/api/automation/plan', 'PUT', draft);
       if (response.status === 'pending' || response.status === 'queued') {
         setMessage({ kind: 'warning', text: 'Comando ainda pendente no worker. O rascunho foi mantido.' });
       } else {
-        pendingSavedPlan.current = fromPlan(draft);
+        const savedPlan = fromPlan(draft);
+        const confirmed = response.result?.armed === true;
+        // Only hold the optimistic draft while the worker actually confirmed
+        // the arm. Otherwise the next snapshot must win and the UI must show
+        // exactly what the backend persisted.
+        pendingSavedPlan.current = confirmed ? savedPlan : null;
         draftTouched.current = false;
+        setEditor({ draft: savedPlan, inputModes: inputModesFromPlan(savedPlan) });
         setShowValidation(false);
-        if (response.result?.armed === true) pulseCommit();
-        setMessage(response.result?.armed === true
-          ? { kind: 'success', text: 'Plano salvo e proteções armadas pelo worker.' }
-          : { kind: 'error', text: 'Plano salvo, mas a proteção não foi armada. A conta não está protegida.' });
+        if (confirmed) pulseCommit();
+        if (!planEnabled) {
+          setMessage({ kind: 'success', text: 'Plano salvo. As proteções estão desativadas.' });
+        } else if (confirmed) {
+          setMessage({ kind: 'success', text: 'Plano salvo e proteções armadas pelo worker.' });
+        } else {
+          setMessage({ kind: 'warning', text: 'Plano salvo. O worker ainda não confirmou o armamento; a proteção será ativada automaticamente quando a conta estiver disponível.' });
+        }
         await refresh();
       }
     } catch (error) {
-      const detail = error?.message || 'Não foi possível salvar o plano.';
+      pendingSavedPlan.current = null;
       const validationErrors = Array.isArray(error?.detail?.errors) ? error.detail.errors : [];
       setShowValidation(validationErrors.length > 0);
       setServerErrors(validationErrors);
-      setMessage({ kind: 'error', text: detail });
+      setMessage({ kind: 'error', text: error?.message || 'Não foi possível salvar o plano.' });
     } finally { setValidationBusy(false); setActiveAction(''); }
   };
 
-  const arm = async value => {
-    if (value && dirty) { setMessage({ kind: 'warning', text: 'Salve o plano antes de armar as proteções.' }); return; }
-    if (value && errors.length) { setShowValidation(true); setMessage({ kind: 'error', text: 'Não é possível armar um plano inválido.' }); return; }
-    setActiveAction(value ? 'arm' : 'disarm'); setMessage(null);
+  const deactivate = async () => {
+    if (!actionable || !backendPlanEnabled) return;
+    setActiveAction('disarm'); setMessage(null);
     try {
-      const response = await post('/api/automation/arm', 'POST', { armed: value, revision: remote.revision });
-      if (response.status !== 'completed') {
-        setMessage({ kind: 'warning', text: 'Comando pendente; o worker ainda não confirmou a mudança.' });
-      } else {
-        setRemote(response.result);
-        if (response.result.armed) pulseCommit();
-        setMessage({ kind: 'success', text: response.result.armed ? 'Proteções armadas pelo worker.' : 'Proteções desarmadas pelo worker.' });
+      const payload = { ...persisted, enabled: false };
+      const response = await post('/api/automation/plan', 'PUT', payload);
+      if (response.status === 'pending' || response.status === 'queued') {
+        setMessage({ kind: 'warning', text: 'Desativação pendente de confirmação do worker.' });
+        return;
       }
+      pendingSavedPlan.current = null;
+      draftTouched.current = false;
+      setEditor({ draft: fromPlan(payload), inputModes: inputModesFromPlan(payload) });
+      setMessage({ kind: 'success', text: 'Proteções desativadas pelo worker.' });
       await refresh();
-    } catch (error) { setMessage({ kind: 'error', text: error.message }); }
-    finally { setActiveAction(''); }
+    } catch (error) {
+      setMessage({ kind: 'error', text: error?.message || 'Não foi possível desativar as proteções.' });
+    } finally { setActiveAction(''); }
   };
 
   const reset = async () => {
     setActiveAction('reset'); setMessage(null);
     try {
       const response = await post('/api/automation/reset', 'POST', {});
-      setMessage(response.status === 'completed' ? { kind: 'success', text: 'Estado reiniciado e proteções desarmadas.' } : { kind: 'warning', text: 'Reinício pendente de confirmação do worker.' });
+      setMessage(response.status === 'completed' ? { kind: 'success', text: 'Estado reiniciado. O plano habilitado será rearmado automaticamente.' } : { kind: 'warning', text: 'Reinício pendente de confirmação do worker.' });
       await refresh();
     } catch (error) { setMessage({ kind: 'error', text: error.message }); }
     finally { setActiveAction(''); }
@@ -245,16 +316,18 @@ function AutomationConsole({ commandsEnabled }) {
   }, []);
   const stopMode = inputModes.stop_loss;
   const takeMode = inputModes.take_profit;
-  const planEnabled = draft.enabled;
-  const statusTone = !planLoaded || !telemetry ? 'loading' : !workerAlive ? 'dead' : connected === false ? 'degraded' : armed ? 'armed' : 'ready';
-  const statusText = !planLoaded || !telemetry ? 'Carregando telemetria' : !workerAlive ? 'Worker indisponível' : connected === false ? 'MT5 desconectado' : armed ? 'Proteções armadas' : 'Proteções desarmadas';
+  const statusTone = !planLoaded || !telemetry ? 'loading' : !workerAlive ? 'dead' : connected === false ? 'degraded' : protectionActive ? 'armed' : backendPlanEnabled || planEnabled ? 'ready' : 'off';
+  const statusText = !planLoaded || !telemetry ? 'Carregando telemetria' : !workerAlive ? 'Worker indisponível' : connected === false ? 'MT5 desconectado' : protectionActive ? 'Proteções armadas' : dirty ? 'Alterações não salvas' : backendPlanEnabled ? 'Aguardando confirmação do worker' : 'Proteções desativadas';
+  const saveLabel = validationBusy ? 'Salvando…' : recoverable ? 'Reinicie para continuar' : planEnabled && !armed ? 'Salvar e ativar' : planEnabled && armed && !dirty ? 'Proteções armadas' : 'Salvar alterações';
+  const saveHint = commandsEnabled !== true ? 'Comandos desativados no servidor' : !planLoaded ? 'Carregando o plano persistido' : !workerAlive ? 'Worker indisponível' : recoverable ? 'O último disparo não foi confirmado. Use "Limpar erro e rearmar" no rodapé.' : planEnabled && connected !== true ? 'Conecte o MT5 para ativar a proteção' : undefined;
+  const planStateLabel = dirty ? 'ALTERAÇÕES NÃO SALVAS' : protectionActive ? 'PROTEÇÃO ATIVA' : backendPlanEnabled ? 'AGUARDANDO WORKER' : 'DESABILITADO';
 
   return <section className="automation-console" aria-labelledby="automation-title">
     <header className="ac-header">
       <div className="ac-title-block">
         <div className="ac-heading-line"><span className="ac-kicker">GESTÃO DE RISCO</span><span className={`ac-live-state ${statusTone}`}><i aria-hidden="true" />{statusText}</span></div>
         <h2 id="automation-title">Automações de proteção</h2>
-        <p>Configure os limites, confira a condição atual e arme somente quando a conta estiver pronta. Quando a conta fica sem posições, as proteções desarmam sozinhas e precisam ser reativadas para a próxima operação.</p>
+        <p>Habilite o plano, configure as regras e salve. O worker ativa a proteção imediatamente, sem uma segunda etapa. Quando a conta fica sem posições, o escopo da operação é encerrado e o plano é zerado para a próxima entrada.</p>
       </div>
       <div className="ac-account-strip" aria-label="Valores atuais da conta" aria-busy={!telemetry}>
         <div><span>Profit flutuante</span><strong className={profit == null ? '' : profit >= 0 ? 'positive' : 'negative'}>{profit == null ? 'Indisponível' : money(profit, currency)}</strong></div>
@@ -265,47 +338,47 @@ function AutomationConsole({ commandsEnabled }) {
 
       <div className={`ac-command-strip ${statusTone}`} style={{ transformOrigin: 'bottom center', transition: `transform ${springSnappy.duration}s var(--ease-out, cubic-bezier(0.22,1,0.36,1))` }}>
        <div className="ac-command-copy">
-         <b>{armed ? 'Monitoramento de risco ativo' : planEnabled ? 'Proteções aguardando ativação' : 'Proteções desativadas'}</b>
-         <span>{armed ? (hasPositions ? 'As proteções ativas estão sendo verificadas pelo worker.' : 'Proteções ativas, aguardando abertura de posição.') : planEnabled ? 'A conta ainda não está protegida. Resolva a pendência e ative as proteções.' : 'Ative o plano e salve para iniciar a proteção.'}</span>
+         <b>{protectionActive ? 'Monitoramento de risco ativo' : dirty ? 'Alterações ainda não aplicadas' : backendPlanEnabled ? 'Plano habilitado, aguardando confirmação' : 'Proteções desativadas'}</b>
+         <span>{protectionActive ? (hasPositions ? 'As proteções ativas estão sendo verificadas pelo worker.' : 'Proteções ativas, aguardando abertura de posição.') : dirty ? (planEnabled ? 'Clique em Salvar e ativar para o worker aplicar e confirmar a proteção.' : 'Clique em Salvar alterações para aplicar a desativação.') : backendPlanEnabled ? 'O plano está habilitado e salvo. O worker confirma a proteção automaticamente.' : 'Habilite o plano, configure as regras e clique em Salvar e ativar.'}</span>
       </div>
       <div className="ac-command-buttons">
-        <button className="ac-button ac-button-primary" type="button" onClick={() => arm(true)} disabled={!available || !planEnabled || (armed && !recoverable) || dirty || !!activeAction} title={commandsEnabled === false ? 'Comandos desativados no servidor' : connected === false ? 'Conecte o MT5 para armar' : undefined}>
-           {activeAction === 'arm' ? 'Ativando…' : recoverable ? 'Tentar proteção novamente' : 'Ativar proteções'}
+        <button className="ac-button ac-button-primary" type="button" onClick={savePlan} disabled={!canSave} title={saveHint}>
+          {saveLabel}
         </button>
-        <button className="ac-button ac-button-danger" type="button" onClick={() => arm(false)} disabled={commandsEnabled !== true || !planLoaded || !workerAlive || !armed || !!activeAction}>
-          {activeAction === 'disarm' ? 'Desarmando…' : 'Desarmar'}
+        <button className="ac-button ac-button-danger" type="button" onClick={deactivate} disabled={!actionable || !backendPlanEnabled} title={!backendPlanEnabled ? 'As proteções já estão desativadas' : commandsEnabled !== true ? 'Comandos desativados no servidor' : undefined}>
+          {activeAction === 'disarm' ? 'Desativando…' : 'Desativar proteções'}
         </button>
       </div>
     </div>
 
-    {commandsEnabled === false && <div className="ac-notice warning" role="status"><b>Comandos bloqueados pelo servidor.</b> A configuração e a telemetria continuam disponíveis. Para alterar ou armar, habilite os comandos operacionais na configuração do servidor.</div>}
+    {commandsEnabled === false && <div className="ac-notice warning" role="status"><b>Comandos bloqueados pelo servidor.</b> A configuração e a telemetria continuam disponíveis. Para alterar ou ativar, habilite os comandos operacionais na configuração do servidor.</div>}
     {telemetry && !workerAlive && <div className="ac-notice error" role="alert"><b>Worker indisponível.</b> Nenhuma mutação será enviada. Últimos valores persistidos permanecem visíveis.</div>}
-    {telemetry && connected === false && workerAlive && <div className="ac-notice error" role="alert"><b>Proteção não ativada.</b> MT5 desconectado. Reconecte o terminal e clique em “Ativar proteções”.</div>}
-    {telemetry && planEnabled && !armed && connected === true && workerAlive && <div className="ac-notice error" role="alert"><b>Conta sem proteção ativa.</b> Clique em “Ativar proteções” para o worker confirmar o monitoramento.</div>}
-    <div className={`ac-dirty-row ${dirty ? '' : 'is-empty'}`} aria-hidden={!dirty}>{dirty && <><span><b>Alterações locais</b> ainda não foram salvas.</span><button type="button" className="ac-button ac-button-quiet" onClick={revert}>Descartar alterações</button></>}</div>
+    {telemetry && connected === false && workerAlive && <div className="ac-notice error" role="alert"><b>MT5 desconectado.</b> Reconecte o terminal. O plano salvo será ativado automaticamente quando a conexão voltar.</div>}
+    {telemetry && workerAlive && workerError && <div className="ac-notice warning" role="status"><b>O worker reportou uma pendência.</b> {workerError}</div>}
+    <div className={`ac-dirty-row ${dirty ? '' : 'is-empty'}`} aria-hidden={!dirty}>{dirty && <><span><b>Rascunho editado.</b></span><button type="button" className="ac-button ac-button-quiet" onClick={revert}>Descartar edições</button></>}</div>
     {message && <div className={`ac-message ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</div>}
 
     <div className="ac-plan-switch">
-      <label className="ac-switch-label"><input type="checkbox" checked={planEnabled} onChange={event => update('enabled', event.target.checked)} disabled={!planLoaded} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span><b>Plano de proteção habilitado</b><small>É necessário habilitar o plano e armar explicitamente para permitir fechamentos.</small></span></label>
-      <span className={`ac-plan-state ${planEnabled && armed ? 'on' : ''}`}>{planEnabled && armed ? 'PROTEÇÃO ATIVA' : planEnabled ? 'ATIVAÇÃO PENDENTE' : 'DESABILITADO'}</span>
+      <label className="ac-switch-label"><input type="checkbox" checked={planEnabled} onChange={event => update('enabled', event.target.checked)} disabled={!planLoaded} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span><b>Plano de proteção habilitado</b><small>Ao salvar, o worker ativa as proteções automaticamente. Sem posições, o plano é zerado ao encerrar a operação.</small></span></label>
+      <span className={`ac-plan-state ${protectionActive ? 'on' : ''}`}>{planStateLabel}</span>
     </div>
 
     <div className="ac-section-heading"><div><h3>Regras de saída</h3><p>Valores absolutos usam a moeda da conta. Percentuais são calculados sobre o equity atual.</p></div><span className="ac-last-check">Última verificação <b>{remote?.last_check_at ? dateTime(remote.last_check_at * 1000) : planLoaded ? 'Sem leitura' : 'Carregando…'}</b></span></div>
 
     <div className="ac-protection-grid">
-      <ProtectionCard className="risk" title="Stop Loss" description="Fecha as posições quando o profit atinge o limite de perda." enabled={draft.stop_loss_enabled} onEnabled={onRuleChange('stop_loss_enabled')} disabled={!planLoaded} state={statusFor(remote, 'stop_loss', draft.stop_loss_enabled, n(draft.stop_loss_value) != null || n(draft.stop_loss_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.stop_loss?.state} active={armed && draft.stop_loss_enabled}>
+      <ProtectionCard className="risk" title="Stop Loss" description="Fecha as posições quando o profit atinge o limite de perda." enabled={draft.stop_loss_enabled} onEnabled={onRuleChange('stop_loss_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'stop_loss', draft.stop_loss_enabled, n(draft.stop_loss_value) != null || n(draft.stop_loss_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.stop_loss?.state} active={protectionActive && persisted.stop_loss_enabled}>
         <div className="ac-input-label"><label htmlFor="stop-loss-mode">Base do limite</label><select id="stop-loss-mode" value={stopMode} onChange={event => setMoneyMode('stop_loss', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity</option></select></div>
         <NumberField disabled={!planLoaded} id="stop-loss-value" label={stopMode === 'percent' ? 'Perda máxima' : 'Limite de profit'} suffix={stopMode === 'percent' ? '%' : currency} value={stopMode === 'percent' ? draft.stop_loss_percentage : draft.stop_loss_value} onChange={onFieldChange(stopMode === 'percent' ? 'stop_loss_percentage' : 'stop_loss_value')} error={showValidation && errors.some(error => error.includes('Stop Loss')) ? errors.find(error => error.includes('Stop Loss')) : null} />
         <Proximity remote={remote?.protections?.stop_loss} current={profit} threshold={stopMode === 'percent' && equity != null ? -Math.abs(equity * Number(draft.stop_loss_percentage || 0) / 100) : n(draft.stop_loss_value)} mode="lower" currency={currency} />
       </ProtectionCard>
 
-      <ProtectionCard className="reward" title="Take Profit" description="Fecha as posições quando o resultado alcança o objetivo configurado." enabled={draft.take_profit_enabled} onEnabled={onRuleChange('take_profit_enabled')} disabled={!planLoaded} state={statusFor(remote, 'take_profit', draft.take_profit_enabled, n(draft.take_profit_value) != null || n(draft.take_profit_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.take_profit?.state} active={armed && draft.take_profit_enabled}>
+      <ProtectionCard className="reward" title="Take Profit" description="Fecha as posições quando o resultado alcança o objetivo configurado." enabled={draft.take_profit_enabled} onEnabled={onRuleChange('take_profit_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'take_profit', draft.take_profit_enabled, n(draft.take_profit_value) != null || n(draft.take_profit_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.take_profit?.state} active={protectionActive && persisted.take_profit_enabled}>
         <div className="ac-input-label"><label htmlFor="take-profit-mode">Base do objetivo</label><select id="take-profit-mode" value={takeMode} onChange={event => setMoneyMode('take_profit', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity</option></select></div>
         <NumberField disabled={!planLoaded} id="take-profit-value" label={takeMode === 'percent' ? 'Ganho desejado' : 'Meta de profit'} suffix={takeMode === 'percent' ? '%' : currency} value={takeMode === 'percent' ? draft.take_profit_percentage : draft.take_profit_value} onChange={onFieldChange(takeMode === 'percent' ? 'take_profit_percentage' : 'take_profit_value')} error={showValidation ? errors.find(error => error.includes('Take Profit')) || null : null} />
         <Proximity remote={remote?.protections?.take_profit} current={profit} threshold={takeMode === 'percent' && equity != null ? Math.abs(equity * Number(draft.take_profit_percentage || 0) / 100) : n(draft.take_profit_value)} mode="higher" currency={currency} />
       </ProtectionCard>
 
-      <ProtectionCard className="zero" title="Seek Zero" description="Define uma condição de recuperação ou preservação de lucro antes de retornar ao zero." enabled={draft.seek_zero_enabled} onEnabled={onRuleChange('seek_zero_enabled')} disabled={!planLoaded} state={statusFor(remote, 'seek_zero', draft.seek_zero_enabled, (draft.seek_zero_trigger_negative_enabled && n(draft.seek_zero_trigger_negative_value) != null) || (draft.seek_zero_trigger_positive_enabled && n(draft.seek_zero_trigger_positive_value) != null), armed, hasPositions, connected)} stateCode={remote?.protections?.seek_zero?.state} active={armed && draft.seek_zero_enabled}>
+      <ProtectionCard className="zero" title="Seek Zero" description="Define uma condição de recuperação ou preservação de lucro antes de retornar ao zero." enabled={draft.seek_zero_enabled} onEnabled={onRuleChange('seek_zero_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'seek_zero', draft.seek_zero_enabled, (draft.seek_zero_trigger_negative_enabled && n(draft.seek_zero_trigger_negative_value) != null) || (draft.seek_zero_trigger_positive_enabled && n(draft.seek_zero_trigger_positive_value) != null), armed, hasPositions, connected)} stateCode={remote?.protections?.seek_zero?.state} active={protectionActive && persisted.seek_zero_enabled}>
         <div className="ac-zero-grid">
           <TriggerField disabled={!planLoaded} id="zero-recovery" title="Gatilho de recuperação" detail="Ativa no resultado negativo e acompanha a volta ao zero." enabled={draft.seek_zero_trigger_negative_enabled} onEnabled={onRuleChange('seek_zero_trigger_negative_enabled')} value={draft.seek_zero_trigger_negative_value} onChange={onFieldChange('seek_zero_trigger_negative_value')} suffix={currency} error={showValidation ? errors.find(error => error.includes('recuperação')) || null : null} />
           <TriggerField disabled={!planLoaded} id="zero-protection" title="Gatilho de proteção" detail="Protege o resultado positivo quando se aproxima do zero." enabled={draft.seek_zero_trigger_positive_enabled} onEnabled={onRuleChange('seek_zero_trigger_positive_enabled')} value={draft.seek_zero_trigger_positive_value} onChange={onFieldChange('seek_zero_trigger_positive_value')} suffix={currency} error={showValidation ? errors.find(error => error.includes('proteção')) || null : null} />
@@ -313,9 +386,9 @@ function AutomationConsole({ commandsEnabled }) {
         <Proximity remote={remote?.protections?.seek_zero} current={profit} threshold={profit != null && profit < 0 ? n(draft.seek_zero_trigger_negative_value) : n(draft.seek_zero_trigger_positive_value)} mode="nearest" currency={currency} />
       </ProtectionCard>
 
-      <ProtectionCard className="equity" title="Equity Seeker" description="Encerra as posições quando o equity cruza a meta, acompanhando a direção identificada ao armar." enabled={draft.equity_seeker_enabled} onEnabled={onRuleChange('equity_seeker_enabled')} disabled={!planLoaded} state={statusFor(remote, 'equity_seeker', draft.equity_seeker_enabled, n(draft.equity_seeker_target) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.equity_seeker?.state} active={armed && draft.equity_seeker_enabled}>
+      <ProtectionCard className="equity" title="Equity Seeker" description="Encerra as posições quando o equity cruza a meta, acompanhando a direção identificada ao ativar." enabled={draft.equity_seeker_enabled} onEnabled={onRuleChange('equity_seeker_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'equity_seeker', draft.equity_seeker_enabled, n(draft.equity_seeker_target) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.equity_seeker?.state} active={protectionActive && persisted.equity_seeker_enabled}>
         <NumberField disabled={!planLoaded} id="equity-target" label="Meta de equity" suffix={currency} value={draft.equity_seeker_target} onChange={onFieldChange('equity_seeker_target')} error={showValidation ? errors.find(error => error.includes('equity')) || null : null} />
-        <div className="ac-equity-reading"><span>Direção observada</span><b>{remote?.equity_seeker_side === 'up' ? 'Subida até a meta' : remote?.equity_seeker_side === 'down' ? 'Queda até a meta' : armed ? 'Aguardando movimento para inferir' : 'Definida ao armar'}</b></div>
+        <div className="ac-equity-reading"><span>Direção observada</span><b>{remote?.equity_seeker_side === 'up' ? 'Subida até a meta' : remote?.equity_seeker_side === 'down' ? 'Queda até a meta' : protectionActive && persisted.equity_seeker_enabled ? 'Aguardando movimento para inferir' : 'Definida ao ativar'}</b></div>
         <Proximity remote={remote?.protections?.equity_seeker} current={equity} threshold={n(draft.equity_seeker_target)} mode="nearest" currency={currency} />
       </ProtectionCard>
     </div>
@@ -324,7 +397,7 @@ function AutomationConsole({ commandsEnabled }) {
 
     <footer className="ac-footer">
       <div className="ac-footer-copy"><span>Estado do circuit breaker</span><b>{remote?.circuit_state || remote?.circuit_breaker || (connected ? 'CLOSED' : 'OPEN / MT5 OFFLINE')}</b></div>
-      <div className="ac-footer-actions"><button className="ac-button ac-button-quiet" type="button" onClick={reset} disabled={!planLoaded || commandsEnabled !== true || !workerAlive || !!activeAction} title={commandsEnabled === false ? 'Comandos desativados no servidor' : undefined}>{activeAction === 'reset' ? 'Reiniciando…' : 'Reiniciar estado'}</button><button className="ac-button ac-button-primary" type="button" onClick={savePlan} disabled={!planLoaded || !dirty || validationBusy || !!activeAction || commandsEnabled !== true || !workerAlive}>{validationBusy ? 'Validando e salvando…' : 'Salvar plano'}</button></div>
+      <div className="ac-footer-actions"><button className="ac-button ac-button-quiet" type="button" onClick={reset} disabled={!planLoaded || commandsEnabled !== true || !workerAlive || !!activeAction} title={commandsEnabled === false ? 'Comandos desativados no servidor' : undefined}>{activeAction === 'reset' ? 'Reiniciando…' : recoverable ? 'Limpar erro e rearmar' : 'Reiniciar estado'}</button></div>
     </footer>
 
     <section className="ac-event-section" aria-labelledby="automation-events-title">
@@ -336,9 +409,9 @@ function AutomationConsole({ commandsEnabled }) {
 
 export default memo(AutomationConsole);
 
-const ProtectionCard = memo(function ProtectionCard({ className, title, description, enabled, onEnabled, state, stateCode, active, disabled, children }) {
+const ProtectionCard = memo(function ProtectionCard({ className, title, description, enabled, onEnabled, state, stateCode, active, disabled, masterEnabled, children }) {
   return <article className={`ac-protection ${className} ${active ? 'is-active' : ''}`}>
-    <div className="ac-protection-head"><div><span className={`ac-state-marker ${stateCode || (active ? 'monitoring' : 'configured')}`} aria-hidden="true" /><h4>{title}</h4></div><label className="ac-rule-toggle ac-switch"><input type="checkbox" checked={enabled} onChange={event => onEnabled(event.target.checked)} disabled={disabled} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span>{enabled ? (active ? 'Proteção ativa' : 'Ativação pendente') : 'Desativada'}</span></label></div>
+    <div className="ac-protection-head"><div><span className={`ac-state-marker ${stateCode || (active ? 'monitoring' : 'configured')}`} aria-hidden="true" /><h4>{title}</h4></div><label className="ac-rule-toggle ac-switch"><input type="checkbox" checked={enabled} onChange={event => onEnabled(event.target.checked)} disabled={disabled} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span>{active ? 'Proteção ativa' : enabled ? (masterEnabled ? 'Aguardando worker' : 'Plano desativado') : 'Desativada'}</span></label></div>
     <p className="ac-protection-description">{description}</p>
     <div className="ac-rule-state"><span>ESTADO ATUAL</span><b>{state}</b></div>
     <div className="ac-protection-body">{children}</div>

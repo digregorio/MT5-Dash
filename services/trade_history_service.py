@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any, Optional
 
+import pandas as pd
+
 from services.instrument_identity import account_identity, canonical_symbol
 from services.trade_enrichment import server_time_from_epoch, time_context
 
@@ -96,6 +98,49 @@ class TradeHistoryService:
         if raw is None:
             return []
         return [self._deal_dict(deal) for deal in raw]
+
+    # ------------------------------------------------------------------ public
+    #: Columns the DataFrame always carries, so an empty window still answers
+    #: ``"position_id" in frame.columns`` for the consumers below.
+    DEAL_COLUMNS = (
+        "ticket", "order", "position_id", "time", "type", "entry", "reason",
+        "volume", "price", "profit", "commission", "swap", "fee", "symbol",
+        "comment", "magic",
+    )
+
+    def get_deals(
+        self,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        symbol: str = "*",
+        ticket: Optional[int] = None,
+    ) -> pd.DataFrame:
+        """Deals as a DataFrame — the contract ``NotificationService`` consumes.
+
+        ``NotificationService`` is handed a ``TradeHistoryService`` (the only
+        MT5 owner is the worker, so it cannot use ``services.history_service``
+        — that module imports MT5 at import time and would break the
+        bridge-only API boundary). It expects ``get_deals()`` to return a
+        DataFrame with ``ticket``/``position_id``/``comment``/``reason``/
+        ``symbol``/``profit`` columns.
+
+        The MT5 access itself goes through ``mt5_service.run_serialized``, so
+        this never touches the terminal outside the worker's queue.
+        """
+        if date_to is None:
+            date_to = datetime.now()
+        if date_from is None:
+            date_from = date_to - timedelta(days=30)
+
+        deals = self._fetch_deals(date_from, date_to)
+        if symbol and symbol != "*":
+            deals = [deal for deal in deals if deal.get("symbol") == symbol]
+        if ticket is not None:
+            deals = [deal for deal in deals if deal.get("ticket") == ticket]
+
+        if not deals:
+            return pd.DataFrame(columns=list(self.DEAL_COLUMNS))
+        return pd.DataFrame(deals)
 
     # ------------------------------------------------------------------ build
     def _build_trades(self, deals: list[dict[str, Any]], account: dict[str, Any], offset_hours: Optional[float] = None) -> list[dict[str, Any]]:

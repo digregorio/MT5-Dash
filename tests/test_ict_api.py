@@ -1,0 +1,99 @@
+"""ICT ideas API: board, detail, track record and the idea-framed chart (isolated store, no bridge)."""
+from __future__ import annotations
+
+import importlib.util
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import api.main as main
+from services.ict import ideas
+from services.storage.sqlite_store import SQLiteStore
+
+_spec = importlib.util.spec_from_file_location("_ict_ideas_tests", Path(__file__).with_name("test_ict_ideas.py"))
+_t = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_t)
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(main, "storage", SimpleNamespace(sql=store))
+    monkeypatch.setattr(main, "_worker_snapshot_resilient", lambda: {"connected": False})
+
+    def no_bridge(*_a, **_k):
+        raise AssertionError("tests must never reach the MT5 bridge")
+
+    monkeypatch.setattr(main, "_command", no_bridge)
+    store.set_value("ict_worker_status", {"server_utc_offset_hours": 3.0, "notifications": {"sent": 2, "budget": 20}})
+    return TestClient(main.app), store
+
+
+def _resolved_and_active(store):
+    m5 = _t.m5_rows(_t.APPROACH + _t.drift(101.2, 104.5, 24))
+    h1 = _t.to_h1(m5)
+    store.upsert_bars("GOLD", "M5", m5, keep=0)
+    store.upsert_bars("GOLD", "H1", h1, keep=0)
+    won = _t.make_idea()
+    won["symbol"] = won["canonical_symbol"] = "GOLD"
+    ideas.apply(won, ideas.evaluate(won, h1, m5))
+    waiting = _t.make_idea(direction="short", target=96.0)
+    waiting.update(idea_id="S-wait", setup_id="S-wait", symbol="GOLD", canonical_symbol="GOLD", score=84, tier="A+",
+                   detected_at=(datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds"))
+    store.upsert_ideas([won, waiting])
+    store.set_value("ict_last_prices", {"updated_at": "x", "prices": {"GOLD": {"price": 99.5, "time": "t"}}})
+    return won, waiting
+
+
+def test_board_lists_ideas_in_progress_first_with_utc_times_and_live_distance(client):
+    api, store = client
+    won, waiting = _resolved_and_active(store)
+    store.upsert_ideas([{**won, "resolved_at": datetime.now().isoformat(timespec="seconds")}])
+    body = api.get("/api/ict/ideas").json()
+    ids = [i["idea_id"] for i in body["items"]]
+    assert ids[0] == "S-wait" and won["idea_id"] in ids
+    first = body["items"][0]
+    assert first["state"] == "armada" and first["deadline"]["label"] == "retração até"
+    # Short idea, entry 100.0, stop 101.0, price 99.5: half a risk unit past the entry on the profit side.
+    assert first["live"]["price"] == 99.5 and first["live"]["from_entry_r"] == pytest.approx(0.5)
+    assert first["detected_at_utc"].endswith("+00:00")
+    assert body["server_utc_offset_hours"] == 3.0
+    assert "targets" not in first["levels"]
+
+
+def test_detail_and_history_scope(client):
+    api, store = client
+    won, _ = _resolved_and_active(store)
+    detail = api.get(f"/api/ict/ideas/{won['idea_id']}").json()
+    assert detail["state"] == "alvo" and detail["events"][-1]["at_utc"]
+    assert detail["symbol_history"] == []
+    assert api.get("/api/ict/ideas/nope").status_code == 404
+    history = api.get("/api/ict/ideas?scope=history&state=alvo").json()["items"]
+    assert [i["idea_id"] for i in history] == [won["idea_id"]]
+
+
+def test_track_record_reports_both_entries_and_the_definition(client):
+    api, store = client
+    _resolved_and_active(store)
+    body = api.get("/api/ict/track-record").json()
+    live = body["live"]
+    assert live["m5"]["all"]["n"] == 1 and live["m5"]["all"]["wins"] == 1
+    assert live["limit"]["all"]["n"] == 1
+    assert live["m5"]["by_timeframe"][0]["group"] == "H1"
+    assert body["replay"]["m5"]["all"]["n"] == 0
+    assert "alvo de liquidez antes do stop" in body["definition"]
+    assert body["notifications"]["budget"] == 20
+
+
+def test_chart_frames_a_past_idea_from_cached_bars_without_the_bridge(client):
+    api, store = client
+    won, _ = _resolved_and_active(store)
+    body = api.get(f"/api/ict/chart?symbol=GOLD&timeframe=M5&idea_id={won['idea_id']}").json()
+    assert body["source"] == "sqlite_last_good" and body["timeframe"] == "M5"
+    assert body["idea"]["levels"]["target"] == 104.0 and body["idea"]["confirmation"]["price"] == pytest.approx(100.85)
+    assert body["bars"][0]["time"] <= won["detected_at"] and body["server_utc_offset_hours"] == 3.0
+    assert isinstance(body["killzones"], list) and isinstance(body["intact_liquidity"], list)
+    assert api.get("/api/ict/chart?symbol=GOLD&timeframe=H1&idea_id=missing").status_code == 404

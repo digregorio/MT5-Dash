@@ -13,7 +13,7 @@ from services.trade_journal_service import TradeJournalService
 from services.automation_control import AutomationControl
 from services.automation_watch import AutomationWatch
 from services.position_manager import PositionManager
-from services.profit_manager import ProfitManager
+from services.operation_cycle import OperationCycleTracker
 from services.alert_service import AlertService
 from services.price_alert_service import PriceAlertService
 from services.notification_service import NotificationService
@@ -29,7 +29,6 @@ class OperationalRuntime:
     storage: DataStorage
     mt5: MT5Service
     positions: PositionManager
-    profit: ProfitManager
     alerts: AlertService
     automation: AutomationControl
     journal: TradeJournalService
@@ -37,27 +36,31 @@ class OperationalRuntime:
     notifications: Optional[NotificationService] = None
     bridge: Optional[OperationalBridge] = None
     history: Optional[TradeHistoryService] = None
+    # Single owner of the operation cycle and the session extremes
+    # ("Métricas e extremos da sessão"). Built from ``storage`` when omitted.
+    cycle: Optional[OperationCycleTracker] = None
     running: bool = False
     state: str = "STOPPED"
     last_error: Optional[str] = None
     _thread: Optional[threading.Thread] = field(default=None, init=False, repr=False)
     _stop: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
-    _cycle_positions_count: Optional[int] = field(default=None, init=False, repr=False)
-    _cycle_position_tickets: set = field(default_factory=set, init=False, repr=False)
-    _cycle_position_symbols: set = field(default_factory=set, init=False, repr=False)
     _last_good_account: Optional[dict[str, Any]] = field(default=None, init=False, repr=False)
     _last_good_positions: list = field(default_factory=list, init=False, repr=False)
     _last_ok_time: Optional[float] = field(default=None, init=False, repr=False)
     _last_publish_time: Optional[float] = field(default=None, init=False, repr=False)
     _last_status_sections: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
+    def __post_init__(self) -> None:
+        if self.cycle is None:
+            self.cycle = OperationCycleTracker(self.storage)
+
     @classmethod
     def create(cls) -> "OperationalRuntime":
         storage = DataStorage()
         mt5 = MT5Service()
         positions = PositionManager(mt5)
-        profit = ProfitManager(mt5, positions, storage)
+        cycle = OperationCycleTracker(storage)
         alerts = AlertService(storage)
         automation = AutomationControl()
         # Persisted configuration is loaded but is not silently destroyed on restart.
@@ -86,7 +89,7 @@ class OperationalRuntime:
         )
         realtime_scanner = RealtimeScanner(
             asset_service=asset_service,
-            price_alert_service=alerts,
+            price_alert_service=price_alerts,
             data_storage=storage,
             smart_money_service=asset_service,
             smart_money_automation=smart_money_automation,
@@ -99,7 +102,7 @@ class OperationalRuntime:
         history = TradeHistoryService(mt5, storage)
         notifications = NotificationService(
             mt5_service=mt5,
-            profit_manager=profit,
+            operation_cycle=cycle,
             alert_service=alerts,
             price_alert_service=price_alerts,
             data_storage=storage,
@@ -109,7 +112,39 @@ class OperationalRuntime:
             indicator_scanner=indicator_scanner,
             realtime_scanner=realtime_scanner,
         )
-        return cls(storage, mt5, positions, profit, alerts, automation, journal, automation_watch, notifications, bridge, history)
+        return cls(
+            storage=storage, mt5=mt5, positions=positions, alerts=alerts, automation=automation,
+            journal=journal, automation_watch=automation_watch, notifications=notifications,
+            bridge=bridge, history=history, cycle=cycle,
+        )
+
+    def _reconcile_on_boot(self):
+        """Clear only a plan that belonged to an operation that already ended.
+
+        A plan pre-configured while flat has ``operation_started`` false and is
+        intentionally preserved for the next operation.
+        """
+        try:
+            if not hasattr(self, 'automation'):
+                return
+            plan = self.automation.plan
+            if not (plan.enabled and plan.operation_started):
+                return
+            try:
+                positions = self.mt5.get_positions(force_refresh=False)
+                # A missing/invalid snapshot is not proof of a flat account.
+                # Keep the saved intent until a confirmed flat read arrives.
+                if positions is None or not getattr(self.mt5, "last_positions_snapshot_valid", False):
+                    return
+                count = 0 if getattr(positions, "empty", False) else len(positions)
+                if count == 0:
+                    logger.info("Reconciliation on boot: clearing plan left by a finished operation")
+                    self.automation.revert_to_disabled()
+            except Exception:
+                # Without an authoritative position read, keep the saved intent.
+                logger.debug("Boot reconciliation could not read positions", exc_info=True)
+        except Exception:
+            logger.debug("Boot reconciliation failed", exc_info=True)
 
     def _last_ok_age(self) -> Optional[float]:
         if self._last_ok_time is None:
@@ -126,11 +161,9 @@ class OperationalRuntime:
             now = _time.time()
             self._last_publish_time = now
             poll_alive = bool(self._thread is not None and self._thread.is_alive())
-            try:
-                operation_cycle = self.storage.load_operation_cycle()
-            except Exception:
-                operation_cycle = {"started_at": None, "reason": "none"}
             previous = self._last_status_sections or self.bridge.read_snapshot(max_age=None) or {}
+            account = self._last_good_account or previous.get("account", {})
+            operation_cycle, profit_stats, account_stats = self._cycle_sections(account)
             last_age = self._last_ok_age()
             section_age = dict(previous.get("per_section_age") or {})
             section_age.update({"account": last_age, "positions": last_age})
@@ -154,14 +187,34 @@ class OperationalRuntime:
                 "operation_cycle": operation_cycle,
                 "automation": self._automation_snapshot(),
                 "alerts": previous.get("alerts", {}),
-                "profit_statistics": previous.get("profit_statistics", {}),
-                "account_statistics": previous.get("account_statistics", {}),
+                "profit_statistics": profit_stats or previous.get("profit_statistics", {}),
+                "account_statistics": account_stats or previous.get("account_statistics", {}),
                 "journal": previous.get("journal", {"items": [], "statistics": {}}),
             }
             self.bridge.publish_snapshot(payload)
             self._last_status_sections = payload
         except Exception:
             logger.warning("Status publish failed", exc_info=True)
+
+    def _cycle_sections(self, account: Any) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        """``operation_cycle``, ``profit_statistics`` and ``account_statistics``.
+
+        All three come from the operation cycle tracker, so the extremes shown
+        always belong to the cycle shown next to them.
+        """
+        empty_cycle = {"schema_version": 2, "status": "none", "started_at": None, "reason": "none"}
+        tracker = getattr(self, "cycle", None)
+        if tracker is None:
+            return empty_cycle, {}, {}
+        try:
+            current_profit = float((account or {}).get("profit", 0) or 0)
+        except (AttributeError, TypeError, ValueError):
+            current_profit = None
+        try:
+            return tracker.public_state(), tracker.profit_statistics(current_profit), tracker.account_statistics()
+        except Exception:
+            logger.warning("Operation cycle unavailable for the snapshot", exc_info=True)
+            return empty_cycle, {}, {}
 
     def _start_poll_thread(self) -> None:
         self.running = True
@@ -192,6 +245,8 @@ class OperationalRuntime:
                 self._publish_status()
                 self._start_poll_thread()
                 return True, f"Worker alive, MT5 unavailable: {message}"
+            # L6: Reconciliacao no boot - clear stale armed plans
+            self._reconcile_on_boot()
             # Best-effort auxiliary monitors: failure degrades, never kills the worker.
             try:
                 if not self.automation_watch.start():
@@ -217,6 +272,11 @@ class OperationalRuntime:
             if self.automation_watch:
                 self.automation_watch.stop()
             self.journal.flush()
+            if self.cycle is not None:
+                try:
+                    self.cycle.flush()
+                except Exception:
+                    logger.warning("Operation cycle flush failed on stop", exc_info=True)
             self.mt5.shutdown()
             self.state = "STOPPED"
 
@@ -242,128 +302,6 @@ class OperationalRuntime:
                 except Exception:
                     pass
                 self._publish_status()
-
-    def _start_operation_cycle(self, reason: str, tickets: Optional[set] = None, symbols: Optional[set] = None,
-                               account: Optional[dict[str, Any]] = None, reset_metrics: bool = True) -> dict[str, Any]:
-        """Persist a new operation cycle; reset session metrics only on a new trade.
-
-        ``reset_metrics=True`` (flat -> open, tickets replaced, manual reset)
-        clears extremes and the curve. ``reset_metrics=False`` (open -> flat,
-        the operation just ended) advances the cycle timestamp but PRESERVES
-        the closed operation's extremes and curve for the operator's review.
-        """
-        try:
-            cycle = self.storage.save_operation_cycle(reason, sorted(tickets or set()), sorted(symbols or set()))
-        except Exception:
-            logger.debug("Operation cycle persist failed", exc_info=True)
-            from datetime import datetime as _dt
-            cycle = {"started_at": _dt.now().isoformat(timespec="seconds"), "reason": reason}
-        if reset_metrics:
-            try:
-                self.profit.reset_tracking(account_info=account if account is not None else getattr(self, "_last_good_account", None), force_flush=True)
-            except Exception:
-                logger.debug("Cycle profit reset failed", exc_info=True)
-            # Start the new cycle with a clean persisted curve; the baseline
-            # snapshot represents the post-reset state so /api/history?cycle=true
-            # is coherent.
-            try:
-                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
-                if sql_store is not None and hasattr(sql_store, "clear_snapshots"):
-                    sql_store.clear_snapshots()
-            except Exception:
-                logger.debug("Cycle snapshot clear failed", exc_info=True)
-            try:
-                baseline_account = dict(account) if isinstance(account, dict) else dict(self._last_good_account or {})
-                # snapshot() with an explicit account avoids re-reading MT5; keep
-                # positions empty (the just-closed operation is over).
-                baseline = self.snapshot(account=baseline_account, positions=[], valid_override=True)
-                baseline["timestamp"] = cycle["started_at"]
-                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
-                if sql_store is not None and hasattr(sql_store, "append_snapshot"):
-                    sql_store.append_snapshot(baseline)
-                elif hasattr(self.storage, "append_snapshot"):
-                    self.storage.append_snapshot(baseline)
-            except Exception:
-                logger.debug("Cycle snapshot baseline failed", exc_info=True)
-        else:
-            # Curve persists across the closed operation: re-baseline the cycle
-            # window so /api/history?cycle=true keeps the full closed operation.
-            try:
-                sql_store = getattr(self.storage, "_sql", None) or getattr(self.storage, "sql", None)
-                if sql_store is not None and hasattr(sql_store, "append_snapshot"):
-                    baseline_account = dict(account) if isinstance(account, dict) else dict(self._last_good_account or {})
-                    baseline = self.snapshot(account=baseline_account, positions=[], valid_override=True)
-                    baseline["timestamp"] = cycle["started_at"]
-                    sql_store.append_snapshot(baseline)
-            except Exception:
-                logger.debug("Cycle close baseline failed", exc_info=True)
-        return cycle
-
-    def _check_new_trade_cycle(self, positions: Any, account: Optional[dict[str, Any]] = None) -> bool:
-        """Detect when a new financial operation or new assets are being traded, and reset tracking metrics."""
-        if positions is None:
-            return False
-        if not getattr(self.mt5, "last_positions_snapshot_valid", True):
-            return False
-
-        count = 0 if getattr(positions, "empty", True) else len(positions)
-        tickets = set()
-        symbols = set()
-        if count > 0:
-            if "ticket" in positions.columns:
-                tickets = {int(v) for v in positions["ticket"].tolist()}
-            if "symbol" in positions.columns:
-                symbols = {str(v).strip().upper() for v in positions["symbol"].tolist()}
-
-        should_reset = False
-
-        if self._cycle_positions_count is None:
-            # First initialization of cycle observation
-            self._cycle_positions_count = count
-            self._cycle_position_tickets = tickets
-            self._cycle_position_symbols = symbols
-            return False
-
-        reason = ""
-        reset_metrics = False
-        # Condition 1: Flat to open transition (a new financial operation began).
-        # This is the ONLY transition that resets the extremes/curve: the
-        # previous operation's record must stay visible until a new trade starts.
-        if self._cycle_positions_count == 0 and count > 0:
-            reason = f"flat -> open ({count} posições: {', '.join(sorted(symbols))})"
-            reset_metrics = True
-            logger.info("New trade operation detected (%s): resetting session metrics", reason)
-        # Condition 2: Active positions completely replaced by new tickets (no overlap with old tickets)
-        elif self._cycle_positions_count > 0 and count > 0:
-            if self._cycle_position_tickets and tickets and not (tickets & self._cycle_position_tickets):
-                reason = "tickets substituídos (operação anterior fechada, nova aberta)"
-                reset_metrics = True
-                logger.info("New trade tickets detected (from %s to %s): resetting session metrics",
-                            self._cycle_position_tickets, tickets)
-            # Condition 3: Different assets being operated (symbols changed)
-            elif self._cycle_position_symbols and symbols and symbols != self._cycle_position_symbols:
-                reason = f"ativos trocados ({', '.join(sorted(self._cycle_position_symbols))} → {', '.join(sorted(symbols))})"
-                reset_metrics = True
-                logger.info("New assets being operated (from %s to %s): resetting session metrics",
-                            self._cycle_position_symbols, symbols)
-        elif self._cycle_positions_count > 0 and count == 0:
-            # Open -> flat: the operation ENDED. The record of what happened in
-            # it (max/min profit, extremes, curve) persists — it is the operator's
-            # review of the closed operation. Only a NEW trade (flat -> open)
-            # clears it.
-            reason = "ciclo encerrado (todas as posições fechadas)"
-            logger.info("Trade cycle closed (open -> flat): extremes preserved for review")
-
-        self._cycle_positions_count = count
-        self._cycle_position_tickets = tickets
-        self._cycle_position_symbols = symbols
-
-        if reason:
-            # reset_metrics=False keeps the closed operation's extremes/curve; the
-            # cycle timestamp still advances so the next flat->open starts clean.
-            self._start_operation_cycle(reason, tickets, symbols, account=account, reset_metrics=reset_metrics)
-            return True
-        return False
 
     def poll_once(self) -> dict[str, Any]:
         import time as _time
@@ -425,21 +363,15 @@ class OperationalRuntime:
             self.journal.observe(account, records, snapshot_valid=True)
         except Exception:
             logger.debug("Journal observe failed", exc_info=True)
-        current_profit = float((account or {}).get("profit", 0) or 0)
-        # Identify new operations or new assets and reset session metrics if needed
-        try:
-            self._check_new_trade_cycle(positions, account)
-        except Exception:
-            logger.debug("Cycle check failed", exc_info=True)
-        try:
-            self.profit.update_profit_tracking(current_profit=current_profit)
-            self.profit.update_account_tracking(
-                balance=float(account.get("balance", 0) or 0),
-                equity=float(account.get("equity", 0) or 0),
-                profit=current_profit,
-            )
-        except Exception:
-            logger.debug("Profit tracking failed", exc_info=True)
+        # Session metrics: the tracker decides from the position tickets whether
+        # this reading is the same operation, a new one or a finished one, and
+        # only then updates the extremes. Failures are logged loudly: a silent
+        # failure here is how the panel used to keep a finished operation.
+        if self.cycle is not None:
+            try:
+                self.cycle.observe(account, positions)
+            except Exception:
+                logger.warning("Operation cycle observation failed", exc_info=True)
         snapshot = self.snapshot(account=account, positions=positions, valid_override=True)
         if self.bridge:
             self.bridge.publish_snapshot(snapshot)
@@ -482,14 +414,7 @@ class OperationalRuntime:
             account = account or self._last_good_account or {}
             items = items or list(self._last_good_positions or [])
         last_ok_age = self._last_ok_age()
-        try:
-            profit_stats = self.profit.get_profit_statistics(float((account or {}).get("profit", 0) or 0))
-        except Exception:
-            profit_stats = {}
-        try:
-            account_stats = self.profit.get_account_statistics()
-        except Exception:
-            account_stats = {}
+        operation_cycle, profit_stats, account_stats = self._cycle_sections(account)
         try:
             journal = {"items": self.journal.summaries(20), "statistics": self.journal.statistics()}
         except Exception:
@@ -506,10 +431,6 @@ class OperationalRuntime:
             poll_alive = self._thread is not None and self._thread.is_alive()
         except Exception:
             poll_alive = False
-        try:
-            operation_cycle = self.storage.load_operation_cycle()
-        except Exception:
-            operation_cycle = {"started_at": None, "reason": "none"}
         return {
             "state": self.state,
             "running": self.running,
@@ -698,23 +619,33 @@ class OperationalRuntime:
             # A saved protection is not operational until the worker arms it
             # against a fresh account sample.
             if self.automation.plan.enabled and self.automation.plan.rules():
-                if not self.automation_watch or not self.automation_watch.is_running:
-                    raise RuntimeError("automation_monitor_unavailable")
-                sample = self.mt5.get_automation_sample()
-                if sample is None:
-                    raise RuntimeError("account_sample_unavailable; protection_not_armed")
-                tp_target = None
-                if self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
-                    tp_target = self.automation.plan.take_profit_value
-                elif self.automation.plan.equity_seeker_enabled and self.automation.plan.equity_seeker_target is not None:
-                    tp_target = self.automation.plan.equity_seeker_target - sample.get('balance', 0.0) - sample.get('credit', 0.0)
-                if tp_target is not None:
-                    installed = self.mt5.install_aggregate_take_profit(tp_target)
-                    if installed.get('success') is not True or installed.get('confirmed') is not True:
-                        raise RuntimeError('server_side_tp_not_confirmed: ' + str(installed.get('errors') or installed.get('missing')))
-                armed = self.automation.arm(True, sample, revision=self.automation.revision)
-                if armed.get("armed") is not True:
-                    raise RuntimeError("protection_not_armed")
+                try:
+                    if not self.automation_watch or not self.automation_watch.is_running:
+                        raise RuntimeError("automation_monitor_unavailable")
+                    sample = self.mt5.get_automation_sample()
+                    if sample is None:
+                        raise RuntimeError("account_sample_unavailable; protection_not_armed")
+                    tp_target = None
+                    if self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
+                        tp_target = self.automation.plan.take_profit_value
+                    elif self.automation.plan.equity_seeker_enabled and self.automation.plan.equity_seeker_target is not None:
+                        tp_target = self.automation.plan.equity_seeker_target - sample.get('balance', 0.0) - sample.get('credit', 0.0)
+                    if tp_target is not None:
+                        installed = self.mt5.install_aggregate_take_profit(tp_target)
+                        if installed.get('success') is not True or installed.get('confirmed') is not True:
+                            raise RuntimeError('server_side_tp_not_confirmed: ' + str(installed.get('errors') or installed.get('missing')))
+                    armed = self.automation.arm(True, sample, revision=self.automation.revision)
+                    if armed.get("armed") is not True:
+                        raise RuntimeError("protection_not_armed")
+                except Exception:
+                    # Falha no armamento: revoga as regras persistidas (mantém os
+                    # valores, desliga os switches) para o próximo trade não
+                    # herdar proteção stale de uma operação que nunca armou.
+                    try:
+                        self.automation.revert_to_disabled()
+                    except Exception:
+                        logger.exception("Failed to revert plan after install/arm failure")
+                    raise
                 return armed
             return plan_snapshot
         if action == "AUTOMATION_ARM":
@@ -735,19 +666,13 @@ class OperationalRuntime:
         if action == "AUTOMATION_RESET":
             return self.automation.reset()
         if action in {"RESET_TRACKING", "RESET_METRICS"}:
+            # "Zerar métricas": a new cycle seeded from a fresh, valid reading.
+            if self.cycle is None:
+                raise RuntimeError("operation cycle tracker unavailable")
             account = self.mt5.get_account_info()
-            positions = self.mt5.get_positions(force_refresh=False)
-            count = 0 if getattr(positions, "empty", True) else len(positions)
-            tickets = set()
-            symbols = set()
-            if count > 0:
-                if "ticket" in positions.columns:
-                    tickets = {int(v) for v in positions["ticket"].tolist()}
-                if "symbol" in positions.columns:
-                    symbols = {str(v).strip().upper() for v in positions["symbol"].tolist()}
-            self._cycle_positions_count = count
-            self._cycle_position_tickets = tickets
-            self._cycle_position_symbols = symbols
-            cycle = self._start_operation_cycle("reset manual pelo operador", tickets, symbols, account=account)
+            positions = self.mt5.get_positions(force_refresh=True)
+            if account is None or not bool(getattr(self.mt5, "last_positions_snapshot_valid", False)):
+                raise RuntimeError("POSITION_SNAPSHOT_INVALID: metrics reset rejected")
+            cycle = self.cycle.reset(account, positions)
             return {"reset": True, "action": action, "cycle": cycle}
         raise ValueError(f"Unsupported command: {action}")

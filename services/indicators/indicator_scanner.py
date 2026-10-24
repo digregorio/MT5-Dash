@@ -260,18 +260,10 @@ class IndicatorScanner:
         title = f"{severity_emoji} {alert.indicator_name}"
         message = f"{alert.alert_type}\n{alert.symbol} - {alert.timeframe}"
         
-        # Send notifications
+        # Indicator alerts are desktop/history only; indicator sounds were
+        # removed from the active catalog as unused code.
         try:
             self.alert_service.send_desktop_notification(title, message)
-            
-            # Sound based on severity (typed: untyped requests are blocked by the guard)
-            if alert.severity == "CRITICAL":
-                self.alert_service.send_sound_alert(frequency=1500, duration=500, alert_type='indicator_critical')
-            elif alert.severity == "WARNING":
-                self.alert_service.send_sound_alert(frequency=1200, duration=300, alert_type='indicator_warning')
-            else:
-                self.alert_service.send_sound_alert(frequency=1000, duration=200, alert_type='indicator_info')
-                
         except Exception as e:
             logger.warning(f"Failed to send alert notification: {e}")
         

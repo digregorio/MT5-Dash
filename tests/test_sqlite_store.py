@@ -11,8 +11,38 @@ def test_migrations_are_idempotent(tmp_path):
     SQLiteStore(path)
     store = SQLiteStore(path)  # reopen -> no error, single migration row
     health = store.health()
-    assert health["schema_version"] == 2
-    assert set(health["counts"]) >= {"snapshots", "trades", "zones", "ict_bars", "alerts"}
+    assert health["schema_version"] == 3
+    assert set(health["counts"]) >= {"snapshots", "trades", "zones", "ict_bars", "alerts", "ict_ideas"}
+
+
+def test_ideas_round_trip_filter_and_keep_created_at(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    idea = {"idea_id": "s1", "source": "live", "symbol": "GOLD", "canonical_symbol": "XAUUSD", "timeframe": "H1", "direction": "long",
+            "state": "armada", "tracking": True, "score": 78, "tier": "A", "detected_at": "2026-10-20T10:00:00", "levels": {"stop": 1.0}}
+    replay = {**idea, "idea_id": "r:s1", "source": "replay", "state": "alvo", "tracking": False, "outcome": "alvo", "result_r": 2.1}
+    assert store.upsert_ideas([idea, replay]) == 2
+    created = store.get_idea("s1")["created_at"]
+    store.upsert_ideas([{**idea, "state": "na_zona"}])
+    stored = store.get_idea("s1")
+    assert stored["state"] == "na_zona" and stored["created_at"] == created and stored["levels"] == {"stop": 1.0}
+    assert [i["idea_id"] for i in store.list_ideas(tracking=True)] == ["s1"]
+    assert [i["idea_id"] for i in store.list_ideas(source="replay", states=["alvo"])] == ["r:s1"]
+    assert store.list_ideas(symbol="xauusd", since="2026-10-21") == []
+    assert store.idea_counts() == {"na_zona": 1}
+    assert store.delete_ideas("replay") == 1 and store.list_ideas(source="replay") == []
+    try:
+        store.delete_ideas("live")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("live ideas must never be bulk-deleted")
+
+
+def test_bars_since_returns_ascending_window(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    bars = [{"time": f"2026-10-20T10:{m:02d}:00", "high": m, "low": m, "close": m} for m in range(0, 30, 5)]
+    store.upsert_bars("GOLD", "M5", bars, keep=0)
+    assert [b["close"] for b in store.list_bars_since("GOLD", "M5", "2026-10-20T10:15:00")] == [15, 20, 25]
 
 
 def test_snapshots_append_and_filter(tmp_path):

@@ -1,5 +1,10 @@
 """Profit Manager - Global profit tracking and automation
 
+Legacy (Streamlit) only. The operational console no longer uses this class:
+its session metrics ("Métricas e extremos da sessão") are owned by
+services.operation_cycle.OperationCycleTracker. Do not wire it back into
+OperationalRuntime or NotificationService.
+
 Thread-safe implementation for concurrent access from background service and UI.
 """
 import threading

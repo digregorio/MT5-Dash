@@ -390,11 +390,17 @@ class DataStorage:
                 'profit_threshold': {'enabled': True, 'frequency': 1000, 'duration': 500},
                 'loss_threshold': {'enabled': True, 'frequency': 500, 'duration': 1000},
                 'margin_warning': {'enabled': True, 'frequency': 2000, 'duration': 1000},
+                'negative_margin': {'enabled': True, 'frequency': 3000, 'duration': 1000},
+                'margin_recovered': {'enabled': True, 'frequency': 1200, 'duration': 500},
                 'new_position': {'enabled': True, 'frequency': 800, 'duration': 300},
-                'price_alert': {'enabled': True, 'frequency': 1500, 'duration': 800},
-                'indicator_critical': {'enabled': True, 'frequency': 1500, 'duration': 500},
-                'indicator_warning': {'enabled': True, 'frequency': 1200, 'duration': 300},
-                'indicator_info': {'enabled': True, 'frequency': 1000, 'duration': 200},
+                'new_max_profit': {'enabled': True},
+                'new_min_profit': {'enabled': True},
+                'profit_cross_zero_up': {'enabled': True},
+                'profit_cross_zero_down': {'enabled': True},
+                'tp_hit': {'enabled': True},
+                'sl_hit': {'enabled': True},
+                'all_positions_closed_profit': {'enabled': True},
+                'all_positions_closed_loss': {'enabled': True},
             },
         }
         config = self._load_json(ALERTS_FILE, default)
@@ -405,7 +411,44 @@ class DataStorage:
         config.setdefault("schema_version", 1)
         config.setdefault("financial_alerts", [])
         config.setdefault("alert_settings", {})
-        config.setdefault("sound_settings", {})
+        sound_settings = config.get("sound_settings")
+        if not isinstance(sound_settings, dict):
+            sound_settings = {}
+            config["sound_settings"] = sound_settings
+
+        # Migrate old aliases before pruning retired channels. Existing values
+        # win over aliases; aliases only fill a missing canonical key.
+        for legacy, canonical in (
+            ("max_profit", "new_max_profit"),
+            ("min_profit", "new_min_profit"),
+            ("zero_cross_up", "profit_cross_zero_up"),
+            ("zero_cross_down", "profit_cross_zero_down"),
+        ):
+            if legacy in sound_settings:
+                value = sound_settings.pop(legacy)
+                if canonical not in sound_settings:
+                    sound_settings[canonical] = value
+
+        # Retired sound channels: they no longer have a code path, so keeping
+        # their keys only confuses API/UI consumers.
+        for retired in (
+            "price_alert",
+            "indicator_critical",
+            "indicator_warning",
+            "indicator_info",
+            "economic_urgent",
+            "economic_info",
+            "smart_money_signal",
+            "profit_cross_0",
+            "all_positions_closed",
+        ):
+            sound_settings.pop(retired, None)
+
+        # Merge new defaults into legacy files so every active sound type is
+        # visible/editable without overwriting the operator's existing values.
+        for alert_type, settings in default["sound_settings"].items():
+            if not isinstance(sound_settings.get(alert_type), dict):
+                sound_settings[alert_type] = dict(settings)
         return config
     
     def save_alerts_config(self, config: Dict):
@@ -677,22 +720,41 @@ class DataStorage:
         return self._load_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, "status": "never_synced"})
 
     # ------------------------------------------------------- operation cycle
-    # The active-operation baseline: every new trade operation (flat->open,
-    # all tickets replaced, or manual reset) starts a cycle. Extremes AND the
-    # operational chart are scoped to it, so the curve always follows the
-    # current trade instead of accumulating eternal history.
-    def save_operation_cycle(self, reason: str, tickets: Optional[list] = None,
-                             symbols: Optional[list] = None) -> Dict[str, Any]:
-        cycle = {
-            "schema_version": 1,
-            "started_at": datetime.now().isoformat(timespec="seconds"),
-            "reason": reason,
-            "tickets": sorted(tickets or [])[:50],
-            "symbols": sorted(symbols or [])[:20],
-        }
-        self._save_json(OPERATION_CYCLE_FILE, cycle)
-        return cycle
+    # Written only by services.operation_cycle.OperationCycleTracker in the
+    # operational worker: cycle membership (position tickets), status and the
+    # session extremes. The operational chart is scoped to its started_at.
+    def save_operation_cycle_state(self, state: Dict[str, Any]) -> None:
+        """Persist the tracker state atomically; raises so the tracker retries."""
+        self._save_json(OPERATION_CYCLE_FILE, state)
+
+    def load_operation_cycle_state(self, attempts: int = 3) -> Optional[Dict[str, Any]]:
+        """Read the tracker state for the worker.
+
+        Returns None when nothing was saved yet or the file is corrupt. A lock
+        or I/O failure is retried and then raised instead of returning a
+        default: the tracker must never take "could not read" for "no
+        operation", or it would forget which positions belong to the running
+        operation.
+        """
+        last_error: Optional[BaseException] = None
+        for attempt in range(max(1, attempts)):
+            try:
+                with FileLock(OPERATION_CYCLE_FILE, timeout=2.0):
+                    if not OPERATION_CYCLE_FILE.exists() or OPERATION_CYCLE_FILE.stat().st_size == 0:
+                        return None
+                    with open(OPERATION_CYCLE_FILE, 'r', encoding='utf-8') as handle:
+                        data = json.load(handle)
+                return data if isinstance(data, dict) else None
+            except ValueError:
+                logger.error("Corrupted %s; the operation cycle restarts from the next reading",
+                             OPERATION_CYCLE_FILE, exc_info=True)
+                return None
+            except (TimeoutError, OSError) as exc:
+                last_error = exc
+                time.sleep(0.2 * (attempt + 1))
+        raise last_error if last_error else RuntimeError("operation cycle state unreadable")
 
     def load_operation_cycle(self) -> Dict[str, Any]:
-        return self._load_json(OPERATION_CYCLE_FILE, {"schema_version": 1, "started_at": None, "reason": "none"})
+        """Best-effort read for API consumers (chart scoping)."""
+        return self._load_json(OPERATION_CYCLE_FILE, {"schema_version": 2, "status": "none", "started_at": None, "reason": "none"})
 

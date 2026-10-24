@@ -27,7 +27,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -105,6 +105,23 @@ _MIGRATIONS: dict[int, str] = {
         PRIMARY KEY(symbol, timeframe, timestamp)
     );
     CREATE INDEX IF NOT EXISTS idx_ict_bars_window ON ict_bars(symbol, timeframe, timestamp);
+    """,
+    3: """
+    CREATE TABLE IF NOT EXISTS ict_ideas (
+        idea_id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        symbol TEXT NOT NULL, canonical_symbol TEXT, timeframe TEXT NOT NULL, direction TEXT,
+        state TEXT NOT NULL, tracking INTEGER NOT NULL DEFAULT 1,
+        score INTEGER, tier TEXT, probability REAL,
+        detected_at TEXT, resolved_at TEXT,
+        outcome TEXT, result_r REAL, limit_outcome TEXT, limit_r REAL,
+        engine_version TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ict_ideas_tracking ON ict_ideas(source, tracking, canonical_symbol);
+    CREATE INDEX IF NOT EXISTS idx_ict_ideas_detected ON ict_ideas(source, detected_at);
+    CREATE INDEX IF NOT EXISTS idx_ict_ideas_state ON ict_ideas(source, state);
     """,
 }
 
@@ -200,7 +217,7 @@ class SQLiteStore:
 
     def health(self) -> dict[str, Any]:
         counts = {}
-        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit"):
+        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0}
@@ -402,6 +419,129 @@ class SQLiteStore:
         rows = self._rows("SELECT payload FROM ict_bars WHERE symbol = ? AND timeframe = ? ORDER BY timestamp DESC LIMIT ?",
                           (symbol, timeframe.upper(), int(limit)))
         return list(reversed([_loads(row["payload"]) for row in rows if _loads(row["payload"]) is not None]))
+
+    def list_bars_since(self, symbol: str, timeframe: str, since: str, limit: int = 10000) -> list[dict[str, Any]]:
+        """Closed bars opened at or after ``since`` (server-clock ISO text, compared lexicographically)."""
+        rows = self._rows("SELECT payload FROM ict_bars WHERE symbol = ? AND timeframe = ? AND timestamp >= ? ORDER BY timestamp ASC LIMIT ?",
+                          (symbol, timeframe.upper(), str(since), int(limit)))
+        return [payload for payload in (_loads(row["payload"]) for row in rows) if payload is not None]
+
+    def last_bar_time(self, symbol: str, timeframe: str) -> Optional[str]:
+        rows = self._rows("SELECT MAX(timestamp) AS t FROM ict_bars WHERE symbol = ? AND timeframe = ?", (symbol, timeframe.upper()))
+        return rows[0]["t"] if rows and rows[0]["t"] else None
+
+    # ----------------------------------------------------------------- ideas
+    _IDEA_COLUMNS = ("idea_id", "source", "symbol", "canonical_symbol", "timeframe", "direction", "state", "tracking", "score", "tier",
+                     "probability", "detected_at", "resolved_at", "outcome", "result_r", "limit_outcome", "limit_r", "engine_version")
+
+    def upsert_ideas(self, ideas: list[dict[str, Any]]) -> int:
+        """Insert or replace ideas; ``created_at`` is kept from the first write."""
+        now = _now()
+        rows = []
+        for idea in ideas:
+            if not idea.get("idea_id"):
+                continue
+            values = [idea.get(column) for column in self._IDEA_COLUMNS]
+            values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
+            score = idea.get("score")
+            values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
+            probability = idea.get("probability")
+            values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
+            rows.append((*values, now, now, _dumps(idea)))
+        columns = ", ".join(self._IDEA_COLUMNS)
+        updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
+        self._write_many(
+            f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
+            f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
+            rows,
+        )
+        return len(rows)
+
+    @staticmethod
+    def _idea_row(row: sqlite3.Row) -> dict[str, Any]:
+        payload = _loads(row["payload"]) or {}
+        payload["created_at"] = row["created_at"]
+        payload["updated_at"] = row["updated_at"]
+        return payload
+
+    def get_idea(self, idea_id: str) -> Optional[dict[str, Any]]:
+        rows = self._rows("SELECT payload, created_at, updated_at FROM ict_ideas WHERE idea_id = ?", (idea_id,))
+        return self._idea_row(rows[0]) if rows else None
+
+    def list_ideas(self, source: Optional[str] = "live", states: Optional[Iterable[str]] = None, symbol: Optional[str] = None,
+                   timeframe: Optional[str] = None, tracking: Optional[bool] = None, since: Optional[str] = None,
+                   until: Optional[str] = None, min_score: int = 0, limit: int = 500, ascending: bool = False,
+                   resolved_since: Optional[str] = None) -> list[dict[str, Any]]:
+        clauses, params = [], []
+        if source:
+            clauses.append("source = ?"); params.append(source)
+        states = [s for s in (states or []) if s]
+        if states:
+            clauses.append(f"state IN ({', '.join('?' * len(states))})"); params.extend(states)
+        if symbol:
+            clauses.append("(symbol = ? OR canonical_symbol = ?)"); params.extend([symbol, symbol.upper()])
+        if timeframe:
+            clauses.append("timeframe = ?"); params.append(timeframe.upper())
+        if tracking is not None:
+            clauses.append("tracking = ?"); params.append(1 if tracking else 0)
+        if since:
+            clauses.append("detected_at >= ?"); params.append(since)
+        if until:
+            clauses.append("detected_at < ?"); params.append(until)
+        if resolved_since:
+            clauses.append("resolved_at >= ?"); params.append(resolved_since)
+        if min_score:
+            clauses.append("score >= ?"); params.append(int(min_score))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = "ASC" if ascending else "DESC"
+        rows = self._rows(f"SELECT payload, created_at, updated_at FROM ict_ideas {where} ORDER BY detected_at {order}, idea_id LIMIT ?",
+                          (*params, int(limit)))
+        return [self._idea_row(r) for r in rows]
+
+    def idea_counts(self, source: str = "live") -> dict[str, int]:
+        rows = self._rows("SELECT state, COUNT(*) AS n FROM ict_ideas WHERE source = ? GROUP BY state", (source,))
+        return {r["state"]: int(r["n"]) for r in rows}
+
+    def known_setup_ids(self, source: str = "live") -> set[str]:
+        """Every setup already turned into an idea or attached to one as a confluence."""
+        known = {r["setup_id"] for r in self._rows("SELECT json_extract(payload, '$.setup_id') AS setup_id FROM ict_ideas WHERE source = ?", (source,))}
+        rows = self._rows("SELECT json_extract(c.value, '$.setup_id') AS setup_id FROM ict_ideas i, json_each(i.payload, '$.confluent') c "
+                          "WHERE i.source = ?", (source,))
+        known.update(r["setup_id"] for r in rows)
+        known.discard(None)
+        return known
+
+    def ideas_for_training(self, sources: Iterable[str] = ("live", "replay")) -> list[dict[str, Any]]:
+        """Resolved ideas reduced to what the calibration reads (parsing full payloads is slow)."""
+        sources = list(sources)
+        rows = self._rows(
+            "SELECT idea_id, source, timeframe, direction, score, detected_at, outcome, result_r, limit_outcome, limit_r, "
+            "json_extract(payload, '$.features') AS features, json_extract(payload, '$.trade.rr') AS trade_rr, "
+            "json_extract(payload, '$.limit_trade.rr') AS limit_rr, json_array_length(payload, '$.confluent') AS confluent "
+            f"FROM ict_ideas WHERE source IN ({', '.join('?' * len(sources))}) AND (outcome IS NOT NULL OR limit_outcome IS NOT NULL) "
+            "ORDER BY detected_at", sources)
+        out = []
+        for r in rows:
+            out.append({"idea_id": r["idea_id"], "source": r["source"], "timeframe": r["timeframe"], "direction": r["direction"],
+                        "score": r["score"], "detected_at": r["detected_at"], "outcome": r["outcome"], "result_r": r["result_r"],
+                        "limit_outcome": r["limit_outcome"], "limit_r": r["limit_r"], "features": _loads(r["features"]) or {},
+                        "trade": {"rr": r["trade_rr"]}, "limit_trade": {"rr": r["limit_rr"]}, "confluent": [None] * int(r["confluent"] or 0)})
+        return out
+
+    def delete_ideas(self, source: str, symbol: Optional[str] = None) -> int:
+        """Remove the ideas of one source (the backfill rebuilds ``replay`` from scratch)."""
+        if source == "live":
+            raise ValueError("live ideas are a record and are never bulk-deleted")
+        where, params = "source = ?", [source]
+        if symbol:
+            where += " AND symbol = ?"
+            params.append(symbol)
+        rows = self._rows(f"SELECT COUNT(*) AS n FROM ict_ideas WHERE {where}", params)
+        self._write(f"DELETE FROM ict_ideas WHERE {where}", params)
+        return int(rows[0]["n"]) if rows else 0
+
+    def bar_symbols(self, timeframe: str) -> list[str]:
+        return [r["symbol"] for r in self._rows("SELECT DISTINCT symbol FROM ict_bars WHERE timeframe = ? ORDER BY symbol", (timeframe.upper(),))]
 
     def upsert_setups(self, setups: list[dict[str, Any]]) -> int:
         now = _now()

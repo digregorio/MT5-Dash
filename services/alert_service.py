@@ -22,14 +22,16 @@ from services.notifications import (
     NtfyNotificationProvider,
 )
 from services.notifications.sound import (
+    PATTERN_SOUND_TYPES,
+    SOUND_ALL_POSITIONS_CLOSED_LOSS,
+    SOUND_ALL_POSITIONS_CLOSED_PROFIT,
+    SOUND_CROSS_ZERO_DOWN,
+    SOUND_CROSS_ZERO_UP,
     SOUND_DEFAULT,
-    SOUND_PROFIT_CROSS_0,
-    SOUND_TP_HIT,
-    SOUND_SL_HIT,
     SOUND_MAX_PROFIT,
     SOUND_MIN_PROFIT,
-    SOUND_CROSS_ZERO_UP,
-    SOUND_CROSS_ZERO_DOWN,
+    SOUND_SL_HIT,
+    SOUND_TP_HIT,
 )
 from utils.formatters import format_currency
 
@@ -37,12 +39,14 @@ from utils.formatters import format_currency
 __all__ = [
     'AlertService',
     'SOUND_DEFAULT',
-    'SOUND_PROFIT_CROSS_0',
     'SOUND_TP_HIT',
+    'SOUND_SL_HIT',
     'SOUND_MAX_PROFIT',
     'SOUND_MIN_PROFIT',
     'SOUND_CROSS_ZERO_UP',
     'SOUND_CROSS_ZERO_DOWN',
+    'SOUND_ALL_POSITIONS_CLOSED_PROFIT',
+    'SOUND_ALL_POSITIONS_CLOSED_LOSS',
 ]
 
 logger = logging.getLogger(__name__)
@@ -85,8 +89,9 @@ class AlertService:
         self.alert_history: list = self.data_storage.load_alert_history()
         self._history_lock = __import__('threading').RLock()
         
-        # Account monitoring state
-        self.last_position_count = 0
+        # Account monitoring state. None means "not seeded yet": the first
+        # valid snapshot must not replay every pre-existing position as new.
+        self.last_position_count: Optional[int] = None
         self.triggered_financial_alerts = set()
         self.last_all_positions_closed_alert = None
         self.margin_warning_threshold = alert_settings.get('margin_threshold', 200.0)
@@ -143,23 +148,34 @@ class AlertService:
     
     def send_sound_alert(self, frequency: int = 1000, duration: int = 500,
                          alert_type: str = "default") -> bool:
-        """Play one event sound; never allow an untyped default sound in the monitor."""
+        """Play one event sound with per-type configuration.
+
+        Melodic pattern types have fixed note sequences; their frequency and
+        duration fields are intentionally ignored. Simple beeps use the
+        persisted values when present.
+        """
         if not alert_type or alert_type == SOUND_DEFAULT:
             logger.warning("Ignored untyped/default sound request")
             return False
-        """Send sound alert with configurable frequency and duration."""
+
         # Load custom sound settings
         config = self.data_storage.load_alerts_config()
         sound_settings = config.get('sound_settings', {})
-        
+
         if alert_type in sound_settings:
             sound_config = sound_settings[alert_type]
             if not sound_config.get('enabled', True):
                 logger.debug(f"Sound alert disabled for type: {alert_type}")
                 return False
-            frequency = sound_config.get('frequency', frequency)
-            duration = sound_config.get('duration', duration)
-        
+            if alert_type not in PATTERN_SOUND_TYPES:
+                frequency = sound_config.get('frequency', frequency)
+                duration = sound_config.get('duration', duration)
+            elif 'frequency' in sound_config or 'duration' in sound_config:
+                logger.debug(
+                    "Ignoring frequency/duration for melodic pattern: %s",
+                    alert_type,
+                )
+
         return self._sound.send("", "", alert_type=alert_type, frequency=frequency, duration=duration)
     
     def send_ntfy_notification(self, title: str, message: str,
@@ -199,32 +215,54 @@ class AlertService:
         self.send_desktop_notification(title, message)
     
     def alert_all_positions_closed(self, total_closed: int, total_profit: float):
-        """Alert when all positions are closed - prevents duplicate alerts."""
+        """Alert when the operation is flat, with distinct win/loss sounds."""
         current_time = time.time()
         
         if (self.last_all_positions_closed_alert is not None and
             current_time - self.last_all_positions_closed_alert < 5.0):
             logger.debug("Skipping all_positions_closed alert - already sent recently")
             return
-        
-        title = "All Positions Closed"
+
+        is_profit = total_profit >= 0
+        outcome = "profit" if is_profit else "loss"
+        if is_profit:
+            title = "🎉 All Positions Closed — Profit"
+            sound_type = SOUND_ALL_POSITIONS_CLOSED_PROFIT
+            ntfy_title = "🎉 Posicoes Fechadas — Lucro"
+            ntfy_tags = ["tada", "moneybag", "chart_with_upwards_trend"]
+        else:
+            title = "📉 All Positions Closed — Loss"
+            sound_type = SOUND_ALL_POSITIONS_CLOSED_LOSS
+            ntfy_title = "📉 Posicoes Fechadas — Perda"
+            ntfy_tags = ["warning", "chart_with_downwards_trend"]
+
         message = f"Closed {total_closed} position(s). Total profit: {total_profit:.2f}"
-        
+
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(1500, 1000, alert_type='all_positions_closed')
+        self.send_sound_alert(alert_type=sound_type)
         self.send_ntfy_notification(
-            "📊 Posicoes Fechadas",
-            f"✅ {total_closed} posicao(oes) fechada(s)\n💵 Lucro total: {total_profit:.2f} USD",
+            ntfy_title,
+            f"{'✅' if is_profit else '💸'} {total_closed} posicao(oes) fechada(s)\n"
+            f"💵 Resultado total: {total_profit:.2f} USD",
             priority="high",
-            tags=["white_check_mark", "money_with_wings"]
+            tags=ntfy_tags,
         )
-        
+
         self._add_to_history({
             'type': 'all_positions_closed',
+            'outcome': outcome,
+            'total_closed': total_closed,
+            'profit': total_profit,
             'title': title,
             'message': message,
             'timestamp': self._get_timestamp(),
         })
+        logger.info(
+            "All positions closed: %s position(s), P/L %.2f (%s)",
+            total_closed,
+            total_profit,
+            outcome,
+        )
         
         self.last_all_positions_closed_alert = current_time
     
@@ -255,7 +293,7 @@ class AlertService:
         message = f"Free Margin is NEGATIVE: {format_currency(free_margin)}! Stop Out risk imminent."
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(3000, 1000, alert_type='margin_warning')
+        self.send_sound_alert(3000, 1000, alert_type='negative_margin')
         self.send_ntfy_notification(
             "🚨 MARGIN CALL WARNING",
             f"📉 MARGEM NEGATIVA!\n💣 Free Margin: {format_currency(free_margin)}",
@@ -318,7 +356,7 @@ class AlertService:
         message = f"Free Margin is positive again: {format_currency(free_margin)}"
         
         self.send_desktop_notification(title, message)
-        self.send_sound_alert(1200, 500, alert_type='margin_warning')
+        self.send_sound_alert(1200, 500, alert_type='margin_recovered')
         self.send_ntfy_notification(
             "✅ MARGIN OK",
             f"📈 Margem recuperada!\n💵 Free Margin: {format_currency(free_margin)}",
@@ -501,11 +539,9 @@ class AlertService:
         title = "🚨 URGENT: High Impact Event" if is_urgent else "📅 Economic Calendar Alert"
         
         if is_urgent:
-            self.send_sound_alert(2000, 1000, alert_type='economic_urgent')
             priority = "urgent"
             tags = ["rotating_light", "chart_with_downwards_trend"]
         else:
-            self.send_sound_alert(1000, 500, alert_type='economic_info')
             priority = "high"
             tags = ["calendar", "chart_with_upwards_trend"]
         
@@ -552,12 +588,36 @@ class AlertService:
             self._margin_warning_active = False
         return False
     
-    def check_new_positions(self, current_position_count: int, positions_df):
-        """Check if new positions were opened and alert."""
-        if current_position_count > self.last_position_count:
-            new_count = current_position_count - self.last_position_count
-            if new_count > 0 and not positions_df.empty:
-                for idx, row in positions_df.tail(new_count).iterrows():
+    def check_new_positions(
+        self,
+        current_position_count: int,
+        positions_df,
+        *,
+        closed_profit: Optional[float] = None,
+        closed_count: Optional[int] = None,
+    ):
+        """Detect new positions and the transition from open to flat.
+
+        The first valid snapshot only seeds the counter, so pre-existing
+        positions are never replayed as new after a worker restart. When the
+        account goes flat, the caller can provide the realized P/L of the
+        closed batch so the all-positions-closed alert can choose win/loss.
+        """
+        previous_count = self.last_position_count
+        if previous_count is None:
+            self.last_position_count = current_position_count
+            return
+
+        if previous_count > 0 and current_position_count == 0:
+            total_closed = int(closed_count) if closed_count else previous_count
+            self.alert_all_positions_closed(
+                total_closed,
+                float(closed_profit or 0.0),
+            )
+        elif current_position_count > previous_count:
+            new_count = current_position_count - previous_count
+            if new_count > 0 and positions_df is not None and not positions_df.empty:
+                for _, row in positions_df.tail(new_count).iterrows():
                     self.alert_new_position(
                         int(row['ticket']),
                         row['symbol'],

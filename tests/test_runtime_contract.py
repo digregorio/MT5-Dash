@@ -30,7 +30,7 @@ def test_failed_poll_keeps_last_published_journal_and_alerts():
     bridge = MagicMock()
     bridge.read_snapshot.return_value = {"published_at": __import__("time").time(), "journal": {"items": [{"trade_id": "one"}]},
                                          "alerts": {"history": [{"id": "alert"}]}, "account": {"balance": 1}, "positions": []}
-    runtime = OperationalRuntime(storage=MagicMock(), mt5=MagicMock(), positions=MagicMock(), profit=MagicMock(),
+    runtime = OperationalRuntime(storage=MagicMock(), mt5=MagicMock(), positions=MagicMock(),
                                  alerts=MagicMock(), automation=MagicMock(), journal=MagicMock(), bridge=bridge)
     runtime._thread = MagicMock()
     runtime._thread.is_alive.return_value = True

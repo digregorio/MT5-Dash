@@ -35,20 +35,50 @@ class AutomationWatch:
         if sample is None:
             self.control.unavailable('account_or_positions_unavailable')
             return
+        if not self._ensure_armed(sample):
+            return
         if not self._reconcile_server_side_protection(sample):
             return
-        result = self.control.evaluate(sample, self.mt5.execute_automation_close)
-        if result.get('error') or (result.get('result') or {}).get('confirmed') is False:
-            # Re-arm only after a failed attempt and only against a fresh
-            # sample. This is a bounded recovery path, not a blind duplicate
-            # order retry: execute_automation_close captures the current
-            # ticket set and validates the account before sending.
-            refreshed = self.mt5.get_automation_sample()
-            if refreshed is not None:
-                try:
-                    self.control.arm(True, refreshed, revision=self.control.revision)
-                except (RuntimeError, ValueError):
-                    logger.exception('Automation recovery re-arm failed')
+        self.control.evaluate(sample, self.mt5.execute_automation_close)
+
+    def _ensure_armed(self, sample):
+        """An enabled, saved plan is operational without a second operator step.
+
+        Normal saves arm synchronously in the worker; this is the restart and
+        reconnect path. It never re-arms a latched failed close.
+        """
+        plan = getattr(self.control, 'plan', None)
+        runtime = getattr(self.control, 'runtime', None)
+        if plan is None or runtime is None:
+            return True
+        rules = plan.rules() if hasattr(plan, 'rules') else []
+        if not getattr(plan, 'enabled', False) or not rules:
+            return True
+        if getattr(runtime, 'armed', False) or getattr(runtime, 'fired_rule', None) or getattr(runtime, 'busy', False):
+            return True
+        # A plan that already saw a position and is flat again belongs to a
+        # finished operation. Do not re-arm it here: evaluate() must clear the
+        # scope instead, otherwise a stale plan could protect the next entry.
+        if getattr(plan, 'operation_started', False) and not sample.get('positions_count'):
+            return True
+        try:
+            self.control.arm(True, sample, revision=getattr(self.control, 'revision', None))
+        except (RuntimeError, ValueError) as exc:
+            # A concurrent save/deactivate may have replaced the plan between
+            # the read above and arm(). That is a benign race: evaluate the
+            # current plan on the next cycle instead of latching a false error
+            # against a plan that is no longer enabled (or is already armed).
+            current = getattr(self.control, 'plan', None)
+            current_runtime = getattr(self.control, 'runtime', None)
+            current_rules = current.rules() if hasattr(current, 'rules') else []
+            if ('plan_revision_changed' in str(exc) or current is not plan
+                    or not getattr(current, 'enabled', False) or not current_rules
+                    or getattr(current_runtime, 'armed', False)
+                    or getattr(current_runtime, 'fired_rule', None)):
+                return True
+            self.control.unavailable(f'auto_arm_blocked: {exc}')
+            return False
+        return True
 
     def _reconcile_server_side_protection(self, sample):
         plan = getattr(self.control, "plan", None)
@@ -59,7 +89,20 @@ class AutomationWatch:
             target = plan.take_profit_value
         elif getattr(plan, "equity_seeker_enabled", False) and getattr(plan, "equity_seeker_target", None) is not None:
             target = plan.equity_seeker_target - sample.get('balance', 0.0) - sample.get('credit', 0.0)
-        if target is None or sample.get('positions_count', 0) == 0:
+        if sample.get('positions_count', 0) == 0:
+            # Flat: nothing to install. Remove any aggregate TP left by a
+            # previous operation when the broker integration supports it.
+            if target is not None:
+                remover = getattr(self.mt5, "remove_aggregate_take_profit", None)
+                if remover:
+                    try:
+                        result = remover()
+                        if isinstance(result, dict) and not result.get('success', True):
+                            logger.warning("Failed to remove aggregate take profit on flat: %s", result)
+                    except Exception as exc:
+                        logger.warning("Error removing aggregate take profit on flat: %s", exc)
+            return True
+        if target is None:
             return True
         installer = getattr(self.mt5, "install_aggregate_take_profit", None)
         if installer is None:
@@ -67,7 +110,13 @@ class AutomationWatch:
         try:
             result = installer(target)
             if not isinstance(result, dict) or not result.get('success'):
-                self.control.unavailable('server_side_tp_unconfirmed: ' + str((result or {}).get('errors') or (result or {}).get('missing')))
+                errors = (result or {}).get('errors') or []
+                # The broker cannot install a TP that the market has already
+                # reached. That is not a failed protection: evaluate() must
+                # still run so the app-side coordinator closes the operation.
+                if any('target_already_reached' in str(error) for error in errors):
+                    return True
+                self.control.unavailable('server_side_tp_unconfirmed: ' + str(errors or (result or {}).get('missing')))
                 return False
         except Exception as exc:
             self.control.unavailable('server_side_tp_error: ' + str(exc))

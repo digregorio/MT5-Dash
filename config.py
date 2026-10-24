@@ -1,4 +1,5 @@
 """Configuration management for MetaTrader Dashboard"""
+import json
 import os
 from dotenv import load_dotenv
 from pathlib import Path
@@ -87,6 +88,30 @@ ICT_PRICE_ALERTS_PER_DAY = int(os.getenv("ICT_PRICE_ALERTS_PER_DAY", "24"))
 # high-impact release as well (the before-window is 30 min in the engine).
 
 ICT_NEWS_BLACKOUT_AFTER_MIN = int(os.getenv("ICT_NEWS_BLACKOUT_AFTER_MIN", "30"))
+
+# Trade ideas (docs/PLANO_ALERTAS_ICT_IA.md, phases 1-2). A setup with at least
+# ICT_IDEA_MIN_SCORE becomes an idea that is followed until its outcome (liquidity
+# target before stop, after an M5 confirmation). Only ideas with tier A/A+ (score
+# >= ICT_NOTIFY_MIN_SCORE) reach the desktop; once the calibration model ships, the
+# gate becomes its expected R (p x RR - (1 - p)) >= ICT_NOTIFY_MIN_EXP_R.
+ICT_IDEA_MIN_SCORE = int(os.getenv("ICT_IDEA_MIN_SCORE", "55"))
+ICT_NOTIFY_MIN_SCORE = int(os.getenv("ICT_NOTIFY_MIN_SCORE", "70"))
+ICT_NOTIFY_MIN_EXP_R = float(os.getenv("ICT_NOTIFY_MIN_EXP_R", "0.15"))
+ICT_MIN_RR_CONFIRMED = float(os.getenv("ICT_MIN_RR_CONFIRMED", "1.0"))
+# Desktop only by default: Windows toast window + sound, never the phone.
+ICT_PUSH_PER_DAY = int(os.getenv("ICT_PUSH_PER_DAY", "20"))
+ICT_NOTIFY_NTFY = os.getenv("ICT_NOTIFY_NTFY", "false").lower() == "true"
+ICT_DASHBOARD_URL = os.getenv("ICT_DASHBOARD_URL", "http://127.0.0.1:5173").rstrip("/")
+# M5 bars kept per symbol with ideas in progress (7000 bars ~ 24 days of a 24/7 market,
+# longer than the longest idea: H4 = 7 d to the zone + 8 h to confirm + 12 d of trade).
+ICT_M5_BARS_KEEP = int(os.getenv("ICT_M5_BARS_KEEP", "7000"))
+# Optional JSON overrides of services.ict.engine.DEFAULT_CONFIG, e.g. {"min_rr": 2.0}.
+try:
+    ICT_ENGINE_CONFIG = json.loads(os.getenv("ICT_ENGINE_CONFIG", "") or "{}")
+except ValueError:
+    ICT_ENGINE_CONFIG = {}
+if not isinstance(ICT_ENGINE_CONFIG, dict):
+    ICT_ENGINE_CONFIG = {}
 
 # F5: retencao das tabelas de maior crescimento (alerts, commands_audit, JSONL diario).
 ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "90"))
