@@ -108,16 +108,29 @@ def test_a_bar_touching_stop_and_target_counts_as_stop():
     assert result["limit_outcome"] == "stop"
 
 
-def test_no_retrace_in_time_expires_by_bars_or_by_clock():
+def test_windows_count_trading_bars_not_the_calendar_clock():
     idea = make_idea()
     sideways = h1_rows([(101.5, 100.8, 101.2)] * 80, START)
     by_bars = ideas.evaluate(idea, sideways)
     assert by_bars["state"] == "expirada" and by_bars["resolved_at"] == "2026-10-23T10:00:00"
 
-    by_clock = ideas.evaluate(idea, sideways[:20], now=START + timedelta(hours=73))
-    assert by_clock["state"] == "expirada"
-    still_waiting = ideas.evaluate(idea, sideways[:20], now=START + timedelta(hours=21))
-    assert still_waiting["state"] == "armada" and still_waiting["tracking"] is True
+    # 20 H1 bars are 20 h of trading: a clock that moved 73 h over a closed market consumes nothing.
+    short = sideways[:20]
+    by_clock = ideas.evaluate(idea, short, now=START + timedelta(hours=73))
+    assert by_clock["state"] == "armada" and by_clock["tracking"] is True
+    assert by_clock["window"]["used_minutes"] == 20 * 60
+    assert by_clock["window"]["remaining_minutes"] == 52 * 60
+    assert "de pregão" in by_clock["window"]["remaining_label"]
+
+
+def test_a_weekend_gap_is_not_trading_time():
+    idea = make_idea()
+    far = START + timedelta(days=4)                # 96 h later: four nights and a weekend
+    bars = h1_rows([(101.5, 100.8, 101.2)] * 30, START) + h1_rows([(101.5, 100.8, 101.2)] * 30, far)
+    result = ideas.evaluate(idea, bars)
+    assert result["state"] == "armada"             # 125 h of calendar, 60 h of bars: still inside 72 h
+    assert result["window"]["used_minutes"] == 60 * 60
+
 
 
 def test_target_reached_before_the_retrace_expires_the_idea():
@@ -162,7 +175,7 @@ def test_without_m5_history_only_the_limit_trade_is_measured():
     assert pending["state"] == "na_zona" and pending["m5_coverage"] is False
     assert pending["limit_outcome"] == "alvo"
 
-    final = ideas.evaluate(make_idea(), h1, now=START + timedelta(hours=5))
+    final = ideas.evaluate(make_idea(), h1 + h1_rows([(100.3, 99.7, 100.0)], START + timedelta(hours=3)))
     assert final["state"] == "sem_m5"
     assert final["outcome"] is None and final["limit_outcome"] == "alvo"
     assert final["tracking"] is False
@@ -219,7 +232,8 @@ def test_confirmed_trade_survives_the_loss_of_its_m5_history():
 
 def test_idea_stops_tracking_after_its_horizon():
     idea = make_idea()
-    assert ideas.horizon(idea) == START + timedelta(hours=72 + 4) + timedelta(days=6)
+    total = sum(ideas.WINDOWS["H1"])
+    assert ideas.horizon(idea) == START + timedelta(minutes=total * ideas.HORIZON_SLACK) + ideas.HORIZON_EXTRA
     m5 = m5_rows(APPROACH[:8])
     result = ideas.evaluate(idea, to_h1(m5), m5, now=START + timedelta(days=30))
     assert result["tracking"] is False
@@ -236,6 +250,21 @@ def test_overlap_and_attach_deduplicate_the_same_trade():
     assert ideas.attach(idea, near, "2026-10-20T11:00:00") is True
     assert ideas.attach(idea, near, "2026-10-20T11:15:00") is False
     assert [c["setup_id"] for c in idea["confluent"]] == ["S2"]
+
+
+def test_overlap_tolerance_uses_current_atr():
+    """B-7 lock: when the new setup carries its own (fresher) ATR, the tolerance
+    follows the setup's volatility regime, not the old idea's frozen one."""
+    idea = make_idea()
+    idea["levels"]["atr"] = 1.0          # idea frozen 30 days ago: vol was 1.0
+    # Zones 0.6 apart at the nearest edge: too far for tolerance 0.25*1.0=0.25,
+    # but inside 0.25*4.0=1.0 when the setup carries the fresher ATR.
+    setup = {"setup_id": "S9", "canonical_symbol": "TEST", "direction": "long", "timeframe": "M15",
+             "zone_top": 98.9, "zone_bottom": 98.5, "levels": {"atr": 4.0}}
+    assert ideas.overlaps(idea, setup) is True     # setup ATR wins
+    # With the idea's frozen ATR only, the same zones do NOT overlap.
+    setup_no_atr = {k: v for k, v in setup.items() if k != "levels"}
+    assert ideas.overlaps(idea, setup_no_atr) is False
 
 
 def test_wilson_interval_and_outcome_stats():

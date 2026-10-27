@@ -1,9 +1,11 @@
 """Aggregate take-profit calculator based on the live MT5 position snapshot.
 
 A global dollar target has no unique TP price when symbols differ. The
-calculator therefore documents its allocation: the remaining target is split
-by each position's cash sensitivity, and the resulting TP prices are rounded
-to the symbol tick. The projected total is recalculated after that rounding so
+calculator therefore documents its allocation: positions are grouped by
+symbol and direction, each group receives an equal share of the remaining
+target, and the group's single TP price is derived from its aggregate cash
+sensitivity (one TP per asset — never one per position) and rounded to the
+symbol tick. The projected total is recalculated after that rounding so
 operators can see the residual error before using the values.
 """
 
@@ -216,30 +218,91 @@ def calculate_aggregate_take_profit(
             ],
             "warnings": warnings or ["Não foi possível calcular a sensibilidade dos ativos"],
             "valid": False,
-            "method": "alocação proporcional à sensibilidade financeira de cada posição",
+            "method": "TP por posição: alocacao igual em dolares, validacao de lado e preco positivo",
         }
 
-    # A common raw price displacement is used only as the allocation rule. Each
-    # symbol still receives its own valid TP price and tick rounding.
-    price_delta = remaining_profit / total_sensitivity
+    # One TP per asset: positions of the same symbol and direction share a
+    # single price level — a single asset must have a single TP that reaches
+    # the defined target, never one TP per position (positions of the same
+    # symbol can carry different sensitivities — observed vs tick fallback —
+    # which per-position allocation would split into different prices). A
+    # hedging account can still hold buys and sells of the same symbol; those
+    # are separate groups and necessarily live on opposite sides of the price.
+    # Allocation is equal-dollar per symbol-direction group, and each group's
+    # price move comes from its own aggregate sensitivity — a JPY pair at ~163
+    # and EURCHF at ~0.93 must never be forced to move by the same absolute
+    # price displacement (which sensitivity-proportional allocation would do).
+    valid_candidates = [row for row in prepared if "sensitivity" in row]
+    if not valid_candidates:
+        return {
+            "target_profit": target,
+            "protected_target_profit": protected_target,
+            "current_profit": current_profit,
+            "current_swap": current_swap,
+            "current_floating_profit": current_floating_profit,
+            "remaining_profit": remaining_profit,
+            "projected_total": None,
+            "target_error": None,
+            "total_sensitivity": 0.0,
+            "positions": prepared,
+            "warnings": warnings or ["Não foi possível calcular a sensibilidade dos ativos"],
+            "valid": False,
+            "method": "TP único por ativo (símbolo+direção), validação de lado e preço positivo",
+        }
+    groups: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in valid_candidates:
+        key = (str(row["symbol"]), int(row["direction"]))
+        group = groups.setdefault(key, {"rows": [], "sensitivity": 0.0})
+        group["rows"].append(row)
+        group["sensitivity"] += row["profit_per_price"]
+
+    allocated_per_group = remaining_profit / len(groups)
     projected_total = 0.0
     valid_count = 0
-    for row in prepared:
-        if "sensitivity" not in row:
+    for (symbol, direction), group in groups.items():
+        rows = group["rows"]
+        sensitivity = group["sensitivity"]
+        current_price = rows[0]["current_price"]
+        tick_size = rows[0]["tick_size"]
+        digits = rows[0]["digits"]
+        # One price move for the whole group: its allocated dollars over the
+        # group's aggregate sensitivity — every row closes at the same price.
+        group_price_move = allocated_per_group / sensitivity
+        raw_tp = current_price + direction * group_price_move
+        # Per-row share of the group allocation (informative only).
+        for row in rows:
+            row["allocated_profit"] = allocated_per_group * row["profit_per_price"] / sensitivity
+        # Sanity: the TP must be a positive price on the favorable side of the
+        # current price. A negative or wrong-side TP never reaches MT5.
+        min_distance = tick_size or 0.0
+        error = None
+        if raw_tp <= 0:
+            error = f"TP calculado ({raw_tp:.5f}) é negativo ou zero"
+        elif direction > 0 and raw_tp <= current_price + min_distance:
+            error = f"TP de compra ({raw_tp:.5f}) não está acima do preço atual"
+        elif direction < 0 and raw_tp >= current_price - min_distance:
+            error = f"TP de venda ({raw_tp:.5f}) não está abaixo do preço atual"
+        if error is None:
+            recommended = _round_to_tick(raw_tp, tick_size, digits)
+            # Re-validate after rounding: rounding can push the TP to the wrong side.
+            if (direction > 0 and recommended <= current_price) or (direction < 0 and recommended >= current_price) or recommended <= 0:
+                error = f"TP após arredondamento ({recommended:.5f}) ficou inválido"
+        if error is not None:
+            for row in rows:
+                row.update({"recommended_tp": None, "projected_profit": None,
+                            "valid": False, "error": error})
+            warnings.append(f"{symbol}: {error} — instalação recusada")
             continue
-        allocated = remaining_profit * row["sensitivity"] / total_sensitivity
-        raw_tp = row["current_price"] + row["direction"] * price_delta
-        recommended = _round_to_tick(raw_tp, row["tick_size"], row["digits"])
-        projected = row["floating_profit"] + row["direction"] * (recommended - row["current_price"]) * row["profit_per_price"]
-        row.update({
-            "recommended_tp": recommended,
-            "allocated_profit": allocated,
-            "projected_profit": projected,
-            "valid": True,
-            "error": None,
-        })
-        projected_total += projected
-        valid_count += 1
+        for row in rows:
+            projected = row["floating_profit"] + row["direction"] * (recommended - row["current_price"]) * row["profit_per_price"]
+            row.update({
+                "recommended_tp": recommended,
+                "projected_profit": projected,
+                "valid": True,
+                "error": None,
+            })
+            projected_total += projected
+            valid_count += 1
 
     target_error = target - projected_total
 
@@ -251,11 +314,10 @@ def calculate_aggregate_take_profit(
         "current_floating_profit": current_floating_profit,
         "remaining_profit": remaining_profit,
         "total_sensitivity": total_sensitivity,
-        "price_delta": price_delta,
         "projected_total": projected_total,
         "target_error": target_error,
         "positions": prepared,
         "warnings": warnings,
-        "valid": not warnings and valid_count == len(rows),
-        "method": "alocação proporcional à sensibilidade financeira de cada posição",
+        "valid": valid_count > 0 and valid_count == len(valid_candidates),
+        "method": "TP único por ativo (símbolo+direção): alocação igual em dólares por grupo, deslocamento pela sensibilidade agregada do grupo",
     }

@@ -165,6 +165,11 @@ class AlertService:
         if alert_type in sound_settings:
             sound_config = sound_settings[alert_type]
             if not sound_config.get('enabled', True):
+                # Log the suppression too: the user must be able to answer
+                # "why didn't I hear anything?" from the sound log alone.
+                from services.notifications import sound_log
+                sound_log.log_sound(alert_type, source="dashboard", outcome="disabled",
+                                    detail="desligado nas configurações de som")
                 logger.debug(f"Sound alert disabled for type: {alert_type}")
                 return False
             if alert_type not in PATTERN_SOUND_TYPES:

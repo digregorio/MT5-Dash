@@ -1,0 +1,425 @@
+"""ICT AI reviewer — a separate process that asks DeepSeek V4.1 to review ideas (plan Phase 3).
+
+Like the alert worker, this is a distinct process started by ``run_dashboard.bat``.
+It never touches MT5 and never executes anything: it reads candidate ideas from
+SQLite, builds the ``ict-review-input-v1`` payload, calls the model through
+``services.ai.vyce_client`` (one shared project credential), validates the reply
+field by field and stores it in ``ict_ai_reviews``.
+
+Guarantees:
+
+* the alert pipeline never waits for the AI — a review is written when it is
+  written; the API/UI shows it when it exists;
+* cache by ``input_hash``: the same input never pays twice;
+* daily budget ``ICT_AI_MAX_REVIEWS_PER_DAY`` (default 300) and an hourly cap
+  ``ICT_AI_MAX_PER_HOUR``; on-demand reviews share the same budget;
+* circuit breaker after repeated failures; the worker keeps running;
+* shadow mode: reviews never filter or reorder anything until
+  ``ICT_AI_GATE=true`` is authorized by the shadow comparison (§3.5).
+
+Run with ``py -m services.ict.ai_reviewer``.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import signal
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+import config
+from services.ai import settings, vyce_client
+from services.ict import calibration, review_payload
+from services.ict.prompts import review_v1, review_v1b
+from services.storage.sqlite_store import SQLiteStore, get_store
+
+logger = logging.getLogger("ict_ai_reviewer")
+UTC = timezone.utc
+
+STATES = ("idle", "running", "disabled", "not_configured", "error")
+
+
+def _json_block(text: str) -> dict[str, Any]:
+    """The first JSON object in a model reply (fences and prose tolerated)."""
+    import re
+    stripped = (text or "").strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", stripped, re.S)
+    if fence:
+        stripped = fence.group(1).strip()
+    start, end = stripped.find("{"), stripped.rfind("}")
+    if start < 0 or end <= start:
+        raise vyce_client.AiError("bad_json", "a resposta não contém um objeto json")
+    try:
+        parsed = json.loads(stripped[start:end + 1])
+    except ValueError as exc:
+        raise vyce_client.AiError("bad_json", str(exc)) from exc
+    if not isinstance(parsed, dict):
+        raise vyce_client.AiError("bad_json", "a resposta não é um objeto json")
+    return parsed
+
+
+class AiReviewer:
+    """Candidate selection, review, validation, storage and status."""
+
+    def __init__(self, store: Optional[SQLiteStore] = None, *, client: Optional[Any] = None):
+        self.store = store or get_store()
+        self.client = client or vyce_client
+        self.state = "idle"
+        self.errors: list[str] = []
+        self.cycles = 0
+        self.stats = {"reviews": 0, "cached": 0, "invalid": 0, "failed": 0, "skipped": 0, "fallback": 0}
+        self.hour_marks: list[float] = []
+        self._stop = threading.Event()
+
+    # ------------------------------------------------------------- status
+    def status(self) -> dict[str, Any]:
+        day = datetime.now().strftime("%Y-%m-%d")
+        counts = self.store.ai_review_counts(day_prefix=day)
+        key = settings.api_key()
+        return {
+            "state": self.state,
+            "enabled": bool(config.ICT_AI_ENABLED),
+            "configured": bool(key),
+            "provider": settings.provider_info(),
+            "prompt_version": review_v1.VERSION,
+            "prompt_ab": {"enabled": bool(config.ICT_AI_PROMPT_AB) and not self.research,
+                          "paused_for_model_race": self.research,
+                          "variants": [review_v1.VERSION, review_v1b.VERSION]},
+            "models": self.models(),
+            "gate": bool(config.ICT_AI_GATE),
+            "budget": {"daily_limit": config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                       "client_calls_today": vyce_client.calls_today(),
+                       "reviews_today": counts.get("valid", 0) + counts.get("invalid", 0),
+                       "max_per_hour": config.ICT_AI_MAX_PER_HOUR},
+            "breaker": {m: {**vyce_client.breaker_state(settings.provider_for(m)[1]),
+                            "fallback_ready": self._fallback_ready(m)}
+                        for m in self.models()},
+            "stats": dict(self.stats),
+            "cycles": self.cycles,
+            "errors": self.errors[-5:],
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        }
+
+    def publish_status(self, state: Optional[str] = None, error: Optional[str] = None) -> None:
+        if state:
+            self.state = state
+        if error and (not self.errors or self.errors[-1] != error):
+            self.errors.append(error)
+            self.errors = self.errors[-10:]
+        try:
+            payload = self.status()
+            payload["pid"] = os.getpid()
+            self.store.set_value("ict_ai_reviewer_status", payload)
+        except Exception:  # noqa: BLE001 - status must never break the loop
+            logger.debug("status publish failed", exc_info=True)
+
+    # ------------------------------------------------------------- budget
+    def _hour_slot(self) -> bool:
+        """True when the hourly cap still has room."""
+        now = time.time()
+        self.hour_marks = [mark for mark in self.hour_marks if now - mark < 3600]
+        return len(self.hour_marks) < config.ICT_AI_MAX_PER_HOUR
+
+    # ---------------------------------------------------------- transport
+    def _fallback_ready(self, arm: str) -> bool:
+        """True when the NVIDIA fallback can serve this arm right now."""
+        if not settings.fallback_model_for(arm):
+            return False
+        key, base = settings.api_key_3(), settings.base_url_3()
+        return bool(key) and not self.client.breaker_state(base)["open"]
+
+    def _arm_unavailable(self, arm: str) -> bool:
+        """An arm is unavailable only when its provider AND its fallback are down."""
+        _, arm_base = settings.provider_for(arm)
+        if not self.client.breaker_state(arm_base)["open"]:
+            return False
+        return not self._fallback_ready(arm)
+
+    def _chat_with_fallback(self, messages, arm, arm_key, arm_base, force_fallback=False):
+        """One chat call for an arm with NVIDIA takeover.
+
+        The arm's primary provider goes first; on a transport-level failure
+        (breaker, network, HTTP, credential) and with a configured fallback,
+        NVIDIA NIM serves the same model under its equivalent name — the arm
+        identity is preserved, only the transport changes. ``force_fallback``
+        skips the primary (schema-retry after a fallback-served reply).
+        Returns ``(call, via)`` where ``via`` is ``"primary"`` or
+        ``"nvidia-fallback"``.
+        """
+
+        def _chat(model, key, base):
+            return self.client.chat(messages, max_tokens=config.ICT_AI_MAX_TOKENS, temperature=0.1,
+                                    model=model, api_key=key or None, base_url=base or None,
+                                    timeout=config.ICT_AI_TIMEOUT,
+                                    daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                                    breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
+                                    breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
+
+        if not force_fallback or not self._fallback_ready(arm):
+            try:
+                return _chat(arm, arm_key, arm_base), "primary"
+            except vyce_client.AiError as exc:
+                # daily_limit is a client-side budget shared by every provider —
+                # a second call would hit the same wall.
+                if exc.code == "daily_limit" or not self._fallback_ready(arm):
+                    raise
+                logger.warning("arm %s: primary provider failed (%s) — NVIDIA fallback takes over",
+                               arm, exc.code)
+        fb_model = settings.fallback_model_for(arm)
+        fb_key, fb_base = settings.api_key_3(), settings.base_url_3()
+        call = _chat(fb_model, fb_key, fb_base)
+        self.stats["fallback"] += 1
+        return call, "nvidia-fallback"
+
+    # --------------------------------------------------------- candidates
+    def candidates(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Active ideas worth reviewing: deduped, news-clear, tier >= watch or probability.
+
+        Replay ideas are excluded — the reviewer judges live decisions only.
+        """
+        ideas = self.store.list_ideas(source="live", states=config.ICT_AI_CANDIDATE_STATES, limit=200)
+        out = []
+        for idea in ideas:
+            if idea.get("suppressed"):
+                continue
+            tier = idea.get("tier") or calibration.tier_of(idea.get("score"))
+            prob = (idea.get("probability") or {}).get("p") if isinstance(idea.get("probability"), dict) else None
+            if tier in ("filtered", "low") and not (prob and prob >= 0.5):
+                continue
+            digest = review_payload.input_hash(review_payload.build_payload(idea))
+            # Model race: an idea is only skipped when every arm has reviewed it —
+            # the missing arms still owe their independent verdict.
+            cached = [self.store.ai_review_by_input_hash(digest, arm) for arm in self.models()]
+            if all(cached):
+                continue
+            out.append(idea)
+            if len(out) >= limit:
+                break
+        return out
+
+    # ------------------------------------------------------------ review
+    def models(self) -> list[str]:
+        """Model arms of the race (plan Fase 5): same key, same payloads, independent verdicts."""
+        return list(config.ICT_AI_MODELS) or [settings.model()]
+
+    @property
+    def research(self) -> bool:
+        """True when more than one model reviews the same payloads (prompt A/B paused)."""
+        return len(self.models()) > 1
+
+    def prompt_for(self, idea: dict[str, Any], *, model: Optional[str] = None) -> Any:
+        """A/B arm for this idea: deterministic hash split, same idea always same arm.
+
+        Paused during the model race (multi-model): all arms then use v1 so the
+        sample per model is not split across prompt variants.
+
+        R-3: when ``ICT_AI_PROMPT_PER_ARM`` is true (opt-in, post-race), each model
+        arm gets its own deterministic variant (hash of arm name) to de-correlate
+        failure modes. Off by default to preserve race purity.
+        """
+        if not config.ICT_AI_PROMPT_AB or self.research:
+            return review_v1
+        # R-3: per-arm prompt variant (opt-in, off during race)
+        if config.ICT_AI_PROMPT_PER_ARM and model:
+            import hashlib
+            arm_name = model
+            digest = hashlib.sha256(arm_name.encode("utf-8")).hexdigest()
+            return review_v1 if int(digest, 16) % 2 == 0 else review_v1b
+        # Standard A/B: split by idea_id
+        import hashlib
+        digest = hashlib.sha256(str(idea.get("idea_id") or "").encode("utf-8")).hexdigest()
+        return review_v1 if int(digest, 16) % 2 == 0 else review_v1b
+
+    def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None) -> dict[str, Any]:
+        """One idea × one model arm -> one stored review (cache first per arm)."""
+        idea_id = idea.get("idea_id") or "unknown"
+        arm = model or self.models()[0]
+        prompt = self.prompt_for(idea, model=arm)
+        payload = review_payload.build_payload(idea)
+        digest = review_payload.input_hash(payload)
+        cached = self.store.ai_review_by_input_hash(digest, arm)
+        if cached:
+            same_prompt = cached.get("prompt_version") == prompt.VERSION
+            fresh = True
+            if cached.get("status") != "valid":
+                # An invalid/error cache entry expires after the TTL so the arm
+                # eventually re-reviews the input (provider/model improvements).
+                created = cached.get("created_at")
+                try:
+                    from datetime import datetime as _dt
+                    age_h = (_dt.now() - _dt.fromisoformat(str(created))).total_seconds() / 3600.0
+                    fresh = age_h < config.ICT_AI_INVALID_CACHE_TTL_HOURS
+                except (ValueError, TypeError):
+                    fresh = True
+            if cached.get("status") == "valid" and same_prompt:
+                self.stats["cached"] += 1
+                return {**cached, "cached": True}
+            if cached.get("status") != "valid" and same_prompt and fresh:
+                # A deterministic failure (invalid/error) on the same input and
+                # the same prompt is not paid for again on every cycle.
+                self.stats["cached"] += 1
+                return {**cached, "cached": True}
+
+        if not settings.api_key():
+            return {"idea_id": idea_id, "status": "not_configured",
+                    "error": f"{settings.KEY_NAME} is not configured"}
+        if not self._hour_slot():
+            return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
+
+        messages = prompt.messages_for(payload)
+        started = time.monotonic()
+        arm_key, arm_base = settings.provider_for(arm)
+        via = "primary"
+        try:
+            call, via = self._chat_with_fallback(messages, arm, arm_key, arm_base)
+            reply = _json_block(call["content"])
+            try:
+                validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
+            except review_payload.InvalidReview as exc:
+                # One retry with the errors described (plan §3.4); a reply the
+                # fallback served keeps using the fallback transport.
+                retry, _ = self._chat_with_fallback(prompt.retry_message(payload, exc.errors), arm, arm_key, arm_base,
+                                                    force_fallback=(via == "nvidia-fallback"))
+                reply = _json_block(retry["content"])
+                validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
+        except vyce_client.AiError as exc:
+            self.stats["failed"] += 1
+            self.hour_marks.append(time.time())  # a failed call still spent budget
+            row = {"idea_id": idea_id, "input_hash": digest, "status": f"error:{exc.code}",
+                   "error": exc.detail or exc.code, "source": source,
+                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "nvidia-fallback"}
+            self.store.insert_ai_review(row)
+            self.publish_status(error=f"{idea_id}: {exc.code}")
+            return {**row, "review_id": row.get("review_id")}
+        except review_payload.InvalidReview as exc:
+            self.stats["invalid"] += 1
+            self.hour_marks.append(time.time())  # the retry call also spent budget
+            row = {"idea_id": idea_id, "input_hash": digest, "status": "invalid",
+                   "error": "; ".join(exc.errors)[:400], "source": source,
+                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "nvidia-fallback"}
+            self.store.insert_ai_review(row)
+            return {**row}
+        except Exception as exc:  # noqa: BLE001 - one idea never stops the loop
+            self.stats["failed"] += 1
+            # Persist the failure too: an invisible error would be retried and
+            # lost forever, with no trace in the arm's health.
+            row = {"idea_id": idea_id, "input_hash": digest, "status": "error:internal",
+                   "error": str(exc)[:400], "source": source,
+                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": False}
+            try:
+                self.store.insert_ai_review(row)
+            except Exception:  # noqa: BLE001
+                pass
+            self.publish_status(error=f"{idea_id}: internal")
+            return {**row, "review_id": row.get("review_id")}
+
+        row = {
+            "idea_id": idea_id, "input_hash": digest, "prompt_version": prompt.VERSION,
+            "model": arm, "verdict": validated["verdict"], "conviction": validated["conviction"],
+            "reasons": validated["reasons"], "risks": validated["risks"],
+            "wait_for": validated["wait_for"], "invalidation": validated["invalidation"],
+            "target": validated["target"], "missing": validated["missing"], "summary": validated["summary"],
+            "status": "valid", "error": None, "source": source,
+            "tokens": int((call.get("usage") or {}).get("total_tokens") or 0),
+            "latency_ms": int((time.monotonic() - started) * 1000),
+            "via_fallback": via == "nvidia-fallback",
+        }
+        review_id = self.store.insert_ai_review(row)
+        self.stats["reviews"] += 1
+        self.hour_marks.append(time.time())
+        return {**row, "review_id": review_id}
+
+    # --------------------------------------------------------------- loop
+    def run_cycle(self, limit: int = 5) -> int:
+        """One pass: review up to ``limit`` candidates. Returns reviews written."""
+        self.cycles += 1
+        if not config.ICT_AI_ENABLED:
+            self.publish_status("disabled")
+            return 0
+        if not settings.api_key():
+            self.publish_status("not_configured")
+            return 0
+        # An arm only pauses the cycle when its provider AND its NVIDIA
+        # fallback are both down — paired samples must not diverge.
+        if any(self._arm_unavailable(m) for m in self.models()):
+            self.stats["skipped"] += 1
+            self.publish_status("running")
+            return 0
+        if not self._hour_slot():
+            self.publish_status("running")
+            return 0
+        candidates = self.candidates(limit=limit)
+        written = 0
+        # Rotate the starting arm each cycle: with a fixed order and a tight
+        # hourly budget, the first arms would always eat the budget and starve
+        # the last ones (observed: deepseek 40 samples, minimax 0).
+        arms = self.models()
+        offset = self.cycles % len(arms) if arms else 0
+        ordered = arms[offset:] + arms[:offset]
+        for idea in candidates:
+            for arm in ordered:
+                if not self._hour_slot() or self._arm_unavailable(arm):
+                    break
+                result = self.review_idea(idea, model=arm)
+                if result.get("status") == "valid":
+                    written += 1
+        self.publish_status("running")
+        return written
+
+    def run(self, once: bool = False) -> int:
+        logger.info("ICT AI reviewer started (pid %s) model=%s prompt=%s", os.getpid(), settings.model(), review_v1.VERSION)
+        self.publish_status("running")
+        while not self._stop.is_set():
+            started = time.monotonic()
+            try:
+                self.run_cycle()
+            except Exception as exc:  # noqa: BLE001
+                self.publish_status("error", str(exc))
+                logger.warning("review cycle failed: %s", exc)
+            if once:
+                break
+            self._stop.wait(max(1.0, config.ICT_AI_POLL_SECONDS - (time.monotonic() - started)))
+        self.publish_status("idle")
+        return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    parser = argparse.ArgumentParser(description="ICT AI reviewer (read-only, MT5-free)")
+    parser.add_argument("--once", action="store_true", help="Run a single review cycle and exit")
+    args = parser.parse_args(argv)
+    if not config.ICT_AI_ENABLED:
+        logger.warning("ICT_AI_ENABLED=false; exiting")
+        return 0
+    from utils.process_lock import ProcessLock
+    lock = ProcessLock("ict_ai_reviewer", Path(config.DATA_DIR))
+    if not lock.acquire():
+        logger.error("another ICT AI reviewer is running")
+        return 1
+    reviewer = AiReviewer()
+    stop = threading.Event()
+
+    def _stop(_signum, _frame):
+        stop.set()
+        reviewer._stop.set()
+
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            try:
+                signal.signal(signum, _stop)
+            except (ValueError, OSError):
+                pass
+    try:
+        return reviewer.run(once=args.once)
+    finally:
+        lock.release()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

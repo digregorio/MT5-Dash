@@ -7,6 +7,7 @@ import logging
 import time
 
 from services.notifications.base import NotificationProvider
+from services.notifications import sound_log
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,8 @@ class SoundNotificationProvider(NotificationProvider):
             True if sound was played successfully.
         """
         if not self.enabled:
-            logger.debug("Sound alerts are disabled")
+            sound_log.log_sound("default", source="dashboard", outcome="disabled",
+                                detail="sound alerts disabled; request suppressed")
             return False
         if not kwargs.get('alert_type'):
             logger.warning("Blocked sound request without an event type")
@@ -89,7 +91,13 @@ class SoundNotificationProvider(NotificationProvider):
         current_time = time.time()
         time_since_last = current_time - self._last_sound_time
         if time_since_last < self._throttle_seconds:
-            logger.debug(f"Sound throttled: {time_since_last:.2f}s since last (min: {self._throttle_seconds}s)")
+            sound_log.log_sound(
+                kwargs.get('alert_type', SOUND_DEFAULT),
+                source="dashboard",
+                outcome="throttled",
+                detail=f"{time_since_last:.2f}s since last (min: {self._throttle_seconds}s)",
+                throttle=self._throttle_seconds - time_since_last,
+            )
             return False
         
         # Update last sound time before playing. Patterns are synchronous, so
@@ -99,8 +107,12 @@ class SoundNotificationProvider(NotificationProvider):
         alert_type = kwargs.get('alert_type', SOUND_DEFAULT)
         frequency = kwargs.get('frequency', 1000)
         duration = kwargs.get('duration', 500)
-        
-        return self._play_sound(alert_type, frequency, duration)
+        detail = f"freq={frequency}Hz dur={duration}ms" if alert_type == SOUND_DEFAULT else ""
+
+        played = self._play_sound(alert_type, frequency, duration)
+        sound_log.log_sound(alert_type, source="dashboard",
+                            outcome="played" if played else "failed", detail=detail)
+        return played
     
     def _play_sound(self, alert_type: str, frequency: int, duration: int) -> bool:
         """Play a fixed melodic pattern or a configurable single beep."""
@@ -125,10 +137,13 @@ class SoundNotificationProvider(NotificationProvider):
                 return True
                 
             elif alert_type == SOUND_TP_HIT:
-                # Cash register / double beep
-                winsound.Beep(1500, 100)
-                time.sleep(0.05)
-                winsound.Beep(2000, 300)
+                # Cash register "ka-ching": two metallic dings + final coin ring.
+                # (2093=C7, 2637=E7, 3136=G7) — high, short, unmistakably "money".
+                winsound.Beep(2093, 70)   # ding 1
+                time.sleep(0.03)
+                winsound.Beep(2637, 70)   # ding 2
+                time.sleep(0.04)
+                winsound.Beep(3136, 320)  # coin ring
                 return True
 
             elif alert_type == SOUND_SL_HIT:

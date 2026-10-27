@@ -235,9 +235,16 @@ class OperationalRuntime:
                     self.bridge.cleanup()
                 except Exception:
                     logger.debug("Bridge recover/cleanup failed", exc_info=True)
-            connected, message = self.mt5.initialize(
-                path=MT5_PATH, login=MT5_LOGIN, password=MT5_PASSWORD, server=MT5_SERVER
-            )
+            try:
+                connected, message = self.mt5.initialize(
+                    path=MT5_PATH, login=MT5_LOGIN, password=MT5_PASSWORD, server=MT5_SERVER
+                )
+            except TimeoutError as exc:
+                # A cold MT5 terminal can take longer than the 5 s init timeout to answer
+                # (first launch, login prompt, updates). Never die: retry inside the poll loop.
+                connected, message = False, f"MT5 initialize timed out: {exc}"
+            except Exception as exc:  # noqa: BLE001 - boot must never crash the worker
+                connected, message = False, f"MT5 initialize failed: {exc}"
             if not connected:
                 # D0: never die — stay alive publishing MT5_UNAVAILABLE with last-good.
                 self.state = "MT5_UNAVAILABLE"

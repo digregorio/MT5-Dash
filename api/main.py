@@ -27,6 +27,7 @@ from config import (
 
 logger = logging.getLogger(__name__)
 from services.alert_service import AlertService
+from services.notifications import sound_log
 from services.data_storage import DataStorage
 from services.economic_calendar_service import get_calendar_service
 from services.operational_bridge import OperationalBridge
@@ -184,6 +185,17 @@ def health() -> dict[str, Any]:
         state = 'WORKER_UNAVAILABLE'
     ok = bool(fresh and state == "MONITORING" and connected)
     degraded = not ok and worker_alive
+    killzone = {"current": None, "next": None}
+    try:
+        from services.trade_enrichment import killzone_status, server_now
+        offset = snapshot.get("server_utc_offset_hours")
+        offset = float(offset) if offset is not None else None
+        if offset is None:
+            import config as _cfg
+            offset = float(getattr(_cfg, "MT5_SERVER_UTC_OFFSET_HOURS", 2.0))
+        killzone = killzone_status(server_now(offset), offset)
+    except Exception:  # noqa: BLE001 - health must never fail on session info
+        pass
     return {
         "ok": ok,
         "state": state,
@@ -198,6 +210,7 @@ def health() -> dict[str, Any]:
         "degraded": degraded,
         "poll_thread_alive": snapshot.get("poll_thread_alive", True),
         "mt5_queues": snapshot.get("mt5_queues", {}),
+        "killzone": killzone,
         "error": snapshot.get("error"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "bridge_only": True,
@@ -492,6 +505,44 @@ def asset(symbol: str):
     return _command("GET_ASSET", {"symbol": symbol.upper()})["result"]
 
 
+@app.get("/api/sounds/catalog")
+def sounds_catalog():
+    """Full registry: every sound event in the system and what it sounds like."""
+    return {"catalog": sound_log.catalog()}
+
+
+@app.get("/api/sounds/log")
+def sounds_log(limit: int = 200):
+    """Forensic log: every sound played/throttled/failed, newest first.
+
+    Use this to answer \"what was that sound?\" — each entry has the timestamp,
+    the event name, a human-readable description and the outcome.
+    """
+    limit = max(1, min(int(limit), 500))
+    return {"events": sound_log.get_log(limit=limit)}
+
+
+@app.post("/api/sounds/test/{event}")
+def sounds_test(event: str):
+    """Play one sound from the catalog so the user can identify it by ear."""
+    from services.notifications import sound_log as sl
+    if event not in sl.SOUND_CATALOG:
+        raise HTTPException(404, f"Unknown sound event: {event}")
+    if event.startswith("ict_"):
+        from services.ict.notifier import SOUNDS
+        pattern = SOUNDS.get(event[4:], [])
+        import winsound, time as _t
+        for freq, ms in pattern:
+            if freq <= 0:
+                _t.sleep(ms / 1000)
+            else:
+                winsound.Beep(int(freq), int(ms))
+        sl.log_sound(event, source="api-test", outcome="played")
+        return {"played": True, "event": event, "description": sl.describe(event)}
+    alerts_service._sound.send("", "", alert_type=event)
+    return {"played": True, "event": event, "description": sl.describe(event)}
+
+
 @app.get("/api/alerts")
 def alerts():
     service = alerts_service
@@ -684,21 +735,24 @@ def _ict_prices() -> dict[str, Any]:
     return payload.get("prices") or {}
 
 
+_DEADLINE_PHASE = {"armada": 0, "na_zona": 1, "confirmada": 2}
+
+
 def _idea_deadline(idea: dict[str, Any]) -> Optional[dict[str, Any]]:
-    from datetime import timedelta
+    """Time left in the current phase, in trading minutes (weekends do not consume it)."""
     from services.ict import ideas as ict_ideas
-    wait_zone, wait_confirm, hold = ict_ideas.WINDOWS.get(idea.get("timeframe"), ict_ideas.WINDOWS["H1"])
     state = idea.get("state")
-    if state == "armada":
-        start, span, label = idea.get("detected_at"), wait_zone, "retração até"
-    elif state == "na_zona":
-        start, span, label = (idea.get("zone_entry") or {}).get("at"), wait_confirm, "confirmação M5 até"
-    elif state == "confirmada":
-        start, span, label = (idea.get("confirmation") or {}).get("at"), hold, "tempo máximo"
-    else:
+    label = ict_ideas.WINDOW_LABEL.get(state)
+    if not label:
         return None
-    t = ict_ideas._dt(start)
-    return {"label": label, "at": ict_ideas._iso(t + span)} if t else None
+    window = idea.get("window") or {}
+    span = ict_ideas.WINDOWS.get(idea.get("timeframe"), ict_ideas.WINDOWS["H1"])[_DEADLINE_PHASE[state]]
+    total = int(window.get("total_minutes") or span)
+    used = int(window.get("used_minutes") or 0)
+    remaining = window.get("remaining_minutes")
+    remaining = max(0, int(remaining)) if remaining is not None else max(0, total - used)
+    return {"label": label, "remaining_minutes": remaining, "remaining_label": f"{ict_ideas.fmt_minutes(remaining)} de pregão",
+            "used_minutes": used, "total_minutes": total}
 
 
 def _idea_live(idea: dict[str, Any], prices: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -731,13 +785,16 @@ def _idea_view(idea: dict[str, Any], offset: float, prices: dict[str, Any], *, f
         "detected_at_utc": _server_to_utc(idea.get("detected_at"), offset),
         "resolved_at_utc": _server_to_utc(idea.get("resolved_at"), offset),
         "state_label": ict_ideas.STATE_LABEL.get(idea.get("state"), idea.get("state")),
-        "deadline": {**deadline, "at_utc": _server_to_utc(deadline["at"], offset)} if deadline else None,
+        "deadline": deadline,
         "live": _idea_live(idea, prices) if idea.get("state") in ict_ideas.ACTIVE_STATES else None,
         "events": events,
         "rr": (idea.get("features") or {}).get("rr"),
+        "window": idea.get("window"),
     }
     if full:
-        return {**idea, **base}
+        out = {**idea, **base}
+        out["ai_review"] = _ai_review_view(_idea_ai_review(idea.get("idea_id"))) if idea.get("state") in ("armada", "na_zona", "confirmada") else None
+        return out
     keys = ("idea_id", "source", "symbol", "canonical_symbol", "timeframe", "direction", "bias", "tier", "score", "state", "state_reason",
             "detected_at", "resolved_at", "zone", "levels", "probability", "confirmation", "zone_entry", "trade", "limit_trade", "outcome",
             "result_r", "limit_outcome", "limit_r", "notified", "eligible", "fresh", "digits", "killzone", "m5_coverage", "engine_version",
@@ -747,7 +804,25 @@ def _idea_view(idea: dict[str, Any], offset: float, prices: dict[str, Any], *, f
     lv.pop("targets", None)
     out["levels"] = lv
     out["confluent"] = [{k: c.get(k) for k in ("setup_id", "timeframe", "zone_kind", "score", "tier")} for c in idea.get("confluent") or []]
+    out["ai_review"] = _ai_review_view(_idea_ai_review(idea.get("idea_id"))) if idea.get("state") in ("armada", "na_zona", "confirmada") else None
     return {**out, **base}
+
+
+def _ai_review_view(review: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Public shape of a review — the key and the raw prompt never leave the process."""
+    if not review:
+        return None
+    return {k: review.get(k) for k in ("review_id", "idea_id", "prompt_version", "model", "verdict", "conviction",
+                                       "reasons", "risks", "wait_for", "invalidation", "target", "missing",
+                                       "summary", "status", "error", "source", "tokens", "latency_ms", "created_at")}
+
+
+def _idea_ai_review(idea_id: str) -> Optional[dict[str, Any]]:
+    from services.storage.sqlite_store import get_store
+    try:
+        return get_store().latest_ai_review_for_idea(idea_id)
+    except Exception:  # noqa: BLE001 - a review must never break the board
+        return None
 
 
 _STATE_ORDER = {"confirmada": 0, "na_zona": 1, "armada": 2}
@@ -836,6 +911,377 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
             "backfill": storage.sql.get_value("ict_backfill_report", None), "recent_trades": recent,
             "notifications": status.get("notifications"), "config": status.get("config"),
             "definition": "sucesso = alvo de liquidez antes do stop; M5 = entrada no fechamento que confirma; limite = ordem na borda da zona"}
+
+
+# --------------------------------------------------------------------- ai (fase 3)
+
+@app.get("/api/ict/ai/status")
+def ict_ai_status():
+    """Reviewer state, provider, budget and the shadow-mode comparison (never the key)."""
+    from datetime import datetime
+    from services.ai import settings as ai_settings
+    from services.ict.ai_reviewer import AiReviewer
+    status = storage.sql.get_value("ict_ai_reviewer_status", None)
+    if status is None:
+        status = AiReviewer(store=storage.sql).status()
+    counts = storage.sql.ai_review_counts(day_prefix=datetime.now().strftime("%Y-%m-%d"))
+    rows = storage.sql.ai_reviews_for_training(limit=2000)
+    labelled = [r for r in rows if r.get("outcome") in ("alvo", "stop")]
+    operate = [r for r in labelled if r.get("verdict") == "operar"]
+    skip = [r for r in labelled if r.get("verdict") in ("aguardar", "descartar")]
+
+    def _stats(items: list[dict[str, Any]]) -> dict[str, Any]:
+        rs = [float(r.get("result_r") if r.get("result_r") is not None else r.get("limit_r")) for r in items
+              if r.get("result_r") is not None or r.get("limit_r") is not None]
+        n = len(rs)
+        mean = sum(rs) / n if n else None
+        if n and mean is not None:
+            sd = (sum((x - mean) ** 2 for x in rs) / n) ** 0.5
+            ci = 1.96 * sd / (n ** 0.5) if n > 1 else None
+        else:
+            sd = ci = None
+        return {"n": n, "exp_r": round(mean, 3) if mean is not None else None,
+                "ci95": [round(mean - ci, 3), round(mean + ci, 3)] if (ci is not None and mean is not None) else None}
+
+    comparison = {"operate": _stats(operate), "skip": _stats(skip),
+                  "labelled": len(labelled), "min_for_gate": 100,
+                  "gate_ready": False,
+                  "note": "modo sombra: a opinião da IA não filtra nada; o gate só liga com ≥100 revisadas rotuladas e IC positivo"}
+    if len(labelled) >= 100 and operate and skip:
+        op, sk = _stats(operate), _stats(skip)
+        if op["exp_r"] is not None and sk["exp_r"] is not None:
+            diff = op["exp_r"] - sk["exp_r"]
+            lo = max(op["ci95"][0] - sk["ci95"][1], -10.0)
+            comparison["gate_ready"] = bool(diff > 0 and lo > 0)
+            comparison["difference"] = {"exp_r": round(diff, 3), "ci95_lo": round(lo, 3)}
+    import config as app_config
+    # Fase 5: model race — the same comparison, per model arm.
+    by_model: dict[str, Any] = {}
+    for row in labelled:
+        by_model.setdefault(str(row.get("model") or "?"), []).append(row)
+    models: dict[str, Any] = {}
+    for model_name, rows_model in sorted(by_model.items()):
+        m_operate = [r for r in rows_model if r.get("verdict") == "operar"]
+        m_skip = [r for r in rows_model if r.get("verdict") in ("aguardar", "descartar")]
+        models[model_name] = {"labelled": len(rows_model), "operate": _stats(m_operate), "skip": _stats(m_skip)}
+    # A/B split of the shadow comparison by prompt arm.
+    ab: dict[str, Any] = {}
+    if app_config.ICT_AI_PROMPT_AB:
+        by_arm: dict[str, list[dict[str, Any]]] = {}
+        for row in labelled:
+            by_arm.setdefault(str(row.get("prompt_version") or "?"), []).append(row)
+        for version, rows_arm in sorted(by_arm.items()):
+            arm_operate = [r for r in rows_arm if r.get("verdict") == "operar"]
+            arm_skip = [r for r in rows_arm if r.get("verdict") in ("aguardar", "descartar")]
+            ab[version] = {"labelled": len(rows_arm), "operate": _stats(arm_operate), "skip": _stats(arm_skip)}
+    return {"reviewer": status, "provider": ai_settings.provider_info(), "counts": counts,
+            "shadow": comparison, "gate": bool(app_config.ICT_AI_GATE), "ab": ab, "by_model": models}
+
+
+@app.get("/api/ict/reports/daily")
+def ict_daily_report():
+    """Fase 4(c): the latest daily summary of resolved ideas (published by the worker at ~21h server)."""
+    return storage.sql.get_value("ict_daily_report", None) or {"published": False}
+
+
+@app.get("/api/ict/reports/weekly")
+def ict_weekly_report():
+    """Fase 5: the latest automatic weekly report (performance by group + AI stats)."""
+    return storage.sql.get_value("ict_weekly_report", None) or {"published": False}
+
+
+@app.get("/api/ict/ai/command")
+def ict_ai_command():
+    """Centro de comando da corrida de modelos: saúde por braço, ranking parcial,
+    matriz de concordância e atividade recente (never the key)."""
+    from datetime import datetime, timedelta
+    from services.ict.ai_reviewer import AiReviewer
+    import config as app_config
+    reviewer = AiReviewer(store=storage.sql)
+    status = storage.sql.get_value("ict_ai_reviewer_status", None) or reviewer.status()
+    since = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
+    rows = storage.sql.latest_ai_reviews(limit=4000, since=since)
+    models = list(app_config.ICT_AI_MODELS) or [status.get("models", ["?"])[0]]
+
+    arms: dict[str, dict[str, Any]] = {}
+    for name in models:
+        arms[name] = {"model": name, "valid": 0, "invalid": 0, "failed": 0, "tokens": 0,
+                      "latency_ms": [], "last_error": None, "last_review_at": None,
+                      "operate": {"n": 0, "exp_r": None, "ci95": None}, "skip": {"n": 0},
+                      "fallback_count": 0, "last_payload_hash": None, "bad_json": 0}
+    by_idea: dict[str, dict[str, str]] = {}
+    for row in rows:
+        name = str(row.get("model") or "?")
+        arm = arms.setdefault(name, {"model": name, "valid": 0, "invalid": 0, "failed": 0, "tokens": 0,
+                                     "latency_ms": [], "last_error": None, "last_review_at": None,
+                                     "operate": {"n": 0, "exp_r": None, "ci95": None}, "skip": {"n": 0},
+                                     "fallback_count": 0, "last_payload_hash": None, "bad_json": 0})
+        state = row.get("status") or ""
+        if row.get("via_fallback"):
+            arm["fallback_count"] += 1
+        arm["last_payload_hash"] = (row.get("input_hash") or arm["last_payload_hash"] or "")[:16] or None
+        if state == "valid":
+            arm["valid"] += 1
+            arm["tokens"] += int(row.get("tokens") or 0)
+            if row.get("latency_ms") is not None:
+                arm["latency_ms"].append(int(row["latency_ms"]))
+            verdict = row.get("verdict")
+            if verdict == "operar":
+                arm["operate"]["n"] += 1
+            elif verdict in ("aguardar", "descartar"):
+                arm["skip"]["n"] += 1
+        elif state == "invalid":
+            arm["invalid"] += 1
+            arm["last_error"] = (row.get("error") or "resposta inválida")[:120]
+        elif state.startswith("error"):
+            arm["failed"] += 1
+            arm["last_error"] = (row.get("error") or state)[:120]
+            if "bad_json" in state or "bad_json" in str(row.get("error") or "").lower():
+                arm["bad_json"] += 1
+        arm["last_review_at"] = row.get("created_at") or arm["last_review_at"]
+        if state == "valid":
+            by_idea.setdefault(str(row.get("idea_id")), {})[name] = row.get("verdict")
+
+    # An arm is only paused when its provider breaker is open AND its NVIDIA
+    # fallback cannot take over (per-provider state, fallback-aware).
+    breaker_map = status.get("breaker") or {}
+
+    def _arm_paused(entry) -> bool:
+        if not isinstance(entry, dict):
+            return bool((entry or {}).get("open"))
+        return bool(entry.get("open")) and not bool(entry.get("fallback_ready"))
+
+    breaker_open = any(_arm_paused(b) for b in breaker_map.values()) if isinstance(breaker_map, dict) else bool(breaker_map.get("open"))
+    for name, arm in arms.items():
+        n = len(arm["latency_ms"])
+        arm["latency_ms_avg"] = round(sum(arm["latency_ms"]) / n) if n else None
+        arm["latency_ms"] = None
+        total = arm["valid"] + arm["invalid"] + arm["failed"]
+        recent_bad = arm["invalid"] + arm["failed"]
+        if breaker_open:
+            arm["health"] = "pausado"
+        elif total >= 3 and recent_bad / max(total, 1) >= 0.5:
+            arm["health"] = "falhando"
+        elif recent_bad and recent_bad >= 2:
+            arm["health"] = "degradado"
+        elif total:
+            arm["health"] = "ok"
+        else:
+            arm["health"] = "sem amostra"
+        arm["invalid_rate"] = round(arm["invalid"] / max(arm["valid"] + arm["invalid"], 1), 3)
+        attempts = arm["valid"] + arm["invalid"] + arm["failed"]
+        arm["bad_json_rate"] = round(arm.pop("bad_json") / max(attempts, 1), 3)
+
+    # Ranking: E[R] of each arm's "operar" verdicts, labelled by the idea outcome.
+    labelled = storage.sql.ai_reviews_for_training(limit=4000)
+    for row in labelled:
+        if row.get("outcome") not in ("alvo", "stop"):
+            continue
+        arm = arms.get(str(row.get("model") or "?"))
+        if not arm:
+            continue
+        value = row.get("result_r") if row.get("result_r") is not None else row.get("limit_r")
+        if value is None:
+            continue
+        if row.get("verdict") == "operar":
+            arm["operate"].setdefault("_rs", []).append(float(value))
+        elif row.get("verdict") in ("aguardar", "descartar"):
+            # What the arm avoided by skipping: negative average = good filter.
+            arm["skip"].setdefault("_rs", []).append(float(value))
+    leader = None
+    for arm in arms.values():
+        rs = arm["operate"].pop("_rs", None)
+        if rs:
+            arm["operate"]["exp_r"] = round(sum(rs) / len(rs), 3)
+            arm["operate"]["hit_rate"] = round(sum(1 for v in rs if v > 0) / len(rs), 3)
+            if len(rs) > 1:
+                mean = sum(rs) / len(rs)
+                sd = (sum((x - mean) ** 2 for x in rs) / (len(rs) - 1)) ** 0.5
+                ci = 1.96 * sd / len(rs) ** 0.5
+                arm["operate"]["ci95"] = [round(arm["operate"]["exp_r"] - ci, 3), round(arm["operate"]["exp_r"] + ci, 3)]
+            arm["operate"]["n"] = len(rs)
+            arm["operate"]["wins"] = sum(1 for v in rs if v > 0)
+        skipped_rs = arm["skip"].pop("_rs", None)
+        if skipped_rs:
+            arm["skip"]["n"] = len(skipped_rs)
+            # Average R of the ideas the arm told us to skip. Negative = the arm
+            # filtered out losers (good); positive = it skipped winners (too shy).
+            arm["skip"]["exp_r"] = round(sum(skipped_rs) / len(skipped_rs), 3)
+
+    # Conviction calibration: does "alta" actually hit more often than "media"?
+    # Brier score over 'operar' verdicts with a labelled outcome — implied
+    # confidence from conviction, outcome 1.0 (alvo) / 0.0 (stop). Lower = better
+    # calibrated; a model with brier > 0.5 is anti-informative.
+    implied = {"alta": 0.75, "media": 0.5, "baixa": 0.25}
+    for row in labelled:
+        if row.get("outcome") not in ("alvo", "stop"):
+            continue
+        arm = arms.get(str(row.get("model") or "?"))
+        if not arm or row.get("verdict") != "operar" or not row.get("conviction"):
+            continue
+        p = implied.get(str(row["conviction"]).lower())
+        if p is None:
+            continue
+        outcome = 1.0 if row["outcome"] == "alvo" else 0.0
+        cal = arm["operate"].setdefault("_cal", {"squared": [], "hits": {}})
+        cal["squared"].append((p - outcome) ** 2)
+        cal["hits"].setdefault(str(row["conviction"]).lower(), []).append(outcome)
+    for arm in arms.values():
+        cal = arm["operate"].pop("_cal", None)
+        if not cal or not cal["squared"]:
+            continue
+        arm["operate"]["brier"] = round(sum(cal["squared"]) / len(cal["squared"]), 3)
+        arm["operate"]["brier_n"] = len(cal["squared"])
+        arm["operate"]["conviction_hit_rate"] = {
+            level: round(sum(vals) / len(vals), 3)
+            for level, vals in sorted(cal["hits"].items()) if vals
+        }
+
+    # Composite leadership score: E[R] discounted by the arm's garbage rate —
+    # a model with a high invalid/bad_json share cannot "lead" on a lucky tail.
+    leader = None
+    for arm in arms.values():
+        op = arm["operate"]
+        score = None
+        if op.get("exp_r") is not None and op.get("n", 0) >= 10:
+            penalty = (1.0 - arm.get("invalid_rate", 0.0)) * (1.0 - arm.get("bad_json_rate", 0.0))
+            score = round(op["exp_r"] * max(penalty, 0.0), 3)
+        arm["operate"]["score"] = score
+        if arm["health"] == "ok" and score is not None:
+            if leader is None or score > arms[leader]["operate"]["score"]:
+                leader = arm["model"]
+
+    # Agreement matrix: do the arms give the same verdict for the same idea?
+    agreement: dict[str, dict[str, Any]] = {}
+    names = sorted(arms)
+    for a in names:
+        for b in names:
+            if a >= b:
+                continue
+            shared = [(v.get(a), v.get(b)) for v in by_idea.values() if a in v and b in v]
+            agree = sum(1 for x, y in shared if x == y)
+            agreement[f"{a}|{b}"] = {"shared": len(shared), "agree": agree,
+                                     "rate": round(agree / len(shared), 3) if shared else None}
+
+    # Technical-health ranking: which arms/providers are failing mechanically
+    # (timeouts, empty replies, bad JSON, transport errors), worst first.
+    from datetime import timedelta as _td
+    err_rows = storage.sql.ai_review_error_counts(since=(datetime.now() - _td(days=7)).isoformat(timespec="seconds"))
+    PROVIDER_LABELS = {"vyceai.com": "VyceAI (P1)", "anyrouter.dev": "Router (P2)", "integrate.api.nvidia.com": "NVIDIA NIM (P3)"}
+
+    def _provider_of(model: str) -> dict[str, str]:
+        _, base = __import__("services.ai.settings", fromlist=["settings"]).provider_for(model)
+        label = next((v for k, v in PROVIDER_LABELS.items() if k in base), base)
+        return {"base_url": base, "provider": label}
+
+    errors_by_model: dict[str, dict[str, int]] = {}
+    last_error_at: dict[str, str] = {}
+    for r in err_rows:
+        model = str(r.get("model") or "?")
+        code = str(r.get("status") or "").split(":", 1)[-1]
+        errors_by_model.setdefault(model, {})[code] = int(r.get("n") or 0)
+        if r.get("last_at"):
+            prev = last_error_at.get(model)
+            if not prev or str(r["last_at"]) > prev:
+                last_error_at[model] = str(r["last_at"])
+
+    tech_ranking = []
+    for name, arm in arms.items():
+        errs = errors_by_model.get(name, {})
+        fail_total = sum(errs.values())
+        attempts = arm["valid"] + arm["invalid"] + arm["failed"]
+        fail_rate = round(fail_total / max(attempts, 1), 3) if attempts else None
+        prov = _provider_of(name)
+        brk = (status.get("breaker") or {}).get(name) or {}
+        paused = bool(brk.get("open")) and not bool(brk.get("fallback_ready"))
+        # Worst technical state first: paused > failing > degraded > ok.
+        if paused:
+            tech = "pausado"
+        elif fail_rate is not None and fail_rate >= 0.5 and attempts >= 3:
+            tech = "falhando"
+        elif arm["failed"] >= 2 or (arm.get("bad_json_rate") or 0) >= 0.2:
+            tech = "degradado"
+        else:
+            tech = "ok"
+        tech_ranking.append({
+            "model": name, "provider": prov["provider"], "base_url": prov["base_url"],
+            "tech_status": tech,
+            "errors": errs, "fail_total": fail_total, "fail_rate": fail_rate,
+            "timeout": errs.get("timeout", 0), "empty_content": errs.get("empty_content", 0),
+            "bad_json": errs.get("bad_json", 0) + errs.get("bad_response", 0),
+            "upstream": errs.get("upstream", 0) + errs.get("circuit_open", 0) + errs.get("http_503", 0) + errs.get("http_502", 0),
+            "invalid": arm["invalid"], "invalid_rate": arm.get("invalid_rate"),
+            "latency_ms_avg": arm.get("latency_ms_avg"),
+            "breaker_open": bool(brk.get("open")), "breaker_failures": int(brk.get("failures") or 0),
+            "fallback_ready": bool(brk.get("fallback_ready")),
+            "via_fallback_count": arm.get("fallback_count", 0),
+            "last_error": arm.get("last_error"), "last_error_at": last_error_at.get(name),
+            "last_review_at": arm.get("last_review_at"),
+        })
+    order = {"pausado": 0, "falhando": 1, "degradado": 2, "ok": 3}
+    tech_ranking.sort(key=lambda a: (order.get(a["tech_status"], 9), -(a["fail_total"]), a["model"] or ""))
+
+    # Provider-level rollup: aggregate every arm that rides on the same base URL.
+    providers: dict[str, dict[str, Any]] = {}
+    for entry in tech_ranking:
+        p = providers.setdefault(entry["base_url"], {"provider": entry["provider"], "base_url": entry["base_url"],
+                                                     "models": [], "fail_total": 0, "timeout": 0, "empty_content": 0,
+                                                     "breaker_open": False, "fallback_models": 0})
+        p["models"].append(entry["model"])
+        p["fail_total"] += entry["fail_total"]
+        p["timeout"] += entry["timeout"]
+        p["empty_content"] += entry["empty_content"]
+        p["breaker_open"] = p["breaker_open"] or entry["breaker_open"]
+        p["fallback_models"] += int(entry["fallback_ready"])
+    provider_health = sorted(providers.values(), key=lambda p: -p["fail_total"])
+
+    counts = storage.sql.ai_review_counts()
+    recent = [_ai_review_view(r) for r in storage.sql.latest_ai_reviews(limit=25)]
+    budget = status.get("budget") or {}
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "reviewer": {"state": status.get("state"), "enabled": status.get("enabled"),
+                     "breaker": status.get("breaker"), "errors": status.get("errors") or [],
+                     "cycles": status.get("cycles"), "stats": status.get("stats") or {},
+                     "prompt": {"version": status.get("prompt_version"), "ab": status.get("prompt_ab")}},
+        "budget": {"daily_limit": app_config.ICT_AI_MAX_REVIEWS_PER_DAY, "client_calls_today": vyce_client_calls(),
+                   "max_per_hour": app_config.ICT_AI_MAX_PER_HOUR, "reviews_today": counts.get("valid", 0) + counts.get("invalid", 0)},
+        "models": [arms[name] for name in models if name in arms] + [arms[n] for n in arms if n not in models],
+        "tech_ranking": tech_ranking,
+        "provider_health": provider_health,
+        "leader": leader,
+        "agreement": agreement,
+        "gate": {"enabled": bool(app_config.ICT_AI_GATE), "min_labelled": 100,
+                 "labelled_total": sum(a["operate"]["n"] + a["skip"]["n"] for a in arms.values())},
+        "recent": recent,
+    }
+
+
+def vyce_client_calls():
+    from services.ai import vyce_client
+    return vyce_client.calls_today()
+
+
+@app.get("/api/ict/ai/reviews")
+def ict_ai_reviews(limit: int = Query(100, ge=1, le=500), status: Optional[str] = None):
+    """Latest reviews (board shows them joined to ideas; this is the raw feed)."""
+    rows = storage.sql.latest_ai_reviews(limit=limit)
+    if status:
+        rows = [r for r in rows if r.get("status") == status]
+    return {"items": [_ai_review_view(r) for r in rows], "counts": storage.sql.ai_review_counts()}
+
+
+@app.post("/api/ict/ai/review/{idea_id}")
+def ict_ai_review_now(idea_id: str):
+    """On-demand review (the card button). Same budget, cache and validation as the worker."""
+    from services.ict.ai_reviewer import AiReviewer
+    idea = storage.sql.get_idea(idea_id)
+    if idea is None:
+        raise HTTPException(404, "Idea not found")
+    reviewer = AiReviewer(store=storage.sql)
+    result = reviewer.review_idea(idea, source="on_demand")
+    code = 200 if result.get("status") in {"valid", "error:daily_limit", "error:not_configured", "error:circuit_open", "rate_limited"} else 200
+    return {**result, "review": _ai_review_view(result) if result.get("status") == "valid" else None}
 
 
 def _intact_pools(bars: list[dict[str, Any]], pools: list[dict[str, Any]]) -> list[dict[str, Any]]:

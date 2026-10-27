@@ -91,6 +91,7 @@ export class IctOverlay {
         }
       }
     } else {
+      const taken = [];                      // baselines already used: close levels stack instead of overprinting
       for (const l of lines) {
         const y = this.y(l.price);
         if (y == null) continue;
@@ -109,10 +110,16 @@ export class IctOverlay {
           ctx.font = '10px ui-monospace, Consolas, monospace';
           const w = ctx.measureText(l.label).width;
           const lx = Math.min(size.width - w - 6, Math.max(2, (l.labelAt === 'start' ? x1 + 4 : x2 - w - 6)));
+          let ly = y - 3;
+          for (const d of [0, -13, 13, -26, 26, -39, 39]) {
+            const candidate = Math.max(12, Math.min(size.height - 2, y - 3 + d));
+            if (!taken.some(v => Math.abs(v - candidate) < 12)) { ly = candidate; break; }
+          }
+          taken.push(ly);
           ctx.fillStyle = 'rgba(8,13,18,.78)';
-          ctx.fillRect(lx - 3, y - 13, w + 6, 13);
+          ctx.fillRect(lx - 3, ly - 10, w + 6, 13);
           ctx.fillStyle = l.color;
-          ctx.fillText(l.label, lx, y - 3);
+          ctx.fillText(l.label, lx, ly);
         }
       }
       for (const t of labels) {

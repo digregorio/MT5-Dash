@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sqlite3
 from contextlib import closing
 import threading
@@ -27,7 +28,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -123,6 +124,30 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_ict_ideas_detected ON ict_ideas(source, detected_at);
     CREATE INDEX IF NOT EXISTS idx_ict_ideas_state ON ict_ideas(source, state);
     """,
+    4: """
+    CREATE TABLE IF NOT EXISTS ict_ai_reviews (
+        review_id TEXT PRIMARY KEY,
+        idea_id TEXT NOT NULL,
+        prompt_version TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        verdict TEXT, conviction TEXT,
+        reasons TEXT, risks TEXT, wait_for TEXT, invalidation TEXT, target TEXT, missing TEXT,
+        summary TEXT,
+        status TEXT NOT NULL,
+        error TEXT,
+        source TEXT NOT NULL DEFAULT 'worker',
+        tokens INTEGER, latency_ms INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ict_ai_reviews_idea ON ict_ai_reviews(idea_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ict_ai_reviews_hash ON ict_ai_reviews(input_hash);
+    CREATE INDEX IF NOT EXISTS idx_ict_ai_reviews_day ON ict_ai_reviews(created_at);
+    """,
+    # P8: per-arm observability — whether the NVIDIA fallback served the review.
+    5: """
+    ALTER TABLE ict_ai_reviews ADD COLUMN via_fallback INTEGER NOT NULL DEFAULT 0;
+    """,
 }
 
 
@@ -161,9 +186,25 @@ class SQLiteStore:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=10.0, check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=10000")
+        # journal_mode=WAL needs a brief exclusive lock; only set it when not
+        # already WAL, otherwise a concurrent writer makes the pragma itself
+        # fail with "database is locked" (seen live in the alert worker).
+        try:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            if str(mode).lower() != "wal":
+                for attempt in range(5):
+                    try:
+                        conn.execute("PRAGMA journal_mode=WAL")
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if "locked" in str(exc).lower() and attempt < 4:
+                            time.sleep(0.2 * (attempt + 1))
+                            continue
+                        raise
+        except sqlite3.OperationalError:
+            pass  # a read-only failure here must not kill the caller
         return conn
 
     def _migrate(self) -> None:
@@ -212,12 +253,25 @@ class SQLiteStore:
                 raise
 
     def _rows(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
-        with closing(self._connect()) as conn:
-            return list(conn.execute(sql, tuple(params)))
+        # Reads retry too: _connect's pragmas and the read itself can hit a
+        # "database is locked" while a sibling process writes (retention prune,
+        # bulk inserts). Same backoff contract as _write.
+        last_exc: Optional[sqlite3.OperationalError] = None
+        for attempt in range(5):
+            try:
+                with closing(self._connect()) as conn:
+                    return list(conn.execute(sql, tuple(params)))
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < 4:
+                    last_exc = exc
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise
+        raise last_exc  # pragma: no cover - loop always returns or raises
 
     def health(self) -> dict[str, Any]:
         counts = {}
-        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas"):
+        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0}
@@ -539,6 +593,110 @@ class SQLiteStore:
         rows = self._rows(f"SELECT COUNT(*) AS n FROM ict_ideas WHERE {where}", params)
         self._write(f"DELETE FROM ict_ideas WHERE {where}", params)
         return int(rows[0]["n"]) if rows else 0
+
+    # ------------------------------------------------------------- ai reviews
+    _REVIEW_COLUMNS = ("review_id", "idea_id", "prompt_version", "model", "input_hash", "verdict", "conviction",
+                       "reasons", "risks", "wait_for", "invalidation", "target", "missing", "summary",
+                       "status", "error", "source", "tokens", "latency_ms", "via_fallback")
+
+    def insert_ai_review(self, review: dict[str, Any]) -> str:
+        """One review row. ``review_id`` defaults to
+        ``<idea_id>:<input_hash[:12]>:<model-slug>``.
+
+        The model slug is part of the identity on purpose: in the model race
+        every arm reviews the same payload, and without it ``INSERT OR REPLACE``
+        made each arm erase the previous arm's row (the last arm to write won,
+        silently zeroing the sample of every earlier arm).
+        """
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", str(review.get("model") or "")).strip("-").lower()[:32] or "default"
+        review_id = review.get("review_id") or f"{review['idea_id']}:{review['input_hash'][:12]}:{slug}"
+        values = [review.get(column) for column in self._REVIEW_COLUMNS]
+        values[self._REVIEW_COLUMNS.index("review_id")] = review_id
+        values[self._REVIEW_COLUMNS.index("reasons")] = _dumps(review.get("reasons") or [])
+        values[self._REVIEW_COLUMNS.index("risks")] = _dumps(review.get("risks") or [])
+        values[self._REVIEW_COLUMNS.index("missing")] = _dumps(review.get("missing") or [])
+        self._write_many(
+            f"INSERT OR REPLACE INTO ict_ai_reviews({', '.join(self._REVIEW_COLUMNS)}, created_at) "
+            f"VALUES ({', '.join('?' * (len(self._REVIEW_COLUMNS) + 1))})",
+            [(*values, _now())],
+        )
+        return review_id
+
+    @staticmethod
+    def _review_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "review_id": row["review_id"], "idea_id": row["idea_id"], "prompt_version": row["prompt_version"],
+            "model": row["model"], "input_hash": row["input_hash"],
+            "verdict": row["verdict"], "conviction": row["conviction"],
+            "reasons": _loads(row["reasons"]) or [], "risks": _loads(row["risks"]) or [],
+            "wait_for": row["wait_for"], "invalidation": row["invalidation"], "target": row["target"],
+            "missing": _loads(row["missing"]) or [], "summary": row["summary"],
+            "status": row["status"], "error": row["error"], "source": row["source"],
+            "tokens": row["tokens"], "latency_ms": row["latency_ms"], "created_at": row["created_at"],
+            "via_fallback": bool(row["via_fallback"]) if "via_fallback" in row.keys() else False,
+        }
+
+    def latest_ai_reviews(self, limit: int = 500, since: Optional[str] = None) -> list[dict[str, Any]]:
+        """Newest reviews; joined with ideas by the API, not here."""
+        where, params = [], []
+        if since:
+            where.append("created_at >= ?")
+            params.append(since)
+        sql = f"SELECT * FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, review_id LIMIT ?"
+        return [self._review_row(r) for r in self._rows(sql, (*params, int(limit)))]
+
+    def latest_ai_review_for_idea(self, idea_id: str) -> Optional[dict[str, Any]]:
+        rows = self._rows("SELECT * FROM ict_ai_reviews WHERE idea_id = ? ORDER BY created_at DESC, review_id LIMIT 1", (idea_id,))
+        return self._review_row(rows[0]) if rows else None
+
+    def ai_review_by_input_hash(self, input_hash: str, model: Optional[str] = None) -> Optional[dict[str, Any]]:
+        """Cache lookup for one input. Prefers a valid review; falls back to the
+        latest attempt of any status (invalid/error) so a deterministic failure
+        on the same input is not paid for again on every cycle. The reviewer
+        ignores cached attempts from another prompt version, so a prompt change
+        still triggers a fresh review."""
+        if model:
+            rows = self._rows("SELECT * FROM ict_ai_reviews WHERE input_hash = ? AND model = ? "
+                              "ORDER BY (status = 'valid') DESC, created_at DESC LIMIT 1", (input_hash, model))
+        else:
+            rows = self._rows("SELECT * FROM ict_ai_reviews WHERE input_hash = ? AND status = 'valid' "
+                              "ORDER BY created_at DESC LIMIT 1", (input_hash,))
+        return self._review_row(rows[0]) if rows else None
+
+    def ai_review_counts(self, day_prefix: Optional[str] = None) -> dict[str, int]:
+        """Counts by status; ``day_prefix`` (``YYYY-MM-DD``) scopes to one local day."""
+        where, params = [], []
+        if day_prefix:
+            where.append("created_at LIKE ?")
+            params.append(f"{day_prefix}%")
+        sql = f"SELECT status, COUNT(*) AS n FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} GROUP BY status"
+        rows = self._rows(sql, params)
+        out = {r["status"]: int(r["n"]) for r in rows}
+        out["total"] = sum(out.values())
+        return out
+
+    def ai_review_error_counts(self, since: Optional[str] = None) -> list[dict[str, Any]]:
+        """Technical-failure counts per (model, error code), newest window first.
+
+        Statuses like ``error:timeout``, ``error:empty_content`` or ``invalid``
+        come straight from the stored rows; used by the technical-health ranking.
+        """
+        where, params = ["status LIKE 'error%'"], []
+        if since:
+            where.append("created_at >= ?")
+            params.append(since)
+        sql = (f"SELECT model, status, COUNT(*) AS n, MAX(created_at) AS last_at FROM ict_ai_reviews "
+               f"WHERE {' AND '.join(where)} GROUP BY model, status ORDER BY n DESC")
+        return [dict(r) for r in self._rows(sql, (*params,))]
+
+    def ai_reviews_for_training(self, limit: int = 2000) -> list[dict[str, Any]]:
+        """Valid reviews joined with the idea outcome, for the shadow comparison (§3.5)."""
+        rows = self._rows(
+            "SELECT r.idea_id, r.verdict, r.conviction, r.created_at, r.model, r.prompt_version, "
+            "i.outcome, i.result_r, i.limit_outcome, i.limit_r, i.resolved_at "
+            "FROM ict_ai_reviews r LEFT JOIN ict_ideas i ON i.idea_id = r.idea_id "
+            "WHERE r.status = 'valid' ORDER BY r.created_at DESC LIMIT ?", (int(limit),))
+        return [dict(r) for r in rows]
 
     def bar_symbols(self, timeframe: str) -> list[str]:
         return [r["symbol"] for r in self._rows("SELECT DISTINCT symbol FROM ict_bars WHERE timeframe = ? ORDER BY symbol", (timeframe.upper(),))]

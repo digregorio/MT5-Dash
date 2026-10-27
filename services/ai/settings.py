@@ -1,0 +1,164 @@
+"""Single AI credential for the whole project (MetaTrader Dash + edgefinder-clone).
+
+One key, one file: ``.env.ai`` at the repository root, gitignored, read by every
+AI feature in this project. The variable names are project-scoped on purpose —
+``VYCEAI_API_KEY`` is the name other services use for *their* keys, so this
+project never reads it.
+
+* ``METATRADER_DASH_AI_API_KEY``   - the key (empty disables the caller)
+* ``METATRADER_DASH_AI_BASE_URL``  - default ``https://vyceai.com/v1``
+* ``METATRADER_DASH_AI_MODEL``     - default ``deepseek-v4.1``
+* ``METATRADER_DASH_AI2_*``       - provider 2 (minimax/* arms)
+* ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/* arms)
+
+Rules for every future AI feature:
+
+* read the credential through this module (``from services.ai import settings``)
+  or through the ``config.AI_*`` aliases — never a new per-feature env var;
+* the key never goes into a payload, a log line or an error message;
+* an empty key means the feature runs disabled/offline, never a crash.
+
+The file is loaded lazily so tests can monkeypatch ``settings.API_KEY`` (or the
+environment) after import and have every reader see it.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+ENV_FILE = ROOT / ".env.ai"
+
+DEFAULT_BASE_URL = "https://vyceai.com/v1"
+DEFAULT_MODEL = "deepseek-v4.1"
+KEY_NAME = "METATRADER_DASH_AI_API_KEY"
+BASE_URL_NAME = "METATRADER_DASH_AI_BASE_URL"
+MODEL_NAME = "METATRADER_DASH_AI_MODEL"
+
+# Provedor 2 (corrida de modelos): modelos que vivem em outro endpoint.
+KEY2_NAME = "METATRADER_DASH_AI2_API_KEY"
+BASE2_URL_NAME = "METATRADER_DASH_AI2_BASE_URL"
+DEFAULT_BASE2_URL = "https://anyrouter.dev/api/v1"
+# Modelos servidos pelo provedor 2 (prefixo → provedor 2).
+PROVIDER2_PREFIXES = ("minimax/", "minimax-")
+
+# Provedor 3 (corrida de modelos): NVIDIA NIM, braços stepfun-ai/*.
+KEY3_NAME = "METATRADER_DASH_AI3_API_KEY"
+BASE3_URL_NAME = "METATRADER_DASH_AI3_BASE_URL"
+DEFAULT_BASE3_URL = "https://integrate.api.nvidia.com/v1"
+PROVIDER3_PREFIXES = ("stepfun-ai/", "stepfun-")
+
+# Fallback (corrida de modelos): quando o provedor primário de um braço falha
+# em nível de transporte (breaker aberto, rede, HTTP, credencial), o braço é
+# reexecutado no provedor 3 (NVIDIA NIM) sob o nome equivalente — o modelo é
+# mantido, só o transporte muda. Braço → nome do modelo no provedor 3.
+PROVIDER3_FALLBACKS = {
+    "minimax/minimax-m3.1-flash": "minimaxai/minimax-m3.1-flash",
+}
+
+
+def fallback_model_for(model: str) -> str:
+    """Provider-3 (NVIDIA NIM) model name serving the same model ('' when none)."""
+    return PROVIDER3_FALLBACKS.get(str(model or ""), "")
+
+_cache: dict[str, Any] = {}
+
+
+def _read_env_file(path: Path) -> dict[str, str]:
+    """Minimal KEY=VALUE reader (no dependency, quotes and trailing comments tolerated)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if value.startswith('"') and '"' in value[1:]:
+            value = value[1:value.index('"', 1)]
+        elif value.startswith("'") and "'" in value[1:]:
+            value = value[1:value.index("'", 1)]
+        else:  # strip an inline comment only on unquoted values
+            if " #" in value:
+                value = value.split(" #", 1)[0]
+            value = value.strip()
+        if key.strip():
+            out[key.strip()] = value
+    return out
+
+
+def _env(name: str, default: str = "") -> str:
+    """Real environment first, then ``.env.ai`` (dotenv never overrides the OS env)."""
+    value = os.environ.get(name)
+    if value:
+        return value
+    if "values" not in _cache:
+        _cache["values"] = _read_env_file(ENV_FILE)
+    return _cache["values"].get(name, default)
+
+
+def _get(name: str, default: str = "") -> str:
+    value = _env(name, default)
+    return value.strip() if isinstance(value, str) else value
+
+
+def api_key() -> str:
+    """The project AI key ('' when unset — callers must treat that as disabled)."""
+    return _get(KEY_NAME)
+
+
+def base_url() -> str:
+    return _get(BASE_URL_NAME, DEFAULT_BASE_URL)
+
+
+def model() -> str:
+    return _get(MODEL_NAME, DEFAULT_MODEL)
+
+
+def api_key_2() -> str:
+    return _get(KEY2_NAME)
+
+
+def base_url_2() -> str:
+    return _get(BASE2_URL_NAME, DEFAULT_BASE2_URL)
+
+
+def api_key_3() -> str:
+    return _get(KEY3_NAME)
+
+
+def base_url_3() -> str:
+    return _get(BASE3_URL_NAME, DEFAULT_BASE3_URL)
+
+
+def provider_for(model: str) -> tuple[str, str]:
+    """(api_key, base_url) of the provider that serves ``model``.
+
+    Provider 1 (VyceAI) is the default; models with a provider-2 prefix
+    (e.g. ``minimax/...``) resolve to the second credential, models with a
+    provider-3 prefix (e.g. ``stepfun-ai/...``) to the NVIDIA NIM one.
+    """
+    name = str(model or "")
+    if name.startswith(PROVIDER3_PREFIXES):
+        return api_key_3(), base_url_3()
+    if name.startswith(PROVIDER2_PREFIXES):
+        return api_key_2(), base_url_2()
+    return api_key(), base_url()
+
+
+def provider_info() -> dict[str, Any]:
+    """Public description — never includes the key."""
+    key = api_key()
+    return {
+        "provider": "vyceai",
+        "model": model(),
+        "base_url": base_url(),
+        "enabled": bool(key),
+        "key_env": KEY_NAME,
+        "status": "live" if key else "disabled",
+        "reason": None if key else f"{KEY_NAME} is not configured",
+    }

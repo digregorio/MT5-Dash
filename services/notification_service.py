@@ -270,7 +270,7 @@ class NotificationService:
             self._check_price_alerts_safe()
             
             # 4. Check Special Profit Alerts (Cross 0)
-            self._check_profit_cross_zero(current_profit)
+            self._check_profit_cross_zero(current_profit, positions=positions)
             
             # 5. Check History for Filled TPs (Throttled 5s)
             self._check_tp_execution()
@@ -494,7 +494,7 @@ class NotificationService:
         except (AttributeError, KeyError, TypeError) as exc:
             logger.debug("Price alert check skipped: %s", exc)
 
-    def _check_profit_cross_zero(self, current_profit: float):
+    def _check_profit_cross_zero(self, current_profit: float, positions: Any = None):
         now = time.time()
         if now - self._last_profit_cross_0_time < self._profit_cross_cooldown: return
         
@@ -510,7 +510,14 @@ class NotificationService:
             if now - self._last_profit_cross_0_time < self._profit_cross_cooldown:
                 return
             direction = "up" if is_pos else "down"
-            if self._alert_service:
+            # A "down" crossing with NO open positions means the basket was
+            # closed (profit realized, floating back to zero) — e.g. the equity
+            # seeker closed a WINNING basket. That is not a loss warning; the
+            # all-positions-closed alert already covers it.
+            flat = positions is not None and len(positions) == 0
+            if direction == "down" and flat:
+                logger.info("profit crossed zero with flat book (basket closed) — suppressing loss warning")
+            elif self._alert_service:
                 self._alert_service.alert_profit_cross_zero(current_profit, direction)
             self._is_profit_positive = is_pos
             self._last_profit_cross_0_time = now
@@ -533,29 +540,66 @@ class NotificationService:
             if deals_df.empty: return
             deals = deals_df.to_dict('records')
             
+            new_deals: list[tuple[str, dict]] = []
             for deal in deals:
                 ticket = deal.get('ticket')
                 if ticket in self._processed_tp_tickets: continue
-
                 comment = str(deal.get('comment', '')).lower()
                 reason = deal.get('reason', 0)
                 is_tp = 'tp' in comment or 'take profit' in comment
-                # reason 3 == DEAL_REASON_EXPERT (EA/automation close), NOT a
-                # take-profit; anything closed at a loss is an SL-class fill.
-                is_sl = 'sl' in comment or 'stop loss' in comment or 'stop out' in comment or 'stopout' in comment
+                # reason 4 == DEAL_REASON_SL, reason 6 == DEAL_REASON_SO (stop out);
+                # the comment check catches broker variations. reason 3
+                # (DEAL_REASON_EXPERT) is the EA/equity-seeker closing the basket —
+                # it is NOT an SL even when one member closes negative, because the
+                # aggregate close can still be a winning one.
+                is_sl = ('sl' in comment or 'stop loss' in comment
+                         or 'stop out' in comment or 'stopout' in comment or reason in (4, 6))
+                is_automation = reason == 3 and not is_tp
+                kind = ("tp" if (is_tp and deal.get('profit', 0) > 0)
+                        else "sl" if (is_sl and deal.get('profit', 0) < 0)
+                        else "automation" if is_automation else None)
+                if kind:
+                    new_deals.append((kind, deal))
+                self._processed_tp_tickets.add(ticket)
 
-                if is_tp and deal.get('profit', 0) > 0:
-                    symbol = deal.get('symbol')
-                    profit = deal.get('profit')
-                    if self._alert_service:
-                        self._alert_service.alert_tp_hit(ticket, symbol, profit)
-                    self._processed_tp_tickets.add(ticket)
-                elif (is_sl or reason == 3) and deal.get('profit', 0) < 0:
-                    symbol = deal.get('symbol')
-                    profit = deal.get('profit')
-                    if self._alert_service:
-                        self._alert_service.alert_sl_hit(ticket, symbol, profit)
-                    self._processed_tp_tickets.add(ticket)
+            # Batch guard: when the equity seeker (or the broker) closes MANY
+            # positions at once, alerting per deal is spam (observed on HK50:
+            # a winning basket repeated TP sounds non-stop). With 2+ deals in
+            # the same pass, one combined desktop notification + history entry
+            # replaces the per-deal sounds; the aggregate
+            # ``all_positions_closed`` alert remains the audible summary.
+            if len(new_deals) >= 2 and self._alert_service:
+                total = sum(float(d.get('profit') or 0) for _, d in new_deals)
+                symbols = ", ".join(sorted({str(d.get('symbol')) for _, d in new_deals}))
+                title = f"📦 {len(new_deals)} posições encerradas em lote"
+                message = f"{symbols} · resultado somado: {total:+.2f}"
+                self._alert_service.add_alert({
+                    'type': 'batch_closed', 'title': title, 'message': message,
+                    'total_closed': len(new_deals), 'profit': total, 'symbol': symbols,
+                    'timestamp': self._alert_service._get_timestamp(),
+                }) if hasattr(self._alert_service, 'add_alert') else None
+                logger.info("batch close: %s deals (%s) total %+.2f — individual sounds suppressed",
+                            len(new_deals), symbols, total)
+                for kind, deal in new_deals:
+                    self._alert_service._add_to_history({
+                        'type': f'{kind}_hit_batched', 'symbol': deal.get('symbol'),
+                        'message': f"{deal.get('ticket')} {deal.get('symbol')}: {float(deal.get('profit') or 0):+.2f} (lote)",
+                        'profit': deal.get('profit'), 'timestamp': self._alert_service._get_timestamp(),
+                    })
+                return
+
+            for kind, deal in new_deals:
+                if not self._alert_service:
+                    continue
+                ticket, symbol = deal.get('ticket'), deal.get('symbol')
+                profit = deal.get('profit')
+                if kind == "tp":
+                    self._alert_service.alert_tp_hit(ticket, symbol, profit)
+                elif kind == "sl":
+                    self._alert_service.alert_sl_hit(ticket, symbol, profit)
+                else:
+                    logger.info("automation close at loss: ticket=%s symbol=%s profit=%s (basket close, no SL sound)",
+                                ticket, symbol, profit)
                     
             if len(self._processed_tp_tickets) > 100:
                 self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])

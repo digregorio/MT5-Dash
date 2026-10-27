@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table } from '../lib.jsx';
 import IctChart, { LAYERS } from '../ict/IctChart.jsx';
-import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, relative, stateLine } from '../ict/format.js';
+import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, stateLine } from '../ict/format.js';
 
 const GROUPS = [
   ['confirmada', 'Em operação', 'Confirmadas no M5: entrada no fechamento que quebrou a estrutura.'],
@@ -94,8 +94,8 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
     <Panel title={<span className="ict-detail-title"><span className={`ict-side ict-side-${idea.direction}`}>{SIDE[idea.direction]}</span>{idea.symbol} · {idea.timeframe} <small>{idea.tier} {idea.score}</small></span>}
       action={<Badge tone={st.tone === 'info' ? 'muted' : st.tone}>{st.label}</Badge>}>
       <p className="ict-detail-sub">
-        {idea.state_reason || stateLine(idea, now)} · detectada {local(idea.detected_at_utc)}
-        {idea.deadline ? ` · ${idea.deadline.label} ${local(idea.deadline.at_utc)} (${relative(idea.deadline.at_utc, now)})` : ''}
+        {idea.state_reason || stateLine(idea, now, false)} · detectada {local(idea.detected_at_utc)}
+        {idea.deadline ? ` · ${idea.deadline.label}${idea.deadline.remaining_label ? `: restam ${idea.deadline.remaining_label}` : ''}` : ''}
       </p>
       <div className="ict-chart-toolbar">
         <div className="ict-seg" role="group" aria-label="Timeframe do gráfico">
@@ -177,7 +177,7 @@ function TrackRecord({ record }) {
           ? <span>probabilidade validada fora da amostra ({model.kind === 'm5' ? 'entrada M5' : 'entrada na borda'}, n={model.n}): Brier {pct(model.validation?.skill, 1)} melhor que a taxa única
             {model.validation?.skill_prior_only != null ? ` (só a distância até o alvo já explica ${pct(model.validation.skill_prior_only, 1)})` : ''}.
             {' '}{model.gate_ready ? <span className="positive">Também separa ganhadores: decide as notificações.</span>
-              : <span className="muted">Não separa ganhadores (o quinto com maior E[R] previsto rendeu {r(model.validation?.top_fifth_r)}); as notificações seguem o tier.</span>}</span>
+              : <span className="muted">O melhor quinto por E[R] ainda perde {r(model.validation?.top_fifth_r)} fora da amostra; as notificações seguem o tier.</span>}</span>
           : <span className="muted">usando taxas por grupo. {model.reason}</span>) : <span className="muted">ainda não treinada.</span>}
         {model?.validation?.reliability?.length > 0 && <div className="ict-reliability" aria-label="Previsto versus observado">
           {model.validation.reliability.map(b => <div key={b.lo} title={`previsto ${pct(b.predicted)} · observado ${pct(b.observed)} · n=${b.n}`}>

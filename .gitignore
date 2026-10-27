@@ -26,6 +26,8 @@ wheels/
 # Environment variables
 .env
 .env.local
+# AI credential of this project (single source, see docs/IA.md)
+.env.ai
 
 # IDE
 .vscode/
@@ -62,3 +64,13 @@ tabs/
 shared-contracts/zones.v1.json
 
 
+
+# Runtime logs (sound_log.jsonl, worker/api tails)
+logs/
+# ad-hoc probes and notes
+probe_*.py
+test_fixes.py
+test_simple.py
+check_events.mjs
+Pine Code.txt
+Upgrade ICT.txt

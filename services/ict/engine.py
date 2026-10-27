@@ -32,6 +32,7 @@ from functools import lru_cache
 from typing import Any, Optional
 
 from services.trade_enrichment import killzone_label, parse_time, naive
+from services.ict import po3
 
 Bar = dict[str, Any]
 
@@ -202,7 +203,14 @@ def atr_series(bars: list[Bar], period: int = 14) -> list[float]:
 
 # --------------------------------------------------------------------- swings
 def find_swings(bars: list[Bar], left: int = 3, right: int = 3) -> list[dict[str, Any]]:
-    """Confirmed pivots only: a swing needs ``right`` closed bars after it."""
+    """Confirmed pivots only: a swing needs ``right`` closed bars after it.
+
+    B-1 (re-assessed): equal highs/lows deduplicate naturally — the left side is
+    strict (``hi >``), so of two equal pivots only the FIRST is confirmed; the
+    right side tolerates equality (``hi >=``) so the first of the pair is not
+    killed by its twin. Inverting both sides (strict right) would drop the
+    pivot entirely.
+    """
     swings: list[dict[str, Any]] = []
     n = len(bars)
     for i in range(left, n - right):
@@ -300,12 +308,9 @@ def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15, cl
 
 def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]], k: float = 1.5,
                   close_frac: float = 2 / 3) -> list[dict[str, Any]]:
-    """Displacement candles: body >= k*ATR *and* close in the extreme third.
-
-    The close-location gate (ICT: displacement must close near its extreme) is
-    what separates real institutional expansion from a large two-way candle;
-    ``close_frac=0`` disables it. Setups still grade displacement with/without
-    FVG downstream.
+    """Displacement candles (ICT strict): ONLY the middle candle of a 3-candle FVG
+    that also meets body/close criteria. A strong candle without an FVG is just
+    a strong candle — not displacement.
     """
     fvg_middle = {g["index"]: g for g in gaps}
     out = []
@@ -313,6 +318,10 @@ def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]],
         return out
     local = _atr_series(bars)
     for i, bar in enumerate(bars):
+        # Only the middle candle of an FVG can be displacement
+        gap = fvg_middle.get(i)
+        if gap is None:
+            continue
         o, c = _f(bar["open"]), _f(bar["close"])
         hi, lo = _f(bar["high"]), _f(bar["low"])
         body = abs(c - o)
@@ -323,10 +332,9 @@ def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]],
         frac = (c - lo) / rng if c >= o else (hi - c) / rng
         if close_frac > 0 and frac < close_frac:
             continue
-        gap = fvg_middle.get(i)
         out.append({"index": i, "time": bar["time"], "direction": "bullish" if c > o else "bearish",
                     "body": body, "atr_multiple": round(body / ref, 2) if ref else 0.0, "close_frac": round(frac, 3),
-                    "with_fvg": gap is not None, "fvg_time": gap["time"] if gap else None})
+                    "with_fvg": True, "fvg_time": gap["time"]})
     return out
 
 
@@ -451,12 +459,16 @@ def killzone_windows(bars: list[Bar], offset_hours: Optional[float]) -> list[dic
     return windows
 
 
-def reference_levels(bars: list[Bar]) -> dict[str, dict[str, Any]]:
+def reference_levels(bars: list[Bar], offset_hours: Optional[float] = None) -> dict[str, dict[str, Any]]:
     """PDH/PDL/PWH/PWL from complete days and weeks only (server calendar).
 
     Meant to run on a higher timeframe (H4) so a short M15 window still knows the real
     previous week. A period that started before the window would give a partial extreme,
     so it is skipped instead.
+
+    B-5/B-6 FIX: ``offset_hours`` shifts the server-time bar timestamps to the broker's
+    calendar day/week. Without it, a broker at UTC+5:30 would have PDH/PDL day boundaries
+    at midnight UTC instead of midnight broker time.
     """
     by_day: dict[Any, list[int]] = {}
     by_week: dict[Any, list[int]] = {}
@@ -464,6 +476,9 @@ def reference_levels(bars: list[Bar]) -> dict[str, dict[str, Any]]:
         t = _t(bar)
         if t is None:
             continue
+        # Apply broker offset to get the broker's local date/week
+        if offset_hours is not None:
+            t = t + timedelta(hours=offset_hours)
         by_day.setdefault(t.date(), []).append(i)
         iso = t.isocalendar()
         by_week.setdefault((iso[0], iso[1]), []).append(i)
@@ -485,7 +500,10 @@ def _equal_clusters(bars: list[Bar], swings: list[dict[str, Any]], tol: float, k
     """Equal highs/lows as clusters of pivots within ``tol``.
 
     A cluster only grows while no intermediate pivot or bar traded beyond it (the level must
-    still be resting liquidity). One pool per cluster, keyed by its first pivot.
+    still be resting liquidity). One pool per cluster, keyed by its first pivot. B-4
+    (re-assessed): a level broken between members already terminates the cluster via the
+    between-check, so a later equal level at the same price forms a new pool; pools stay
+    listed after being swept so the sweep detector can find them.
     """
     high = kind == "EQH"
     group = [s for s in swings if s["kind"] == ("high" if high else "low")][-30:]
@@ -526,7 +544,7 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
     if last is None:
         return pools
     # Previous day / week: from the higher timeframe when supplied (complete periods), else from these bars.
-    levels = ref_levels if ref_levels is not None else reference_levels(bars)
+    levels = ref_levels if ref_levels is not None else reference_levels(bars, offset_hours)
     stamps = [str(b.get("time")) for b in bars]
     for kind, level in levels.items():
         start = bisect.bisect_left(stamps, str(level["valid_from"]))
@@ -534,7 +552,9 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
             continue
         pools.append({"kind": kind, "side": level["side"], "price": float(level["price"]), "time": level["time"],
                       "index": max(0, start - 1), "source": "previous_day" if kind in {"PDH", "PDL"} else "previous_week"})
-    # Killzone highs/lows (New York sessions) stay as liquidity until taken, up to ``session_days`` back.
+    # Killzone highs/lows (New York sessions) stay as liquidity until TAKEN OR BROKEN.
+    # A session pool that price has CLOSED beyond (breakout) is no longer liquidity —
+    # it has become structure. Calendar expiry (session_days) is a fallback only.
     if offset_hours is not None:
         horizon = last - timedelta(days=session_days)
         for window in killzone_windows(bars, offset_hours):
@@ -542,6 +562,17 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
             if not window["closed"] or end_t is None or end_t < horizon:
                 continue
             for side, price, extreme_index in (("buy_side", window["high"], window["high_index"]), ("sell_side", window["low"], window["low_index"])):
+                # G-4: breakout check — has price CLOSED beyond this level since the session ended?
+                session_end_idx = window["end_index"]
+                segment = bars[session_end_idx + 1:] if session_end_idx + 1 < len(bars) else []
+                broken = False
+                if segment:
+                    if side == "buy_side":
+                        broken = any(_f(b["close"]) > price for b in segment)
+                    else:
+                        broken = any(_f(b["close"]) < price for b in segment)
+                if broken:
+                    continue  # breakout: no longer liquidity, now structure
                 pools.append({"kind": f"{window['pool']}_{'H' if side == 'buy_side' else 'L'}", "side": side, "price": price,
                               "time": bars[extreme_index]["time"], "index": window["end_index"], "source": "killzone",
                               "session_start": window["start_time"], "session_end": window["end_time"]})
@@ -553,8 +584,17 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
             if label:
                 sessions.setdefault(label, []).append(i)
         for label, idx in sessions.items():
-            pools.append({"kind": f"{label}_H", "side": "buy_side", "price": max(_f(bars[i]["high"]) for i in idx), "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
-            pools.append({"kind": f"{label}_L", "side": "sell_side", "price": min(_f(bars[i]["low"]) for i in idx), "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
+            high_price = max(_f(bars[i]["high"]) for i in idx)
+            low_price = min(_f(bars[i]["low"]) for i in idx)
+            # G-4: breakout check for legacy session pools (no offset)
+            session_end_idx = idx[-1]
+            segment = bars[session_end_idx + 1:] if session_end_idx + 1 < len(bars) else []
+            high_broken = any(_f(b["close"]) > high_price for b in segment)
+            low_broken = any(_f(b["close"]) < low_price for b in segment)
+            if not high_broken:
+                pools.append({"kind": f"{label}_H", "side": "buy_side", "price": high_price, "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
+            if not low_broken:
+                pools.append({"kind": f"{label}_L", "side": "sell_side", "price": low_price, "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
     return pools
 
 
@@ -895,16 +935,10 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
             confluences.append(f"Sweep de {sweep['pool']} @ {sweep['pool_price']:.5g}")
             confluences.append(f"{mss['type']} {bias} @ {mss['price']:.5g}")
             has_disp_fvg = bool(disp_bar and disp_bar.get("with_fvg"))
-            has_disp = bool(disp_bar)
             if has_disp_fvg:
                 base += weights["displacement_fvg"]
                 breakdown.append({"rule": "displacement_fvg", "points": weights["displacement_fvg"], "max": weights["displacement_fvg"]})
                 confluences.append(f"Displacement {disp_bar['atr_multiple']}x ATR com FVG")
-            elif has_disp:
-                half = weights["displacement_fvg"] // 2
-                base += half
-                breakdown.append({"rule": "displacement_no_fvg", "points": half, "max": weights["displacement_fvg"]})
-                confluences.append(f"Displacement {disp_bar['atr_multiple']}x ATR sem FVG")
             else:
                 breakdown.append({"rule": "displacement_missing", "points": 0, "max": weights["displacement_fvg"]})
                 confluences.append("Sem displacement (limitado a watch)")
@@ -932,15 +966,13 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
             score = int(round(min(100, base)))
             if suppressed_by_news:
                 score = min(score, 54)
-            if not has_disp:
+            if not has_disp_fvg:
                 score = min(score, 59)
-            elif not has_disp_fvg:
-                score = min(score, 69)
             tier = ("A+" if score >= 80 and has_disp_fvg and in_ote and not suppressed_by_news
                     else "A" if score >= 70 else "watch" if score >= 55 else "filtered")
             gates = {
                 "sweep": True, "mss": True, "zone_aligned": True,
-                "displacement": has_disp, "displacement_fvg": has_disp_fvg,
+                "displacement": has_disp_fvg, "displacement_fvg": has_disp_fvg,
                 "ote": in_ote, "killzone_active": bool(kz_at_mss),
                 "htf_aligned": bias_source == "htf", "news_clear": not suppressed_by_news,
             }
@@ -953,7 +985,7 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
                 "bars_sweep_to_mss": int(mss["index"] - sweep["index"]),
                 "sweep_wick_atr": round(float(sweep.get("wick", 0.0)) / atr_here, 3) if atr_here else None,
                 "raid_bars": int(sweep.get("raid_bars", 1)),
-                "disp": has_disp, "disp_fvg": has_disp_fvg,
+                "disp": has_disp_fvg, "disp_fvg": has_disp_fvg,
                 "disp_atr": float(disp_bar["atr_multiple"]) if disp_bar else 0.0,
                 "disp_close_frac": float(disp_bar.get("close_frac", 0.0)) if disp_bar else 0.0,
                 "volume_ratio": round(volume_ratio, 3) if volume_ratio is not None else None,
@@ -964,10 +996,17 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
                 "target_progress": round(progress, 3),
                 "distance_atr": round(((last_close - entry) if long_ else (entry - last_close)) / atr_here, 3) if atr_here else None,
                 "target_class": target["class"], "htf_bias_source": bias_source, "edgefinder": alignment,
+                "htf_trend": (context or {}).get("htf_trend"),
                 "news_minutes": minutes_to_event, "killzone_at_mss": kz_at_mss,
                 "atr_ratio": round(atr_here / median_atr, 3) if median_atr else None,
                 "hour_ny": _ny_hour(mss["time"], offset), "weekday": (naive(parse_time(mss["time"])) or datetime.min).weekday(),
             }
+            # PO3 / AMD phase label (accumulation → manipulation → distribution),
+            # classified from the same bars/elements — informational, never a gate.
+            features["po3"] = po3.classify_po3(
+                bars, sweep, mss, disp_bar, atr_here,
+                killzone=kz_at_mss, direction="long" if long_ else "short",
+            )
             setups.append({
                 "schema_version": SCHEMA_VERSION, "engine_version": ENGINE_VERSION,
                 "setup_id": zone_id(symbol, timeframe, f"SETUP-{zone['kind']}", str(zone["time"]), zone["top"], zone["bottom"]),
@@ -1061,8 +1100,8 @@ def analyze_timeframe(symbol: str, timeframe: str, bars: list[Bar], *, bias: Opt
             score += 15; notes.append(f"aligned with {effective_bias} bias")
         if (item["bias"] == "bullish" and loc["in_discount"]) or (item["bias"] == "bearish" and loc["in_premium"]):
             score += 15; notes.append("in discount" if item["bias"] == "bullish" else "in premium")
-        if loc["in_ote"]:
-            score += 10; notes.append("inside OTE")
+        # G-3: OTE is setup-specific (from sweep extreme to MSS), not a global dealing-range property.
+        # Zone scoring does NOT include OTE; only setup scoring uses the setup's leg OTE.
         if item.get("created_index") in disp_with_fvg or (item["kind"] == "FVG" and item["index"] in {d["index"] for d in disp}):
             score += 10; notes.append("born from displacement")
         zone["score"] = min(100, score)
@@ -1148,10 +1187,15 @@ def analyze_symbol(
     cfg = _cfg(config)
     htf_bars = bars_by_timeframe.get(htf, [])
     # Previous day/week from the HTF: a 400-bar M15 window holds only ~4 days.
-    ref = reference_levels(htf_bars) if htf_bars else None
+    offset = (context or {}).get("server_utc_offset_hours")
+    ref = reference_levels(htf_bars, offset) if htf_bars else None
     htf_result = (analyze_timeframe(symbol, htf, htf_bars, config=cfg, now=now, context=context, self_bias=True, ref_levels=ref)
                   if htf in bars_by_timeframe else None)
     bias = htf_result["bias"] if htf_result and htf_result.get("status") == "ok" else None
+
+    # Pass HTF trend to LTF setups so the AI payload has h4_trend (P2).
+    htf_trend = htf_result.get("structure", {}).get("trend") if htf_result and htf_result.get("status") == "ok" else None
+    ltf_context = {**(context or {}), "htf_trend": htf_trend}
 
     # Build causal HTF series when requested: bias at each HTF close.
     htf_bias_series: list[tuple[datetime, Optional[str]]] = []
@@ -1190,7 +1234,13 @@ def analyze_symbol(
                 window = bars[:end]
                 ltf_close = _t(window[-1])
                 causal_bias = _htf_bias_at_time(htf_bars, ltf_close, htf_bias_series)
-                res = analyze_timeframe(symbol, tf, window, bias=causal_bias, config=cfg, now=now, context=context)
+                # Previous day/week from HTF bars closed by the LTF close, exactly as live does.
+                if htf_bars and ltf_close is not None:
+                    h_end = bisect.bisect_right([_t(b) for b in htf_bars], ltf_close)
+                    causal_ref = reference_levels(htf_bars[:h_end], offset) if h_end else None
+                else:
+                    causal_ref = None
+                res = analyze_timeframe(symbol, tf, window, bias=causal_bias, config=cfg, now=now, context=ltf_context, ref_levels=causal_ref)
                 if ltf_close is not None:
                     ltf_series.append((ltf_close, causal_bias))
                 last_res = res
@@ -1207,9 +1257,9 @@ def analyze_symbol(
                     setup["bars_ref"] = {**setup.get("bars_ref", {}), "htf_time": causal_htf_close.isoformat(timespec="seconds") if causal_htf_close else None}
                 results[tf] = last_res
             else:
-                results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=context)
+                results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=ltf_context)
         else:
-            results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=context, ref_levels=ref)
+            results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=ltf_context, ref_levels=ref)
             # Live snapshot: populate htf_time for consumers that render bars_ref.
             if htf_close is not None:
                 for setup in results[tf].get("setups", []):

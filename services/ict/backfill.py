@@ -90,7 +90,7 @@ def replay_symbol(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]], m5_b
             context = {"server_utc_offset_hours": offset_for(close_dt), "quality": "replay"}
             if tf == htf:
                 res = engine.analyze_timeframe(symbol, tf, win, config=cfg, now=close_dt, context=context, self_bias=True,
-                                               ref_levels=engine.reference_levels(win))
+                                               ref_levels=engine.reference_levels(win, offset_for(close_dt)))
                 htf_bias.append((close_dt, res.get("bias") if res.get("status") == "ok" else None))
             else:
                 k = bisect.bisect_right(htf_bias_times, close_dt) - 1
@@ -98,7 +98,7 @@ def replay_symbol(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]], m5_b
                 if bias is None:
                     continue                                   # live never builds LTF setups without HTF bias
                 h_end = bisect.bisect_right(htf_closes, close_dt)
-                ref = engine.reference_levels(htf_bars[max(0, h_end - window):h_end]) if h_end else None
+                ref = engine.reference_levels(htf_bars[max(0, h_end - window):h_end], offset_for(close_dt)) if h_end else None
                 res = engine.analyze_timeframe(symbol, tf, win, bias=bias, config=cfg, now=close_dt, context=context, ref_levels=ref)
             analyses += 1
             for setup in res.get("setups", []):
@@ -169,10 +169,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--symbols", default="", help="Comma-separated broker symbols (default: every symbol with cached bars)")
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--no-train", action="store_true", help="Do not refit the calibration models afterwards")
+    parser.add_argument("--reset", action="store_true",
+                        help="Delete every replay idea up front (drops stale ideas of failed symbols from earlier runs)")
     parser.add_argument("--db", default=None, help="SQLite path (default: data/ops.sqlite)")
     args = parser.parse_args(argv)
 
     store = SQLiteStore(args.db) if args.db else SQLiteStore()
+    if args.reset:
+        removed = store.delete_ideas("replay")
+        logger.info("--reset: %d replay ideas removed", removed)
     timeframes = [tf for tf in config.ICT_TIMEFRAMES if tf in ideas.TF_MINUTES]
     htf = config.ICT_HTF_TIMEFRAME
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()] or sorted(set(store.bar_symbols(htf)) & set(store.bar_symbols(timeframes[-1])))

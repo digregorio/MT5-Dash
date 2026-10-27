@@ -341,15 +341,7 @@ function AutomationConsole({ commandsEnabled }) {
          <b>{protectionActive ? 'Monitoramento de risco ativo' : dirty ? 'Alterações ainda não aplicadas' : backendPlanEnabled ? 'Plano habilitado, aguardando confirmação' : 'Proteções desativadas'}</b>
          <span>{protectionActive ? (hasPositions ? 'As proteções ativas estão sendo verificadas pelo worker.' : 'Proteções ativas, aguardando abertura de posição.') : dirty ? (planEnabled ? 'Clique em Salvar e ativar para o worker aplicar e confirmar a proteção.' : 'Clique em Salvar alterações para aplicar a desativação.') : backendPlanEnabled ? 'O plano está habilitado e salvo. O worker confirma a proteção automaticamente.' : 'Habilite o plano, configure as regras e clique em Salvar e ativar.'}</span>
       </div>
-      <div className="ac-command-buttons">
-        <button className="ac-button ac-button-primary" type="button" onClick={savePlan} disabled={!canSave} title={saveHint}>
-          {saveLabel}
-        </button>
-        <button className="ac-button ac-button-danger" type="button" onClick={deactivate} disabled={!actionable || !backendPlanEnabled} title={!backendPlanEnabled ? 'As proteções já estão desativadas' : commandsEnabled !== true ? 'Comandos desativados no servidor' : undefined}>
-          {activeAction === 'disarm' ? 'Desativando…' : 'Desativar proteções'}
-        </button>
-      </div>
-    </div>
+     </div>
 
     {commandsEnabled === false && <div className="ac-notice warning" role="status"><b>Comandos bloqueados pelo servidor.</b> A configuração e a telemetria continuam disponíveis. Para alterar ou ativar, habilite os comandos operacionais na configuração do servidor.</div>}
     {telemetry && !workerAlive && <div className="ac-notice error" role="alert"><b>Worker indisponível.</b> Nenhuma mutação será enviada. Últimos valores persistidos permanecem visíveis.</div>}
@@ -357,11 +349,6 @@ function AutomationConsole({ commandsEnabled }) {
     {telemetry && workerAlive && workerError && <div className="ac-notice warning" role="status"><b>O worker reportou uma pendência.</b> {workerError}</div>}
     <div className={`ac-dirty-row ${dirty ? '' : 'is-empty'}`} aria-hidden={!dirty}>{dirty && <><span><b>Rascunho editado.</b></span><button type="button" className="ac-button ac-button-quiet" onClick={revert}>Descartar edições</button></>}</div>
     {message && <div className={`ac-message ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</div>}
-
-    <div className="ac-plan-switch">
-      <label className="ac-switch-label"><input type="checkbox" checked={planEnabled} onChange={event => update('enabled', event.target.checked)} disabled={!planLoaded} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span><b>Plano de proteção habilitado</b><small>Ao salvar, o worker ativa as proteções automaticamente. Sem posições, o plano é zerado ao encerrar a operação.</small></span></label>
-      <span className={`ac-plan-state ${protectionActive ? 'on' : ''}`}>{planStateLabel}</span>
-    </div>
 
     <div className="ac-section-heading"><div><h3>Regras de saída</h3><p>Valores absolutos usam a moeda da conta. Percentuais são calculados sobre o equity atual.</p></div><span className="ac-last-check">Última verificação <b>{remote?.last_check_at ? dateTime(remote.last_check_at * 1000) : planLoaded ? 'Sem leitura' : 'Carregando…'}</b></span></div>
 
@@ -391,6 +378,19 @@ function AutomationConsole({ commandsEnabled }) {
         <div className="ac-equity-reading"><span>Direção observada</span><b>{remote?.equity_seeker_side === 'up' ? 'Subida até a meta' : remote?.equity_seeker_side === 'down' ? 'Queda até a meta' : protectionActive && persisted.equity_seeker_enabled ? 'Aguardando movimento para inferir' : 'Definida ao ativar'}</b></div>
         <Proximity remote={remote?.protections?.equity_seeker} current={equity} threshold={n(draft.equity_seeker_target)} mode="nearest" currency={currency} />
       </ProtectionCard>
+    </div>
+
+    <div className="ac-save-row">
+      <label className="ac-switch-label"><input type="checkbox" checked={planEnabled} onChange={event => update('enabled', event.target.checked)} disabled={!planLoaded} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span><b>Plano de proteção habilitado</b><small>Ao salvar, o worker ativa as proteções automaticamente. Sem posições, o plano é zerado ao encerrar a operação.</small></span></label>
+      <span className={`ac-plan-state ${protectionActive ? 'on' : ''}`}>{planStateLabel}</span>
+      <div className="ac-command-buttons">
+        <button className="ac-button ac-button-primary" type="button" onClick={savePlan} disabled={!canSave} title={saveHint}>
+          {saveLabel}
+        </button>
+        <button className="ac-button ac-button-danger" type="button" onClick={deactivate} disabled={!actionable || !backendPlanEnabled} title={!backendPlanEnabled ? 'As proteções já estão desativadas' : commandsEnabled !== true ? 'Comandos desativados no servidor' : undefined}>
+          {activeAction === 'disarm' ? 'Desativando…' : 'Desativar proteções'}
+        </button>
+      </div>
     </div>
 
     {showValidation && errors.length > 0 && <div className="ac-validation" role="alert"><b>O plano precisa de ajustes</b><ul>{[...new Set(errors)].map(error => <li key={error}>{error}</li>)}</ul></div>}

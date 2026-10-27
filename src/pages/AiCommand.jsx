@@ -1,0 +1,251 @@
+import React, { useEffect, useState } from 'react';
+import { api, Badge, Panel, Table, num, dateTime } from '../lib.jsx';
+
+const HEALTH = {
+  ok: { tone: 'ok', label: 'Operando' },
+  degradado: { tone: 'warn', label: 'Degradado' },
+  falhando: { tone: 'bad', label: 'Falhando' },
+  pausado: { tone: 'muted', label: 'Pausado (breaker)' },
+  'sem amostra': { tone: 'muted', label: 'Sem amostra' },
+};
+
+const VERDICT = { operar: 'ok', aguardar: 'warn', descartar: 'bad' };
+
+const MODEL_SHORT = name => {
+  try {
+    const n = String(name || '?');
+    if (n.includes('deepseek')) return 'DeepSeek';
+    if (n.includes('claude')) return 'Claude Sonnet';
+    if (n.includes('glm')) return 'GLM';
+    if (n.includes('minimax')) return 'MiniMax';
+    if (n.includes('stepfun') || n.includes('step-')) return 'StepFun';
+    // GPT arms share the family name — keep the variant (terra/sol/luna) so
+    // they are distinguishable in the technical-health ranking.
+    if (n.includes('gpt')) {
+      const variant = n.split(/[-_.]/).filter(p => !/^(gpt|v\d+|preview)$/i.test(p) && p.length > 1).pop();
+      return variant ? `GPT ${variant[0].toUpperCase()}${variant.slice(1)}` : 'GPT';
+    }
+    return n.slice(0, 18);
+  } catch { return String(name || '?'); }
+};
+
+function BudgetGauge({ budget }) {
+  const used = Number(budget?.client_calls_today || 0);
+  const limit = Number(budget?.daily_limit || 1);
+  const ratio = Math.min(1, used / limit);
+  const tone = ratio > 0.9 ? 'var(--red, #ff7777)' : ratio > 0.7 ? 'var(--yellow, #ffcc66)' : 'var(--green, #62e2a2)';
+  return (
+    <div className="aic-gauge">
+      <div className="aic-gauge-head"><span>Budget do dia</span><b>{num(used, 0)} / {num(limit, 0)} chamadas</b></div>
+      <div className="aic-gauge-track"><div className="aic-gauge-fill" style={{ width: `${ratio * 100}%`, background: tone }} /></div>
+      <small>{num(budget?.reviews_today || 0, 0)} revisões gravadas · cap de {num(budget?.max_per_hour || 0, 0)}/h</small>
+    </div>
+  );
+}
+
+function ModelCard({ arm, leader }) {
+  const h = HEALTH[arm.health] || HEALTH['sem amostra'];
+  const op = arm.operate || {};
+  const exp = op.exp_r;
+  const isLeader = leader === arm.model;
+  return (
+    <div className={`aic-model aic-${arm.health}`}>
+      <div className="aic-model-head">
+        <b>{MODEL_SHORT(arm.model)}</b>
+        <span className="aic-model-sub">{arm.model}</span>
+        <Badge tone={h.tone}>{h.label}</Badge>
+        {isLeader && <span className="aic-leader" title="Melhor E[R] dos 'operar' com n ≥ 10">★ líder</span>}
+      </div>
+      <div className="aic-model-metric">
+        <small>E[R] dos “operar” {op.score != null && <span className="muted">(score {op.score > 0 ? '+' : ''}{op.score.toFixed(2).replace('.', ',')})</span>}</small>
+        <strong className={exp == null ? '' : exp > 0 ? 'positive' : 'negative'}>
+          {exp == null ? '—' : `${exp > 0 ? '+' : ''}${exp.toFixed(2).replace('.', ',')}R`}
+        </strong>
+        {op.ci95 && <small className="muted">IC95 [{op.ci95[0].toFixed(2).replace('.', ',')}, {op.ci95[1].toFixed(2).replace('.', ',')}] · n {op.n} · acerto {op.hit_rate != null ? `${(op.hit_rate * 100).toFixed(0)}%` : '—'}</small>}
+        {!op.ci95 && <small className="muted">aguardando rotulagem (n {op.n || 0})</small>}
+      </div>
+      <div className="aic-model-grid">
+        <div><small>Revisões válidas</small><b>{num(arm.valid, 0)}</b></div>
+        <div><small>Operar / Aguardar</small><b>{op.n || 0} / {arm.skip?.n || 0}</b></div>
+        <div><small>Inválidas</small><b>{num(arm.invalid, 0)} <em className="muted">({num((arm.invalid_rate || 0) * 100, 1)}%)</em></b></div>
+        <div><small>Falhas</small><b className={arm.failed ? 'negative' : ''}>{num(arm.failed, 0)}</b></div>
+        <div><small>Skips E[R]</small><b className={arm.skip?.exp_r == null ? '' : arm.skip.exp_r <= 0 ? 'positive' : 'negative'} title="Média R das ideias puladas: negativo = bom filtro">{arm.skip?.exp_r != null ? `${arm.skip.exp_r > 0 ? '+' : ''}${arm.skip.exp_r.toFixed(2).replace('.', ',')}R` : '—'}</b></div>
+        <div><small>Brier</small><b title="Calibração da conviction (menor = melhor)">{op.brier != null ? op.brier.toFixed(2).replace('.', ',') : '—'}</b></div>
+        <div><small>Latência média</small><b>{arm.latency_ms_avg != null ? `${num(arm.latency_ms_avg, 0)} ms` : '—'}</b></div>
+        <div><small>Tokens (7d)</small><b>{num(arm.tokens, 0)}</b></div>
+      </div>
+      {arm.last_error && <div className="aic-model-error" title={arm.last_error}>⚠ {arm.last_error}</div>}
+      <small className="muted">Última resposta: {arm.last_review_at ? dateTime(arm.last_review_at) : 'nunca'}</small>
+    </div>
+  );
+}
+
+function AgreementMatrix({ agreement, models }) {
+  const names = models.map(m => m.model);
+  if (names.length < 2) return <div className="empty small">A corrida precisa de 2+ modelos.</div>;
+  const cell = (a, b) => {
+    if (a === b) return <td className="aic-own">—</td>;
+    const key = [a, b].sort().join('|');
+    const v = agreement[key];
+    const rate = v?.rate;
+    const tone = rate == null ? 'muted' : rate >= 0.8 ? 'positive' : rate >= 0.6 ? '' : 'negative';
+    return <td className={tone}>{rate == null ? `n=${v?.shared || 0}` : `${(rate * 100).toFixed(0)}%`}
+      <small className="muted"> n={v?.shared || 0}</small></td>;
+  };
+  return (
+    <div className="table"><table>
+      <thead><tr><th>Concordância de veredito</th>{names.map(n => <th key={n}>{MODEL_SHORT(n)}</th>)}</tr></thead>
+      <tbody>{names.map(a => <tr key={a}><th>{MODEL_SHORT(a)}</th>{names.map(b => <React.Fragment key={b}>{cell(a, b)}</React.Fragment>)}</tr>)}</tbody>
+    </table></div>
+  );
+}
+
+export default function AiCommand() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const payload = await api('/api/ict/ai/command');
+        if (active) { setData(payload); setError(''); }
+      } catch (e) { if (active) setError(e.message); }
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
+  if (error) return <div className="error" role="alert">{error}</div>;
+  if (!data) return <div className="empty small">Carregando centro de comando…</div>;
+  const r = data.reviewer || {};
+  const labelled = data?.gate?.labelled_total || 0;
+  const gateRatio = Math.min(1, labelled / (data?.gate?.min_labelled || 100));
+
+  return (
+    <div className="aic">
+      <div className="aic-topline">
+        <Panel title="Estado do revisor" className="aic-panel">
+          <div className="aic-state-row">
+            <Badge tone={r.state === 'running' ? 'ok' : r.state === 'error' ? 'bad' : 'muted'}>{r.state || '—'}</Badge>
+            <span className="muted">
+              {(() => {
+                const br = r.breaker || {};
+                const open = Object.values(br).filter(b => b?.open);
+                return open.length > 0
+                  ? `breaker aberto (${open.length} provedor${open.length > 1 ? 'es' : ''})`
+                  : 'breakers fechados';
+              })()}
+            </span>
+            <span className="muted">prompt {r.prompt?.version}{r.prompt?.ab?.paused_for_model_race ? ' · A/B de prompt pausado (corrida de modelos)' : ''}</span>
+            <span className="muted">{num(r.cycles || 0, 0)} ciclos</span>
+          </div>
+          {(r.errors || []).length > 0 && (
+            <ul className="aic-errors">{r.errors.slice(-3).map((e, i) => <li key={i} className="negative">{e}</li>)}</ul>
+          )}
+        </Panel>
+        <Panel title="Budget compartilhado" className="aic-panel"><BudgetGauge budget={data.budget} /></Panel>
+        <Panel title="Rumo ao gate" className="aic-panel">
+          <div className="aic-gauge">
+            <div className="aic-gauge-head"><span>Rotuladas p/ decidir o vencedor</span><b>{num(labelled, 0)} / {data?.gate?.min_labelled || 100}</b></div>
+            <div className="aic-gauge-track"><div className="aic-gauge-fill" style={{ width: `${gateRatio * 100}%`, background: 'var(--blue, #76b7ff)' }} /></div>
+            <small>Gate de filtragem {data.gate?.enabled ? 'ligado' : 'desligado (modo sombra)'} · vencedor: E[R] dos “operar” com IC95 superior, n ≥ 100</small>
+          </div>
+        </Panel>
+      </div>
+
+      <Panel title="Corrida de modelos — resultados parciais (modo sombra)" className="aic-panel">
+        <div className="aic-models">
+          {(data.models || []).map(arm => <ModelCard key={arm.model} arm={arm} leader={data.leader} />)}
+        </div>
+        <p className="helper">
+          Cada braço avalia os mesmos payloads de forma independente; o resultado de cada ideia (alvo/stop/tempo) rotula os vereditos.
+          Líder provisório: <b>{data.leader ? MODEL_SHORT(data.leader) : 'nenhum ainda (n < 10 ou amostra insuficiente)'}</b>.
+          A decisão final exige n ≥ 100 por braço e IC95 do E[R] estritamente acima dos demais.
+        </p>
+      </Panel>
+
+      <Panel title="Saúde técnica — ranking de falhas (7 dias)" className="aic-panel">
+        <TechHealth ranking={data.tech_ranking || []} providers={data.provider_health || []} />
+        <p className="helper">
+          Ordenado do pior para o melhor estado técnico. Timeout = sem resposta no limite (ex.: NVIDIA NIM
+          a 120s); vazio = resposta sem conteúdo; JSON ruim = resposta fora do contrato. Fallback = braço
+          atendido pelo provedor reserva (NVIDIA NIM) porque o provedor primário caiu.
+        </p>
+      </Panel>
+
+      <div className="aic-split">
+        <Panel title="Concordância entre modelos (7 dias)" className="aic-panel">
+          <AgreementMatrix agreement={data.agreement || {}} models={data.models || []} />
+          <p className="helper">Concordância alta (acima de 80%) = os modelos veem o mesmo; baixa (abaixo de 60%) = discordância informativa — as células de discordância tendem a ter E[R] distintos e podem virar sinal da calibração.</p>
+        </Panel>
+        <Panel title="Revisões recentes" className="aic-panel">
+          <Table
+            h={['Quando', 'Modelo', 'Ideia', 'Veredito', 'Status']}
+            r={(data.recent || []).filter(Boolean).map(rv => [
+              <span className="muted">{short(rv.created_at)}</span>,
+              MODEL_SHORT(rv.model || '?'),
+              <span>{rv.symbol || rv.canonical_symbol || '—'} <small className="muted">{rv.timeframe || ''}</small></span>,
+              rv.status === 'valid'
+                ? <Badge tone={VERDICT[rv.verdict] || 'muted'}>{rv.verdict}</Badge>
+                : <Badge tone="bad">{rv.status?.startsWith('error') ? 'falha' : rv.status}</Badge>,
+              <span className="muted aic-summary">{(rv.summary || rv.error || '').slice(0, 70)}…</span>,
+            ])}
+            empty="Nenhuma revisão nos últimos 7 dias."
+          />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+const TECH = {
+  ok: { tone: 'ok', label: 'Saudável' },
+  degradado: { tone: 'warn', label: 'Degradado' },
+  falhando: { tone: 'bad', label: 'Falhando' },
+  pausado: { tone: 'bad', label: 'Pausado' },
+};
+
+/** Explicit technical-health ranking: models and providers failing mechanically. */
+function TechHealth({ ranking, providers }) {
+  if (!ranking.length) return <div className="empty small">Sem dados técnicos ainda.</div>;
+  return (
+    <>
+      <div className="aic-provider-strip">
+        {providers.map(p => (
+          <span key={p.base_url} className={`aic-provider ${p.breaker_open ? 'down' : ''}`}
+                title={`${p.base_url} · fallback disponível para ${p.fallback_models} braço(s)`}>
+            {p.breaker_open ? '⛔' : '🟢'} {p.provider}
+            <small className="muted"> {p.fail_total} falhas · {p.models.length} braço(s)</small>
+          </span>
+        ))}
+      </div>
+      <Table
+        h={['Estado', 'Modelo', 'Provedor', 'Timeout', 'Vazio', 'JSON ruim', 'Inválidas', 'Falhas', 'Latência', 'Último erro']}
+        r={ranking.map(a => {
+          const t = TECH[a.tech_status] || TECH.ok;
+          return [
+            <Badge tone={t.tone}>{t.label}</Badge>,
+            <b title={a.model}>{MODEL_SHORT(a.model)}</b>,
+            <span className="muted">{a.provider}</span>,
+            a.timeout ? <b className="negative">{a.timeout}</b> : <span className="muted">0</span>,
+            a.empty_content ? <b className="negative">{a.empty_content}</b> : <span className="muted">0</span>,
+            a.bad_json ? <b className="negative">{a.bad_json}</b> : <span className="muted">0</span>,
+            <span>{a.invalid} <small className="muted">({a.invalid_rate != null ? `${(a.invalid_rate * 100).toFixed(0)}%` : '—'})</small></span>,
+            <b className={a.fail_total ? 'negative' : ''}>{a.fail_total}{a.breaker_open ? ' ⛔breaker' : a.fallback_ready ? ' ↺fallback' : ''}</b>,
+            a.latency_ms_avg != null ? `${num(a.latency_ms_avg, 0)} ms` : '—',
+            a.last_error
+              ? <span className="muted" title={`${a.last_error} (${a.last_error_at || '?'})`}>{short(a.last_error_at)} — {a.last_error.slice(0, 50)}</span>
+              : <span className="muted">—</span>,
+          ];
+        })}
+      />
+    </>
+  );
+}
+
+const short = v => {
+  try { return v ? new Date(String(v).replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; }
+  catch { return '—'; }
+};

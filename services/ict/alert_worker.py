@@ -477,6 +477,72 @@ class IctAlertWorker:
             self.errors.append(f"calibration: {exc}")
             logger.warning("calibration failed: %s", exc, exc_info=True)
 
+    # ------------------------------------------------------- scheduled reports
+    def _server_hour(self) -> tuple[int, str]:
+        """(server hour, server date) for the report schedules."""
+        server_now = server_now_from_offset(self.offset())
+        return server_now.hour, server_now.date().isoformat()
+
+    def maybe_daily_summary(self) -> None:
+        """Fase 4(c): one desktop notification per day with the day's resolved ideas."""
+        if not getattr(config, "ICT_DAILY_SUMMARY", True):
+            return
+        hour, day = self._server_hour()
+        if hour < int(getattr(config, "ICT_DAILY_SUMMARY_HOUR", 21)):
+            return
+        if self.store.get_value("ict_daily_summary_last") == day:
+            return
+        self.store.set_value("ict_daily_summary_last", day)
+        try:
+            from services.ict import reports
+            yesterday = (datetime.now().date() - timedelta(days=1)).isoformat()
+            resolved = [i for i in self.store.list_ideas(source="live", resolved_since=yesterday, limit=500)
+                        if i.get("state") in reports.RESOLVED_STATES]
+            summary = reports.daily_summary(resolved, day=day)
+            self.store.set_value("ict_daily_report", summary)
+            lines = reports.summary_notification_lines(summary)
+            self.notifier.notify("summary", "ICT · resumo do dia", lines,
+                                 tag="ict-daily-summary",
+                                 url=f"{config.ICT_DASHBOARD_URL}/#ict")
+            self._alert("DAILY_SUMMARY", "*", "*", "*", zone={"zone_id": "daily", "kind": "report", "bias": None, "score": 0},
+                        message=lines[0], explanation=lines[1:], extra={"summary": summary})
+            logger.info("Daily summary published: %s", lines[0])
+        except Exception as exc:  # noqa: BLE001 - a report never breaks the worker
+            self.errors.append(f"daily_summary: {exc}")
+            logger.warning("daily summary failed: %s", exc, exc_info=True)
+
+    def maybe_weekly_report(self) -> None:
+        """Fase 5: automatic weekly report (performance by group + AI stats)."""
+        if not getattr(config, "ICT_WEEKLY_REPORT", True):
+            return
+        hour, day = self._server_hour()
+        weekday = datetime.strptime(day, "%Y-%m-%d").weekday()
+        if weekday != int(getattr(config, "ICT_WEEKLY_REPORT_DAY", 0)) or hour < int(getattr(config, "ICT_DAILY_SUMMARY_HOUR", 21)):
+            return
+        week = datetime.strptime(day, "%Y-%m-%d").isocalendar()
+        week_key = f"{week[0]}-W{week[1]:02d}"
+        if self.store.get_value("ict_weekly_report_last") == week_key:
+            return
+        self.store.set_value("ict_weekly_report_last", week_key)
+        try:
+            from services.ict import reports
+            report = reports.weekly_report(self.store)
+            report["week"] = week_key
+            path = Path(config.DATA_DIR) / "ict" / f"weekly-report-{week_key}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(report, ensure_ascii=False, default=str), encoding="utf-8")
+            self.store.set_value("ict_weekly_report", report)
+            lines = reports.weekly_notification_lines(report)
+            self.notifier.notify("summary", "ICT · relatório semanal", lines,
+                                 tag="ict-weekly-report",
+                                 url=f"{config.ICT_DASHBOARD_URL}/#ict")
+            self._alert("WEEKLY_REPORT", "*", "*", "*", zone={"zone_id": "weekly", "kind": "report", "bias": None, "score": 0},
+                        message=lines[0], explanation=lines[1:], extra={"week": week_key, "path": str(path)})
+            logger.info("Weekly report published: %s", lines[0])
+        except Exception as exc:  # noqa: BLE001
+            self.errors.append(f"weekly_report: {exc}")
+            logger.warning("weekly report failed: %s", exc, exc_info=True)
+
     def _record_idea_alert(self, kind: str, idea: dict[str, Any], message: str, explanation: list[str], extra: dict[str, Any]) -> None:
         zone = idea.get("zone") or {}
         self._alert(kind, idea["symbol"], idea.get("canonical_symbol") or idea["symbol"], idea["timeframe"],
@@ -484,6 +550,44 @@ class IctAlertWorker:
                     message=message, explanation=explanation, extra={**extra, "direction": idea.get("direction"), "tier": idea.get("tier")})
 
     # --------------------------------------------------------------- prices
+    KILLZONE_EVENTS = (
+        # (event, minutes relative to the window start): pre-open 30min before,
+        # open at the start, closing 30min before the end.
+        ("KILLZONE_PRE_OPEN", -30, "abre em 30 min"),
+        ("KILLZONE_OPEN", 0, "aberta"),
+        ("KILLZONE_CLOSING", 30, "encerra em 30 min"),  # relative to start; resolved against the end below
+    )
+
+    def _killzone_alerts(self, server_now, offset: float) -> None:
+        """One feed alert per killzone boundary: 30min before open, at open,
+        30min before close. Fires once per (NY date, killzone, event) — poll
+        misses still fire on the next pass, never twice."""
+        from services.trade_enrichment import killzone_status, KILLZONES_NY, KILLZONES
+        status = killzone_status(server_now, offset)
+        minutes, day = status.get("ny_minutes"), status.get("ny_date")
+        if minutes is None or not day:
+            return
+        windows = KILLZONES_NY if status.get("ny_date") else KILLZONES
+        if not hasattr(self, "_killzone_events_fired"):
+            self._killzone_events_fired: set[tuple[str, str, str]] = set()
+        for name, (start, end) in windows.items():
+            for kind, delta, label in self.KILLZONE_EVENTS:
+                trigger = (end - 30) if kind == "KILLZONE_CLOSING" else start + delta
+                if minutes < trigger:
+                    continue
+                key = (day, name, kind)
+                if key in self._killzone_events_fired:
+                    continue
+                self._killzone_events_fired.add(key)
+                if len(self._killzone_events_fired) > 64:  # keep the set bounded
+                    self._killzone_events_fired = set(list(self._killzone_events_fired)[-32:])
+                waiting = [i for i in self.tracker.active.values() if i.get("state") in {"armada", "na_zona"}]
+                detail = (f" com {len(waiting)} ideia(s) aguardando: " + ", ".join(
+                    f"{i['symbol']} {i['timeframe']} {i['direction']}"
+                    for i in sorted(waiting, key=lambda x: -int(x.get('score') or 0))[:5])) if waiting else ""
+                self._alert(kind, "*", "*", "*", zone={"zone_id": f"{name}:{kind}", "kind": "killzone", "bias": None, "score": 0},
+                            message=f"Killzone {name} {label}{detail}", explanation=[])
+
     def poll_prices(self) -> None:
         """Latest price of the instruments with ideas (for the UI) and the killzone feed."""
         now = time.time()
@@ -492,16 +596,10 @@ class IctAlertWorker:
         self.last_tick_poll = now
         offset = self.offset()
         computed_server_now = server_now_from_offset(offset)
+        self._killzone_alerts(computed_server_now, offset)
         current_kz = killzone_label(computed_server_now, offset)
         if not self._killzone_initialized:
             self._killzone_initialized = True     # starting inside a killzone is not an "open" transition
-        elif current_kz and current_kz != self.last_killzone:
-            waiting = [i for i in self.tracker.active.values() if i.get("state") in {"armada", "na_zona"}]
-            if waiting:
-                self._alert("KILLZONE_OPEN", "*", "*", "*", zone={"zone_id": current_kz, "kind": "killzone", "bias": None, "score": 0},
-                            message=f"{current_kz} aberta com {len(waiting)} ideia(s) aguardando: " + ", ".join(
-                                f"{i['symbol']} {i['timeframe']} {i['direction']}" for i in sorted(waiting, key=lambda x: -int(x.get('score') or 0))[:5]),
-                            explanation=[])
         self.last_killzone = current_kz
         symbols = sorted(self.tracker.symbols_to_watch())
         if not symbols or not self.ticks_fresh():
@@ -592,6 +690,8 @@ class IctAlertWorker:
 
     # ----------------------------------------------------------------- loop
     def run_cycle(self, force: bool = False) -> None:
+        # `recent_errors` must describe this attempt, not every outage since the process started.
+        self.errors = []
         if not self.worker_ready():
             self.publish_status("WAITING_WORKER", "operational worker process unavailable (no snapshot)")
             return
@@ -617,6 +717,11 @@ class IctAlertWorker:
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"ticks: {exc}")
         self.maybe_retrain()
+        try:
+            self.maybe_daily_summary()
+            self.maybe_weekly_report()
+        except Exception as exc:  # noqa: BLE001 - reports never break the cycle
+            self.errors.append(f"reports: {exc}")
         self.export_zones_contract()
         self.cycles += 1
         # F5: expurgo diario (1x/dia, nunca no hot loop de 20s).

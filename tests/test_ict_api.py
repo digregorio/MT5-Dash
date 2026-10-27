@@ -57,6 +57,7 @@ def test_board_lists_ideas_in_progress_first_with_utc_times_and_live_distance(cl
     assert ids[0] == "S-wait" and won["idea_id"] in ids
     first = body["items"][0]
     assert first["state"] == "armada" and first["deadline"]["label"] == "retração até"
+    assert first["deadline"]["remaining_minutes"] == 72 * 60 and first["deadline"]["remaining_label"] == "3 dias de pregão"
     # Short idea, entry 100.0, stop 101.0, price 99.5: half a risk unit past the entry on the profit side.
     assert first["live"]["price"] == 99.5 and first["live"]["from_entry_r"] == pytest.approx(0.5)
     assert first["detected_at_utc"].endswith("+00:00")

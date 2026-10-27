@@ -8,17 +8,41 @@ import ProfitChart from './components/ProfitChart.jsx';
 import Analysis from './pages/Analysis.jsx';
 import IctAlerts from './pages/IctAlerts.jsx';
 import Context from './pages/Context.jsx';
+import SoundSettings from './pages/SoundSettings.jsx';
+import AiCommand from './pages/AiCommand.jsx';
 import './tokens.css';
 import './styles.css';
 
 const GREEN = '#62e2a2';
 const RED = '#ff7777';
 
+/** Catches any page crash so the nav and the rest of the app stay alive. */
+class TabErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) { console.error('[tab crash]', error, info); }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="error" role="alert">
+          <b>Esta página encontrou um erro:</b> {String(this.state.error?.message || this.state.error)}
+          <div style={{ marginTop: 8 }}>
+            <button onClick={() => this.setState({ error: null })}>↻ Tentar novamente</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const TABS = {
   operational: { label: 'Console operacional', icon: '⚙' },
   analysis: { label: 'Análise de trades', icon: '📊' },
   ict: { label: 'Alertas ICT/SMC', icon: '🎯' },
+  ai: { label: 'Centro de comando IA', icon: '🧠' },
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
+  sounds: { label: 'Sons e alertas', icon: '🔔' },
 };
 
 // "#ict" or "#ict/<idea>" opens a tab directly (the ICT toast links here).
@@ -122,8 +146,11 @@ function App() {
     switch (tab) {
       case 'analysis': return <Analysis health={health} busy={!health?.worker_alive} />;
       case 'ict': return <IctAlerts health={health} />;
+      case 'ai': return <AiCommand />;
       case 'context': return <Context watch={watchlist} />;
+      case 'sounds': return <SoundSettings />;
       default: return <>
+        <KillzoneBanner kz={health?.killzone} />
         <Metrics account={account} />
         <Extremes data={snapshot} resetBusy={resetBusy} onReset={handleResetMetrics} resetNotice={resetNotice} />
         <ProfitChart history={history} cycle={cycle} currency={currency} />
@@ -166,11 +193,27 @@ function App() {
           transition={springDefault}
           style={{ transformOrigin: 'top center', willChange: 'transform, opacity' }}
         >
-          {renderTab()}
+          <TabErrorBoundary key={tab}>{renderTab()}</TabErrorBoundary>
         </motion.div>
       </AnimatePresence>
     </main>
   </div>;
+}
+
+const KZ_LABEL = { asia_kz: 'Ásia', london_kz: 'Londres', ny_am_kz: 'Nova York (AM)', ny_pm_kz: 'Nova York (PM)' };
+
+/** Operational console banner: killzone session in progress + next boundary. */
+function KillzoneBanner({ kz }) {
+  if (!kz || (!kz.current && !kz.next)) return null;
+  const current = kz.current ? `${KZ_LABEL[kz.current] || kz.current} em andamento` : 'Fora de killzone';
+  const next = kz.next ? `próxima: ${kz.next.event === 'close' ? 'encerramento' : 'abertura'} de ${(KZ_LABEL[kz.next.name] || kz.next.name)} em ${kz.next.label}` : '';
+  return (
+    <div className={`kz-banner ${kz.current ? 'in-session' : ''}`} role="status">
+      <span className="kz-dot" aria-hidden="true" />
+      <b>{current}</b>
+      {next && <small className="muted"> · {next}</small>}
+    </div>
+  );
 }
 
 function Metrics({ account }) {

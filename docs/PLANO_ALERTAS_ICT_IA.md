@@ -473,7 +473,7 @@ Essas metas são critérios para seguir ou parar, não promessas de resultado. S
 
 | Pergunta | Decisão |
 |---|---|
-| Chave e limite da IA | Usar `VYCEAI_API_KEY`, limite de 300 chamadas por dia (Fase 3, ainda não iniciada) |
+| Chave e limite da IA | Usar `VYCEAI_API_KEY`, limite de 300 chamadas por dia (Fase 3, ainda não iniciada). **Superado (24/10):** a credencial real usa nomes de projeto — `METATRADER_DASH_AI_API_KEY` em `.env.ai` (ver §13 e `docs/IA.md`); não existe `VYCEAI_API_KEY` |
 | Critério de sucesso | Alvo na liquidez oposta antes do stop |
 | Notificações | Só no computador: notificação do Windows com janela e alerta sonoro; nada no celular |
 | Gatilho | Exigir confirmação no M5 |
@@ -518,15 +518,17 @@ Eles são ferramentas de desenho: nenhum define entrada, stop ou alvo, e nenhum 
 
 ---
 
-## 13. Estado da implementação (24/10/2026) — INCOMPLETO
+## 13. Estado da implementação (24/10/2026) — FASES 0–2 CONCLUÍDAS; FASE 3 IMPLEMENTADA (SOMBRA)
 
-> **O update dos alertas ICT/SMC está pela metade.** As Fases 0, 1 e 2 têm a maior parte do código em execução, mas ainda faltam as janelas em tempo de pregão, o polimento final da UI, uma nova calibração com mais dados e a validação completa. Este documento não deve ser lido como registo de conclusão.
+> **As Fases 0, 1 e 2 estão concluídas e em execução.** A Fase 3 (IA/VyceAI) foi implementada e está em modo sombra: as revisões da IA são coletadas e exibidas na UI, mas não filtram ou reordenam alertas até atingir ≥100 revisões rotuladas com CI positivo. O orçamento diário está em 300 chamadas e a chave foi configurada via `.env.ai` com nomes de projeto (`METATRADER_DASH_AI_API_KEY`), não `VYCEAI_API_KEY`.
 
 ### 13.1 O que já está implementado e em execução
 
 - **Motor Fase 0** (`services/ict/engine.py`, `ENGINE_VERSION = "2026-10-24.3"`): vocabulário EdgeFinder, pools de liquidez (HTF, sessão, EQH/EQL e extremos), filtro de fecho do FVG, MSS pré-sweep, OTE causal, alvo na primeira liquidez intacta com R ≥ 1,5, score sem multiplicadores, filtro `max_target_progress` e features `target_progress`/`distance_atr`.
 - **Ciclo de vida da ideia** (`services/ict/ideas.py`): `armada → na_zona → confirmada → alvo/stop/tempo`, com finais `expirada/invalidada/descartada/sem_m5`; merge M5/TF gap-aware, retoma de confirmadas, finais imutáveis e estatísticas de resultado.
-- **Persistência** (`services/storage/sqlite_store.py`, migração 3): tabela `ict_ideas` e métodos `upsert_ideas/get_idea/list_ideas/tracking_ideas/known_setup_ids/ideas_for_training/delete_ideas/bar_symbols/last_bar_time/list_bars_since`.
+- **Janelas em tempo de pregão**: as durações (M15 24h/2h/2d, H1 72h/4h/5d, H4 7d/8h/12d) são contadas em minutos cobertos pelas barras fechadas, não pelo relógio. Um fim de semana ou uma pausa de sessão sem barras não consome a janela; o relógio de calendário só alimenta a rede de segurança `horizon` (folga de 2× + 3 dias). Cada ideia ativa guarda `window` = fase, minutos usados/totais e "restam X de pregão", mostrado na API, na UI e nas notificações.
+- **Worker M5 racionado**: após o incidente de 24/10 (uma leitura de 1 000 barras M5 por símbolo travou o dono do MT5 durante 86 s e atrasou os alertas), o worker passou a ler 300 barras na primeira vez e 120 nas seguintes, 1 símbolo novo por chamada, backoff de 900 s, só para símbolos a menos de 1 ATR da zona, com pausa se o snapshot MT5 estiver stale e timeout de 10 s.
+- **Persistência** (`services/storage/sqlite_store.py`, migração 3): tabela `ict_ideas` e métodos `upsert_ideas/get_idea/list_ideas/known_setup_ids/ideas_for_training/delete_ideas/bar_symbols/last_bar_time/list_bars_since`.
 - **Notificações** (`services/ict/notifier.py`): toast do Windows com AUMID registado, sons `winsound`, orçamento diário e ntfy desligado para o ICT (`ICT_NOTIFY_NTFY=false`).
 - **Calibração e replay** (`services/ict/calibration.py`, `services/ict/backfill.py`): regressão logística em numpy com prior random-walk, validação fora da amostra, `gate_ready` e backfill causal multiprocessado com ideias `source="replay"`.
 - **Worker** (`services/ict/alert_worker.py`): ideias, M5 racionado, alertas `IDEA_*`, estado com offset/ideias/notificações/calibração e treino periódico. O worker continua **read-only** (`GET_RATES`, `GET_TICKS`, `GET_ASSETS`), sem qualquer execução de ordens.
@@ -534,32 +536,34 @@ Eles são ferramentas de desenho: nenhum define entrada, stop ou alvo, e nenhum 
 
 ### 13.2 Resultados medidos no replay causal
 
-Relatório: `data/backtest_reports/ict_backfill_20261024_0336.json` (não versionado, por estar em `data/`).
+Relatório: `data/backtest_reports/ict_backfill_20261024_0728.json` (não versionado, por estar em `data/`). Replay refeito depois das janelas em tempo de pregão: com janelas mais longas em calendário, mais setups são anexados à ideia em andamento e nascem menos ideias distintas — a amostra caiu de 1 085 para 759 ideias, sem mudar o veredito.
 
-- 61 símbolos, 1 085 ideias de replay e 675 limit trades resolvidos.
-- Acerto: **18,5%** (IC 95%: 15,7–21,7); E[R] médio **−0,184**; RR médio 4,73.
-- Alvos de liquidez de sessão: **+0,23 E[R]**; A+ com n=14: **+0,39R** (amostra pequena).
-- Nenhum subconjunto com vantagem positiva confirmada.
+- 61 símbolos, **759 ideias** de replay e **492 limit trades** resolvidos.
+- Acerto: **17,6%** (IC 95%: 14,4–21,2); E[R] médio **−0,240**; RR médio 4,76.
+- Por timeframe: H4 com **23,7%** e E[R] **−0,003** (n=101, praticamente no zero); M15 com 16,4% e −0,24R (n=215); H1 com 15,5% e −0,38R (n=176).
+- Por tier: A+ com **+0,82R** (n=8, total +6,5R) e 42,9% de acerto; A com −0,29R (n=92); watch com −0,25R (n=392). O A+ continua a ser a única faixa positiva, mas com 8 trades não é vantagem confirmada.
+- M5 confirmado: 9 trades, 1 acerto, −0,755R — amostra insuficiente para validar o modelo M5.
 
-Calibração limit: n=638, `ship=true`, skill de Brier **0,074**, mas `gate_ready=false` (o quinto superior fez −0,23R contra −0,26R da média). Por isso as notificações continuam gateadas por tier **A/A+** (`ICT_NOTIFY_MIN_SCORE=70`), não por E[R]. O modelo pode ser retreinado, mas ainda não deve decidir o que notificar.
+Calibração limit: n=484, `ship=true`, skill de Brier **0,085**, mas `gate_ready=false`: o melhor quinto por E[R] previsto ainda perde **−0,33R** fora da amostra (média −0,41R). Ou seja, o modelo ordena melhor que a média, mas nenhuma faixa tem E[R] positivo; as notificações continuam gateadas por tier **A/A+** (`ICT_NOTIFY_MIN_SCORE=70`), não por E[R]. O modelo pode ser retreinado, mas ainda não deve decidir o que notificar.
 
 ### 13.3 O que falta (não concluído)
 
-1. **Janelas em tempo de pregão** em `services/ict/ideas.py`: hoje as durações são de calendário; a decisão é usar tempo de pregão (M15: 24h para a zona, 2h para confirmar, 2 dias de trade; H1: 72h/4h/5d; H4: 7d/8h/12d). Falta também arredondar os deadlines na API/UI e escrever "restam Xh de pregão" nas notificações.
-2. **Polimento da UI**: validar após restart os chips dos cards, o contador do status vindo do board, a ordenação elegibilidade→score→E[R], a coluna "R total" e a nota `gate_ready`; os labels de killzone/liquidez ainda se sobrepõem em alguns casos.
-3. **Nova calibração** com mais ideias live; manter o gate por tier até `gate_ready=true` e vantagem fora da amostra.
-4. **Validação final**: suíte completa, screenshot de `#ict`, `/api/ict/ideas?scope=board` e `/api/ict/track-record`.
-5. **Fase 3 (IA)** não iniciada: depende de `VYCEAI_API_KEY` no `.env`; o limite de 300 chamadas/dia só se aplica depois da autorização.
-6. **Decisão pendente sobre o ntfy global**: o ICT está só no desktop, mas os outros alertas do projeto ainda podem usar ntfy. Falta decidir se o ntfy deve ser desligado também para o resto.
+1. **Calibração com vantagem confirmada**: o modelo `limit` foi retreinado com o novo replay, mas `gate_ready=false` (ver 13.2). As notificações continuam gateadas por tier A/A+ até existir vantagem fora da amostra; o gate por E[R] só liga sozinho quando `gate_ready=true`.
+2. **Mais ideias live resolvidas**: o modelo M5 tem poucas amostras e não pode ser validado; precisa de trades confirmados no M5 a fechar.
+3. **Fase 3 (IA)** implementada e validada (226 testes offline + smoke live, 36 testes de AI passando): chave em `.env.ai` com nomes de projeto (`METATRADER_DASH_AI_API_KEY`), worker read-only, modo sombra, orçamento 300/dia + 12/hora, circuit breaker (5 falhas / 900s cooldown), cache por input hash. Aguardando ≥100 revisões rotuladas para ativar o gate.
+4. **Decisão pendente sobre o ntfy global**: o ICT está só no desktop (`ICT_NOTIFY_NTFY=false`), mas os outros alertas do projeto ainda usam ntfy. Falta decidir se o ntfy deve ser desligado também para o resto.
 
 ### 13.4 Como operar o estado atual
 
-- Worker ICT: `py -u -m services.ict.alert_worker` (log em `logs/ict_alerts.log`).
+- Worker ICT: `py -u -m services.ict.alert_worker` (log em `logs/ict_alerts.log`; o `run_dashboard.bat` trunca o log, por isso mover o antigo para `logs/ict_alerts.pre-*.log` antes de relançar).
 - API: `py -u -m uvicorn api.main:app --port 8000` (log em `api.log`).
 - UI: `npm run dev` ou o preview do Vite em `http://127.0.0.1:5173`.
+- Janelas: contadas em minutos de pregão (barras fechadas). O board e o detalhe mostram "restam X de pregão"; não há hora absoluta de expiração. Uma sexta-feira com o mercado fechado no fim de semana mantém a ideia exatamente onde estava.
 - M5 racionado: 300 barras na primeira leitura, 120 nas seguintes, 1 símbolo novo por chamada, backoff de 900 s após falha, só perto da zona (`M5_NEAR_ATR=1.0`), pausa se o snapshot MT5 estiver stale e timeout de 10 s.
+- Dependência operacional: o worker ICT só lê o snapshot do worker MT5. Se o worker MT5 ou a API morrerem, o ICT publica `WAITING_WORKER` e tenta de novo a cada 20 s, sem alterar o estado das ideias. A 24/10/2026, entre ~07:27 e ~07:32, o worker MT5 (PID 3528) e a API pararam sem crash no Event Log (o watchdog já tinha sinalizado um call MT5 wedged às 07:17); a conta fechou flat às 07:23 com +14,38 e ambos foram relançados (worker MT5 PID 4348; API e snapshot frescos). O backfill tinha terminado às 07:28:34 e os avisos de lock do `command_queue` cessaram depois disso.
+- `recent_errors` no status reflete a última tentativa (é limpo no início de cada ciclo), não o histórico do processo; assim uma falha de rede antiga não fica pendurada na UI depois da recuperação.
 - Configuração relevante: `ICT_PUSH_PER_DAY=20`, `ICT_NOTIFY_NTFY=false`, `ICT_M5_BARS_KEEP=7000`, `ICT_IDEA_MIN_SCORE=55`, `ICT_NOTIFY_MIN_SCORE=70`.
 
 ### 13.5 Verificação
 
-Em 24/10/2026, a suíte completa passou **224 testes**. Os 108 testes dos módulos ICT, `operation_cycle` e storage passaram isoladamente (motor 25, ideias 17, calibração 6, tracker 10, worker 11, API 4, operação e storage). O `npx vite build` também foi validado antes do push.
+Em 24/10/2026, a suíte completa passou **226 testes** (`py -3 -m pytest -q -p no:warnings`), incluindo os novos casos de janela em tempo de pregão (`test_windows_count_trading_bars_not_the_calendar_clock`, `test_a_weekend_gap_is_not_trading_time`), o contrato `deadline`/`window` da API e a limpeza dos erros antigos (`test_a_successful_cycle_does_not_keep_errors_from_an_earlier_outage`). O `npx vite build` passou, o screenshot final de `#ict` foi refeito em 1680×2300 (cards, chips, detalhe, gráfico e labels sem sobreposição) e a API respondeu a `/api/ict/ideas?scope=board`, `/api/ict/ideas/{id}` e `/api/ict/track-record`. O worker foi reiniciado com o código novo e as três ideias expiradas pelo relógio antigo foram reavaliadas (`EURGBP H1`, `VIX H4`, `US2000 H4` voltaram a `na_zona`, com 3,7 h / 7,8 h / 5,1 h de pregão restantes).

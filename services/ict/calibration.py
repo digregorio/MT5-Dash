@@ -267,8 +267,8 @@ def train(ideas: list[dict[str, Any]], *, kind: str = "limit", l2: float = 300.0
         model["reason"] = (f"sem vantagem fora da amostra (skill de Brier {skill:+.3f}, mínimo {min_skill:+.2f})" if n >= min_samples
                            else f"poucos dados: {n} ideias resolvidas (mínimo {min_samples})")
     elif not model["gate_ready"]:
-        model["reason"] = (f"probabilidade calibrada, mas não separa ganhadores: o quinto com maior E[R] previsto rendeu {top_r:+.2f}R "
-                           f"fora da amostra (média {mean_r:+.2f}R); notificação segue o tier")
+        model["reason"] = (f"probabilidade calibrada, mas o melhor quinto por E[R] ainda perde {top_r:+.2f}R fora da amostra "
+                           f"(média {mean_r:+.2f}R); a notificação segue o tier")
     return model
 
 
@@ -296,7 +296,10 @@ def predict(model: Optional[dict[str, Any]], idea: dict[str, Any]) -> Optional[d
         p = float(_predict(x, np.array(model["coef"]), float(model["intercept"]), np.array([prior_logit(rr)]))[0])
         bins = (model.get("validation") or {}).get("reliability") or []
         bin_ = next((b for b in bins if b["lo"] <= p <= b["hi"]), None)
-        out.update({"p": round(p, 4), "source": "model", "prior": round(1 / (1 + rr), 4), "bin_observed": bin_ and bin_["observed"],
+        # R-4 FIX: source "model" only when gate_ready; otherwise "model_unranked"
+        # so the UI shows calibrated probability but doesn't imply ranking eligibility.
+        source = "model" if model.get("gate_ready") else "model_unranked"
+        out.update({"p": round(p, 4), "source": source, "prior": round(1 / (1 + rr), 4), "bin_observed": bin_ and bin_["observed"],
                     "bin_n": bin_ and bin_["n"], "bin_ci95": bin_ and bin_["ci95"], "skill": (model.get("validation") or {}).get("skill")})
     elif stats.get("rate") is not None:
         out.update({"p": stats["rate"], "source": "group", "ci95": stats.get("ci95"), "n": stats.get("n")})

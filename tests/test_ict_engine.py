@@ -180,13 +180,30 @@ def test_atr_is_wilder_rma_not_plain_average():
 
 
 def test_displacement_requires_close_in_extreme_third():
+    """G-1: Displacement = middle candle of an FVG that also meets body/close criteria.
+    Without an FVG, no displacement is detected (even with strong body/close)."""
     t = datetime(2026, 3, 2, 1, 0)
-    mid_close = [_bar(t, 100, 104, 100, 102)]              # body 2.0 >= 1.5 ATR, close in the middle
+    # No FVG provided -> no displacement
+    mid_close = [_bar(t, 100, 104, 100, 102)]
     assert engine.displacements(mid_close, 1.0, [], k=1.5) == []
-    extreme_close = [_bar(t, 100, 104, 100, 103.6)]        # close in the top third
-    out = engine.displacements(extreme_close, 1.0, [], k=1.5)
+    extreme_close = [_bar(t, 100, 104, 100, 103.6)]
+    assert engine.displacements(extreme_close, 1.0, [], k=1.5) == []
+
+    # With FVG: the middle candle (index 1) IS the displacement if it meets criteria
+    # FVG at indices 0,1,2 -> middle is index 1 (created_index=2)
+    # Bullish FVG: candle 2 low > candle 0 high, gap >= threshold
+    # Use k=0.5 to match the actual ATR of the test bars
+    bars_fvg = [
+        _bar(t, 100, 101, 99, 100.5),    # index 0: left candle, high=101
+        _bar(t + timedelta(minutes=15), 100.5, 105, 100, 104),  # index 1: MIDDLE = displacement, body=3.5, close=104 (top)
+        _bar(t + timedelta(minutes=30), 104, 106, 103, 105),    # index 2: right candle, low=103 > 101
+    ]
+    gaps = engine.fair_value_gaps(bars_fvg, atr_value=1.0, min_atr=0.1)
+    assert gaps, f"FVG not detected: gaps={gaps}"
+    # k=0.5 because local ATR ~5, body=3.5 -> need k <= 3.5/5 = 0.7
+    out = engine.displacements(bars_fvg, 1.0, gaps, k=0.5)
     assert out and out[0]["direction"] == "bullish" and out[0]["close_frac"] >= 2 / 3
-    assert engine.displacements(mid_close, 1.0, [], k=1.5, close_frac=0)   # gate disabled
+    assert out[0]["with_fvg"] is True
 
 
 def test_order_block_search_is_bounded_by_lookback():
@@ -348,3 +365,69 @@ def test_zone_left_behind_is_not_a_setup():
     assert strict["setup_rejections"].get("preço já percorreu demais o caminho até o alvo")
     loose = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish", config={"max_target_progress": 1.0})
     assert loose["setups"] and loose["setups"][0]["features"]["target_progress"] > 0.5
+
+
+def test_swing_deduplication_flat_top_is_one_swing():
+    """P3/B-1 lock: two bars sharing the exact same high yield ONE confirmed pivot (the first)."""
+    start = datetime(2026, 3, 2, 1, 0)
+    bars = [_bar(start + timedelta(minutes=15 * i), 100.0, 100.5, 99.5, 100.0) for i in range(4)]
+    t = start + timedelta(minutes=15 * 4)
+    bars.append(_bar(t, 100.2, 101.0, 100.1, 100.9)); t += timedelta(minutes=15)   # rise
+    bars.append(_bar(t, 100.9, 102.0, 100.8, 101.9)); t += timedelta(minutes=15)   # flat top 1
+    bars.append(_bar(t, 101.9, 102.0, 101.0, 101.5)); t += timedelta(minutes=15)   # flat top 2 (same high)
+    bars.append(_bar(t, 101.5, 101.6, 100.6, 100.7)); t += timedelta(minutes=15)   # fall
+    bars.append(_bar(t, 100.7, 100.9, 99.9, 100.0)); t += timedelta(minutes=15)
+    bars.append(_bar(t, 100.0, 100.3, 99.4, 99.8)); t += timedelta(minutes=15)
+    bars.append(_bar(t, 99.8, 100.1, 99.0, 99.5))
+    highs = [s for s in engine.find_swings(bars, 3, 3) if s["kind"] == "high"]
+    assert len(highs) == 1 and highs[0]["index"] == 5 and highs[0]["price"] == 102.0
+
+
+def test_session_pool_retired_on_close_beyond_breakout():
+    """P4/G-4 lock: a session (killzone) pool whose level price CLOSED beyond stops being liquidity."""
+    # 2026-03-02: NY is EST (UTC-5). Server = UTC-3, so NY 08:30 = server 10:30.
+    start = datetime(2026, 3, 2, 2, 30)
+    # Flat overnight bars: 02:30..10:15 (>=20 bars so analyze_timeframe runs).
+    bars = [_bar(start + timedelta(minutes=15 * i), 100.0, 100.3, 99.7, 100.0) for i in range(32)]
+    t = start + timedelta(minutes=15 * 32)   # 10:30 = NY 08:30, inside NY AM killzone
+    # Session high forms at 100.4; the 13:00 bar (NY 11:00) closes the window.
+    bars.append(_bar(t, 100.0, 100.4, 99.6, 100.0)); t += timedelta(minutes=15)
+    for _ in range(9):                       # 10:45..12:45, all inside NY AM
+        bars.append(_bar(t, 100.0, 100.3, 99.7, 100.0)); t += timedelta(minutes=15)
+    bars.append(_bar(t, 99.9, 100.0, 99.5, 99.8)); t += timedelta(minutes=15)   # NY 11:00: closes it
+    result = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish",
+                                      context={"server_utc_offset_hours": -3})
+    session_pools = [p for p in result["liquidity"] if p["source"] == "killzone"]
+    assert session_pools, f"no session pools: {[p['kind'] for p in result['liquidity']]}"
+    level = max(float(p["price"]) for p in session_pools)
+    assert level == 100.4
+    # Price then CLOSES above the session high: the pool must not be listed as liquidity anymore.
+    bars.append(_bar(t, level - 0.05, level + 0.5, level - 0.1, level + 0.4)); t += timedelta(minutes=15)
+    after = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish",
+                                     context={"server_utc_offset_hours": -3})
+    remaining = [float(p["price"]) for p in after["liquidity"] if p["source"] == "killzone"]
+    assert not any(abs(p - level) < 1e-9 for p in remaining), f"pool {level} survived a close-beyond breakout: {remaining}"
+
+
+def test_causal_reference_levels_with_fractional_offset():
+    """P5/B-5/B-6 lock: broker offset +5.5h must group days by BROKER midnight, not UTC.
+
+    With +5.5 the broker day spans UTC [prev 18:30, 18:30). Broker 00:30 (UTC prev
+    19:00) and broker 17:00 (UTC 11:30) belong to the SAME broker day but TWO UTC
+    days — only the offset grouping keeps them together.
+    """
+    offset = 5.5
+    highs = [10.0, 11.0, 12.0]
+    bars = []
+    for day, hi in enumerate(highs):
+        broker_day = datetime(2026, 3, 26 + day, 0, 0)
+        bars.append(_bar(broker_day - timedelta(hours=offset) + timedelta(minutes=30),   # broker 00:30
+                         hi - 0.5, hi, hi - 1.0, hi - 0.2))
+        bars.append(_bar(broker_day + timedelta(hours=17),                               # broker 17:00
+                         hi - 0.5, hi, hi - 1.0, hi - 0.2))
+    levels = engine.reference_levels(bars, offset)
+    assert levels["PDH"]["price"] == 11.0      # previous BROKER day (27/03)
+    assert levels["PDL"]["price"] == 10.0
+    # Without the offset the bars split into 4 UTC days and give the wrong PDH.
+    naive_levels = engine.reference_levels(bars)
+    assert naive_levels["PDH"]["price"] == 12.0

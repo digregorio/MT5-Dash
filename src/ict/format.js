@@ -14,7 +14,7 @@ export const STATE = {
 };
 export const ACTIVE = ['confirmada', 'na_zona', 'armada'];
 export const SIDE = { long: 'COMPRA', short: 'VENDA' };
-const KZ = { asia_kz: 'Ásia', london_kz: 'Londres', ny_am_kz: 'NY manhã', ny_pm_kz: 'NY tarde' };
+const KZ = { asia_kz: 'Ásia', london_kz: 'Londres', ny_am_kz: 'NY-AM', ny_pm_kz: 'NY-PM' };
 export const killzoneName = k => KZ[k] || k || '';
 
 export function digitsOf(idea, fallbackPrice) {
@@ -68,7 +68,7 @@ export function probabilityText(p) {
   if (!p || p.p == null) return { main: 'Sem histórico suficiente', detail: 'O grupo desta ideia ainda não tem trades resolvidos.' };
   if (p.source === 'model') {
     const rank = p.gate_ready ? 'O modelo também separa ganhadores e decide as notificações.'
-      : 'Calibrada, mas ainda não separa ganhadores: as notificações seguem o tier.';
+      : 'Calibrada, mas o melhor quinto por E[R] ainda perde fora da amostra: as notificações seguem o tier.';
     return {
       main: `${pct(p.p)} de chegar ao alvo antes do stop`,
       detail: `Probabilidade validada fora da amostra${p.bin_n ? ` (faixa observada ${pct(p.bin_observed)} em ${p.bin_n} ideias)` : ''}. ${rank}`,
@@ -112,13 +112,14 @@ export function prosCons(idea) {
   return { pros, cons };
 }
 
-export function stateLine(idea, now = Date.now()) {
+export function stateLine(idea, now = Date.now(), withLeft = true) {
   const live = idea.live || {};
+  const left = withLeft && idea.deadline?.remaining_label ? ` · restam ${idea.deadline.remaining_label}` : '';
   if (idea.state === 'armada') {
     const away = live.from_entry_r != null ? `preço a ${Math.abs(live.from_entry_r).toFixed(2).replace('.', ',')}R da zona` : 'aguardando retração';
-    return `${away}${idea.deadline ? ` · válida ${relative(idea.deadline.at_utc, now)}` : ''}`;
+    return `${away}${left}`;
   }
-  if (idea.state === 'na_zona') return `aguardando fechamento M5 de confirmação${idea.deadline ? ` · ${relative(idea.deadline.at_utc, now)}` : ''}`;
-  if (idea.state === 'confirmada') return `aberta ${live.open_r != null ? r(live.open_r) : ''} · entrada ${local(idea.events?.find(e => e.state === 'confirmada')?.at_utc, false)}`;
+  if (idea.state === 'na_zona') return `aguardando fechamento M5 de confirmação${left}`;
+  if (idea.state === 'confirmada') return `aberta ${live.open_r != null ? r(live.open_r) : ''} · entrada ${local(idea.events?.find(e => e.state === 'confirmada')?.at_utc, false)}${left}`;
   return idea.state_reason || STATE[idea.state]?.label || idea.state;
 }

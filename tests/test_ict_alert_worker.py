@@ -84,6 +84,8 @@ def _worker(tmp_path, bridge, contracts, monkeypatch):
     monkeypatch.setattr(config, "ICT_TICK_POLL_SECONDS", 0)
     monkeypatch.setattr(config, "ICT_IDEA_MIN_SCORE", 55)
     monkeypatch.setattr(config, "ICT_NOTIFY_MIN_SCORE", 70)
+    monkeypatch.setattr(config, "ICT_DAILY_SUMMARY", False)
+    monkeypatch.setattr(config, "ICT_WEEKLY_REPORT", False)
     monkeypatch.setattr(config, "SHARED_CONTRACTS_DIR", tmp_path / "out")
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     store = SQLiteStore(tmp_path / "ops.sqlite")
@@ -124,6 +126,19 @@ def test_cycle_maps_universe_persists_zones_setups_and_ideas(tmp_path, monkeypat
     assert "ideas" in status and "notifications" in status
     assert (tmp_path / "out" / "zones.v1.json").exists()
     assert all(action in {"GET_ASSETS", "GET_RATES", "GET_TICKS"} for action, _ in bridge.commands)
+
+
+def test_a_successful_cycle_does_not_keep_errors_from_an_earlier_outage(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    bridge = FakeBridge(bars, tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    worker.errors = ["universe: GET_ASSETS timed out"] * 5
+
+    worker.run_cycle(force=True)
+
+    status = store.get_value("ict_worker_status")
+    assert status["state"] == "RUNNING"
+    assert status["recent_errors"] == []
 
 
 def test_setups_become_ideas_and_m5_is_read_only_near_the_zone(tmp_path, monkeypatch):

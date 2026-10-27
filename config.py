@@ -113,8 +113,68 @@ except ValueError:
 if not isinstance(ICT_ENGINE_CONFIG, dict):
     ICT_ENGINE_CONFIG = {}
 
+# Fase 3 — AI reviewer (VyceAI / DeepSeek V4.1). The credential comes from the
+# project AI settings above; these are the ICT-specific runtime knobs.
+ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true").lower() == "true"
+# Budget sized for the full model race: worst case is 5 arms x 5 candidates x 2
+# calls (schema retry) = 50 calls per cycle, plus on-demand reviews. The old
+# default (45/hour) throttled every cycle mid-race; cost is explicitly accepted.
+ICT_AI_MAX_REVIEWS_PER_DAY = int(os.getenv("ICT_AI_MAX_REVIEWS_PER_DAY", "15000"))
+ICT_AI_MAX_PER_HOUR = int(os.getenv("ICT_AI_MAX_PER_HOUR", "1000"))
+# A deterministic invalid/error result is cached, but only for this long (hours):
+# after it expires the arm reviews the same input again, picking up provider or
+# model improvements without paying for immediate retries.
+ICT_AI_INVALID_CACHE_TTL_HOURS = int(os.getenv("ICT_AI_INVALID_CACHE_TTL_HOURS", "24"))
+# Fase 5 — model race (investigação): every model in this list reviews the same
+# payloads in shadow mode; each review records its model and the shadow
+# comparison ranks the arms by E[R] of their "operar" verdicts. Same provider
+# and key; with >1 model the prompt A/B is paused (v1 only) so the sample per
+# arm is not diluted.
+ICT_AI_MODELS = [m.strip() for m in os.getenv(
+    "ICT_AI_MODELS", "deepseek-v4.1,claude-sonnet-4-6,glm-5.3,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
+                     "gpt-5.6-terra,gpt-5.6-sol,gpt-6-luna").split(",") if m.strip()]
+ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
+# Completion cap sent to every arm. Reasoning models (stepfun-ai/*) spend
+# tokens thinking before the JSON answer, so the cap must leave headroom;
+# for non-reasoning models it is only a ceiling, never a target.
+ICT_AI_MAX_TOKENS = int(os.getenv("ICT_AI_MAX_TOKENS", "4000"))
+ICT_AI_GATE = os.getenv("ICT_AI_GATE", "false").lower() == "true"  # shadow mode until validated
+ICT_AI_MIN_SCORE = int(os.getenv("ICT_AI_MIN_SCORE", "55"))       # tier >= watch
+ICT_AI_CANDIDATE_STATES = [s.strip() for s in os.getenv("ICT_AI_CANDIDATE_STATES", "armada,na_zona").split(",") if s.strip()]
+ICT_AI_CIRCUIT_THRESHOLD = int(os.getenv("ICT_AI_CIRCUIT_THRESHOLD", "5"))
+ICT_AI_CIRCUIT_COOLDOWN = int(os.getenv("ICT_AI_CIRCUIT_COOLDOWN", "900"))
+ICT_AI_POLL_SECONDS = float(os.getenv("ICT_AI_POLL_SECONDS", "60"))
+# Fase 5: A/B test of the review prompt. Deterministic split by idea_id; every
+# review stores its prompt_version so the shadow comparison can split by arm.
+ICT_AI_PROMPT_AB = os.getenv("ICT_AI_PROMPT_AB", "true").lower() == "true"
+
+# R-3: per-arm prompt variant (opt-in). When true and A/B is enabled, each model
+# arm receives a deterministic prompt variant (hash of arm name). OFF by default
+# to preserve the model race purity (same prompt across arms). Enable AFTER the
+# race to de-correlate failure modes.
+ICT_AI_PROMPT_PER_ARM = os.getenv("ICT_AI_PROMPT_PER_ARM", "false").lower() == "true"
+
+# Fase 4(c)/5: daily summary of resolved ideas and the automatic weekly report.
+ICT_DAILY_SUMMARY = os.getenv("ICT_DAILY_SUMMARY", "true").lower() == "true"
+ICT_DAILY_SUMMARY_HOUR = int(os.getenv("ICT_DAILY_SUMMARY_HOUR", "21"))   # server hour
+ICT_WEEKLY_REPORT = os.getenv("ICT_WEEKLY_REPORT", "true").lower() == "true"
+ICT_WEEKLY_REPORT_DAY = int(os.getenv("ICT_WEEKLY_REPORT_DAY", "0"))      # 0 = Monday (server time)
+
 # F5: retencao das tabelas de maior crescimento (alerts, commands_audit, JSONL diario).
 ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "90"))
+
+# AI (single project credential, see services/ai/settings.py and docs/IA.md).
+# The key lives in .env.ai at the repository root under a project-scoped name —
+# never VYCEAI_API_KEY, which belongs to other services. The aliases below keep
+# every root feature on the same credential; an empty key means disabled.
+AI_API_KEY = os.getenv("METATRADER_DASH_AI_API_KEY", "").strip()
+AI_BASE_URL = os.getenv("METATRADER_DASH_AI_BASE_URL", "https://vyceai.com/v1").strip()
+AI_MODEL = os.getenv("METATRADER_DASH_AI_MODEL", "deepseek-v4.1").strip()
+if not AI_API_KEY:  # .env.ai is the source of truth when the OS env is empty
+    from services.ai.settings import api_key as _ai_key, base_url as _ai_url, model as _ai_model
+    AI_API_KEY = _ai_key()
+    AI_BASE_URL = AI_BASE_URL or _ai_url()
+    AI_MODEL = AI_MODEL or _ai_model()
 # Auto-disarm protections when an authoritative account sample shows zero
 # positions. This is the fail-safe default: thresholds are scoped to the
 # operation that armed them, so an armed plan from a previous cycle must

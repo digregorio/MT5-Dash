@@ -20,7 +20,7 @@ goto worker_started
 echo MT5 Operational Worker already running (worker.owner is alive) - skipping duplicate worker.
 :worker_started
 for /l %%N in (1,1,60) do (
-  py -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
+  py -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert time.time()-float(d.get('published_at') or 0) < 90; assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
   timeout /t 1 /nobreak >nul
 )
 echo Worker failed to publish a snapshot. See worker.log.
@@ -43,6 +43,8 @@ exit /b 1
 rem ICT/SMC alert worker: separate process, read-only against the MT5 worker (GET_RATES/GET_TICKS).
 if not exist "logs" mkdir logs
 start "ICT Alert Worker" /min cmd /c "cd /d "%~dp0" && py -u -m services.ict.alert_worker 1>logs\ict_alerts.log 2>&1"
+rem ICT AI reviewer (Fase 3): separate process, reads ideas from SQLite, calls VyceAI, never touches MT5.
+start "ICT AI Reviewer" /min cmd /c "cd /d "%~dp0" && py -u -m services.ict.ai_reviewer 1>logs\ict_ai.log 2>&1"
 rem Economic calendar: dedicated MT5-free job (weekly TTL + backoff). Never in the 60s hot loop.
 start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && py -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
 rem React/Vite dashboard - single source of truth (operacional, ICT/SMC, analise, contexto).
@@ -54,6 +56,7 @@ echo MT5 Dashboard is running:
 echo   Worker MT5 (unico dono do MT5)      - log: worker.log
 echo   API bridge-only  http://127.0.0.1:8000 - log: api.log
 echo   ICT Alert Worker (read-only)         - log: logs\ict_alerts.log
+echo   ICT AI Reviewer (Fase 3, read-only)  - log: logs\ict_ai.log
 echo   Calendar Refresh (MT5-free, semanal)  - log: logs\calendar.log
 echo   React Dashboard  http://127.0.0.1:5173 - log: web.log
 timeout /t 4 >nul

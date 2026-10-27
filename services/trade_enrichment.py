@@ -127,6 +127,43 @@ def session_label(server_dt: Optional[datetime]) -> str:
     return "off_hours"
 
 
+def killzone_status(server_dt: Optional[datetime], offset_hours: Optional[float] = None) -> dict[str, Any]:
+    """Killzone session state for one server-clock datetime.
+
+    Returns ``{"current": label|None, "ny_minutes": int|None, "ny_date": str|None,
+    "next": {"name", "event", "in_minutes"}}`` where ``event`` is the next
+    boundary ("open" start / "close" end) and ``in_minutes`` counts down to it.
+    Used by the operational console banner and the killzone alerts.
+    """
+    if server_dt is None:
+        return {"current": None, "ny_minutes": None, "ny_date": None, "next": None}
+    windows, minutes, ny_date = KILLZONES, None, None
+    if offset_hours is not None:
+        ny = _to_ny(server_dt, float(offset_hours))
+        if ny is not None:
+            minutes = ny.hour * 60 + ny.minute
+            ny_date = ny.date().isoformat()
+            windows = KILLZONES_NY
+    if minutes is None:
+        minutes = server_dt.hour * 60 + server_dt.minute
+    current = None
+    for name, (start, end) in windows.items():
+        if start <= minutes < end:
+            current = name
+            break
+    candidates = []
+    for name, (start, end) in windows.items():
+        candidates.append((start - minutes, name, "open"))
+        candidates.append((end - minutes, name, "close"))
+    # Boundaries already passed today wrap to tomorrow (+24h).
+    upcoming = [((d + 1440) if d < 0 else d, n, ev) for d, n, ev in candidates]
+    delta, name, event = min(upcoming)
+    hours, mins = divmod(delta, 60)
+    nxt = {"name": name, "event": event, "in_minutes": delta,
+           "label": f"{hours}h{mins:02d}" if hours else f"{mins} min"}
+    return {"current": current, "ny_minutes": minutes, "ny_date": ny_date, "next": nxt}
+
+
 def killzone_label(server_dt: Optional[datetime], offset_hours: Optional[float] = None) -> Optional[str]:
     """Killzone for a server-clock datetime.
 

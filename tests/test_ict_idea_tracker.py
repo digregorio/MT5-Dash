@@ -136,7 +136,7 @@ def test_texts_are_portuguese_and_carry_the_levels(tmp_path):
     title, lines = tracker.texts(idea, "armada", idea["events"][0])
     assert title == "ICT · GOLD H1 · COMPRA armada (A+ 82)"
     assert lines[0] == "Zona OB 99.5-100.0 · stop 99.0 · alvo PDH 104.0 (4.0R)"
-    assert "válida até" in lines[1]
+    assert "válida por 3 dias de pregão" in lines[1]
 
 
 def test_notifier_budget_never_drops_confirmations_and_outcomes(monkeypatch):

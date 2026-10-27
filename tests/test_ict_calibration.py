@@ -86,6 +86,57 @@ def test_random_walk_prior_is_calibrated_but_cannot_rank():
         ideas.append(_idea(k, 70, "H1", rng.random() < 0.5, rr, rng.random() < 1 / (1 + rr)))
     model = calibration.train(ideas)
     assert model["ship"] is True and model["validation"]["skill"] > 0.02          # better than one base rate for all RR
-    assert model["gate_ready"] is False and "não separa ganhadores" in model["reason"]
+    assert model["gate_ready"] is False and "melhor quinto" in model["reason"]
     guess = calibration.predict(model, _idea(1, 70, "H1", True, 3.0, True))
     assert abs(guess["p"] - 0.25) < 0.08 and abs(guess["exp_r"]) < 0.3
+
+
+def test_labelled_separates_limit_and_m5_outcomes():
+    """R-5: limit and m5 labels use different outcome keys (limit_outcome vs outcome).
+    An idea with BOTH limit_outcome (shadow) AND outcome (confirmed M5) must not mix them.
+    """
+    # Need enough samples for both models to ship (min 30 per group, typically ~100+ total)
+    ideas = []
+    for k in range(400):
+        direction = "long" if k % 2 == 0 else "short"
+        limit_win = (k % 3 != 0)   # 2/3 win rate for limit
+        m5_win = (k % 5 != 0)      # 4/5 win rate for m5
+        ideas.append({
+            "idea_id": f"i{k}", "timeframe": "H1", "direction": direction, "score": 75 + (k % 10),
+            "detected_at": f"2026-01-01T{k:02d}:00:00",
+            "features": {"rr": 2.0, "disp_fvg": k % 2 == 0, "in_ote": k % 3 == 0, "zone_kind": "OB" if k % 2 else "FVG", "pool_class": "session",
+                         "mss_type": "CHOCH" if k % 2 else "BOS", "target_class": "equal", "hour_ny": k % 24, "htf_bias_source": "htf"},
+            "limit_outcome": "alvo" if limit_win else "stop", "limit_r": 2.0 if limit_win else -1.0, "limit_trade": {"rr": 2.0},
+            "outcome": "alvo" if m5_win else "stop", "result_r": 2.0 if m5_win else -1.0, "trade": {"rr": 2.0},
+        })
+
+    limit_model = calibration.train(ideas, kind="limit")
+    m5_model = calibration.train(ideas, kind="m5")
+
+    # Both models should ship with their respective labels (enough data, clear signal)
+    assert limit_model["ship"] is True, f"limit ship failed: {limit_model['reason']}"
+    assert m5_model["ship"] is True, f"m5 ship failed: {m5_model['reason']}"
+
+    # Verify the training labels are actually separated:
+    limit_labels = calibration.labelled(ideas, kind="limit")
+    m5_labels = calibration.labelled(ideas, kind="m5")
+
+    # limit uses limit_outcome/limit_r
+    assert len(limit_labels) == 400
+    # Count wins in limit
+    limit_wins = sum(1 for _, y in limit_labels if y == 1)
+    assert 240 < limit_wins < 300  # ~266 expected (2/3 of 400)
+
+    # m5 uses outcome/result_r
+    assert len(m5_labels) == 400
+    m5_wins = sum(1 for _, y in m5_labels if y == 1)
+    assert 300 < m5_wins < 340  # ~320 expected (4/5 of 400)
+
+    # The label sets must be DIFFERENT (some ideas win on limit but lose on m5, or vice versa)
+    assert limit_wins != m5_wins
+
+    # Predict should use the right kind's model
+    limit_pred = calibration.predict(limit_model, ideas[0])
+    m5_pred = calibration.predict(m5_model, ideas[0])
+    assert limit_pred["kind"] == "limit"
+    assert m5_pred["kind"] == "m5"

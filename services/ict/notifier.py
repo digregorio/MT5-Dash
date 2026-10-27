@@ -25,6 +25,8 @@ from xml.sax.saxutils import escape
 
 import config
 
+from services.notifications import sound_log
+
 logger = logging.getLogger("ict_notifier")
 
 TOAST_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
@@ -48,6 +50,7 @@ SOUNDS: dict[str, list[tuple[int, int]]] = {
     "stop": [(659, 180), (0, 40), (440, 340)],
     "timeout": [(740, 220)],
     "cancelled": [(523, 140)],
+    "summary": [(659, 120), (880, 120), (1047, 220)],
 }
 HARD_KINDS = {"confirmed", "target", "stop", "timeout"}
 STICKY_KINDS = {"confirmed", "in_zone"}
@@ -153,12 +156,16 @@ class IctNotifier:
     def _play(self, kind: str) -> None:
         pattern = SOUNDS.get(kind) or SOUNDS["armed"]
         if not self.windows:
+            sound_log.log_sound(f"ict_{kind}", source="ict", outcome="skipped",
+                                detail="non-Windows platform")
             return
 
         def _run() -> None:
             try:
                 import winsound
             except ImportError:
+                sound_log.log_sound(f"ict_{kind}", source="ict", outcome="failed",
+                                    detail="winsound unavailable")
                 return
             with self._sound_lock:
                 for freq, ms in pattern:
@@ -168,8 +175,14 @@ class IctNotifier:
                         else:
                             winsound.Beep(int(freq), int(ms))
                     except RuntimeError:
-                        winsound.MessageBeep()
+                        # Do NOT fall back to MessageBeep: that plays the default
+                        # Windows alert, an "unknown sound" the user cannot map to
+                        # any event. Log the failure instead.
+                        sound_log.log_sound(f"ict_{kind}", source="ict", outcome="failed",
+                                            detail="Beep RuntimeError; fallback suppressed")
                         return
+            sound_log.log_sound(f"ict_{kind}", source="ict", outcome="played",
+                                detail="pattern=" + " ".join(f"{f}Hz/{m}ms" for f, m in pattern))
 
         threading.Thread(target=_run, name="ict-sound", daemon=True).start()
 

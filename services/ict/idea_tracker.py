@@ -44,9 +44,10 @@ RecordAlert = Callable[[str, dict[str, Any], str, list[str], dict[str, Any]], No
 def _digest(idea: dict[str, Any]) -> tuple:
     trade = idea.get("trade") or {}
     limit = idea.get("limit_trade") or {}
+    window = idea.get("window") or {}
     return (idea.get("state"), idea.get("tracking"), len(idea.get("events") or []), limit.get("status"), trade.get("status"),
             trade.get("mfe_r"), trade.get("mae_r"), limit.get("mfe_r"), limit.get("mae_r"), len(idea.get("confluent") or []),
-            tuple(idea.get("notified") or []))
+            window.get("remaining_minutes"), tuple(idea.get("notified") or []))
 
 
 def is_fresh(setup: dict[str, Any], timeframe: str, bars: int = 2) -> bool:
@@ -201,12 +202,23 @@ class IdeaTracker:
     def _probability_line(self, idea: dict[str, Any]) -> str:
         prob = idea.get("probability") or {}
         if prob.get("source") == "model":
-            return f"P(alvo antes do stop) {prob['p']:.0%} · E[R] {prob.get('exp_r', 0):+.2f} (modelo validado)"
+            return f"P(alvo antes do stop) {prob['p']:.0%} · E[R] {prob.get('exp_r', 0):+.2f} (probabilidade calibrada)"
+        if prob.get("source") == "model_unranked":
+            return f"P(alvo antes do stop) {prob['p']:.0%} · E[R] {prob.get('exp_r', 0):+.2f} (probabilidade calibrada, sem ranking)"
         if prob.get("source") == "group" and prob.get("p") is not None:
             ci = prob.get("ci95") or [None, None]
             ci_text = f", IC {ci[0]:.0%}-{ci[1]:.0%}" if ci[0] is not None else ""
             return f"Histórico do grupo {prob.get('group')}: {prob['p']:.0%} alvo antes do stop (n={prob.get('n')}{ci_text})"
         return ""
+
+    def _po3_line(self, idea: dict[str, Any]) -> str:
+        """PO3/AMD phase label for the alert text ('AMD completa · distribuição')."""
+        po3 = (idea.get("features") or {}).get("po3") or {}
+        if not po3.get("phase") or po3.get("phase") == "indefinido":
+            return ""
+        label = {"full": "AMD completa", "md": "M→D", "m": "só manipulação", "none": ""}.get(po3.get("quality"), "")
+        parts = [x for x in (label, f"fase: {po3['phase']}", f"kz: {po3['killzone']}" if po3.get("killzone") else None) if x]
+        return "PO3 · " + " · ".join(parts) if parts else ""
 
     def texts(self, idea: dict[str, Any], state: str, event: dict[str, Any]) -> tuple[str, list[str]]:
         head = f"ICT · {idea['symbol']} {idea['timeframe']}"
@@ -223,22 +235,19 @@ class IdeaTracker:
         tier = f"{idea.get('tier')} {idea.get('score')}"
         if state == "armada":
             wait_zone = ideas.WINDOWS.get(idea["timeframe"], ideas.WINDOWS["H1"])[0]
-            until = self.local(ideas._iso(ideas._dt(idea.get("detected_at")) + wait_zone)) if idea.get("detected_at") else "-"
             return (f"{head} · {side} armada ({tier})",
                     [f"{zone_text} · stop {fp(lv.get('stop'))} · {target} ({float(rr or 0):.1f}R)",
-                     " · ".join(x for x in (self._probability_line(idea), f"válida até {until}") if x)])
+                     " · ".join(x for x in (self._probability_line(idea), self._po3_line(idea), f"válida por {ideas.fmt_minutes(wait_zone)} de pregão") if x)])
         if state == "na_zona":
             wait_confirm = ideas.WINDOWS.get(idea["timeframe"], ideas.WINDOWS["H1"])[1]
-            entered = ideas._dt(event.get("at"))
-            until = self.local(ideas._iso(entered + wait_confirm)) if entered else "-"
             return (f"{head} · {side}: preço na zona",
                     [f"{zone_text} · stop {fp(lv.get('stop'))} · {target}",
-                     f"Aguardando confirmação no M5 até {until} ({tier})"])
+                     f"Confirmação no M5 nas próximas {ideas.fmt_minutes(wait_confirm)} de pregão ({tier})"])
         if state == "confirmada":
             conf = idea.get("confirmation") or {}
             return (f"{head} · {side} confirmada no M5",
                     [f"Entrada {fp(conf.get('price'))} · stop {fp(lv.get('stop'))} · {target} ({float(conf.get('rr') or 0):.2f}R)",
-                     self._probability_line(idea) or f"{tier} · " + ", ".join((idea.get("confluences") or [])[1:3])])
+                     self._probability_line(idea) or " · ".join(x for x in (self._po3_line(idea), tier) if x) or f"{tier} · " + ", ".join((idea.get("confluences") or [])[1:3])])
         if state in ideas.TRADE_STATES:
             trade = idea.get("trade") or {}
             r = float(trade.get("r") or idea.get("result_r") or 0)

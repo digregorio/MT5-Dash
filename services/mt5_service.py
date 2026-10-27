@@ -261,7 +261,12 @@ class MT5Service:
                 return False, f"MT5 initialized but cannot get account info: {error}"
             return True, "Connection successful"
 
-        result = self._run_with_timeout(_initialize_task, timeout=5.0)
+        try:
+            result = self._run_with_timeout(_initialize_task, timeout=5.0)
+        except TimeoutError:
+            # Cold terminal: initialize() is retried by get_account_info() on the
+            # next poll, so a timeout is a "not yet", not a crash.
+            result = None
         if not result:
             self.connected = False
             return False, "MT5 initialization timed out or failed"
@@ -828,9 +833,23 @@ class MT5Service:
                 if row is None:
                     errors.append(f'{pos.ticket}: no_valid_tp_calculation')
                     continue
+                tp_price = float(row['recommended_tp'])
+                # Defense in depth: refuse to send a nonsensical TP to MT5 even
+                # if the calculator somehow produced one (negative price, wrong
+                # side of the market for the position direction).
+                is_buy = pos.type == mt5.ORDER_TYPE_BUY
+                if tp_price <= 0:
+                    errors.append(f'{pos.ticket}: tp_price_not_positive({tp_price})')
+                    continue
+                if is_buy and tp_price <= pos.price_current:
+                    errors.append(f'{pos.ticket}: buy_tp_below_current({tp_price} <= {pos.price_current})')
+                    continue
+                if not is_buy and tp_price >= pos.price_current:
+                    errors.append(f'{pos.ticket}: sell_tp_above_current({tp_price} >= {pos.price_current})')
+                    continue
                 request = {'action': mt5.TRADE_ACTION_SLTP, 'symbol': pos.symbol,
                            'position': int(pos.ticket), 'sl': float(getattr(pos, 'sl', 0.0) or 0.0),
-                           'tp': float(row['recommended_tp'])}
+                           'tp': tp_price}
                 current_tp = float(getattr(pos, 'tp', 0.0) or 0.0)
                 if current_tp and abs(current_tp - request['tp']) <= max(float(row['tick_size']) / 2, 1e-12):
                     continue
