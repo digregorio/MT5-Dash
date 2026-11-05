@@ -1,0 +1,321 @@
+"""Drex (Nace.AI) decision-model adapter.
+
+Drex is a finance-tuned decision model that answers typed questions (choice/score)
+with calibrated probabilities rather than free-form text.
+
+Two entry points:
+
+* ``review_idea(idea)``            — ICT reviewer arm. Verdicts stay in the
+  reviewer's enum (``operar``/``aguardar``/``descartar``) so the shadow race
+  compares arms on the same scale.
+* ``query_asset(symbol, context)`` — on-demand button. Answers the operator's
+  question directly: ``comprar`` / ``vender`` / ``aguardar``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Optional
+
+from services.ai import settings
+
+logger = logging.getLogger(__name__)
+
+_MODEL = "drex-max-finance"
+_BASE = "https://console.nace.ai/v1"
+CONVICTION = ("baixa", "media", "alta")
+REVIEW_VERDICTS = ("operar", "aguardar", "descartar")
+QUERY_VERDICTS = ("comprar", "vender", "aguardar")
+# Bulk scan ceiling: one Drex call per symbol; 22 mapped assets fit well
+# inside the 120 req/min rate limit, so this is a safety valve, not a throttle.
+SCAN_LIMIT = 40
+
+
+def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str) -> dict[str, Any]:
+    """One POST to Drex /systemone; returns the parsed JSON body."""
+    body = json.dumps({"model": _MODEL, "state": state, "questions": questions}).encode("utf-8")
+    req = urllib.request.Request(
+        _BASE + "/systemone",
+        data=body,
+        method="POST",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        return json.load(resp)
+
+
+def _conviction_label(conviction_data: dict[str, Any]) -> str:
+    """Drex score answer -> conviction label."""
+    if conviction_data.get("type") != "score":
+        return CONVICTION[1]
+    try:
+        idx = int(round(float(conviction_data.get("score", 0.0))))
+    except (TypeError, ValueError):
+        return CONVICTION[1]
+    return CONVICTION[max(0, min(len(CONVICTION) - 1, idx))]
+
+
+_CONVICTION_QUESTIONS = {
+    "conviction": {
+        "type": "score",
+        "instructions": (
+            "Quanto protege a confianca desta operacao? "
+            "`baixa` = sinais contraditorios ou protocolo nao alinhado. "
+            "`media` = elemento tipico (ex. perda de liquidez) mas sem ativador forte. "
+            "`alta` = liquidez varrida, displacement HTF e multiplas confirmacoes alinhadas."
+        ),
+        "legend": {"0": "baixa", "1": "media", "2": "alta"},
+        "criteria": ["baixa", "media", "alta"],
+    },
+}
+
+
+def _state_from_idea(idea: dict[str, Any]) -> dict[str, Any]:
+    edge = idea.get("edge") if isinstance(idea.get("edge"), dict) else {}
+    similar = idea.get("stats", {}).get("similar", {}) if isinstance(idea.get("stats"), dict) else {}
+    levels = idea.get("levels", {}) if isinstance(idea.get("levels"), dict) else {}
+    return {
+        "symbol": idea.get("symbol") or "",
+        "h3_bias": edge.get("bias") or idea.get("bias") or "neutral",
+        "swept_pool": str(idea.get("sweep") or "")[:120],
+        "entry_level": str(levels.get("entry", "")),
+        "similar_n": int(similar.get("n", 0)),
+        "similar_win_2r": float(similar.get("win_2r", 0.0)),
+    }
+
+
+# ------------------------------------------------------------------ reviewer arm
+def review_idea(idea: dict[str, Any]) -> dict[str, Any]:
+    """Review one ICT idea with Drex (race-compatible verdict enum)."""
+    api_key = settings.api_key_4()
+    if not api_key:
+        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
+                "reason": "METATRADER_DASH_AI4_API_KEY not configured"}
+
+    questions = {
+        "verdict": {
+            "type": "choice",
+            "instructions": (
+                "Emita a decisao da operacao com base no contexto financeiro fornecido. "
+                "`operar` = setup validado com liquidez varrida e bias HTF alinhado. "
+                "`aguardar` = setup incerto ou sujeito a noticias posteriores. "
+                "`descartar` = preco contrario ao enviesamento, risco de varredura continua."
+            ),
+            "criteria": {"operar": "operar", "aguardar": "aguardar", "descartar": "descartar"},
+        },
+        **_CONVICTION_QUESTIONS,
+    }
+    try:
+        started = time.monotonic()
+        resp = _systemone(_state_from_idea(idea), questions, api_key)
+        took = time.monotonic() - started
+        answers = resp.get("answers", {})
+        verdict = answers.get("verdict", {}).get("choice") or "aguardar"
+        if verdict not in REVIEW_VERDICTS:
+            verdict = "aguardar"
+        conviction = _conviction_label(answers.get("conviction", {}))
+        logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
+        return {"status": "valid", "verdict": verdict, "conviction": conviction,
+                "reasons": [f"drex: {verdict} (confianca {conviction})"]}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = json.load(exc).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        logger.warning("drex HTTP %s — %s", exc.code, detail)
+        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
+                "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("drex call failed: %s", exc)
+        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
+                "reason": str(exc)[:400]}
+
+
+# --------------------------------------------------------------- on-demand query
+def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Operator button: does the context say buy, sell or wait for ``symbol``?
+
+    ``context`` may carry the live read from the dashboard (bias, zones, price).
+    Returns verdict (comprar/vender/aguardar), conviction and the probabilities.
+    """
+    api_key = settings.api_key_4()
+    if not api_key:
+        return {"status": "disabled", "reason": "METATRADER_DASH_AI4_API_KEY not configured"}
+    context = context or {}
+    state = {
+        "symbol": str(symbol).upper(),
+        "h3_bias": context.get("bias") or "neutral",
+        "active_zones": int(context.get("active_zones") or 0),
+        "setup_score": int(context.get("setup_score") or 0),
+        "near_zone": bool(context.get("near_zone")),
+        "minutes_to_high_impact_event": context.get("minutes_to_high_impact_event"),
+        "killzone": context.get("killzone") or "none",
+        "note": str(context.get("note") or "")[:200],
+    }
+    # Market structure from the closed-bar cache (last ~5 hours of M15).
+    for key in ("last_close", "change_pct_last10", "range_position_pct"):
+        if context.get(key) is not None:
+            state[key] = context[key]
+    questions = {
+        "verdict": {
+            "type": "choice",
+            "instructions": (
+                "Dado o contexto do ativo, o operador deve: "
+                "`comprar` (procurar entrada de compra / long), "
+                "`vender` (procurar entrada de venda / short) ou "
+                "`aguardar` (sem vantagem clara agora). "
+                "Baseie-se no bias estrutural, zonas ativas e proximidade de noticia."
+            ),
+            "criteria": {"comprar": "comprar", "vender": "vender", "aguardar": "aguardar"},
+        },
+        **_CONVICTION_QUESTIONS,
+    }
+    try:
+        started = time.monotonic()
+        resp = _systemone(state, questions, api_key)
+        took = time.monotonic() - started
+        answers = resp.get("answers", {})
+        verdict = answers.get("verdict", {}).get("choice") or "aguardar"
+        if verdict not in QUERY_VERDICTS:
+            verdict = "aguardar"
+        probabilities = {k: round(float(v), 4) for k, v in (answers.get("verdict", {}).get("probabilities") or {}).items()}
+        return {
+            "status": "ok",
+            "symbol": str(symbol).upper(),
+            "verdict": verdict,
+            "conviction": _conviction_label(answers.get("conviction", {})),
+            "probabilities": probabilities,
+            "state": state,
+            "latency_ms": int(took * 1000),
+            "request_id": resp.get("request_id"),
+        }
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = json.load(exc).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        logger.warning("drex query HTTP %s — %s", exc.code, detail)
+        return {"status": "error", "symbol": str(symbol).upper(),
+                "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("drex query failed: %s", exc)
+        return {"status": "error", "symbol": str(symbol).upper(), "reason": str(exc)[:400]}
+
+
+# --------------------------------------------------------------- bulk scan
+_SCAN_TFS = ("m15", "h1", "h4")
+_SCAN_TF_LABEL = {"m15": "M15 (intraday, ~24h)", "h1": "H1 (curto prazo, ~2 dias)", "h4": "H4 (estrutura principal, ~1 semana)"}
+
+
+def _tf_verdict_question(tf: str) -> dict[str, Any]:
+    return {
+        "type": "choice",
+        "instructions": (
+            f"Decisao no timeframe {(_SCAN_TF_LABEL[tf])}, dado o estado completo do ativo. "
+            "`comprar` = estruturar busca de compra (liquidez varrida abaixo, displacement de compra, "
+            "zona de demanda proxima ou preco em discount). "
+            "`vender` = estruturar busca de venda (liquidez varrida acima, displacement de venda, "
+            "zona de oferta proxima ou preco em premium). "
+            "`aguardar` = estrutura mista, zona distante, fora de killzone ou noticia iminente."
+        ),
+        "criteria": {"comprar": "comprar", "vender": "vender", "aguardar": "aguardar"},
+    }
+
+
+def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Bulk scan: ONE Drex call per symbol answering M15, H1 and H4 verdicts.
+
+    ``context`` (built by the API from the read-only ICT store) carries, per
+    timeframe, the last close, the window change and the position inside the
+    range — plus zone/events counts that ground the ICT decision theory.
+    Returns per-TF verdicts with calibrated probabilities.
+    """
+    api_key = settings.api_key_4()
+    if not api_key:
+        return {"status": "disabled", "symbol": str(symbol).upper(),
+                "reason": "METATRADER_DASH_AI4_API_KEY not configured"}
+    context = context or {}
+    tfs_in = context.get("timeframes") or {}
+    state = {
+        "symbol": str(symbol).upper(),
+        "h4_bias": context.get("bias") or "neutral",
+        "killzone": context.get("killzone") or "none",
+        "active_zones": int(context.get("active_zones") or 0),
+        "nearest_zone_pct": context.get("nearest_zone_pct"),
+        "sweeps_last_12h": int(context.get("sweeps_12h") or 0),
+        "mss_last_12h": int(context.get("mss_12h") or 0),
+        "setup_score": context.get("setup_score"),
+        "timeframes": {},
+    }
+    for tf in _SCAN_TFS:
+        data = tfs_in.get(tf) or {}
+        state["timeframes"][tf] = {
+            "last_close": data.get("last_close"),
+            "change_pct_window": data.get("change_pct"),
+            "range_position_pct": data.get("range_position_pct"),
+        }
+    questions = {
+        "verdict_m15": _tf_verdict_question("m15"),
+        "verdict_h1": _tf_verdict_question("h1"),
+        "verdict_h4": _tf_verdict_question("h4"),
+        "conviction": {
+            "type": "score",
+            "instructions": (
+                "Confianca geral no conjunto das tres decisoes para este ativo: "
+                "`baixa` = timeframes discordantes ou dados incompletos. "
+                "`media` = dois timeframes alinhados. "
+                "`alta` = os tres timeframes apontam para o mesmo lado com estrutura clara."
+            ),
+            "legend": {"0": "baixa", "1": "media", "2": "alta"},
+            "criteria": ["baixa", "media", "alta"],
+        },
+    }
+    try:
+        started = time.monotonic()
+        resp = _systemone(state, questions, api_key)
+        took = time.monotonic() - started
+        answers = resp.get("answers", {})
+        out_tfs = {}
+        for tf in _SCAN_TFS:
+            ans = answers.get(f"verdict_{tf}", {})
+            verdict = ans.get("choice") or "aguardar"
+            if verdict not in QUERY_VERDICTS:
+                verdict = "aguardar"
+            probs = {k: round(float(v), 4) for k, v in (ans.get("probabilities") or {}).items()}
+            out_tfs[tf] = {"verdict": verdict, "probabilities": probs}
+        conviction = _conviction_label(answers.get("conviction", {}))
+        logger.info("drex scan %s ok in %.0fms (m15=%s h1=%s h4=%s)", symbol, took * 1000,
+                    out_tfs["m15"]["verdict"], out_tfs["h1"]["verdict"], out_tfs["h4"]["verdict"])
+        return {"status": "ok", "symbol": str(symbol).upper(), "timeframes": out_tfs,
+                "conviction": conviction, "state": state, "latency_ms": int(took * 1000),
+                "request_id": resp.get("request_id")}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = json.load(exc).get("error", {}).get("message", "")
+        except Exception:
+            pass
+        logger.warning("drex scan %s HTTP %s — %s", symbol, exc.code, detail)
+        return {"status": "error", "symbol": str(symbol).upper(),
+                "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("drex scan %s failed: %s", symbol, exc)
+        return {"status": "error", "symbol": str(symbol).upper(), "reason": str(exc)[:400]}
+
+
+def is_configured() -> bool:
+    return bool(settings.api_key_4())
+
+
+def status() -> dict[str, Any]:
+    return {
+        "model": _MODEL,
+        "provider": "nace/drex",
+        "enabled": is_configured(),
+        "reason": None if is_configured() else "METATRADER_DASH_AI4_API_KEY not configured",
+    }

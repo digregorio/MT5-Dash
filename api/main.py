@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
 
 import logging
@@ -1282,6 +1282,157 @@ def ict_ai_review_now(idea_id: str):
     result = reviewer.review_idea(idea, source="on_demand")
     code = 200 if result.get("status") in {"valid", "error:daily_limit", "error:not_configured", "error:circuit_open", "rate_limited"} else 200
     return {**result, "review": _ai_review_view(result) if result.get("status") == "valid" else None}
+
+
+class DrexQueryRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=40)
+
+
+def _drex_context(symbol: str) -> dict[str, Any]:
+    """Rich, read-only context for one symbol from the ICT store.
+
+    Grounded in the alert theory: H4 bias governs, zones carry the liquidity
+    narrative, sweeps/MSS show recent raids, and per-timeframe closes give the
+    momentum and range position the decision model needs.
+    """
+    from datetime import datetime, timedelta, timezone
+    sym = str(symbol or "").strip()
+    up = sym.upper()
+    ctx: dict[str, Any] = {"timeframes": {}}
+    match = next((h for h in storage.sql.list_ict_health() if str(h.get("symbol") or "").upper() == up), None)
+    if match:
+        ctx["bias"] = match.get("bias")
+        if match.get("best_score"):
+            ctx["setup_score"] = int(match.get("best_score"))
+    # Per-timeframe structure from closed bars in cache.
+    for tf, window in (("M15", 96), ("H1", 48), ("H4", 42)):
+        try:
+            bars = storage.sql.list_bars(sym, tf, limit=window) or []
+        except Exception:
+            bars = []
+        closes = [float(b.get("close") or 0) for b in bars if b.get("close")]
+        if len(closes) >= 5:
+            last, first = closes[-1], closes[0]
+            hi, lo = max(closes), min(closes)
+            ctx["timeframes"][tf.lower()] = {
+                "last_close": last,
+                "change_pct": round((last - first) / first * 100, 2) if first else None,
+                "range_position_pct": round((last - lo) / (hi - lo) * 100, 1) if hi > lo else 50.0,
+            }
+    try:
+        zones = storage.sql.list_zones(symbol=sym, limit=500, status="active", min_score=0) or []
+    except Exception:
+        zones = []
+    ctx["active_zones"] = len(zones)
+    close = (ctx["timeframes"].get("m15") or {}).get("last_close")
+    if close and zones:
+        dists = []
+        for z in zones:
+            for edge in (z.get("top"), z.get("bottom")):
+                try:
+                    dists.append(abs(float(edge) - close) / close * 100)
+                except (TypeError, ValueError, ZeroDivisionError):
+                    pass
+        if dists:
+            ctx["nearest_zone_pct"] = round(min(dists), 3)
+    # Recent raids (last 12h) — the events the alert feed is built from.
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+        alerts = storage.sql.list_alerts(since=since, symbol=sym, limit=500) or []
+        ctx["sweeps_12h"] = sum(1 for a in alerts if a.get("type") == "SWEEP_DETECTED")
+        ctx["mss_12h"] = sum(1 for a in alerts if a.get("type") == "MSS_CONFIRMED")
+    except Exception:
+        ctx["sweeps_12h"] = 0
+        ctx["mss_12h"] = 0
+    # Killzone state computed locally (same source as /health).
+    try:
+        from services.trade_enrichment import killzone_status, server_now
+        from services.storage.data_storage import DataStorage
+        offset = _ict_offset()
+        kz = killzone_status(server_now(offset), offset)
+        ctx["killzone"] = (kz.get("current") or {}).get("name") if isinstance(kz.get("current"), dict) else (kz.get("current") or "none")
+    except Exception:
+        ctx["killzone"] = "none"
+    return ctx
+
+
+@app.post("/api/ict/ai/drex-query")
+def ict_ai_drex_query(req: DrexQueryRequest):
+    """On-demand Drex (Nace) decision for one asset: comprar / vender / aguardar."""
+    from fastapi.responses import JSONResponse
+    from services.ai import drex_adapter
+    if not drex_adapter.is_configured():
+        return JSONResponse(status_code=503, content={"status": "disabled",
+                                                       "reason": "METATRADER_DASH_AI4_API_KEY nao configurada"})
+    symbol = req.symbol.strip().upper()
+    ctx = _drex_context(symbol)
+    context = {**ctx, "last_close": (ctx.get("timeframes", {}).get("m15") or {}).get("last_close"),
+               "change_pct_last10": (ctx.get("timeframes", {}).get("m15") or {}).get("change_pct"),
+               "range_position_pct": (ctx.get("timeframes", {}).get("m15") or {}).get("range_position_pct")}
+    result = drex_adapter.query_asset(symbol, context)
+    if result.get("status") != "ok":
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.post("/api/ict/ai/drex-scan")
+def ict_ai_drex_scan(body: dict = Body(default=None)):
+    """Bulk Drex scan: one call per mapped asset, answering M15/H1/H4 verdicts.
+
+    Groups results by the H4 (HTF) verdict — the timeframe the ICT theory says
+    governs — and sorts each group by confidence (H4 probability of that
+    verdict, tie-broken by the weighted directional edge across timeframes).
+    """
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi.responses import JSONResponse
+    from datetime import datetime as _dt
+    from services.ai import drex_adapter
+    if not drex_adapter.is_configured():
+        return JSONResponse(status_code=503, content={"status": "disabled",
+                                                       "reason": "METATRADER_DASH_AI4_API_KEY nao configurada"})
+    requested = (body or {}).get("symbols")
+    mapped = [s.get("symbol") for s in storage.sql.list_ict_health()
+              if s.get("status") == "mapped" and s.get("symbol")]
+    symbols = [str(s).upper() for s in (requested or mapped) if s]
+    if not symbols:
+        return JSONResponse(status_code=409, content={"status": "empty",
+                                                       "reason": "nenhum ativo mapeado no universo ICT"})
+    symbols = list(dict.fromkeys(symbols))[: drex_adapter.SCAN_LIMIT]
+    started = _time.time()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        items = list(pool.map(lambda s: drex_adapter.scan_symbol(s, _drex_context(s)), symbols))
+    # Group by H4 verdict; confidence = H4 probability of that verdict, with a
+    # weighted directional edge (H4 50% / H1 30% / M15 20%) as tie-breaker.
+    def edge_of(item: dict) -> float:
+        total = 0.0
+        for tf, weight in (("h4", 0.5), ("h1", 0.3), ("m15", 0.2)):
+            probs = ((item.get("timeframes") or {}).get(tf) or {}).get("probabilities") or {}
+            total += weight * (float(probs.get("comprar") or 0) - float(probs.get("vender") or 0))
+        return total
+
+    def conf_of(item: dict) -> float:
+        h4 = ((item.get("timeframes") or {}).get("h4") or {}).get("probabilities") or {}
+        return float(h4.get("comprar") or 0), float(h4.get("vender") or 0)
+
+    groups: dict[str, list[dict[str, Any]]] = {"comprar": [], "vender": [], "aguardar": []}
+    errors = []
+    for item in items:
+        if item.get("status") != "ok":
+            errors.append({"symbol": item.get("symbol"), "reason": (item.get("reason") or "")[:160]})
+            continue
+        verdict = ((item.get("timeframes") or {}).get("h4") or {}).get("verdict") or "aguardar"
+        item["edge"] = round(edge_of(item), 4)
+        conf = conf_of(item)
+        item["confidence"] = round(conf[0] if verdict == "comprar" else conf[1] if verdict == "vender" else
+                                   float((((item.get("timeframes") or {}).get("h4") or {}).get("probabilities") or {}).get("aguardar") or 0), 4)
+        groups.setdefault(verdict, []).append(item)
+    for verdict, lst in groups.items():
+        lst.sort(key=lambda it: (it.get("confidence") or 0, it.get("edge") or 0), reverse=True)
+    return {"status": "ok", "generated_at": _dt.now().isoformat(timespec="seconds"),
+            "scanned": len(symbols), "ok": len(items) - len(errors), "errors": errors,
+            "took_s": round(_time.time() - started, 1),
+            "groups": {k: groups.get(k, []) for k in ("comprar", "vender", "aguardar")}}
 
 
 def _intact_pools(bars: list[dict[str, Any]], pools: list[dict[str, Any]]) -> list[dict[str, Any]]:

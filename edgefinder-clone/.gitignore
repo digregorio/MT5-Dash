@@ -5,7 +5,13 @@ __pycache__/
 .env
 .env.*
 !.env.example
-data/
+# `data/` is the runtime store (daily bars, PCR, COT, score history) AND a
+# Python package: `from data import history` / `from data import store` is how
+# every service and job reads the central store. Version the package modules
+# (`.py`) and ignore everything the worker generates under it. Do not go back to
+# a bare `data/`: that is how this package was silently dropped from the repo.
+data/*
+!data/*.py
 .pytest_cache/
 
 # Logs

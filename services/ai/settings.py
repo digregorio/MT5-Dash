@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env.ai"
 
 DEFAULT_BASE_URL = "https://vyceai.com/v1"
-DEFAULT_MODEL = "deepseek-v4.1"
+DEFAULT_MODEL = "deepseek-4.1-flash-1017"
 KEY_NAME = "METATRADER_DASH_AI_API_KEY"
 BASE_URL_NAME = "METATRADER_DASH_AI_BASE_URL"
 MODEL_NAME = "METATRADER_DASH_AI_MODEL"
@@ -48,6 +48,12 @@ KEY3_NAME = "METATRADER_DASH_AI3_API_KEY"
 BASE3_URL_NAME = "METATRADER_DASH_AI3_BASE_URL"
 DEFAULT_BASE3_URL = "https://integrate.api.nvidia.com/v1"
 PROVIDER3_PREFIXES = ("stepfun-ai/", "stepfun-")
+
+# Provedor 4 (corrida de modelos): Nace.AI / Drex (decision model para finanças).
+KEY4_NAME = "METATRADER_DASH_AI4_API_KEY"
+BASE4_URL_NAME = "METATRADER_DASH_AI4_BASE_URL"
+DEFAULT_BASE4_URL = "https://console.nace.ai/v1"
+PROVIDER4_PREFIXES = ("drex/", "drex-")
 
 # Fallback (corrida de modelos): quando o provedor primário de um braço falha
 # em nível de transporte (breaker aberto, rede, HTTP, credencial), o braço é
@@ -135,14 +141,25 @@ def base_url_3() -> str:
     return _get(BASE3_URL_NAME, DEFAULT_BASE3_URL)
 
 
+def api_key_4() -> str:
+    return _get(KEY4_NAME)
+
+
+def base_url_4() -> str:
+    return _get(BASE4_URL_NAME, DEFAULT_BASE4_URL)
+
+
 def provider_for(model: str) -> tuple[str, str]:
     """(api_key, base_url) of the provider that serves ``model``.
 
     Provider 1 (VyceAI) is the default; models with a provider-2 prefix
     (e.g. ``minimax/...``) resolve to the second credential, models with a
     provider-3 prefix (e.g. ``stepfun-ai/...``) to the NVIDIA NIM one.
+    Provider 4 (Nace/Drex) is for decision models in the financial sector.
     """
     name = str(model or "")
+    if name.startswith(PROVIDER4_PREFIXES):
+        return api_key_4(), base_url_4()
     if name.startswith(PROVIDER3_PREFIXES):
         return api_key_3(), base_url_3()
     if name.startswith(PROVIDER2_PREFIXES):

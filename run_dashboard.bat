@@ -1,7 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-where py >nul 2>&1 || (echo Python launcher not found.&pause&exit /b 1)
+rem Pin the interpreter. `py`/`python` default to 3.15 on this machine, which has
+rem no dependencies and no MetaTrader5 wheel; the project stack lives in 3.14.
+set "PY_EXE=py -3.14"
+%PY_EXE% -c "import sys" >nul 2>&1 || (echo Python 3.14 not found. Install Python 3.14 from python.org.&pause&exit /b 1)
+%PY_EXE% -c "import dotenv, MetaTrader5, fastapi, uvicorn" >nul 2>&1 || (echo Python 3.14 dependencies missing. Run install_dependencies.bat first.&pause&exit /b 1)
 where npm >nul 2>&1 || (echo npm not found.&pause&exit /b 1)
 if not exist "node_modules" call npm install
 if errorlevel 1 goto failed
@@ -9,18 +13,18 @@ if errorlevel 1 goto failed
 rem Single-instance guard: double-clicking this file used to start a second MT5
 rem worker that fought the first one over the bridge (blinking snapshots).
 rem Exit codes: 0 = owner alive (skip), 1 = no owner file (start), 2 = stale (start).
-py -c "import os,sys; p=r'data/operational_bridge/worker.owner'; pid=int(open(p,encoding='utf-8').read().strip()); import ctypes; k=ctypes.WinDLL('kernel32',use_last_error=True); h=k.OpenProcess(0x1000,False,pid); e=ctypes.c_ulong(); alive=bool(h and k.GetExitCodeProcess(h,ctypes.byref(e)) and e.value==259); (k.CloseHandle(h) if h else None); sys.exit(0 if alive else 2)" >nul 2>&1
+%PY_EXE% -c "import os,sys; p=r'data/operational_bridge/worker.owner'; pid=int(open(p,encoding='utf-8').read().strip()); import ctypes; k=ctypes.WinDLL('kernel32',use_last_error=True); h=k.OpenProcess(0x1000,False,pid); e=ctypes.c_ulong(); alive=bool(h and k.GetExitCodeProcess(h,ctypes.byref(e)) and e.value==259); (k.CloseHandle(h) if h else None); sys.exit(0 if alive else 2)" >nul 2>&1
 if errorlevel 2 goto worker_start
 if errorlevel 1 goto worker_start
 goto worker_running
 :worker_start
-start "MT5 Operational Worker" /min cmd /c "cd /d "%~dp0" && py -u -m services.operational_worker 1>worker.log 2>&1"
+start "MT5 Operational Worker" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.operational_worker 1>worker.log 2>&1"
 goto worker_started
 :worker_running
 echo MT5 Operational Worker already running (worker.owner is alive) - skipping duplicate worker.
 :worker_started
 for /l %%N in (1,1,60) do (
-  py -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert time.time()-float(d.get('published_at') or 0) < 90; assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
+  %PY_EXE% -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert time.time()-float(d.get('published_at') or 0) < 90; assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
   timeout /t 1 /nobreak >nul
 )
 echo Worker failed to publish a snapshot. See worker.log.
@@ -29,9 +33,9 @@ pause
 exit /b 1
 
 :worker_ready
-start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && py -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 1>api.log 2>&1"
+start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 1>api.log 2>&1"
 for /l %%N in (1,1,30) do (
-  py -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
+  %PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
   timeout /t 1 /nobreak >nul
 )
 echo API failed to become ready. See api.log.
@@ -42,11 +46,11 @@ exit /b 1
 :api_ready
 rem ICT/SMC alert worker: separate process, read-only against the MT5 worker (GET_RATES/GET_TICKS).
 if not exist "logs" mkdir logs
-start "ICT Alert Worker" /min cmd /c "cd /d "%~dp0" && py -u -m services.ict.alert_worker 1>logs\ict_alerts.log 2>&1"
+start "ICT Alert Worker" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ict.alert_worker 1>logs\ict_alerts.log 2>&1"
 rem ICT AI reviewer (Fase 3): separate process, reads ideas from SQLite, calls VyceAI, never touches MT5.
-start "ICT AI Reviewer" /min cmd /c "cd /d "%~dp0" && py -u -m services.ict.ai_reviewer 1>logs\ict_ai.log 2>&1"
+start "ICT AI Reviewer" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ict.ai_reviewer 1>logs\ict_ai.log 2>&1"
 rem Economic calendar: dedicated MT5-free job (weekly TTL + backoff). Never in the 60s hot loop.
-start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && py -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
+start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
 rem React/Vite dashboard - single source of truth (operacional, ICT/SMC, analise, contexto).
 start "MT5 Dashboard Web" /min cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173 1>web.log 2>&1"
 timeout /t 3 /nobreak >nul

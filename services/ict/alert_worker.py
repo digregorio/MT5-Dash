@@ -265,11 +265,16 @@ class IctAlertWorker:
         for canonical, info in resolved.items():
             if info["broker_symbol"]:
                 symbols[info["broker_symbol"]] = canonical
-        available = set(broker_symbols)
+        # Case-insensitive match: broker symbols keep their original case
+        # (e.g. Pepperstone's "SpotBrent"/"SpotCrude"), while the watchlist is
+        # upper-cased above. A case-sensitive `in` silently drops mixed-case
+        # symbols from the universe.
+        available_ci = {str(a).upper(): str(a) for a in broker_symbols if a}
         for raw in watchlist:
-            if raw in available and raw not in symbols:
-                symbols[raw] = canonical_symbol(raw)
-                resolved.setdefault(symbols[raw], {"canonical_symbol": symbols[raw], "broker_symbol": raw, "status": "mapped", "candidates": [raw], "source": "watchlist"})
+            broker_sym = available_ci.get(raw.upper())
+            if broker_sym is not None and broker_sym not in symbols:
+                symbols[broker_sym] = canonical_symbol(broker_sym)
+                resolved.setdefault(symbols[broker_sym], {"canonical_symbol": symbols[broker_sym], "broker_symbol": broker_sym, "status": "mapped", "candidates": [broker_sym], "source": "watchlist"})
         self.mapping = resolved
         self.symbols = symbols
         self.last_assets_at = now

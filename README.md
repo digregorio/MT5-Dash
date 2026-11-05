@@ -33,11 +33,13 @@ Para o contexto do EdgeFinder (scores, calendário, aliases), inicie também `ed
 ## Execução manual
 
 ```bash
-py -m services.operational_worker          # 1) único dono do MT5
-py -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-py -m services.ict.alert_worker            # opcional: --once para um ciclo
+py -3.14 -m services.operational_worker    # 1) único dono do MT5
+py -3.14 -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+py -3.14 -m services.ict.alert_worker      # opcional: --once para um ciclo
 npm install && npm run dev -- --host 127.0.0.1
 ```
+
+> **Interprete:** use Python **3.14**. O launcher `py`/`python` deste PC aponta para o Python 3.15, que não tem as dependências instaladas nem wheel do `MetaTrader5`. Se preferir, troque `py -3.14` por um venv criado com 3.14.
 
 Não execute dois workers MT5 para o mesmo diretório de bridge (o lock `worker.owner` rejeita o segundo e recupera locks de processos mortos).
 
@@ -87,7 +89,7 @@ Automações iniciam sempre **desarmadas** após restart. Ao salvar um plano hab
 
 ```bash
 npm run build
-py -m pytest -q            # pytest.ini isola tests/ do edgefinder-clone
+py -3.14 -m pytest -q      # pytest.ini isola tests/ do edgefinder-clone
 ```
 
 Regras verificadas por teste: nenhum processo além do worker importa `MetaTrader5`; API, alert worker e analytics não importam `operational_runtime`; nenhum import cruzado com `edgefinder-clone`.

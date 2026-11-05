@@ -131,8 +131,8 @@ ICT_AI_INVALID_CACHE_TTL_HOURS = int(os.getenv("ICT_AI_INVALID_CACHE_TTL_HOURS",
 # and key; with >1 model the prompt A/B is paused (v1 only) so the sample per
 # arm is not diluted.
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
-    "ICT_AI_MODELS", "deepseek-v4.1,claude-sonnet-4-6,glm-5.3,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
-                     "gpt-5.6-terra,gpt-5.6-sol,gpt-6-luna").split(",") if m.strip()]
+    "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
+                     "gpt-5.6-terra,gpt-5.6-sol,gpt-6-luna,drex-max-finance").split(",") if m.strip()]
 ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
 # Completion cap sent to every arm. Reasoning models (stepfun-ai/*) spend
 # tokens thinking before the JSON answer, so the cap must leave headroom;

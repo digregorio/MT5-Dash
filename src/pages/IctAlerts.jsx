@@ -253,6 +253,161 @@ function Universe({ health }) {
   );
 }
 
+function DrexQuery({ symbols = [] }) {
+  const [symbol, setSymbol] = useState(symbols[0] || '');
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const analyze = async () => {
+    if (!symbol) return;
+    setLoading(true); setError(''); setResult(null);
+    try {
+      const r = await api('/api/ict/ai/drex-query', {
+        method: 'POST', body: JSON.stringify({ symbol }),
+      });
+      setResult(r);
+    } catch (e) { setError(e.message || 'Falha ao consultar Drex'); }
+    finally { setLoading(false); }
+  };
+
+  const tone = (result?.verdict || '') === 'comprar' ? 'ok'
+    : (result?.verdict || '') === 'vender' ? 'bad' : 'muted';
+
+  return (
+    <Panel title="Drex — decisão por ativo (Nace AI)" action={<Badge tone={tone}>{result?.verdict || '—'}</Badge>}>
+      <div className="facts" style={{ marginBottom: 8 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          Ativo
+          <select value={symbol} onChange={e => setSymbol(e.target.value)}>
+            {symbols.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <button type="button" className="reset-btn" onClick={analyze} disabled={loading}>Analisar com Drex</button>
+        </label>
+        {loading && <span className="muted"> consultando…</span>}
+        {error && <span className="negative">{error}</span>}
+      </div>
+      {result ? (
+        <div className="ict-board-note">
+          <span><b>{result.symbol}</b> → {result.verdict}</span>
+          <span>confiança <Badge tone={tone}>{result.conviction}</Badge></span>
+          <span>prob: {result.probabilities ? Object.entries(result.probabilities).map(([k, v]) => `${k}: ${(Number(v) * 100).toFixed(0)}%`).join(' · ') : '—'}</span>
+          <span>latência {result.latency_ms} ms</span>
+          {result.state?.h3_bias && <span>bias H4 {result.state.h3_bias}</span>}
+        </div>
+      ) : (
+        <div className="empty small">Selecione um ativo e clique em "Analisar com Drex". O Drex Max Finance devolve comprar / vender / aguardar com probabilidades calibradas.</div>
+      )}
+    </Panel>
+  );
+}
+
+function DrexScan({ symbols = [], onPick }) {
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!running) return undefined;
+    const started = Date.now();
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 500);
+    return () => clearInterval(t);
+  }, [running]);
+
+  const run = async () => {
+    setRunning(true); setError(''); setResult(null); setElapsed(0);
+    try {
+      const r = await api('/api/ict/ai/drex-scan', { method: 'POST', body: JSON.stringify({ symbols }) });
+      setResult(r);
+    } catch (e) { setError(e.message || 'Falha na varredura Drex'); }
+    finally { setRunning(false); }
+  };
+
+  const groups = result?.groups || {};
+  const GROUP_META = [
+    ['comprar', 'COMPRAR', 'ok'],
+    ['vender', 'VENDER', 'bad'],
+    ['aguardar', 'AGUARDAR', 'muted'],
+  ];
+  const tfPill = (tf) => {
+    const d = (result && tf) || null;
+    return d;
+  };
+
+  return (
+    <Panel title="Drex — varredura do universo (Nace AI · M15 · H1 · H4)"
+      action={<button type="button" className="reset-btn" onClick={run} disabled={running || !symbols.length}>
+        {running ? `Analisando… ${elapsed}s` : `Analisar ${symbols.length} ativos`}
+      </button>}>
+      <div className="facts" style={{ marginBottom: 10 }}>
+        <span>Uma chamada Drex por ativo · 3 timeframes por ativo · agrupado pelo viés H4 (estrutura principal)</span>
+        {result && <span>Concluído em <b>{result.took_s}s</b> · {result.ok}/{result.scanned} ok · {new Date(result.generated_at).toLocaleTimeString('pt-BR')}</span>}
+        {(result?.errors || []).length > 0 && <span className="negative">{result.errors.length} falha(s): {result.errors.map(e => e.symbol).join(', ')}</span>}
+        {error && <span className="negative">{error}</span>}
+        {running && <span className="muted">Varredura em andamento — uma chamada por ativo, ~20–60s no total. A página segue utilizável.</span>}
+      </div>
+
+      {!result && !running && <div className="empty small">Clique em "Analisar" para o Drex Max Finance avaliar os 3 timeframes de cada ativo e separar o universo entre comprar, vender e aguardar — em ordem de confiança.</div>}
+
+      {result && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+          {GROUP_META.map(([key, label, tone]) => {
+            const rows = groups[key] || [];
+            return (
+              <section key={key} style={{ border: '1px solid var(--border, #22303c)', borderRadius: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.02)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <Badge tone={tone}>{label}</Badge>
+                  <b>{rows.length}</b>
+                </div>
+                {rows.length === 0 && <div className="empty small">nenhum ativo</div>}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {rows.map(it => {
+                    const tfs = it.timeframes || {};
+                    const pctOf = (tf) => {
+                      const p = (tfs[tf] || {}).probabilities || {};
+                      const v = (tfs[tf] || {}).verdict || 'aguardar';
+                      return `${Math.round(Number(p[v] || 0) * 100)}%`;
+                    };
+                    const st = it.state || {};
+                    const tfsData = st.timeframes || {};
+                    const chg = (tfsData.m15 || {}).change_pct_window;
+                    const rng = (tfsData.m15 || {}).range_position_pct;
+                    return (
+                      <button key={it.symbol} type="button" onClick={() => onPick && onPick(it.symbol)}
+                        title="Filtrar o quadro de ideias por este ativo"
+                        style={{ textAlign: 'left', border: '1px solid var(--border, #22303c)', borderRadius: 8, padding: '8px 10px', background: 'transparent', cursor: 'pointer', color: 'inherit' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <b>{it.symbol}</b>
+                          <span className="muted" style={{ fontSize: 11 }}>conf {(Number(it.confidence || 0) * 100).toFixed(0)}%</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, margin: '6px 0', flexWrap: 'wrap' }}>
+                          {['m15', 'h1', 'h4'].map(tf => {
+                            const v = (tfs[tf] || {}).verdict || 'aguardar';
+                            const t = v === 'comprar' ? 'ok' : v === 'vender' ? 'bad' : 'muted';
+                            return <Badge key={tf} tone={t}>{tf.toUpperCase()} {v} {pctOf(tf)}</Badge>;
+                          })}
+                        </div>
+                        <div style={{ display: 'flex', gap: 10, fontSize: 11 }} className="muted">
+                          <span>conv. <b>{it.conviction}</b></span>
+                          {chg != null && <span>24h {Number(chg) > 0 ? '+' : ''}{Number(chg).toFixed(2)}%</span>}
+                          {rng != null && <span>range {Number(rng).toFixed(0)}%</span>}
+                          <span>zonas {st.active_zones ?? 0}</span>
+                          <span>sweeps 12h {st.sweeps_last_12h ?? 0}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export default function IctAlerts() {
   const [board, setBoard] = useState(null);
   const [health, setHealth] = useState(null);
@@ -329,6 +484,9 @@ export default function IctAlerts() {
   return <>
     {error && <div className="error" role="alert">{error}</div>}
     <StatusBar health={health} board={board} record={record} />
+    <DrexQuery symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)} />
+    <DrexScan symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)}
+      onPick={sym => set('q', String(sym || '').toUpperCase())} />
     <div className="ict-layout">
       <section className="ict-board" aria-label="Ideias">
         <div className="ict-filters">

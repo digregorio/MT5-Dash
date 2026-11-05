@@ -1,5 +1,10 @@
 @echo off
-start /min "EF_API" cmd /c "cd /d D:\Downloads\MetaTrader Dash\edgefinder-clone && py -u -m uvicorn api.main:app --host 127.0.0.1 --port 8174"
-start /min "EF_WEB" cmd /c "cd /d D:\Downloads\MetaTrader Dash\edgefinder-clone && npx vite preview --host 127.0.0.1 --port 5174"
-start /min "MT5_API" cmd /c "cd /d D:\Downloads\MetaTrader Dash && py -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000"
-start /min "MT5_WEB" cmd /c "cd /d D:\Downloads\MetaTrader Dash && npx vite preview --host 127.0.0.1 --port 5173"
+setlocal
+cd /d "%~dp0"
+rem Interpreter pinned to 3.14: `py`/`python` default to 3.15 here (no deps, no
+rem MetaTrader5 wheel). Paths are relative to this repo, not the old D:\ copy.
+set "PY_EXE=py -3.14"
+start /min "EF_API" cmd /c "cd /d "%~dp0edgefinder-clone" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8174"
+start /min "EF_WEB" cmd /c "cd /d "%~dp0edgefinder-clone" && npx vite preview --host 127.0.0.1 --port 5174"
+start /min "MT5_API" cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000"
+start /min "MT5_WEB" cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173"

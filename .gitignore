@@ -44,7 +44,11 @@ Thumbs.db
 *.log
 
 # Data storage
-data/
+# Only the Dash runtime store at the repo root is data. The EdgeFinder has its
+# own `data/` that is BOTH a runtime store and a Python package (history.py,
+# store.py); see edgefinder-clone/.gitignore, which versions the code and keeps
+# the generated store ignored. A bare `data/` here would hide that package too.
+/data/
 node_modules/
 dist/
 *.json

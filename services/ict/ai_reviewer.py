@@ -271,6 +271,36 @@ class AiReviewer:
         if not self._hour_slot():
             return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
 
+        # ── Drex decision-model path ──────────────────────────────────────────
+        if arm.startswith("drex-"):
+            from services.ai.drex_adapter import review_idea as _drex_review
+            result = _drex_review(idea)
+            row = {
+                "idea_id": idea_id,
+                "input_hash": digest,
+                "status": result.get("status", "invalid"),
+                "verdict": result.get("verdict", "aguardar"),
+                "conviction": result.get("conviction", "baixa"),
+                # Drex answers calibrated probabilities, not free text: the
+                # machine summary is the only reason line.
+                "reasons": result.get("reasons") or ([result["reason"]] if result.get("reason") else []),
+                "source": source,
+                "prompt_version": prompt.VERSION,
+                "model": arm,
+                "via_fallback": False,
+            }
+            if result.get("status") == "valid":
+                self.stats["reviews"] += 1
+            else:
+                self.stats["invalid"] += 1
+            self.hour_marks.append(time.time())
+            try:
+                self.store.insert_ai_review(row)
+            except Exception:
+                pass
+            return {**row, "review_id": row.get("review_id")}
+        # ── end Drex path ──────────────────────────────────────────────────────
+
         messages = prompt.messages_for(payload)
         started = time.monotonic()
         arm_key, arm_base = settings.provider_for(arm)
