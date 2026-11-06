@@ -1177,7 +1177,12 @@ def ict_ai_command():
 
     def _provider_of(model: str) -> dict[str, str]:
         _, base = __import__("services.ai.settings", fromlist=["settings"]).provider_for(model)
-        label = "WusRouter (P5)" if str(model).startswith("wusrouter/") else next((v for k, v in PROVIDER_LABELS.items() if k in base), base)
+        if str(model).startswith("wusrouter/"):
+            label = "WusRouter (P5)"
+        elif str(model).startswith("experientiallabs/"):
+            label = "ExperientialLabs (P6)"
+        else:
+            label = next((v for k, v in PROVIDER_LABELS.items() if k in base), base)
         return {"base_url": base, "provider": label}
 
     errors_by_model: dict[str, dict[str, int]] = {}

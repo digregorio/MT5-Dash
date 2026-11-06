@@ -19,6 +19,7 @@ const MODEL_SHORT = name => {
     if (n.includes('glm')) return 'GLM';
     if (n.includes('minimax')) return 'MiniMax';
     if (n.includes('stepfun') || n.includes('step-')) return 'StepFun';
+    if (n.includes('hy4')) return 'HY4';
     // GPT arms share the family name — keep the variant (terra/sol/luna) so
     // they are distinguishable in the technical-health ranking.
     if (n.includes('gpt')) {

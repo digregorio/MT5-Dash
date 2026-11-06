@@ -563,6 +563,12 @@ def test_fallback_model_for_mapping():
     assert settings.fallback_model_for("") == ""
 
 
+def test_experientiallabs_hy4_uses_dedicated_provider(monkeypatch):
+    monkeypatch.setattr(settings, "api_key_6", lambda: "experiential-test")
+    monkeypatch.setattr(settings, "base_url_6", lambda: "https://experiential.test/v1")
+    assert settings.provider_for("experientiallabs/hy4:free") == ("experiential-test", "https://experiential.test/v1")
+
+
 def test_fallback_engages_after_primary_failure(with_wusrouter):
     """Provider 2 fails at transport level → WusRouter serves the same model and
     the review is recorded under the original arm name."""

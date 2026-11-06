@@ -11,6 +11,7 @@ project never reads it.
 * ``METATRADER_DASH_AI2_*``       - provider 2 (minimax/* arms)
 * ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/* arms)
 * ``METATRADER_DASH_AI5_*``       - provider 5, WusRouter (GPT + MiniMax fallback)
+* ``METATRADER_DASH_AI6_*``       - provider 6, ExperientialLabs (HY4)
 
 Rules for every future AI feature:
 
@@ -61,6 +62,14 @@ PROVIDER4_PREFIXES = ("drex/", "drex-")
 KEY5_NAME = "METATRADER_DASH_AI5_API_KEY"
 BASE5_URL_NAME = "METATRADER_DASH_AI5_BASE_URL"
 PROVIDER5_PREFIXES = ("wusrouter/",)
+
+# Provedor 6: ExperientialLabs. The credential can be provisioned locally from
+# OpenCode's own provider configuration, but is copied only to the gitignored
+# project .env.ai so the running worker never reads OpenCode config directly.
+KEY6_NAME = "METATRADER_DASH_AI6_API_KEY"
+BASE6_URL_NAME = "METATRADER_DASH_AI6_BASE_URL"
+DEFAULT_BASE6_URL = "https://api.experientiallabs.ai/v1"
+PROVIDER6_PREFIXES = ("experientiallabs/",)
 
 # Fallback do MiniMax no WusRouter: a identidade persistida continua sendo a
 # do braço primário, enquanto ``via_fallback`` informa a recuperação.
@@ -162,6 +171,14 @@ def base_url_5() -> str:
     return _get(BASE5_URL_NAME)
 
 
+def api_key_6() -> str:
+    return _get(KEY6_NAME)
+
+
+def base_url_6() -> str:
+    return _get(BASE6_URL_NAME, DEFAULT_BASE6_URL)
+
+
 def provider_for(model: str) -> tuple[str, str]:
     """(api_key, base_url) of the provider that serves ``model``.
 
@@ -169,13 +186,15 @@ def provider_for(model: str) -> tuple[str, str]:
     (e.g. ``minimax/...``) resolve to the second credential, models with a
     provider-3 prefix (e.g. ``stepfun-ai/...``) to the NVIDIA NIM one.
     Provider 4 (Nace/Drex) is for decision models in the financial sector;
-    provider 5 is WusRouter and is disabled until its local settings exist.
+    provider 5 is WusRouter and provider 6 is ExperientialLabs.
     """
     name = str(model or "")
     if name.startswith(PROVIDER4_PREFIXES):
         return api_key_4(), base_url_4()
     if name.startswith(PROVIDER5_PREFIXES):
         return api_key_5(), base_url_5()
+    if name.startswith(PROVIDER6_PREFIXES):
+        return api_key_6(), base_url_6()
     if name.startswith(PROVIDER3_PREFIXES):
         return api_key_3(), base_url_3()
     if name.startswith(PROVIDER2_PREFIXES):
