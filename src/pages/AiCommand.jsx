@@ -166,12 +166,19 @@ export default function AiCommand() {
         </p>
       </Panel>
 
-      <Panel title="Saúde técnica — ranking de falhas (7 dias)" className="aic-panel">
+      <Panel title="Saúde operacional agora (últimas 24 horas)" className="aic-panel">
+        <CurrentHealth rows={data.current_tech || []} />
+        <p className="helper">
+          Mostra a última condição observada e a taxa de sucesso com denominador explícito. Uma recuperação por
+          fallback é saudável agora, mas continua documentada no histórico técnico.
+        </p>
+      </Panel>
+
+      <Panel title="Histórico técnico — últimos 7 dias" className="aic-panel">
         <TechHealth ranking={data.tech_ranking || []} providers={data.provider_health || []} />
         <p className="helper">
-          Ordenado do pior para o melhor estado técnico. Timeout = sem resposta no limite (ex.: NVIDIA NIM
-          a 120s); vazio = resposta sem conteúdo; JSON ruim = resposta fora do contrato. Fallback = braço
-          atendido pelo provedor reserva (NVIDIA NIM) porque o provedor primário caiu.
+          Histórico de diagnóstico, não um alarme atual. Timeout = sem resposta no limite; vazio = resposta sem
+          conteúdo; JSON ruim = resposta fora do contrato. P50/P95 expõem cauda de latência sem esconder os casos lentos.
         </p>
       </Panel>
 
@@ -207,6 +214,44 @@ const TECH = {
   pausado: { tone: 'bad', label: 'Pausado' },
 };
 
+const CURRENT = {
+  operando: { tone: 'ok', label: 'Operando' },
+  falhando: { tone: 'bad', label: 'Falhando' },
+  pausado: { tone: 'bad', label: 'Pausado' },
+  'sem amostra': { tone: 'muted', label: 'Sem amostra' },
+};
+
+function age(seconds) {
+  if (seconds == null) return '—';
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}min`;
+  return `${Math.floor(seconds / 3600)}h`;
+}
+
+function CurrentHealth({ rows }) {
+  if (!rows.length) return <div className="empty small">Sem tentativas nas últimas 24 horas.</div>;
+  return <Table
+    h={['Estado atual', 'Modelo', 'Provedor', 'Sucesso (24h)', 'Tentativas', 'Última resposta', 'Classe / recuperação']}
+    r={rows.map(a => {
+      const t = CURRENT[a.status] || CURRENT['sem amostra'];
+      const rate = a.success_rate == null ? '—' : `${(a.success_rate * 100).toFixed(0)}%`;
+      return [
+        <Badge tone={t.tone}>{t.label}</Badge>,
+        <b title={a.model}>{MODEL_SHORT(a.model)}</b>,
+        <span className="muted">{a.provider}</span>,
+        <span>{rate} <small className="muted">{a.valid_24h}/{a.attempts_24h}</small></span>,
+        <span>{a.attempts_24h} <small className="muted">vál. {a.valid_24h} · inv. {a.invalid_24h} · falhas {a.failed_24h}</small></span>,
+        <span className="muted" title={a.last_review_at || ''}>{a.last_review_at ? `${age(a.age_seconds)} atrás` : 'nunca'}</span>,
+        a.fallback_recovered
+          ? <Badge tone="ok">↺ recuperado via fallback</Badge>
+          : a.failure_class
+            ? <span className="negative" title={a.last_error || ''}>{a.failure_class}</span>
+            : <span className="muted">—</span>,
+      ];
+    })}
+  />;
+}
+
 /** Explicit technical-health ranking: models and providers failing mechanically. */
 function TechHealth({ ranking, providers }) {
   if (!ranking.length) return <div className="empty small">Sem dados técnicos ainda.</div>;
@@ -222,19 +267,19 @@ function TechHealth({ ranking, providers }) {
         ))}
       </div>
       <Table
-        h={['Estado', 'Modelo', 'Provedor', 'Timeout', 'Vazio', 'JSON ruim', 'Inválidas', 'Falhas', 'Latência', 'Último erro']}
+        h={['Estado', 'Modelo', 'Provedor', 'Sucesso (7d)', 'Timeout', 'Vazio', 'JSON ruim', 'Falhas', 'P50 / P95', 'Último erro']}
         r={ranking.map(a => {
           const t = TECH[a.tech_status] || TECH.ok;
           return [
             <Badge tone={t.tone}>{t.label}</Badge>,
             <b title={a.model}>{MODEL_SHORT(a.model)}</b>,
             <span className="muted">{a.provider}</span>,
+            <span>{a.success_rate != null ? `${(a.success_rate * 100).toFixed(0)}%` : '—'} <small className="muted">{a.valid}/{a.attempts}</small></span>,
             a.timeout ? <b className="negative">{a.timeout}</b> : <span className="muted">0</span>,
             a.empty_content ? <b className="negative">{a.empty_content}</b> : <span className="muted">0</span>,
             a.bad_json ? <b className="negative">{a.bad_json}</b> : <span className="muted">0</span>,
-            <span>{a.invalid} <small className="muted">({a.invalid_rate != null ? `${(a.invalid_rate * 100).toFixed(0)}%` : '—'})</small></span>,
             <b className={a.fail_total ? 'negative' : ''}>{a.fail_total}{a.breaker_open ? ' ⛔breaker' : a.fallback_ready ? ' ↺fallback' : ''}</b>,
-            a.latency_ms_avg != null ? `${num(a.latency_ms_avg, 0)} ms` : '—',
+            a.latency_ms_p50 != null ? `${num(a.latency_ms_p50, 0)} / ${num(a.latency_ms_p95, 0)} ms` : '—',
             a.last_error
               ? <span className="muted" title={`${a.last_error} (${a.last_error_at || '?'})`}>{short(a.last_error_at)} — {a.last_error.slice(0, 50)}</span>
               : <span className="muted">—</span>,

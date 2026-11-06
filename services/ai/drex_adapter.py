@@ -25,7 +25,7 @@ from services.ai import settings
 logger = logging.getLogger(__name__)
 
 _MODEL = "drex-max-finance"
-_BASE = "https://console.nace.ai/v1"
+_TIMEOUT_SECONDS = 60.0
 CONVICTION = ("baixa", "media", "alta")
 REVIEW_VERDICTS = ("operar", "aguardar", "descartar")
 QUERY_VERDICTS = ("comprar", "vender", "aguardar")
@@ -38,13 +38,40 @@ def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str) -
     """One POST to Drex /systemone; returns the parsed JSON body."""
     body = json.dumps({"model": _MODEL, "state": state, "questions": questions}).encode("utf-8")
     req = urllib.request.Request(
-        _BASE + "/systemone",
+        settings.base_url_4().rstrip("/") + "/systemone",
         data=body,
         method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:
         return json.load(resp)
+
+
+def _usage(resp: dict[str, Any]) -> dict[str, int]:
+    """Best-effort Drex usage without assuming one response envelope."""
+    usage = resp.get("usage") if isinstance(resp.get("usage"), dict) else {}
+    tokens = usage.get("total_tokens", resp.get("total_tokens", 0))
+    try:
+        return {"tokens": max(0, int(tokens or 0))}
+    except (TypeError, ValueError):
+        return {"tokens": 0}
+
+
+def _error_status(exc: Exception) -> tuple[str, str]:
+    """Stable reviewer status and safely bounded detail for failed Drex calls."""
+    if isinstance(exc, urllib.error.HTTPError):
+        detail = ""
+        try:
+            body = json.load(exc)
+            detail = str((body.get("error") or {}).get("message") or body.get("message") or "")
+        except Exception:  # pragma: no cover - provider may return non-JSON
+            pass
+        return f"error:http_{exc.code}", f"drex HTTP {exc.code}: {detail}"[:400]
+    if isinstance(exc, TimeoutError):
+        return "error:timeout", f"drex timed out after {_TIMEOUT_SECONDS:.0f}s"
+    if isinstance(exc, urllib.error.URLError):
+        return "error:upstream", f"drex upstream: {exc.reason}"[:400]
+    return "error:internal", str(exc)[:400]
 
 
 def _conviction_label(conviction_data: dict[str, Any]) -> str:
@@ -79,7 +106,9 @@ def _state_from_idea(idea: dict[str, Any]) -> dict[str, Any]:
     levels = idea.get("levels", {}) if isinstance(idea.get("levels"), dict) else {}
     return {
         "symbol": idea.get("symbol") or "",
-        "h3_bias": edge.get("bias") or idea.get("bias") or "neutral",
+        # Keep the state vocabulary aligned with ICT's actual higher timeframe
+        # field. ``h3_bias`` was a typo and made Drex receive an orphan field.
+        "h4_bias": edge.get("bias") or idea.get("bias") or "neutral",
         "swept_pool": str(idea.get("sweep") or "")[:120],
         "entry_level": str(levels.get("entry", "")),
         "similar_n": int(similar.get("n", 0)),
@@ -92,7 +121,7 @@ def review_idea(idea: dict[str, Any]) -> dict[str, Any]:
     """Review one ICT idea with Drex (race-compatible verdict enum)."""
     api_key = settings.api_key_4()
     if not api_key:
-        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
+        return {"status": "error:not_configured", "verdict": "aguardar", "conviction": "baixa",
                 "reason": "METATRADER_DASH_AI4_API_KEY not configured"}
 
     questions = {
@@ -119,20 +148,13 @@ def review_idea(idea: dict[str, Any]) -> dict[str, Any]:
         conviction = _conviction_label(answers.get("conviction", {}))
         logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
         return {"status": "valid", "verdict": verdict, "conviction": conviction,
-                "reasons": [f"drex: {verdict} (confianca {conviction})"]}
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = json.load(exc).get("error", {}).get("message", "")
-        except Exception:
-            pass
-        logger.warning("drex HTTP %s — %s", exc.code, detail)
-        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
-                "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
+                "reasons": [f"drex: {verdict} (confianca {conviction})"],
+                "latency_ms": int(took * 1000), "tokens": _usage(resp)["tokens"],
+                "request_id": resp.get("request_id")}
     except Exception as exc:  # noqa: BLE001
-        logger.warning("drex call failed: %s", exc)
-        return {"status": "invalid", "verdict": "aguardar", "conviction": "baixa",
-                "reason": str(exc)[:400]}
+        status, reason = _error_status(exc)
+        logger.warning("drex review failed (%s): %s", status, reason)
+        return {"status": status, "verdict": "aguardar", "conviction": "baixa", "reason": reason}
 
 
 # --------------------------------------------------------------- on-demand query
@@ -148,7 +170,7 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
     context = context or {}
     state = {
         "symbol": str(symbol).upper(),
-        "h3_bias": context.get("bias") or "neutral",
+        "h4_bias": context.get("bias") or "neutral",
         "active_zones": int(context.get("active_zones") or 0),
         "setup_score": int(context.get("setup_score") or 0),
         "near_zone": bool(context.get("near_zone")),

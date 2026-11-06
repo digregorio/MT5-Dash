@@ -63,6 +63,25 @@ def _json_block(text: str) -> dict[str, Any]:
     return parsed
 
 
+def _repair_glm_json(text: str) -> dict[str, Any]:
+    """Repair only mechanical GLM JSON slips; semantic validation still follows.
+
+    This intentionally does not invent omitted fields or values. It accepts the
+    known serializer artifacts (smart quotes, BOM and trailing commas) then
+    hands the resulting object to the existing strict contract validator.
+    """
+    try:
+        return _json_block(text)
+    except vyce_client.AiError as first:
+        import re
+        repaired = (text or "").lstrip("\ufeff").replace("“", '"').replace("”", '"').replace("’", "'")
+        repaired = re.sub(r",\s*([}\]])", r"\1", repaired)
+        try:
+            return _json_block(repaired)
+        except vyce_client.AiError:
+            raise first
+
+
 class AiReviewer:
     """Candidate selection, review, validation, storage and status."""
 
@@ -127,10 +146,11 @@ class AiReviewer:
 
     # ---------------------------------------------------------- transport
     def _fallback_ready(self, arm: str) -> bool:
-        """True when the NVIDIA fallback can serve this arm right now."""
-        if not settings.fallback_model_for(arm):
+        """True when the mapped fallback provider can serve this arm now."""
+        fallback = settings.fallback_model_for(arm)
+        if not fallback:
             return False
-        key, base = settings.api_key_3(), settings.base_url_3()
+        key, base = settings.provider_for(fallback)
         return bool(key) and not self.client.breaker_state(base)["open"]
 
     def _arm_unavailable(self, arm: str) -> bool:
@@ -140,8 +160,16 @@ class AiReviewer:
             return False
         return not self._fallback_ready(arm)
 
+    def _call_policy(self, arm: str) -> tuple[float, int]:
+        """Bound slow arms independently so they do not distort faster arms."""
+        if arm.startswith("stepfun-ai/"):
+            return config.ICT_AI_SLOW_TIMEOUT, config.ICT_AI_SLOW_MAX_RETRIES
+        if arm.startswith(("glm-", "minimax/")):
+            return config.ICT_AI_MEDIUM_TIMEOUT, 1
+        return config.ICT_AI_TIMEOUT, vyce_client.MAX_RETRIES
+
     def _chat_with_fallback(self, messages, arm, arm_key, arm_base, force_fallback=False):
-        """One chat call for an arm with NVIDIA takeover.
+        """One chat call for an arm with mapped-provider takeover.
 
         The arm's primary provider goes first; on a transport-level failure
         (breaker, network, HTTP, credential) and with a configured fallback,
@@ -149,13 +177,14 @@ class AiReviewer:
         identity is preserved, only the transport changes. ``force_fallback``
         skips the primary (schema-retry after a fallback-served reply).
         Returns ``(call, via)`` where ``via`` is ``"primary"`` or
-        ``"nvidia-fallback"``.
+        ``"fallback"``.
         """
 
         def _chat(model, key, base):
+            timeout, retries = self._call_policy(arm)
             return self.client.chat(messages, max_tokens=config.ICT_AI_MAX_TOKENS, temperature=0.1,
                                     model=model, api_key=key or None, base_url=base or None,
-                                    timeout=config.ICT_AI_TIMEOUT,
+                                    timeout=timeout, max_retries=retries,
                                     daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
                                     breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
                                     breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
@@ -168,13 +197,13 @@ class AiReviewer:
                 # a second call would hit the same wall.
                 if exc.code == "daily_limit" or not self._fallback_ready(arm):
                     raise
-                logger.warning("arm %s: primary provider failed (%s) — NVIDIA fallback takes over",
+                logger.warning("arm %s: primary provider failed (%s) — mapped fallback takes over",
                                arm, exc.code)
         fb_model = settings.fallback_model_for(arm)
-        fb_key, fb_base = settings.api_key_3(), settings.base_url_3()
+        fb_key, fb_base = settings.provider_for(fb_model)
         call = _chat(fb_model, fb_key, fb_base)
         self.stats["fallback"] += 1
-        return call, "nvidia-fallback"
+        return call, "fallback"
 
     # --------------------------------------------------------- candidates
     def candidates(self, limit: int = 10) -> list[dict[str, Any]]:
@@ -265,9 +294,10 @@ class AiReviewer:
                 self.stats["cached"] += 1
                 return {**cached, "cached": True}
 
-        if not settings.api_key():
+        arm_key, arm_base = settings.provider_for(arm)
+        if not arm_key:
             return {"idea_id": idea_id, "status": "not_configured",
-                    "error": f"{settings.KEY_NAME} is not configured"}
+                    "error": "the selected model provider is not configured"}
         if not self._hour_slot():
             return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
 
@@ -288,9 +318,13 @@ class AiReviewer:
                 "prompt_version": prompt.VERSION,
                 "model": arm,
                 "via_fallback": False,
+                "tokens": result.get("tokens"),
+                "latency_ms": result.get("latency_ms"),
             }
             if result.get("status") == "valid":
                 self.stats["reviews"] += 1
+            elif str(result.get("status", "")).startswith("error:"):
+                self.stats["failed"] += 1
             else:
                 self.stats["invalid"] += 1
             self.hour_marks.append(time.time())
@@ -303,26 +337,25 @@ class AiReviewer:
 
         messages = prompt.messages_for(payload)
         started = time.monotonic()
-        arm_key, arm_base = settings.provider_for(arm)
         via = "primary"
         try:
             call, via = self._chat_with_fallback(messages, arm, arm_key, arm_base)
-            reply = _json_block(call["content"])
+            reply = _repair_glm_json(call["content"]) if arm.startswith("glm-") else _json_block(call["content"])
             try:
                 validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
             except review_payload.InvalidReview as exc:
                 # One retry with the errors described (plan §3.4); a reply the
                 # fallback served keeps using the fallback transport.
                 retry, _ = self._chat_with_fallback(prompt.retry_message(payload, exc.errors), arm, arm_key, arm_base,
-                                                    force_fallback=(via == "nvidia-fallback"))
-                reply = _json_block(retry["content"])
+                                                    force_fallback=(via == "fallback"))
+                reply = _repair_glm_json(retry["content"]) if arm.startswith("glm-") else _json_block(retry["content"])
                 validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
         except vyce_client.AiError as exc:
             self.stats["failed"] += 1
             self.hour_marks.append(time.time())  # a failed call still spent budget
             row = {"idea_id": idea_id, "input_hash": digest, "status": f"error:{exc.code}",
                    "error": exc.detail or exc.code, "source": source,
-                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "nvidia-fallback"}
+                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "fallback"}
             self.store.insert_ai_review(row)
             self.publish_status(error=f"{idea_id}: {exc.code}")
             return {**row, "review_id": row.get("review_id")}
@@ -331,7 +364,7 @@ class AiReviewer:
             self.hour_marks.append(time.time())  # the retry call also spent budget
             row = {"idea_id": idea_id, "input_hash": digest, "status": "invalid",
                    "error": "; ".join(exc.errors)[:400], "source": source,
-                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "nvidia-fallback"}
+                   "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "fallback"}
             self.store.insert_ai_review(row)
             return {**row}
         except Exception as exc:  # noqa: BLE001 - one idea never stops the loop
@@ -357,7 +390,7 @@ class AiReviewer:
             "status": "valid", "error": None, "source": source,
             "tokens": int((call.get("usage") or {}).get("total_tokens") or 0),
             "latency_ms": int((time.monotonic() - started) * 1000),
-            "via_fallback": via == "nvidia-fallback",
+            "via_fallback": via == "fallback",
         }
         review_id = self.store.insert_ai_review(row)
         self.stats["reviews"] += 1
@@ -374,8 +407,8 @@ class AiReviewer:
         if not settings.api_key():
             self.publish_status("not_configured")
             return 0
-        # An arm only pauses the cycle when its provider AND its NVIDIA
-        # fallback are both down — paired samples must not diverge.
+        # An arm only pauses the cycle when its provider AND mapped fallback are
+        # both down — paired samples must not diverge.
         if any(self._arm_unavailable(m) for m in self.models()):
             self.stats["skipped"] += 1
             self.publish_status("running")

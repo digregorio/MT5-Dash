@@ -689,6 +689,26 @@ class SQLiteStore:
                f"WHERE {' AND '.join(where)} GROUP BY model, status ORDER BY n DESC")
         return [dict(r) for r in self._rows(sql, (*params,))]
 
+    def retire_ai_review_models(self, models: Iterable[str], *, normalize_verdicts: bool = True) -> dict[str, int]:
+        """Delete rows only for an explicit non-empty list of retired arms.
+
+        Race data is operational evidence, so cleanup is an opt-in maintenance
+        task rather than an automatic migration. ``guardar`` was a short-lived
+        Drex spelling and is normalized without deleting its valid decisions.
+        """
+        names = sorted({str(name).strip() for name in models if str(name).strip()})
+        if not names:
+            raise ValueError("at least one explicit retired model is required")
+        with self._lock, closing(self._connect()) as conn:
+            normalized = 0
+            if normalize_verdicts:
+                cur = conn.execute("UPDATE ict_ai_reviews SET verdict = 'aguardar' WHERE verdict = 'guardar'")
+                normalized = int(cur.rowcount or 0)
+            marks = ", ".join("?" * len(names))
+            cur = conn.execute(f"DELETE FROM ict_ai_reviews WHERE model IN ({marks})", names)
+            deleted = int(cur.rowcount or 0)
+        return {"deleted": deleted, "normalized_guardar": normalized}
+
     def ai_reviews_for_training(self, limit: int = 2000) -> list[dict[str, Any]]:
         """Valid reviews joined with the idea outcome, for the shadow comparison (§3.5)."""
         rows = self._rows(

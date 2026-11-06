@@ -10,6 +10,7 @@ project never reads it.
 * ``METATRADER_DASH_AI_MODEL``     - default ``deepseek-v4.1``
 * ``METATRADER_DASH_AI2_*``       - provider 2 (minimax/* arms)
 * ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/* arms)
+* ``METATRADER_DASH_AI5_*``       - provider 5, WusRouter (GPT + MiniMax fallback)
 
 Rules for every future AI feature:
 
@@ -55,18 +56,22 @@ BASE4_URL_NAME = "METATRADER_DASH_AI4_BASE_URL"
 DEFAULT_BASE4_URL = "https://console.nace.ai/v1"
 PROVIDER4_PREFIXES = ("drex/", "drex-")
 
-# Fallback (corrida de modelos): quando o provedor primário de um braço falha
-# em nível de transporte (breaker aberto, rede, HTTP, credencial), o braço é
-# reexecutado no provedor 3 (NVIDIA NIM) sob o nome equivalente — o modelo é
-# mantido, só o transporte muda. Braço → nome do modelo no provedor 3.
-PROVIDER3_FALLBACKS = {
-    "minimax/minimax-m3.1-flash": "minimaxai/minimax-m3.1-flash",
+# Provedor 5: a URL não tem default intencionalmente. WusRouter deve ser
+# configurado explicitamente no ambiente local, sem adivinhar endpoints.
+KEY5_NAME = "METATRADER_DASH_AI5_API_KEY"
+BASE5_URL_NAME = "METATRADER_DASH_AI5_BASE_URL"
+PROVIDER5_PREFIXES = ("wusrouter/",)
+
+# Fallback do MiniMax no WusRouter: a identidade persistida continua sendo a
+# do braço primário, enquanto ``via_fallback`` informa a recuperação.
+FALLBACKS = {
+    "minimax/minimax-m3.1-flash": "wusrouter/minimax-m3.1-flash:free",
 }
 
 
 def fallback_model_for(model: str) -> str:
-    """Provider-3 (NVIDIA NIM) model name serving the same model ('' when none)."""
-    return PROVIDER3_FALLBACKS.get(str(model or ""), "")
+    """Equivalent fallback model name ('' when the arm has no fallback)."""
+    return FALLBACKS.get(str(model or ""), "")
 
 _cache: dict[str, Any] = {}
 
@@ -149,17 +154,28 @@ def base_url_4() -> str:
     return _get(BASE4_URL_NAME, DEFAULT_BASE4_URL)
 
 
+def api_key_5() -> str:
+    return _get(KEY5_NAME)
+
+
+def base_url_5() -> str:
+    return _get(BASE5_URL_NAME)
+
+
 def provider_for(model: str) -> tuple[str, str]:
     """(api_key, base_url) of the provider that serves ``model``.
 
     Provider 1 (VyceAI) is the default; models with a provider-2 prefix
     (e.g. ``minimax/...``) resolve to the second credential, models with a
     provider-3 prefix (e.g. ``stepfun-ai/...``) to the NVIDIA NIM one.
-    Provider 4 (Nace/Drex) is for decision models in the financial sector.
+    Provider 4 (Nace/Drex) is for decision models in the financial sector;
+    provider 5 is WusRouter and is disabled until its local settings exist.
     """
     name = str(model or "")
     if name.startswith(PROVIDER4_PREFIXES):
         return api_key_4(), base_url_4()
+    if name.startswith(PROVIDER5_PREFIXES):
+        return api_key_5(), base_url_5()
     if name.startswith(PROVIDER3_PREFIXES):
         return api_key_3(), base_url_3()
     if name.startswith(PROVIDER2_PREFIXES):

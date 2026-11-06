@@ -141,8 +141,19 @@ ICT_AI_INVALID_CACHE_TTL_HOURS = int(os.getenv("ICT_AI_INVALID_CACHE_TTL_HOURS",
 # arm is not diluted.
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
     "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
-                     "gpt-5.6-terra,gpt-5.6-sol,gpt-6-luna,drex-max-finance").split(",") if m.strip()]
+                      "wusrouter/gpt-5.6-terra:free,wusrouter/gpt-6-luna:free,drex-max-finance").split(",") if m.strip()]
+# Explicit historical arms. The maintenance command deletes only this narrow
+# allow-list; active race evidence is never removed by an automatic migration.
+ICT_AI_RETIRED_MODELS = (
+    "deepseek-v4.1", "claude-sonnet-4-6", "glm-5.3",
+    "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-luna",
+)
 ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
+# StepFun commonly completes after the general 120 s budget. These are per
+# request limits and leave the fast arms on their normal path.
+ICT_AI_SLOW_TIMEOUT = float(os.getenv("ICT_AI_SLOW_TIMEOUT", "240"))
+ICT_AI_MEDIUM_TIMEOUT = float(os.getenv("ICT_AI_MEDIUM_TIMEOUT", "150"))
+ICT_AI_SLOW_MAX_RETRIES = int(os.getenv("ICT_AI_SLOW_MAX_RETRIES", "1"))
 # Completion cap sent to every arm. Reasoning models (stepfun-ai/*) spend
 # tokens thinking before the JSON answer, so the cap must leave headroom;
 # for non-reasoning models it is only a ceiling, never a target.

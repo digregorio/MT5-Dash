@@ -1002,6 +1002,9 @@ def ict_ai_command():
     since = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
     rows = storage.sql.latest_ai_reviews(limit=4000, since=since)
     models = list(app_config.ICT_AI_MODELS) or [status.get("models", ["?"])[0]]
+    # Retired arms may still exist until the explicit maintenance command is
+    # run. They must never contaminate the active command centre meanwhile.
+    active_models = set(models)
 
     arms: dict[str, dict[str, Any]] = {}
     for name in models:
@@ -1012,10 +1015,9 @@ def ict_ai_command():
     by_idea: dict[str, dict[str, str]] = {}
     for row in rows:
         name = str(row.get("model") or "?")
-        arm = arms.setdefault(name, {"model": name, "valid": 0, "invalid": 0, "failed": 0, "tokens": 0,
-                                     "latency_ms": [], "last_error": None, "last_review_at": None,
-                                     "operate": {"n": 0, "exp_r": None, "ci95": None}, "skip": {"n": 0},
-                                     "fallback_count": 0, "last_payload_hash": None, "bad_json": 0})
+        if name not in active_models:
+            continue
+        arm = arms[name]
         state = row.get("status") or ""
         if row.get("via_fallback"):
             arm["fallback_count"] += 1
@@ -1053,8 +1055,11 @@ def ict_ai_command():
 
     breaker_open = any(_arm_paused(b) for b in breaker_map.values()) if isinstance(breaker_map, dict) else bool(breaker_map.get("open"))
     for name, arm in arms.items():
-        n = len(arm["latency_ms"])
-        arm["latency_ms_avg"] = round(sum(arm["latency_ms"]) / n) if n else None
+        latencies = sorted(arm["latency_ms"])
+        n = len(latencies)
+        arm["latency_ms_avg"] = round(sum(latencies) / n) if n else None
+        arm["latency_ms_p50"] = latencies[(n - 1) // 2] if n else None
+        arm["latency_ms_p95"] = latencies[min(n - 1, int(n * .95))] if n else None
         arm["latency_ms"] = None
         total = arm["valid"] + arm["invalid"] + arm["failed"]
         recent_bad = arm["invalid"] + arm["failed"]
@@ -1167,11 +1172,12 @@ def ict_ai_command():
     # (timeouts, empty replies, bad JSON, transport errors), worst first.
     from datetime import timedelta as _td
     err_rows = storage.sql.ai_review_error_counts(since=(datetime.now() - _td(days=7)).isoformat(timespec="seconds"))
-    PROVIDER_LABELS = {"vyceai.com": "VyceAI (P1)", "anyrouter.dev": "Router (P2)", "integrate.api.nvidia.com": "NVIDIA NIM (P3)"}
+    PROVIDER_LABELS = {"vyceai.com": "VyceAI (P1)", "anyrouter.dev": "Router (P2)", "integrate.api.nvidia.com": "NVIDIA NIM (P3)",
+                       "console.nace.ai": "Nace / Drex (P4)"}
 
     def _provider_of(model: str) -> dict[str, str]:
         _, base = __import__("services.ai.settings", fromlist=["settings"]).provider_for(model)
-        label = next((v for k, v in PROVIDER_LABELS.items() if k in base), base)
+        label = "WusRouter (P5)" if str(model).startswith("wusrouter/") else next((v for k, v in PROVIDER_LABELS.items() if k in base), base)
         return {"base_url": base, "provider": label}
 
     errors_by_model: dict[str, dict[str, int]] = {}
@@ -1206,12 +1212,14 @@ def ict_ai_command():
         tech_ranking.append({
             "model": name, "provider": prov["provider"], "base_url": prov["base_url"],
             "tech_status": tech,
-            "errors": errs, "fail_total": fail_total, "fail_rate": fail_rate,
+            "errors": errs, "attempts": attempts, "success_rate": round(arm["valid"] / attempts, 3) if attempts else None,
+            "fail_total": fail_total, "fail_rate": fail_rate,
             "timeout": errs.get("timeout", 0), "empty_content": errs.get("empty_content", 0),
             "bad_json": errs.get("bad_json", 0) + errs.get("bad_response", 0),
             "upstream": errs.get("upstream", 0) + errs.get("circuit_open", 0) + errs.get("http_503", 0) + errs.get("http_502", 0),
             "invalid": arm["invalid"], "invalid_rate": arm.get("invalid_rate"),
-            "latency_ms_avg": arm.get("latency_ms_avg"),
+            "latency_ms_avg": arm.get("latency_ms_avg"), "latency_ms_p50": arm.get("latency_ms_p50"),
+            "latency_ms_p95": arm.get("latency_ms_p95"),
             "breaker_open": bool(brk.get("open")), "breaker_failures": int(brk.get("failures") or 0),
             "fallback_ready": bool(brk.get("fallback_ready")),
             "via_fallback_count": arm.get("fallback_count", 0),
@@ -1235,6 +1243,49 @@ def ict_ai_command():
         p["fallback_models"] += int(entry["fallback_ready"])
     provider_health = sorted(providers.values(), key=lambda p: -p["fail_total"])
 
+    # Current health is intentionally independent of the seven-day error
+    # ledger. A recovered arm should show as operational now while its historic
+    # outage stays visible below for diagnosis.
+    current_since = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
+    current_rows = storage.sql.latest_ai_reviews(limit=2000, since=current_since)
+    current_tech = []
+    now = datetime.now()
+    for name in models:
+        attempts_rows = [row for row in current_rows if row.get("model") == name]
+        valid = sum(row.get("status") == "valid" for row in attempts_rows)
+        invalid = sum(row.get("status") == "invalid" for row in attempts_rows)
+        failed = sum(str(row.get("status") or "").startswith("error:") for row in attempts_rows)
+        latest = max(attempts_rows, key=lambda row: str(row.get("created_at") or ""), default=None)
+        brk = (status.get("breaker") or {}).get(name) or {}
+        paused = bool(brk.get("open")) and not bool(brk.get("fallback_ready"))
+        age_seconds = None
+        if latest and latest.get("created_at"):
+            try:
+                age_seconds = max(0, int((now - datetime.fromisoformat(str(latest["created_at"]))).total_seconds()))
+            except (TypeError, ValueError):
+                pass
+        last_status = str((latest or {}).get("status") or "")
+        if paused:
+            current_status = "pausado"
+        elif last_status == "valid":
+            current_status = "operando"
+        elif last_status:
+            current_status = "falhando"
+        else:
+            current_status = "sem amostra"
+        latest_error = (latest or {}).get("error") if last_status != "valid" else None
+        current_tech.append({
+            "model": name, "provider": _provider_of(name)["provider"], "status": current_status,
+            "attempts_24h": len(attempts_rows), "valid_24h": valid, "invalid_24h": invalid,
+            "failed_24h": failed, "success_rate": round(valid / len(attempts_rows), 3) if attempts_rows else None,
+            "last_status": last_status or None, "last_review_at": (latest or {}).get("created_at"),
+            "age_seconds": age_seconds, "failure_class": last_status.split(":", 1)[-1] if last_status.startswith("error:") else ("invalid_contract" if last_status == "invalid" else None),
+            "last_error": latest_error, "fallback_recovered": bool((latest or {}).get("via_fallback") and last_status == "valid"),
+            "breaker_open": bool(brk.get("open")),
+        })
+    current_order = {"pausado": 0, "falhando": 1, "sem amostra": 2, "operando": 3}
+    current_tech.sort(key=lambda row: (current_order.get(row["status"], 9), row["model"]))
+
     counts = storage.sql.ai_review_counts()
     recent = [_ai_review_view(r) for r in storage.sql.latest_ai_reviews(limit=25)]
     budget = status.get("budget") or {}
@@ -1247,6 +1298,7 @@ def ict_ai_command():
         "budget": {"daily_limit": app_config.ICT_AI_MAX_REVIEWS_PER_DAY, "client_calls_today": vyce_client_calls(),
                    "max_per_hour": app_config.ICT_AI_MAX_PER_HOUR, "reviews_today": counts.get("valid", 0) + counts.get("invalid", 0)},
         "models": [arms[name] for name in models if name in arms] + [arms[n] for n in arms if n not in models],
+        "current_tech": current_tech,
         "tech_ranking": tech_ranking,
         "provider_health": provider_health,
         "leader": leader,

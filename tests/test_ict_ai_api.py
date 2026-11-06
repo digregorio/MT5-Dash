@@ -121,3 +121,16 @@ def test_shadow_comparison_gate_needs_100_labelled(client):
                             "prompt_version": "v1", "model": "m", "source": "worker", "tokens": 1, "latency_ms": 1})
     body = api_client.get("/api/ict/ai/status").json()
     assert body["shadow"]["labelled"] == 1 and body["shadow"]["gate_ready"] is False
+
+
+def test_command_hides_retired_rows_from_active_health(monkeypatch, client):
+    api_client, store = client
+    import config
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    for model in ("deepseek-4.1-flash-1017", "gpt-5.6-sol"):
+        store.insert_ai_review({"idea_id": f"i-{model}", "input_hash": model, "status": "valid", "verdict": "aguardar",
+                                "conviction": "media", "reasons": [], "risks": [], "missing": [],
+                                "prompt_version": "v1", "model": model, "source": "worker", "tokens": 1, "latency_ms": 1})
+    body = api_client.get("/api/ict/ai/command").json()
+    assert [entry["model"] for entry in body["models"]] == ["deepseek-4.1-flash-1017"]
+    assert [entry["model"] for entry in body["current_tech"]] == ["deepseek-4.1-flash-1017"]

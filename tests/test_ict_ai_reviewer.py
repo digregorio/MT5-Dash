@@ -14,7 +14,7 @@ import pytest
 import config
 from services.ai import settings, vyce_client
 from services.ict import review_payload
-from services.ict.ai_reviewer import AiReviewer, _json_block
+from services.ict.ai_reviewer import AiReviewer, _json_block, _repair_glm_json
 from services.ict.prompts import review_v1
 
 
@@ -389,6 +389,15 @@ def test_json_block_tolerates_fences():
         _json_block("sem json aqui")
 
 
+def test_glm_json_repair_only_fixes_serializer_artifacts():
+    """GLM's occasional curly quotes/trailing comma are mechanical, not a
+    relaxation of the strict semantic review contract."""
+    text = VALID_REPLY.replace('"aguardar"', '“aguardar”').replace('\n}', ',\n}')
+    assert _repair_glm_json(text)["verdict"] == "aguardar"
+    with pytest.raises(vyce_client.AiError):
+        _repair_glm_json("not a json reply")
+
+
 # --------------------------------------------------------------- reviewer
 def test_reviewer_not_configured(no_key):
     reviewer = AiReviewer(store=FakeStore())
@@ -447,6 +456,13 @@ def test_reviewer_hourly_cap(with_key, monkeypatch):
     assert first["status"] == "valid"
     second = reviewer.review_idea(make_idea(idea_id="id-2", score=61))
     assert second["status"] == "rate_limited"
+
+
+def test_slow_arm_policy_is_bounded(with_key):
+    reviewer = AiReviewer(store=FakeStore(), client=FakeClient([]))
+    timeout, retries = reviewer._call_policy("stepfun-ai/step-5-preview")
+    assert timeout == config.ICT_AI_SLOW_TIMEOUT and retries == config.ICT_AI_SLOW_MAX_RETRIES
+    assert reviewer._call_policy("deepseek-4.1-flash-1017")[0] == config.ICT_AI_TIMEOUT
 
 
 def test_reviewer_cycle_respects_budget_and_publishes_status(with_key, monkeypatch):
@@ -523,49 +539,49 @@ class FakeRaceClient:
 
 
 P2_BASE = "https://p2.test/v1"
-NVIDIA_BASE = "https://integrate.api.nvidia.com/v1"
+WUS_BASE = "https://wusrouter.test/v1"
 
 
 @pytest.fixture()
-def with_nvidia(monkeypatch):
-    """Provider 1 + 2 + NVIDIA (provider 3) configured with test doubles."""
+def with_wusrouter(monkeypatch):
+    """Provider 1 + 2 + WusRouter fallback configured with test doubles."""
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
     monkeypatch.setattr(settings, "base_url", lambda: "https://vyceai.test/v1")
     monkeypatch.setattr(settings, "api_key_2", lambda: "sk-p2-test")
     monkeypatch.setattr(settings, "base_url_2", lambda: P2_BASE)
-    monkeypatch.setattr(settings, "api_key_3", lambda: "nvapi-test")
-    monkeypatch.setattr(settings, "base_url_3", lambda: NVIDIA_BASE)
+    monkeypatch.setattr(settings, "api_key_5", lambda: "wus-test")
+    monkeypatch.setattr(settings, "base_url_5", lambda: WUS_BASE)
     vyce_client.reset_state()
     yield
     vyce_client.reset_state()
 
 
 def test_fallback_model_for_mapping():
-    assert settings.fallback_model_for("minimax/minimax-m3.1-flash") == "minimaxai/minimax-m3.1-flash"
+    assert settings.fallback_model_for("minimax/minimax-m3.1-flash") == "wusrouter/minimax-m3.1-flash:free"
     assert settings.fallback_model_for("deepseek-v4.1") == ""
     assert settings.fallback_model_for("") == ""
 
 
-def test_fallback_engages_after_primary_failure(with_nvidia):
-    """Provider 2 fails at transport level → NVIDIA serves the same model and
+def test_fallback_engages_after_primary_failure(with_wusrouter):
+    """Provider 2 fails at transport level → WusRouter serves the same model and
     the review is recorded under the original arm name."""
     store = FakeStore()
     client = FakeRaceClient({
         "minimax/minimax-m3.1-flash": [vyce_client.AiError("http_503", "provider 2 down")],
-        "minimaxai/minimax-m3.1-flash": [VALID_REPLY],
+        "wusrouter/minimax-m3.1-flash:free": [VALID_REPLY],
     })
     reviewer = AiReviewer(store=store, client=client)
     result = reviewer.review_idea(make_idea(), model="minimax/minimax-m3.1-flash")
     assert result["status"] == "valid"
     assert result["model"] == "minimax/minimax-m3.1-flash"  # arm identity preserved
     assert reviewer.stats["fallback"] == 1
-    assert [c["model"] for c in client.calls] == ["minimax/minimax-m3.1-flash", "minimaxai/minimax-m3.1-flash"]
+    assert [c["model"] for c in client.calls] == ["minimax/minimax-m3.1-flash", "wusrouter/minimax-m3.1-flash:free"]
     fb = client.calls[1]
-    assert fb["base_url"] == NVIDIA_BASE and fb["api_key"] == "nvapi-test"
+    assert fb["base_url"] == WUS_BASE and fb["api_key"] == "wus-test"
 
 
-def test_fallback_daily_limit_does_not_engage(with_nvidia):
+def test_fallback_daily_limit_does_not_engage(with_wusrouter):
     """The daily budget is client-side and shared by every provider — a second
     call would hit the same wall, so the error is recorded as-is."""
     client = FakeRaceClient({
@@ -577,7 +593,7 @@ def test_fallback_daily_limit_does_not_engage(with_nvidia):
     assert reviewer.stats["fallback"] == 0 and len(client.calls) == 1
 
 
-def test_fallback_arm_without_mapping_raises(with_nvidia):
+def test_fallback_arm_without_mapping_raises(with_wusrouter):
     client = FakeRaceClient({
         "deepseek-v4.1": [vyce_client.AiError("timeout", "slow")],
     })
@@ -586,39 +602,39 @@ def test_fallback_arm_without_mapping_raises(with_nvidia):
     assert result["status"] == "error:timeout" and len(client.calls) == 1
 
 
-def test_fallback_schema_retry_keeps_nvidia_transport(with_nvidia):
-    """An invalid reply served by the fallback retries on the fallback — the
+def test_fallback_schema_retry_keeps_wusrouter_transport(with_wusrouter):
+    """An invalid reply served by the fallback retries on the WusRouter — the
     just-failed primary is not hammered again."""
     invalid = json.dumps({"verdict": "aguardar", "conviction": "media", "reasons": [],
                          "risks": [], "wait_for": "", "invalidation": "", "target": "",
                          "missing": [], "summary": "incompleto"})
     client = FakeRaceClient({
         "minimax/minimax-m3.1-flash": [vyce_client.AiError("http_502", "down")],
-        "minimaxai/minimax-m3.1-flash": [invalid, VALID_REPLY],
+        "wusrouter/minimax-m3.1-flash:free": [invalid, VALID_REPLY],
     })
     reviewer = AiReviewer(store=FakeStore(), client=client)
     result = reviewer.review_idea(make_idea(), model="minimax/minimax-m3.1-flash")
     assert result["status"] == "valid"
     assert [c["model"] for c in client.calls] == [
-        "minimax/minimax-m3.1-flash", "minimaxai/minimax-m3.1-flash", "minimaxai/minimax-m3.1-flash"]
+        "minimax/minimax-m3.1-flash", "wusrouter/minimax-m3.1-flash:free", "wusrouter/minimax-m3.1-flash:free"]
     assert reviewer.stats["fallback"] == 2
 
 
-def test_arm_unavailable_only_when_both_providers_down(with_nvidia):
-    # Provider 2 breaker open, NVIDIA ready → the arm is still available.
+def test_arm_unavailable_only_when_both_providers_down(with_wusrouter):
+    # Provider 2 breaker open, WusRouter ready → the arm is still available.
     reviewer = AiReviewer(store=FakeStore(), client=FakeRaceClient({}, open_bases=[P2_BASE]))
     assert reviewer._arm_unavailable("minimax/minimax-m3.1-flash") is False
     # Both down → unavailable.
     reviewer2 = AiReviewer(store=FakeStore(), client=FakeRaceClient(
-        {}, open_bases=[P2_BASE, NVIDIA_BASE]))
+        {}, open_bases=[P2_BASE, WUS_BASE]))
     assert reviewer2._arm_unavailable("minimax/minimax-m3.1-flash") is True
     # Arm without a fallback: the primary breaker alone makes it unavailable.
     reviewer3 = AiReviewer(store=FakeStore(), client=FakeRaceClient({}, open_bases=["https://vyceai.test/v1"]))
     assert reviewer3._arm_unavailable("deepseek-v4.1") is True
 
 
-def test_cycle_continues_when_primary_down_but_fallback_ready(with_nvidia, monkeypatch):
-    """An open provider-2 breaker no longer pauses the race when NVIDIA can
+def test_cycle_continues_when_primary_down_but_fallback_ready(with_wusrouter, monkeypatch):
+    """An open provider-2 breaker no longer pauses the race when WusRouter can
     serve the arm — paired samples keep flowing."""
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["minimax/minimax-m3.1-flash"])
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 45)
@@ -626,19 +642,19 @@ def test_cycle_continues_when_primary_down_but_fallback_ready(with_nvidia, monke
     store.list_ideas = lambda **kwargs: [make_idea(idea_id="id-1")]
     client = FakeRaceClient(
         {"minimax/minimax-m3.1-flash": [vyce_client.AiError("circuit_open", "breaker open")],
-         "minimaxai/minimax-m3.1-flash": [VALID_REPLY]},
+         "wusrouter/minimax-m3.1-flash:free": [VALID_REPLY]},
         open_bases=[P2_BASE])
     reviewer = AiReviewer(store=store, client=client)
     written = reviewer.run_cycle(limit=1)
     assert written == 1 and reviewer.stats["fallback"] == 1 and reviewer.stats["skipped"] == 0
 
 
-def test_cycle_pauses_when_primary_and_fallback_both_down(with_nvidia, monkeypatch):
+def test_cycle_pauses_when_primary_and_fallback_both_down(with_wusrouter, monkeypatch):
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["minimax/minimax-m3.1-flash"])
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 45)
     store = FakeStore()
     store.list_ideas = lambda **kwargs: [make_idea(idea_id="id-1")]
-    client = FakeRaceClient({}, open_bases=[P2_BASE, NVIDIA_BASE])
+    client = FakeRaceClient({}, open_bases=[P2_BASE, WUS_BASE])
     reviewer = AiReviewer(store=store, client=client)
     written = reviewer.run_cycle(limit=1)
     assert written == 0 and reviewer.stats["skipped"] == 1 and client.calls == []

@@ -168,8 +168,10 @@ def chat(messages: list[dict[str, str]], *, max_tokens: int = 800, temperature: 
     the model race when an arm lives on another endpoint. Raises ``AiError``
     with a stable code on failure.
     """
-    resolved_key = api_key or settings.api_key()
-    resolved_base = base_url or settings.base_url()
+    # ``None`` means default provider. An explicit empty dedicated-provider
+    # setting must not silently borrow primary credentials or endpoint.
+    resolved_key = settings.api_key() if api_key is None else api_key
+    resolved_base = settings.base_url() if base_url is None else base_url
     if not resolved_key:
         raise AiError("not_configured", f"{settings.KEY_NAME} is not configured")
     if _breaker_open(resolved_base):
