@@ -12,8 +12,11 @@ echo Stopping API (port 8000)...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr :8000 ^| findstr LISTENING') do taskkill /PID %%P /F >nul 2>&1
 
 echo Stopping background workers...
+rem wmic was removed from Windows 11 24H2+; use PowerShell instead. The own
+rem query process (whose command line also contains the module name) is
+rem excluded via $PID so the script never kills itself.
 for %%M in ("services.operational_worker" "services.ict.alert_worker" "services.ict.ai_reviewer" "jobs.calendar_refresh") do (
-  for /f "tokens=2 delims=," %%I in ('wmic process where "CommandLine like %%~M%%" get ProcessId /format:csv 2^>nul ^| findstr /r "[0-9]"') do taskkill /PID %%I /F >nul 2>&1
+  powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*%%~M*\" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 )
 
 echo.

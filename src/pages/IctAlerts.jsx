@@ -105,6 +105,9 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
           {Object.entries(LAYERS).map(([k, label]) => <button key={k} type="button" className={layers[k] ? 'selected' : ''} aria-pressed={!!layers[k]}
             onClick={() => setLayers(l => ({ ...l, [k]: !l[k] }))}>{label}</button>)}
         </div>
+        <div className="ict-seg" role="group" aria-label="Reset gráfico">
+          <button key="reset" type="button" title="Voltar ao timeframe e camadas originais" onClick={() => { setChartTf(null); setLayers(defaultLayers); }}>↺</button>
+        </div>
       </div>
       {chartError && <div className="warning">{chartError}</div>}
       <IctChart data={chart} idea={idea} layers={layers} height={460} />
@@ -417,8 +420,9 @@ export default function IctAlerts() {
   const [detail, setDetail] = useState(null);
   const [chart, setChart] = useState(null);
   const [chartError, setChartError] = useState('');
-  const [chartTf, setChartTf] = useState(null);
-  const [layers, setLayers] = useState({ sessions: true, zones: false, liquidity: true, structure: true, position: true });
+const [chartTfs, setChartTfs] = useState({});
+const [layersMaps, setLayersMaps] = useState({});
+const defaultLayers = { sessions: true, zones: false, liquidity: true, structure: true, position: true };
   const [filters, setFilters] = useState({ tf: '', side: '', tier: '', q: '', eligible: false });
   const [showClosed, setShowClosed] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -449,7 +453,6 @@ export default function IctAlerts() {
 
   const select = id => {
     setSelectedId(id);
-    setChartTf(null);
     try { window.history.replaceState(null, '', `#ict/${encodeURIComponent(id)}`); } catch { /* sandboxed */ }
   };
 
@@ -462,11 +465,13 @@ export default function IctAlerts() {
     return () => ctrl.abort();
   }, [selectedId, stamp]);
 
-  const chartKey = detail ? `${detail.idea_id}|${chartTf || detail.timeframe}|${detail.state}|${ACTIVE.includes(detail.state) ? Math.floor(now / 60000) : ''}` : '';
+  const currentTf = detail ? chartTfs[detail.idea_id] ?? null : null;
+  const tfForDetail = currentTf || detail?.timeframe;
+  const chartKey = detail ? `${detail.idea_id}|${tfForDetail}|${detail.state}|${ACTIVE.includes(detail.state) ? Math.floor(now / 60000) : ''}` : '';
   useEffect(() => {
     if (!detail) return undefined;
     const ctrl = new AbortController();
-    const tf = chartTf || detail.timeframe;
+    const tf = tfForDetail;
     setChartError('');
     api(`/api/ict/chart?symbol=${encodeURIComponent(detail.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detail.idea_id)}`, { signal: ctrl.signal })
       .then(setChart)
@@ -480,6 +485,9 @@ export default function IctAlerts() {
   const closed = visible.filter(i => !ACTIVE.includes(i.state));
   const counts = board?.counts || {};
   const set = (k, v) => setFilters(f => ({ ...f, [k]: v }));
+
+  const setChartTfForDetail = useCallback((v) => setChartTfs(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
+  const setLayersForDetail = useCallback((v) => setLayersMaps(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
 
   return <>
     {error && <div className="error" role="alert">{error}</div>}
@@ -516,7 +524,7 @@ export default function IctAlerts() {
         </p>
       </section>
       <section className="ict-detail">
-        <IdeaDetail idea={detail} chart={chart} chartTf={chartTf} setChartTf={setChartTf} layers={layers} setLayers={setLayers} chartError={chartError} now={now} />
+        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} />
       </section>
     </div>
     <TrackRecord record={record} />
