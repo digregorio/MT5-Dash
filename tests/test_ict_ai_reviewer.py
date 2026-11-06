@@ -566,7 +566,7 @@ def test_fallback_model_for_mapping():
 def test_experientiallabs_hy4_uses_dedicated_provider(monkeypatch):
     monkeypatch.setattr(settings, "api_key_6", lambda: "experiential-test")
     monkeypatch.setattr(settings, "base_url_6", lambda: "https://experiential.test/v1")
-    assert settings.provider_for("experientiallabs/hy4:free") == ("experiential-test", "https://experiential.test/v1")
+    assert settings.provider_for("experientiallabs/hy4") == ("experiential-test", "https://experiential.test/v1")
 
 
 def test_fallback_engages_after_primary_failure(with_wusrouter):

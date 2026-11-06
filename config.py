@@ -141,12 +141,15 @@ ICT_AI_INVALID_CACHE_TTL_HOURS = int(os.getenv("ICT_AI_INVALID_CACHE_TTL_HOURS",
 # arm is not diluted.
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
     "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
-                      "wusrouter/gpt-5.6-terra:free,wusrouter/gpt-6-luna:free,experientiallabs/hy4:free,drex-max-finance").split(",") if m.strip()]
+                      "wusrouter/gpt-5.6-terra:free,wusrouter/gpt-6-luna:free,experientiallabs/hy4,drex-max-finance").split(",") if m.strip()]
 # Explicit historical arms. The maintenance command deletes only this narrow
 # allow-list; active race evidence is never removed by an automatic migration.
 ICT_AI_RETIRED_MODELS = (
     "deepseek-v4.1", "claude-sonnet-4-6", "glm-5.3",
     "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-luna",
+    # The :free tier no longer exists upstream (403 model_not_granted); the
+    # arm was re-pointed at the paid id, so the old free-id rows are dead.
+    "experientiallabs/hy4:free",
 )
 ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
 # StepFun commonly completes after the general 120 s budget. These are per
