@@ -83,6 +83,28 @@ function ideaShapes(idea, times, barSeconds, offset, layers, digits) {
     else if (e.state === 'stop') markers.push({ time: t, position: long ? 'belowBar' : 'aboveBar', color: DOWN, shape: 'square', text: 'stop' });
     else if (e.state !== 'armada') markers.push({ time: t, position: 'aboveBar', color: '#82909a', shape: 'square', text: e.state });
   }
+  // Marker de ENTRADA — sempre desenhado, independente do estado da ideia.
+  if (Number.isFinite(entryPrice) && entryAt != null && last != null) {
+    markers.push({
+      time: snap(times, entryAt) ?? last,
+      position: long ? 'belowBar' : 'aboveBar',
+      color: color,
+      shape: long ? 'arrowUp' : 'arrowDown',
+      text: 'ENTRADA',
+      size: 2,
+    });
+    // Linha horizontal de preço de entrada (sombra da entrada em aberto).
+    lines.push({
+      price: entryPrice,
+      from: entryAt,
+      to: end,
+      color: color,
+      width: 2,
+      dash: [6, 4],
+      label: `Entrada ${fmtPrice(entryPrice, digits)}`,
+      labelAt: 'end',
+    });
+  }
   const sweepT = snap(times, ep(idea.sweep?.time));
   if (sweepT != null) markers.push({ time: sweepT, position: long ? 'belowBar' : 'aboveBar', color: GOLD, shape: 'circle', text: `sweep ${idea.sweep.pool}` });
   const mssT = snap(times, ep(idea.mss?.time));

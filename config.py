@@ -23,6 +23,11 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 # Alert Configuration
 ENABLE_DESKTOP_NOTIFICATIONS = os.getenv("ENABLE_DESKTOP_NOTIFICATIONS", "true").lower() == "true"
 ENABLE_SOUND_ALERTS = os.getenv("ENABLE_SOUND_ALERTS", "true").lower() == "true"
+# A TP/SL desktop toast is a live execution notification, not a delayed
+# history replay.  The monitor polls every five seconds, so two minutes leaves
+# ample room for a slow terminal response while rejecting stale deals after a
+# restart or a clock/query fault.
+DEAL_NOTIFICATION_MAX_AGE_SECONDS = float(os.getenv("DEAL_NOTIFICATION_MAX_AGE_SECONDS", "120"))
 
 # Email Configuration (optional)
 EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "false").lower() == "true"
@@ -75,6 +80,10 @@ ICT_PROXIMITY_ATR = float(os.getenv("ICT_PROXIMITY_ATR", "0.5"))
 ICT_MIN_SETUP_SCORE = int(os.getenv("ICT_MIN_SETUP_SCORE", "70"))
 ICT_ALERT_COOLDOWN_SECONDS = int(os.getenv("ICT_ALERT_COOLDOWN_SECONDS", "1800"))
 ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
+# A scheduled killzone toast is useful only at its boundary.  This grace covers
+# the normal polling interval, but prevents a worker restart from announcing a
+# session that opened much earlier as if it were new.
+ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS = float(os.getenv("ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", "180"))
 ICT_UNIVERSE_LIMIT = int(os.getenv("ICT_UNIVERSE_LIMIT", "80"))
 
 # Per-symbol daily cap on PRICE_* proximity alerts (0 = unlimited). Keeps the

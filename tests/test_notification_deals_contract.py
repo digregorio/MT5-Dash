@@ -12,7 +12,7 @@ and the worker logged the traceback every ~5 seconds, forever.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -75,9 +75,10 @@ def test_get_deals_filters_by_symbol_and_ticket(monkeypatch):
     assert len(service.get_deals(date_from=date_from, date_to=date_to, ticket=12)) == 1
 
 
-def test_tp_check_consumes_the_deals_and_fires_the_alert(monkeypatch):
-    """The bug in one assertion: the alert never fired, it only logged."""
-    service = _history(monkeypatch, DEALS)
+def test_tp_check_seeds_history_then_alerts_only_a_new_live_exit(monkeypatch):
+    """Restart baselines are silent; an exit arriving after them still alerts."""
+    current = []
+    service = _history(monkeypatch, current)
 
     class Alerts:
         def __init__(self):
@@ -93,8 +94,46 @@ def test_tp_check_consumes_the_deals_and_fires_the_alert(monkeypatch):
     notifications._processed_tp_tickets = set()
     notifications._alert_service = alerts
 
+    # No historical deals at boot: this successful read establishes the silent
+    # baseline.  A new deal must then be picked up on a later poll.
+    notifications._check_tp_execution()
+    assert alerts.tp == []
+
+    live = dict(DEALS[0], entry=1, time=datetime.now(timezone.utc).isoformat())
+    current.append(live)
+    notifications._last_tp_check_time = 0.0
     notifications._check_tp_execution()
 
     assert alerts.tp == [(11, "EURUSD", 12.5)]
     # The ticket is remembered so the same deal is not alerted twice.
     assert 11 in notifications._processed_tp_tickets
+
+
+def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
+    """A delayed history response must never turn an old SL into a live toast."""
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = set()
+    notifications._alert_service = alerts
+
+    notifications._check_tp_execution()  # silent startup baseline
+    stale = dict(DEALS[0], ticket=12, entry=1, reason=4, profit=-25.0,
+                 symbol="UK100", comment="sl", time=(datetime.now(timezone.utc) - timedelta(hours=4)).isoformat())
+    current.append(stale)
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.sl == []
+    assert 12 in notifications._processed_tp_tickets

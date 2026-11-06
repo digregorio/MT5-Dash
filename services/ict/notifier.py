@@ -51,8 +51,9 @@ SOUNDS: dict[str, list[tuple[int, int]]] = {
     "timeout": [(740, 220)],
     "cancelled": [(523, 140)],
     "summary": [(659, 120), (880, 120), (1047, 220)],
+    "killzone": [(1047, 130), (1318, 180)],
 }
-HARD_KINDS = {"confirmed", "target", "stop", "timeout"}
+HARD_KINDS = {"confirmed", "target", "stop", "timeout", "killzone"}
 STICKY_KINDS = {"confirmed", "in_zone"}
 
 

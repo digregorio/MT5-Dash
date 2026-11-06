@@ -233,6 +233,37 @@ def test_no_zone_proximity_alerts_any_more(tmp_path, monkeypatch):
     assert all(kind in {"armed", "in_zone", "confirmed", "target", "stop", "timeout", "cancelled"} for kind, _ in notifier.sent)
 
 
+def test_killzone_boundaries_notify_once_and_survive_restart(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+
+    # January: server UTC+2, so 08:30 server is New York 01:30 (London pre-open).
+    pre_open = datetime(2026, 1, 15, 8, 30)
+    opening = datetime(2026, 1, 15, 9, 0)
+    closing = datetime(2026, 1, 15, 11, 30)
+    for instant in (pre_open, opening, closing):
+        worker._killzone_alerts(instant, 2.0)
+
+    assert [kind for kind, _ in notifier.sent] == ["killzone", "killzone", "killzone"]
+    assert [a["type"] for a in store.list_alerts()][::-1] == ["KILLZONE_PRE_OPEN", "KILLZONE_OPEN", "KILLZONE_CLOSING"]
+
+    restarted = aw.IctAlertWorker(bridge=bridge, store=store, storage=FakeStorage(), notifier=notifier,
+                                  contracts=_contracts(tmp_path))
+    restarted._killzone_alerts(closing, 2.0)
+    assert len(notifier.sent) == 3
+
+
+def test_killzone_notifications_do_not_replay_stale_boundaries(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+
+    # London opened at New York 02:00. At 02:10 the 3-minute delivery grace
+    # has elapsed, so a newly started worker must remain silent.
+    worker._killzone_alerts(datetime(2026, 1, 15, 9, 10), 2.0)
+    assert notifier.sent == []
+    assert not [a for a in store.list_alerts() if a["type"] == "KILLZONE_OPEN"]
+
+
 def test_fixture_contracts_are_ignored(tmp_path, monkeypatch):
     bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
     contracts = _contracts(tmp_path, status="fixture")
@@ -261,6 +292,20 @@ def test_waits_when_mt5_worker_unavailable(tmp_path, monkeypatch):
     state = store2.get_value("ict_worker_status")["state"]
     assert state in {"RUNNING", "DEGRADED"}
     assert all(action != "GET_TICKS" for action, _ in bridge.commands)
+
+
+def test_killzone_schedule_runs_while_mt5_worker_is_unavailable(tmp_path, monkeypatch):
+    class DeadBridge(FakeBridge):
+        def read_snapshot(self, max_age=None):
+            return None
+
+    bridge = DeadBridge(_bullish_setup_series(True), tick_time=_server_now_iso(), connected=False)
+    worker, _, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    monkeypatch.setattr(aw, "server_now_from_offset", lambda _offset: datetime(2026, 1, 15, 8, 30))
+
+    worker.run_cycle(force=True)
+
+    assert [kind for kind, _ in notifier.sent] == ["killzone"]
 
 
 def test_minutes_to_next_event():

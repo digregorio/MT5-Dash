@@ -14,8 +14,10 @@ import atexit
 import logging
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+import config
 from services.circuit_breaker import CircuitBreaker, get_mt5_circuit_breaker
 from services.events import (
     EventManager,
@@ -80,6 +82,10 @@ class NotificationService:
         self._last_alert_check_time = 0.0
         self._last_tp_check_time = 0.0
         self._processed_tp_tickets = set()
+        # The first successful history read is a baseline, not a notification
+        # source.  Otherwise every restart can replay an already-closed deal as
+        # a brand new TP/SL event.
+        self._tp_history_seeded = False
         
         # Unknown initial state must not generate a fake alert on the first poll.
         self._is_profit_positive: Optional[bool] = None
@@ -529,21 +535,44 @@ class NotificationService:
         if not self._history_service: return
         
         try:
-            from datetime import timedelta
-            from core.time_service import TimeService
-            # Use UTC for MT5 history queries (MT5 stores in server time)
-            end = TimeService.get_current_utc()
+            # MT5 history APIs take absolute UTC timestamps.  Do not derive
+            # this window from the server-clock helper: applying the broker
+            # offset to an epoch timestamp can move the request hours into the
+            # past and make old exits look live.
+            end = datetime.now(timezone.utc)
             start = end - timedelta(minutes=5)
             # Fix: get_deals returns DataFrame, convert to records for iteration
             deals_df = self._history_service.get_deals(date_from=start, date_to=end)
-            
-            if deals_df.empty: return
-            deals = deals_df.to_dict('records')
-            
+            deal_rows = deals_df.to_dict('records')
+            if not getattr(self, "_tp_history_seeded", False):
+                # A worker restart must never replay the history window.  Keep
+                # the ids so the next poll sees only executions that arrive
+                # after this successful baseline.
+                self._processed_tp_tickets.update(
+                    deal.get('ticket') for deal in deal_rows if deal.get('ticket') is not None
+                )
+                self._tp_history_seeded = True
+                logger.info("TP/SL history baseline seeded with %d deal(s); no historical notifications sent", len(deal_rows))
+                return
+            if not deal_rows:
+                return
+
+            max_age = max(0.0, float(getattr(config, "DEAL_NOTIFICATION_MAX_AGE_SECONDS", 120.0)))
+            now_utc = datetime.now(timezone.utc)
             new_deals: list[tuple[str, dict]] = []
-            for deal in deals:
+            for deal in deal_rows:
                 ticket = deal.get('ticket')
                 if ticket in self._processed_tp_tickets: continue
+                # Only exit/in-out deals can be an executed TP/SL.  An opening
+                # deal with an arbitrary broker comment must not alert.
+                if deal.get('entry') not in (1, 2, '1', '2'):
+                    self._processed_tp_tickets.add(ticket)
+                    continue
+                occurred_at = self._deal_time_utc(deal)
+                if occurred_at is None or (now_utc - occurred_at).total_seconds() > max_age:
+                    self._processed_tp_tickets.add(ticket)
+                    logger.info("Suppressing stale TP/SL history deal ticket=%s symbol=%s occurred_at=%s", ticket, deal.get('symbol'), occurred_at)
+                    continue
                 comment = str(deal.get('comment', '')).lower()
                 reason = deal.get('reason', 0)
                 is_tp = 'tp' in comment or 'take profit' in comment
@@ -605,6 +634,28 @@ class NotificationService:
                 self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])
         except (AttributeError, KeyError, ValueError) as e:
             logger.error(f"Error checking TP execution: {e}", exc_info=True)
+
+    @staticmethod
+    def _deal_time_utc(deal: Dict[str, Any]) -> Optional[datetime]:
+        """Normalize a history deal time for the stale-execution gate.
+
+        ``TradeHistoryService`` returns ISO server epochs as naive UTC wall
+        clock values; tests and older providers may return native datetimes.
+        Treat a naive value as UTC here because the history query itself is
+        UTC.  Unknown timestamps fail closed: a desktop SL toast without a
+        trustworthy execution time is worse than a missing duplicate toast.
+        """
+        value = deal.get('time_msc') or deal.get('time')
+        if isinstance(value, datetime):
+            stamp = value
+        else:
+            try:
+                stamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+            except (TypeError, ValueError):
+                return None
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(timezone.utc)
 
     def _run_signal_scan_safe(self):
         """Run multi-strategy signal scan using RealtimeScanner."""

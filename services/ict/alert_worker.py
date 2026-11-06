@@ -202,6 +202,12 @@ class IctAlertWorker:
         self.seen: dict[tuple[str, str], dict[str, Any]] = {}   # (symbol, tf) -> {event_times, sweep_times, initialized}
         self.last_killzone: Optional[str] = None
         self._killzone_initialized = False
+        # Feed records and desktop-delivery receipts survive a worker restart.
+        # A plain in-memory set would replay a boundary after every restart.
+        saved_killzone_events = self.store.get_value("ict_killzone_schedule_events", {}) or {}
+        self._killzone_events: dict[str, dict[str, Any]] = (
+            saved_killzone_events if isinstance(saved_killzone_events, dict) else {}
+        )
         self.last_assets_at = 0.0
         self.last_tick_poll = 0.0
         self.last_contract_export = 0.0
@@ -564,34 +570,57 @@ class IctAlertWorker:
     )
 
     def _killzone_alerts(self, server_now, offset: float) -> None:
-        """One feed alert per killzone boundary: 30min before open, at open,
-        30min before close. Fires once per (NY date, killzone, event) — poll
-        misses still fire on the next pass, never twice."""
+        """Deliver each timely killzone boundary once, durably.
+
+        The schedule is evaluated in New York time through ``killzone_status``.
+        We accept only a short poll/restart grace period: a restarted worker
+        must never turn a morning's old boundary into a new desktop alert.
+        """
         from services.trade_enrichment import killzone_status, KILLZONES_NY, KILLZONES
         status = killzone_status(server_now, offset)
-        minutes, day = status.get("ny_minutes"), status.get("ny_date")
-        if minutes is None or not day:
+        minutes, ny_day = status.get("ny_minutes"), status.get("ny_date")
+        if minutes is None:
             return
-        windows = KILLZONES_NY if status.get("ny_date") else KILLZONES
-        if not hasattr(self, "_killzone_events_fired"):
-            self._killzone_events_fired: set[tuple[str, str, str]] = set()
+        # Zoneinfo-free environments use the legacy server-clock table, whose
+        # local date is still a perfectly valid durable schedule key.
+        day = ny_day or server_now.date().isoformat()
+        windows = KILLZONES_NY if ny_day else KILLZONES
+        max_late_minutes = max(0.0, float(getattr(config, "ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", 180.0))) / 60.0
         for name, (start, end) in windows.items():
             for kind, delta, label in self.KILLZONE_EVENTS:
                 trigger = (end - 30) if kind == "KILLZONE_CLOSING" else start + delta
-                if minutes < trigger:
+                late_by_minutes = minutes - trigger
+                if late_by_minutes < 0 or late_by_minutes > max_late_minutes:
                     continue
-                key = (day, name, kind)
-                if key in self._killzone_events_fired:
+                key = f"{day}|{name}|{kind}"
+                event = self._killzone_events.get(key, {})
+                if not event.get("recorded_at"):
+                    # Keep about two weeks of receipts. This is enough for
+                    # restarts while bounding the small SQLite KV payload.
+                    if len(self._killzone_events) > 192:
+                        self._killzone_events = dict(list(self._killzone_events.items())[-96:])
+                    zone_id = f"{day}:{name}:{kind}"
+                    self._alert(kind, "*", "*", "*", zone={"zone_id": zone_id, "kind": "killzone", "bias": None, "score": 0},
+                                message=f"Killzone {name} {label}", explanation=[])
+                    event = {"recorded_at": datetime.now(tz=UTC).isoformat(timespec="seconds")}
+                    self._killzone_events[key] = event
+                    self.store.set_value("ict_killzone_schedule_events", self._killzone_events)
+                if event.get("notified_at"):
                     continue
-                self._killzone_events_fired.add(key)
-                if len(self._killzone_events_fired) > 64:  # keep the set bounded
-                    self._killzone_events_fired = set(list(self._killzone_events_fired)[-32:])
                 waiting = [i for i in self.tracker.active.values() if i.get("state") in {"armada", "na_zona"}]
                 detail = (f" com {len(waiting)} ideia(s) aguardando: " + ", ".join(
                     f"{i['symbol']} {i['timeframe']} {i['direction']}"
                     for i in sorted(waiting, key=lambda x: -int(x.get('score') or 0))[:5])) if waiting else ""
-                self._alert(kind, "*", "*", "*", zone={"zone_id": f"{name}:{kind}", "kind": "killzone", "bias": None, "score": 0},
-                            message=f"Killzone {name} {label}{detail}", explanation=[])
+                display_name = name.replace("_kz", "").replace("_", " ").title()
+                result = self.notifier.notify(
+                    "killzone", f"ICT · Killzone {display_name} {label}",
+                    [f"{display_name}: {label}.{detail}".strip(), "Agenda ICT em horário de Nova York."],
+                    tag=f"kz-{day}-{name}-{kind}", url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#ict",
+                )
+                if result.get("sent"):
+                    event["notified_at"] = datetime.now(tz=UTC).isoformat(timespec="seconds")
+                    self._killzone_events[key] = event
+                    self.store.set_value("ict_killzone_schedule_events", self._killzone_events)
 
     def poll_prices(self) -> None:
         """Latest price of the instruments with ideas (for the UI) and the killzone feed."""
@@ -697,6 +726,15 @@ class IctAlertWorker:
     def run_cycle(self, force: bool = False) -> None:
         # `recent_errors` must describe this attempt, not every outage since the process started.
         self.errors = []
+        # Killzone time is calendar-based, not market-data-based. Keep its
+        # desktop schedule alive while MT5 is temporarily unavailable, using
+        # the last known broker offset (or the configured fallback).
+        try:
+            offset = self.offset()
+            self._killzone_alerts(server_now_from_offset(offset), offset)
+        except Exception as exc:  # noqa: BLE001 - schedule must not stop analysis
+            self.errors.append(f"killzone schedule: {exc}")
+            logger.warning("killzone schedule failed: %s", exc)
         if not self.worker_ready():
             self.publish_status("WAITING_WORKER", "operational worker process unavailable (no snapshot)")
             return
