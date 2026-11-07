@@ -99,8 +99,12 @@ ICT_PRICE_ALERTS_PER_DAY = int(os.getenv("ICT_PRICE_ALERTS_PER_DAY", "24"))
 ICT_NEWS_BLACKOUT_AFTER_MIN = int(os.getenv("ICT_NEWS_BLACKOUT_AFTER_MIN", "30"))
 
 # DEMA Supertrend (estratégia do operador): alertas quando a entrada arma.
-# Vazio = desativado; default segue os ativos-chave do operador.
-DST_ALERT_SYMBOLS = [s.strip().upper() for s in os.getenv("DST_ALERT_SYMBOLS", "XAUUSD,EURUSD").split(",") if s.strip()]
+# Vazio = desativado; a lista é explícita (não herda o universo ICT) porque
+# cada ativo custa uma leitura de barras por ciclo.
+DST_ALERT_SYMBOLS = [s.strip().upper() for s in os.getenv(
+    "DST_ALERT_SYMBOLS",
+    "XAUUSD,EURUSD,AUDUSD,AUDNZD,NAS100,US500,USDJPY,GBPUSD,HK50,US30,JPN225,SPOTBRENT,UK100,USDCAD,US2000",
+).split(",") if s.strip()]
 DST_ALERT_TIMEFRAME = os.getenv("DST_ALERT_TIMEFRAME", "M15").strip().upper()
 
 # Trade ideas (docs/PLANO_ALERTAS_ICT_IA.md, phases 1-2). A setup with at least
