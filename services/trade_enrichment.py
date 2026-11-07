@@ -37,6 +37,25 @@ KILLZONES_NY: dict[str, tuple[int, int]] = {
     "ny_pm_kz": (13 * 60, 15 * 60),         # 13:00-15:00 NY
 }
 
+# Weekend gate for killzone ALERTS (the analytics labels above stay untouched).
+# Forex closes Friday ~17:00 NY and reopens with Asia on Sunday evening:
+# * Monday-Thursday: every window notifies.
+# * Friday: the Asia window (18:00-21:00 NY) sits after the close -> noise.
+# * Saturday: market closed all day -> no alerts at all.
+# * Sunday: only Asia may notify (first session of the new week).
+KILLZONE_ALERT_GATE: dict[int, tuple[str, ...]] = {
+    4: ("london_kz", "ny_am_kz", "ny_pm_kz"),   # Friday: post-close Asia suppressed
+    5: (),                                      # Saturday: market closed
+    6: ("asia_kz",),                            # Sunday: restart with Asia open
+}
+
+
+def killzone_alert_windows(ny_weekday: Optional[int]) -> tuple[str, ...]:
+    """Window names allowed to raise killzone alerts on a NY weekday (0=Mon)."""
+    if ny_weekday is None:
+        return tuple(KILLZONES_NY)  # unknown weekday (legacy fallback): keep current behavior
+    return KILLZONE_ALERT_GATE.get(ny_weekday, tuple(KILLZONES_NY))
+
 _ny_tz: Any = None
 _ny_tz_failed = False
 

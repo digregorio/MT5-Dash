@@ -576,7 +576,7 @@ class IctAlertWorker:
         We accept only a short poll/restart grace period: a restarted worker
         must never turn a morning's old boundary into a new desktop alert.
         """
-        from services.trade_enrichment import killzone_status, KILLZONES_NY, KILLZONES
+        from services.trade_enrichment import killzone_status, KILLZONES_NY, KILLZONES, killzone_alert_windows
         status = killzone_status(server_now, offset)
         minutes, ny_day = status.get("ny_minutes"), status.get("ny_date")
         if minutes is None:
@@ -584,7 +584,15 @@ class IctAlertWorker:
         # Zoneinfo-free environments use the legacy server-clock table, whose
         # local date is still a perfectly valid durable schedule key.
         day = ny_day or server_now.date().isoformat()
-        windows = KILLZONES_NY if ny_day else KILLZONES
+        try:
+            ny_weekday = datetime.fromisoformat(day).weekday()
+        except (TypeError, ValueError):
+            ny_weekday = None
+        # Weekend gate: forex closes Friday ~17:00 NY and reopens with Asia on
+        # Sunday evening. Saturday and post-close Friday Asia are pure noise.
+        allowed = killzone_alert_windows(ny_weekday)
+        windows = {name: span for name, span in (KILLZONES_NY if ny_day else KILLZONES).items()
+                   if name in allowed}
         max_late_minutes = max(0.0, float(getattr(config, "ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", 180.0))) / 60.0
         for name, (start, end) in windows.items():
             for kind, delta, label in self.KILLZONE_EVENTS:

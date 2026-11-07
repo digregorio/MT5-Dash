@@ -39,6 +39,12 @@ CALENDAR_COLUMNS = [
 ]
 
 
+def _seven_days_ago_iso() -> str:
+    """ISO timestamp 7 days in the past (alert-state pruning cutoff)."""
+    from datetime import timedelta as _td
+    return (datetime.now() - _td(days=7)).isoformat(timespec="seconds")
+
+
 class EconomicCalendarService:
     """Fetch and cache economic events exposed by the connected MT5 terminal."""
 
@@ -54,7 +60,9 @@ class EconomicCalendarService:
         self._cache: Optional[pd.DataFrame] = None
         self._cache_time: Optional[datetime] = None
         self._lock = threading.RLock()
-        self._alerted_events: set[str] = set()
+        # Dedup of already-fired alerts (key -> ISO timestamp).  Persisted to
+        # disk so a worker restart cannot replay the payroll ladder as new.
+        self._alerted_events: Dict[str, str] = {}
         self._now_provider = now_provider or TimeService.get_ny_time_from_mt5
         self._mt5_service = mt5_service
         # How old the cache may be before a refresh is attempted. The calendar
@@ -77,6 +85,7 @@ class EconomicCalendarService:
 
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         self._load_cache()
+        self._load_alert_state()
 
     def _now_ny(self) -> datetime:
         now = self._now_provider()
@@ -613,49 +622,192 @@ class EconomicCalendarService:
                 "backoff_delay_seconds": self.backoff_delay_seconds(),
             }
 
+    # ---------------------------------------------------- event ranking
+    #: Keywords that identify the market-moving US releases. Anything else
+    #: marked "high" by the feed is routine US data (tier-2): still notified
+    #: once, but without the full pre-announcement ladder.
+    US_TIER1_KEYWORDS = (
+        "nonfarm", "non-farm", "employment situation", "fomc", "federal funds",
+        "consumer price index", "cpi m/m", "cpi y/y", "core cpi", "pce price",
+        "advance gdp", "unemployment rate",
+    )
+    #: Central-bank decisions are globally relevant regardless of country
+    #: (BOJ, ECB, BoE, SNB, RBA, RBNZ, BOC...).
+    GLOBAL_CB_KEYWORDS = (
+        "bank of japan", "boj", "european central bank", "ecb", "bank of england",
+        "boe", "swiss national bank", "snb", "reserve bank of australia", "rba",
+        "reserve bank of new zealand", "rbnz", "bank of canada", "boc policy",
+        "policy rate", "official cash rate", "interest rate decision",
+    )
+    #: Non-US data worth a global toast (AU CPI explicitly requested; UK/EU/JP
+    #: CPI moves their currencies hard). Canadian employment stays out — that
+    #: false positive is the bug this ranking exists to kill.
+    GLOBAL_TIER1_KEYWORDS = GLOBAL_CB_KEYWORDS + (
+        "consumer price index", "cpi y/y", "cpi m/m", "core cpi",
+    )
+    #: A non-US event within ±2h of any US high-impact release is drowned by
+    #: the American window anyway: focus stays on the US data.
+    US_WINDOW_SHADOW_MINUTES = 120.0
+
+    @classmethod
+    def event_priority(cls, event: Dict[str, Any]) -> Optional[str]:
+        """Classify one calendar event: ``us_tier1`` / ``us_tier2`` /
+        ``global_tier1`` / ``None`` (not worth a toast).
+
+        The ranking is text-driven on purpose: MT5 importance flags are too
+        coarse (Canadian employment is flagged "high" while it never moves
+        anything), and the operator wants US releases to own the US window.
+        """
+        text = f"{event.get('event') or ''}".lower()
+        currency = str(event.get("currency") or "").upper()
+        importance = str(event.get("importance") or "").lower()
+        if importance != "high":
+            return None
+        if currency == "USD":
+            if any(k in text for k in cls.US_TIER1_KEYWORDS):
+                return "us_tier1"
+            return "us_tier2"
+        if any(k in text for k in cls.GLOBAL_TIER1_KEYWORDS):
+            return "global_tier1"
+        return None
+
+    #: Per-tier alert ladder: (target minutes before, tolerance, type).
+    #: Tier-1 US gets the full ladder (payroll: D-1, 1h, 30m); routine tiers
+    #: get a single 1h heads-up. Windows are generous so a slow poll never
+    #: misses the slot; the dedup key keeps each one single-shot.
+    ALERT_POLICY = {
+        "us_tier1": ((1440, 45, "economic_event_d1"), (60, 15, "economic_event_1h"),
+                     (30, 10, "economic_event_30m"), (15, 5, "economic_event_15m")),
+        "us_tier2": ((60, 15, "economic_event_1h"), (15, 5, "economic_event_15m")),
+        "global_tier1": ((60, 15, "economic_event_1h"),),
+    }
+
+    def _alert_state_path(self) -> Path:
+        return self._cache_file.parent / "calendar_alerts_state.json"
+
+    def _load_alert_state(self) -> None:
+        try:
+            with self._alert_state_path().open("r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+            seen = payload.get("alerted") or {}
+            self._alerted_events = {k: str(v) for k, v in seen.items() if isinstance(k, str)}
+        except (OSError, json.JSONDecodeError, AttributeError):
+            self._alerted_events = {}
+
+    def _save_alert_state(self) -> None:
+        """Persist the dedup so a worker restart cannot replay the ladder.
+
+        Entries older than 7 days are dropped to keep the file tiny; a weekly
+        calendar never repeats within that span.
+        """
+        try:
+            import time as _time
+            now_iso = datetime.now().isoformat(timespec="seconds")
+            fresh = {k: v for k, v in self._alerted_events.items() if str(v) >= _seven_days_ago_iso()}
+            self._alerted_events = dict(sorted(fresh.items()))
+            payload = {"updated_at": now_iso, "alerted": self._alerted_events}
+            tmp = self._alert_state_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self._alert_state_path())
+        except (OSError, TypeError, ValueError):
+            logger.debug("calendar alert state save failed", exc_info=True)
+
+    def _ranked_day_events(self, day: str) -> List[Dict[str, Any]]:
+        """High-impact events of one local day, ranked US-first then by time."""
+        events = self._cache[
+            (self._cache["date"] == day)
+            & self._cache["importance"].astype(str).str.lower().eq("high")
+        ].to_dict("records")
+        ranked = []
+        for event in events:
+            tier = self.event_priority(event)
+            if tier is None:
+                continue
+            try:
+                event_dt = NY_TZ.localize(datetime.strptime(
+                    f"{event['date']} {event['time']}", "%d/%m/%Y %H:%M"
+                ))
+            except (KeyError, TypeError, ValueError):
+                logger.debug("Ignoring malformed calendar event: %r", event)
+                continue
+            ranked.append({"tier": tier, "event": event, "event_dt": event_dt})
+        ranked.sort(key=lambda r: (0 if r["tier"].startswith("us") else 1, r["event_dt"]))
+        # Non-US events inside the US window (+-2h of any US release) are
+        # suppressed: the US data is what moves the market then.
+        us_times = [r["event_dt"] for r in ranked if r["tier"].startswith("us")]
+        return [r for r in ranked
+                if r["tier"].startswith("us") or all(
+                    abs((r["event_dt"] - us).total_seconds()) > self.US_WINDOW_SHADOW_MINUTES * 60
+                    for us in us_times)]
+
     def check_upcoming_events(self, has_open_positions: bool = False) -> List[Dict[str, Any]]:
-        """Return one-hour and optional 15-minute alerts for high-impact events."""
+        """Tiered pre-event alerts (D-1/1h/30m ladder for US tier-1)."""
         self.reload_cache_if_newer()
         with self._lock:
             if self._cache is None or self._cache.empty:
                 return []
             now = self._now_ny()
-            today = now.strftime("%d/%m/%Y")
             alerts: List[Dict[str, Any]] = []
-            events = self._cache[
-                (self._cache["date"] == today)
-                & self._cache["importance"].astype(str).str.lower().eq("high")
-            ]
-            for event in events.to_dict("records"):
-                try:
-                    event_dt = NY_TZ.localize(datetime.strptime(
-                        f"{event['date']} {event['time']}", "%d/%m/%Y %H:%M"
-                    ))
-                    minutes = (event_dt - now).total_seconds() / 60
-                    event_id = event.get("id") or f"{event['date']}_{event['time']}_{event['event']}"
-                    if 55 <= minutes <= 65:
-                        alert_type = "economic_event_1h"
-                    elif has_open_positions and 10 <= minutes <= 20:
-                        alert_type = "economic_event_15m"
-                    else:
-                        continue
-                    alert_key = f"{event_id}_{alert_type}"
-                    if alert_key in self._alerted_events:
-                        continue
-                    self._alerted_events.add(alert_key)
-                    alerts.append({
-                        "type": alert_type,
-                        "event": event,
-                        "minutes": int(minutes),
-                        "message": (
-                            f"{'🚨' if alert_type.endswith('15m') else '⚠️'} "
-                            f"Evento de alto impacto em ~{int(minutes)} min: "
-                            f"{event['event']} ({event['currency']})"
-                        ),
-                    })
-                except (KeyError, TypeError, ValueError):
-                    logger.debug("Ignoring malformed calendar event: %r", event)
+            # Today AND tomorrow: the tier-1 ladder starts at D-1 (24h before),
+            # so tomorrow's payroll must be visible to tonight's check.
+            for offset_day in (0, 1):
+                day = (now + timedelta(days=offset_day)).strftime("%d/%m/%Y")
+                for ranked in self._ranked_day_events(day):
+                    minutes = (ranked["event_dt"] - now).total_seconds() / 60
+                    event_id = ranked["event"].get("id") or (
+                        f"{ranked['event']['date']}_{ranked['event']['time']}_{ranked['event']['event']}")
+                    urgent_ladder = ranked["tier"] in ("us_tier1", "us_tier2")
+                    for target, tolerance, alert_type in self.ALERT_POLICY[ranked["tier"]]:
+                        if target == 15 and not (urgent_ladder and has_open_positions):
+                            continue  # the urgent 15m toast only fires with open positions
+                        if not (target - tolerance <= minutes <= target + tolerance):
+                            continue
+                        alert_key = f"{event_id}_{alert_type}"
+                        if alert_key in self._alerted_events:
+                            continue
+                        self._alerted_events[alert_key] = datetime.now().isoformat(timespec="seconds")
+                        prefix = "🚨" if ranked["tier"] == "us_tier1" else "⚠️"
+                        country = "EUA" if ranked["tier"].startswith("us") else ranked["event"].get("currency") or "global"
+                        alerts.append({
+                            "type": alert_type,
+                            "tier": ranked["tier"],
+                            "event": ranked["event"],
+                            "minutes": int(minutes),
+                            "message": (
+                                f"{prefix} Dado de alto impacto ({country}) em ~{int(minutes)} min: "
+                                f"{ranked['event']['event']}"
+                            ),
+                        })
+            if alerts:
+                self._save_alert_state()
             return alerts
+
+    def next_dashboard_event(self, max_minutes: float = 26 * 60) -> Optional[Dict[str, Any]]:
+        """Next market-moving release for the console banner (US tier-1 first).
+
+        Covers up to ~26h ahead so the payroll D-1 banner shows the evening
+        before. Returns ``{"tier", "event", "minutes", "when"}`` or ``None``.
+        """
+        self.reload_cache_if_newer()
+        with self._lock:
+            if self._cache is None or self._cache.empty:
+                return None
+            now = self._now_ny()
+            for offset_day in (0, 1):
+                day = (now + timedelta(days=offset_day)).strftime("%d/%m/%Y")
+                for ranked in self._ranked_day_events(day):
+                    if ranked["tier"] not in ("us_tier1", "global_tier1"):
+                        continue
+                    minutes = (ranked["event_dt"] - now).total_seconds() / 60
+                    if 0 <= minutes <= max_minutes:
+                        return {
+                            "tier": ranked["tier"],
+                            "event": ranked["event"].get("event"),
+                            "currency": ranked["event"].get("currency"),
+                            "minutes": int(minutes),
+                            "when": ranked["event_dt"].isoformat(timespec="seconds"),
+                        }
+            return None
 
 
 _calendar_service: Optional[EconomicCalendarService] = None

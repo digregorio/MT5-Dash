@@ -151,6 +151,7 @@ function App() {
       case 'sounds': return <SoundSettings />;
       default: return <>
         <KillzoneBanner kz={health?.killzone} />
+        <EconomicEventBanner alert={health?.economic_alert} />
         <Metrics account={account} />
         <Extremes data={snapshot} resetBusy={resetBusy} onReset={handleResetMetrics} resetNotice={resetNotice} />
         <ProfitChart history={history} cycle={cycle} currency={currency} />
@@ -212,6 +213,29 @@ function KillzoneBanner({ kz }) {
       <span className="kz-dot" aria-hidden="true" />
       <b>{current}</b>
       {next && <small className="muted"> · {next}</small>}
+    </div>
+  );
+}
+
+const econCountdown = minutes => {
+  if (minutes == null) return '';
+  if (minutes <= 0) return 'saindo agora';
+  if (minutes < 60) return `em ${minutes} min`;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  if (minutes < 24 * 60) return m ? `em ${h}h${String(m).padStart(2, '0')}` : `em ${h}h`;
+  return `em ${Math.floor(minutes / 1440)}d ${h % 24}h`;
+};
+
+/** Market-moving release banner (payroll/FOMC/CPI first), below the killzone banner. */
+function EconomicEventBanner({ alert }) {
+  if (!alert?.event) return null;
+  const isUS = alert.tier === 'us_tier1';
+  return (
+    <div className={`econ-banner ${isUS ? 'econ-us' : 'econ-global'}`} role="status">
+      <span aria-hidden="true">{isUS ? '🇺🇸' : '🌍'}</span>
+      <b>{alert.event}</b>
+      <small className="muted"> · {alert.currency} · {econCountdown(alert.minutes)}</small>
+      {isUS && <small className="econ-flag">alto impacto</small>}
     </div>
   );
 }

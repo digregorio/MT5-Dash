@@ -196,6 +196,13 @@ def health() -> dict[str, Any]:
         killzone = killzone_status(server_now(offset), offset)
     except Exception:  # noqa: BLE001 - health must never fail on session info
         pass
+    # Market-moving release banner (payroll/FOMC/CPI first): the console must
+    # surface the events that actually move the market, not the raw feed.
+    economic_alert = None
+    try:
+        economic_alert = get_calendar_service().next_dashboard_event()
+    except Exception:  # noqa: BLE001 - banner is best effort
+        economic_alert = None
     return {
         "ok": ok,
         "state": state,
@@ -211,6 +218,7 @@ def health() -> dict[str, Any]:
         "poll_thread_alive": snapshot.get("poll_thread_alive", True),
         "mt5_queues": snapshot.get("mt5_queues", {}),
         "killzone": killzone,
+        "economic_alert": economic_alert,
         "error": snapshot.get("error"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "bridge_only": True,
