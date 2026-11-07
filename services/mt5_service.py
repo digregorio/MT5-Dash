@@ -393,6 +393,43 @@ class MT5Service:
             logger.debug(f"Server offset unavailable: {e}")
             return None
 
+    def get_server_time_utc(self) -> Optional[datetime]:
+        """Broker's current time as an aware UTC datetime, from live ticks.
+
+        The local machine clock can drift from the broker (observed: several
+        hours of drift), so TP/SL freshness gating must be anchored to the
+        broker clock, not the local wall clock.
+
+        Returns an aware UTC datetime, or ``None`` when no consistent tick
+        is available (offline, illiquid market, etc.).
+        """
+        if not self.connected:
+            return None
+        try:
+            def _task():
+                stamps = []
+                for name in ("XAUUSD", "EURUSD", "GBPUSD", "US30", "BTCUSD"):
+                    tick = mt5.symbol_info_tick(name)
+                    if tick and getattr(tick, "time", 0):
+                        stamps.append(float(tick.time))
+                return stamps
+            ticks = self._run_with_timeout(_task, timeout=5.0)
+            if not ticks:
+                return None
+            # Use the freshest tick; require at least 2 symbols to agree
+            # within 30 seconds so a single closed market doesn't skew the result.
+            sorted_stamps = sorted(reversed(ticks))
+            if len(sorted_stamps) >= 2 and (sorted_stamps[0] - sorted_stamps[1]) <= 30:
+                server_now = datetime.fromtimestamp(sorted_stamps[0], tz=timezone.utc)
+                # Sanity: must be within 12 hours of the local wall clock
+                # (protects against absurdly stale ticks).
+                if abs((server_now - datetime.now(timezone.utc)).total_seconds()) <= 12 * 3600:
+                    return server_now
+            return None
+        except Exception as e:  # noqa: BLE001 - logged, never crashes the worker
+            logger.debug(f"Server time unavailable: {e}")
+            return None
+
     def get_positions(
         self,
         symbol: Optional[str] = None,

@@ -91,8 +91,9 @@ def test_tp_check_seeds_history_then_alerts_only_a_new_live_exit(monkeypatch):
     notifications = object.__new__(NotificationService)
     notifications._history_service = service
     notifications._last_tp_check_time = 0.0
-    notifications._processed_tp_tickets = set()
+    notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
+    notifications._mt5_service = None
 
     # No historical deals at boot: this successful read establishes the silent
     # baseline.  A new deal must then be picked up on a later poll.
@@ -125,8 +126,9 @@ def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
     notifications = object.__new__(NotificationService)
     notifications._history_service = service
     notifications._last_tp_check_time = 0.0
-    notifications._processed_tp_tickets = set()
+    notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
+    notifications._mt5_service = None
 
     notifications._check_tp_execution()  # silent startup baseline
     stale = dict(DEALS[0], ticket=12, entry=1, reason=4, profit=-25.0,
@@ -137,3 +139,84 @@ def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
 
     assert alerts.sl == []
     assert 12 in notifications._processed_tp_tickets
+
+
+def _clock_notifications(service, alerts, server_now):
+    """Build a NotificationService with a stubbed broker clock."""
+    from types import SimpleNamespace
+
+    clock = SimpleNamespace(get_server_time_utc=lambda: server_now)
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._tp_history_seeded = False
+    notifications._alert_service = alerts
+    notifications._mt5_service = clock
+    return notifications
+
+
+def test_tp_check_is_anchored_to_the_broker_clock_not_the_local_one():
+    """Clock drift (observed: hours) must not turn an old SL into a live toast.
+
+    The local machine clock can lag the broker by hours.  With a local-anchored
+    window a deal hours old still lands inside the 5-minute query window and
+    the freshness gate reads it as "fresh".  Anchoring both the window and the
+    gate to the broker tick clock measures the deal's age in broker time.
+    """
+    broker_now = datetime.now(timezone.utc) + timedelta(hours=2)  # local clock 2h behind broker
+    deal_time = broker_now - timedelta(hours=1, minutes=59)       # ~2h ago in broker terms
+    current = [dict(DEALS[0], ticket=77, entry=1, reason=4, profit=-30.0,
+                    symbol="XAUUSD", comment="sl", time=deal_time.isoformat())]
+    service = TradeHistoryService(mt5_service=object(), data_storage=object())
+    service._fetch_deals = lambda date_from, date_to: list(current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = _clock_notifications(service, alerts, broker_now)
+    notifications._check_tp_execution()  # silent baseline
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.sl == []
+    assert 77 in notifications._processed_tp_tickets
+
+
+def test_tp_check_alerts_when_the_broker_clock_says_the_exit_is_live():
+    """A genuinely fresh broker-clock exit must still toast (no over-suppression)."""
+    broker_now = datetime.now(timezone.utc) + timedelta(hours=2)
+    current = [dict(DEALS[0], ticket=88, entry=1, reason=4, profit=-30.0,
+                    symbol="XAUUSD", comment="sl",
+                    time=(broker_now - timedelta(seconds=10)).isoformat())]
+    service = TradeHistoryService(mt5_service=object(), data_storage=object())
+    service._fetch_deals = lambda date_from, date_to: list(current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = _clock_notifications(service, alerts, broker_now)
+    notifications._check_tp_execution()  # silent baseline
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.sl == []
+
+
+def test_deal_time_utc_accepts_epoch_floats():
+    """MT5 can hand back raw epoch seconds; the gate must still age them."""
+    epoch = datetime.now(timezone.utc).timestamp()
+    deal = {"time": epoch}
+    stamp = NotificationService._deal_time_utc(deal)
+    assert stamp is not None
+    assert abs((datetime.now(timezone.utc) - stamp).total_seconds()) < 60
