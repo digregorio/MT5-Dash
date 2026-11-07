@@ -53,9 +53,17 @@ def _top(probs: Optional[dict[str, float]]) -> tuple[Optional[str], float]:
 
 
 def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
+             factors: Optional[dict[str, Any]] = None,
              thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:
-    """Compose the action from per-timeframe direction probabilities."""
+    """Compose the action from per-timeframe direction probabilities.
+
+    ``factors`` (Phase D battery) adds structural vetoes decided in code:
+    ``news_risk`` above max stands down; chaotic regime, weak sweep,
+    weak displacement, weak zone or weak session each cap the action at
+    SETUP_B. Missing or out-of-domain factors are ignored, never fatal.
+    """
     th = thresholds or DEFAULT_THRESHOLDS
+    factors = factors if isinstance(factors, dict) else {}
     p_h4 = (dir_probs or {}).get("h4")
     p_m15 = (dir_probs or {}).get("m15")
     p_h1 = (dir_probs or {}).get("h1")
@@ -73,7 +81,40 @@ def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
     score = h4_p * m15_p
     reasons = [f"h4 {h4_choice} {h4_p:.2f} x m15 {m15_choice} {m15_p:.2f} = score {score:.2f}"]
 
+    def _num(key: str) -> Optional[float]:
+        try:
+            return float(factors.get(key))
+        except (TypeError, ValueError):
+            return None
+
+    # Veto absoluto: noticia iminente -> STAND_DOWN (custo de errar operando
+    # em cima de noticia é o maior de todos).
+    news_risk = _num("news_risk")
+    if news_risk is not None and 0.0 <= news_risk <= 1.0 and news_risk >= config.DREX_POLICY_NEWS_RISK_MAX:
+        return PolicyResult(action="STAND_DOWN", score=score, direction=h4_choice,
+                            reasons=[*reasons, f"news_risk {news_risk:.2f} >= {config.DREX_POLICY_NEWS_RISK_MAX}: STAND_DOWN"])
+
     capped = None
+    regime = factors.get("regime")
+    if regime == "caotico":
+        capped = "regime caotico: teto SETUP_B"
+        reasons.append(capped)
+    sweep = _num("sweep_quality")
+    if sweep is not None and 0.0 <= sweep <= 3.0 and sweep < config.DREX_POLICY_MIN_SWEEP_QUALITY:
+        capped = f"sweep_quality {sweep:.0f} < {config.DREX_POLICY_MIN_SWEEP_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
+    displacement = _num("displacement_strength")
+    if displacement is not None and 0.0 <= displacement <= 1.0 and displacement < config.DREX_POLICY_MIN_DISPLACEMENT:
+        capped = f"displacement {displacement:.2f} < {config.DREX_POLICY_MIN_DISPLACEMENT}: teto SETUP_B"
+        reasons.append(capped)
+    zone = _num("zone_quality")
+    if zone is not None and 0.0 <= zone <= 3.0 and zone < config.DREX_POLICY_MIN_ZONE_QUALITY:
+        capped = f"zone_quality {zone:.0f} < {config.DREX_POLICY_MIN_ZONE_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
+    session = _num("session_quality")
+    if session is not None and 0.0 <= session <= 3.0 and session < config.DREX_POLICY_MIN_SESSION_QUALITY:
+        capped = f"session_quality {session:.0f} < {config.DREX_POLICY_MIN_SESSION_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
     h1_choice, _ = _top(p_h1)
     if p_h1 is not None and h1_choice != h4_choice:
         capped = f"h1 em conflito ({h1_choice} vs {h4_choice}): teto SETUP_B"

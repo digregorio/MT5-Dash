@@ -83,3 +83,45 @@ def test_thresholds_from_config_are_respected(monkeypatch):
     monkeypatch.setattr(drex_policy, "DEFAULT_THRESHOLDS", PolicyThresholds(setup_a=0.99, setup_b=0.45, min_conviction=1))
     result = evaluate(_probs(), conviction=2)  # score 0.525 < 0.99 -> abaixo de SETUP_A
     assert result.action == "SETUP_B"
+
+
+# ------------------------------------------------- battery factors (Phase D)
+def test_chaotic_regime_caps_at_setup_b():
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"regime": "caotico"})
+    assert result.action == "SETUP_B"
+    assert any("regime" in r.lower() for r in result.reasons)
+
+
+def test_high_news_risk_stands_down():
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"news_risk": 0.9})
+    assert result.action == "STAND_DOWN"
+    assert any("noticia" in r.lower() or "news" in r.lower() for r in result.reasons)
+
+
+def test_weak_sweep_caps_at_setup_b():
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"sweep_quality": 1})
+    assert result.action == "SETUP_B"
+    assert any("sweep" in r.lower() for r in result.reasons)
+
+
+def test_weak_displacement_caps_at_setup_b():
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"displacement_strength": 0.2})
+    assert result.action == "SETUP_B"
+
+
+def test_policy_with_partial_factors():
+    # só regime presente: avalia normalmente sem crash
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"regime": "tendencia"})
+    assert result.action == "SETUP_A"
+
+
+def test_policy_ignores_out_of_domain_factors():
+    # sweep_quality 99 e regime "xpto" fora do domínio -> ignorados sem levantar
+    result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
+                      factors={"sweep_quality": 99, "regime": "xpto", "news_risk": "alta"})
+    assert result.action == "SETUP_A"
