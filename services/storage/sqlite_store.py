@@ -148,6 +148,32 @@ _MIGRATIONS: dict[int, str] = {
     5: """
     ALTER TABLE ict_ai_reviews ADD COLUMN via_fallback INTEGER NOT NULL DEFAULT 0;
     """,
+    # Drex System One D1: decision triples (state, questions, answers) for
+    # every Drex call — the calibration data the policy layer feeds on.
+    6: """
+    CREATE TABLE IF NOT EXISTS drex_decisions (
+        id TEXT PRIMARY KEY,
+        idea_id TEXT,
+        symbol TEXT,
+        timeframe TEXT,
+        call_kind TEXT,
+        state TEXT NOT NULL,
+        questions TEXT NOT NULL,
+        answers TEXT,
+        probabilities TEXT,
+        error TEXT,
+        latency_ms INTEGER,
+        request_id TEXT,
+        as_of TEXT NOT NULL,
+        state_schema_version INTEGER NOT NULL DEFAULT 1,
+        model TEXT,
+        verdict TEXT,
+        conviction TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_drex_decisions_symbol ON drex_decisions(symbol, created_at);
+    CREATE INDEX IF NOT EXISTS idx_drex_decisions_kind ON drex_decisions(call_kind, created_at);
+    """,
 }
 
 
@@ -708,6 +734,83 @@ class SQLiteStore:
             cur = conn.execute(f"DELETE FROM ict_ai_reviews WHERE model IN ({marks})", names)
             deleted = int(cur.rowcount or 0)
         return {"deleted": deleted, "normalized_guardar": normalized}
+
+    def insert_drex_decision(self, decision: dict[str, Any]) -> str:
+        """Persist one Drex call decision (state, questions, answers).
+
+        Best-effort: a SQLite failure must never break the Drex caller itself.
+        Returns the decision id, or '' when persistence failed.
+        """
+        try:
+            decision_id = decision.get("id") or self._new_decision_id()
+            values = [
+                decision_id,
+                decision.get("idea_id"),
+                decision.get("symbol"),
+                decision.get("timeframe"),
+                decision.get("call_kind"),
+                _dumps(decision.get("state") or {}),
+                _dumps(decision.get("questions") or {}),
+                _dumps(decision.get("answers")),
+                _dumps(decision.get("probabilities")),
+                decision.get("error"),
+                decision.get("latency_ms"),
+                decision.get("request_id"),
+                decision.get("as_of"),
+                decision.get("state_schema_version", 1),
+                decision.get("model"),
+                decision.get("verdict"),
+                decision.get("conviction"),
+                decision.get("created_at") or _now(),
+            ]
+            self._write_many(
+                f"INSERT OR REPLACE INTO drex_decisions("
+                f"id, idea_id, symbol, timeframe, call_kind, state, questions, "
+                f"answers, probabilities, error, latency_ms, request_id, as_of, "
+                f"state_schema_version, model, verdict, conviction, created_at) "
+                f"VALUES ({', '.join('?' * 18)})",
+                [values],
+            )
+            return decision_id
+        except Exception:  # noqa: BLE001 - telemetry never breaks the caller
+            logger.debug("drex decision persistence failed", exc_info=True)
+            return ""
+
+    def list_drex_decisions(
+        self,
+        *,
+        call_kind: Optional[str] = None,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        """Drex decision triples, newest first; ``call_kind`` filters."""
+        clauses, params = [], []
+        if call_kind:
+            clauses.append("call_kind = ?")
+            params.append(call_kind)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._rows(
+            f"SELECT * FROM drex_decisions {where} ORDER BY created_at DESC, rowid DESC "
+            f"LIMIT ?", (*params, int(limit)))
+        return [self._decision_row(r) for r in rows]
+
+    @staticmethod
+    def _new_decision_id() -> str:
+        import uuid
+        return uuid.uuid4().hex[:24]
+
+    @staticmethod
+    def _decision_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"], "idea_id": row["idea_id"], "symbol": row["symbol"],
+            "timeframe": row["timeframe"], "call_kind": row["call_kind"],
+            "state": _loads(row["state"]), "questions": _loads(row["questions"]),
+            "answers": _loads(row["answers"]),
+            "probabilities": _loads(row["probabilities"]), "error": row["error"],
+            "latency_ms": row["latency_ms"], "request_id": row["request_id"],
+            "as_of": row["as_of"], "state_schema_version": row["state_schema_version"],
+            "model": row["model"], "verdict": row["verdict"],
+            "conviction": row["conviction"], "created_at": row["created_at"],
+        }
 
     def ai_reviews_for_training(self, limit: int = 2000) -> list[dict[str, Any]]:
         """Valid reviews joined with the idea outcome, for the shadow comparison (§3.5)."""
