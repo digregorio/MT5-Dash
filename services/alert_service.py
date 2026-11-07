@@ -109,7 +109,20 @@ class AlertService:
         self._last_ntfy_min_profit_value: float = 0.0
         self._ntfy_profit_cooldown: float = 60.0
         self._ntfy_profit_min_change: float = 5.0
-    
+        
+        # 1) throttle: nova operação aberta apenas uma vez a cada 60 segundos
+        self._new_position_alert_until: float = 0.0
+        
+        # 3) perdas consecutivas no dia (apenas quando flat, i.e. um batch fechado negativo)
+        self._day_consecutive_losses: int = 0
+        self._last_day_profit_at_flat: Optional[float] = None
+        
+        # 4) lembrete de saque não realizado (agendado no open->flat)
+        self._withdrawal_due_at: Optional[float] = None           # primeira verificação (flat + 1h)
+        self._withdrawal_next_reminder_at: Optional[float] = None # repete a cada 3h
+        self._withdrawal_target_profit: float = 0.0               # lucro do dia no fechamento
+        self._withdrawal_last_alert_at: Optional[float] = None
+        
     # =========================================================================
     # Provider Access Properties (for backward compatibility)
     # =========================================================================
@@ -219,8 +232,8 @@ class AlertService:
         message = f"Position {ticket} ({symbol}) closed. Profit: {profit}"
         self.send_desktop_notification(title, message)
     
-    def alert_all_positions_closed(self, total_closed: int, total_profit: float):
-        """Alert when the operation is flat, with distinct win/loss sounds."""
+    def alert_all_positions_closed(self, total_closed: int, total_profit: float, day_profit: Optional[float] = None, day_trades: Optional[int] = None):
+        """Alert when the operation is flat, with the consolidated day P/L."""
         current_time = time.time()
         
         if (self.last_all_positions_closed_alert is not None and
@@ -231,45 +244,145 @@ class AlertService:
         is_profit = total_profit >= 0
         outcome = "profit" if is_profit else "loss"
         if is_profit:
-            title = "🎉 All Positions Closed — Profit"
+            title = "🎉 Operação encerrada — lucro"
             sound_type = SOUND_ALL_POSITIONS_CLOSED_PROFIT
             ntfy_title = "🎉 Posicoes Fechadas — Lucro"
             ntfy_tags = ["tada", "moneybag", "chart_with_upwards_trend"]
         else:
-            title = "📉 All Positions Closed — Loss"
+            title = "📉 Operação encerrada — prejuízo"
             sound_type = SOUND_ALL_POSITIONS_CLOSED_LOSS
             ntfy_title = "📉 Posicoes Fechadas — Perda"
             ntfy_tags = ["warning", "chart_with_downwards_trend"]
 
-        message = f"Closed {total_closed} position(s). Total profit: {total_profit:.2f}"
+        message = f"{total_closed} posição(ões) encerrada(s). Resultado da operação: {total_profit:+.2f}"
+        if day_profit is not None:
+            day_line = f"Resultado do dia: {day_profit:+.2f}"
+            if day_trades is not None:
+                day_line += f" ({day_trades} trade(s))"
+            message += f"\n{day_line}"
+        ntfy_body = (
+            f"{'✅' if is_profit else '💸'} {total_closed} posicao(oes) fechada(s)\n"
+            f"💵 Operacao: {total_profit:+.2f} USD"
+        )
+        if day_profit is not None:
+            ntfy_body += f"\n📅 Dia: {day_profit:+.2f} USD" + (f" ({day_trades} trades)" if day_trades is not None else "")
 
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=sound_type)
-        self.send_ntfy_notification(
-            ntfy_title,
-            f"{'✅' if is_profit else '💸'} {total_closed} posicao(oes) fechada(s)\n"
-            f"💵 Resultado total: {total_profit:.2f} USD",
-            priority="high",
-            tags=ntfy_tags,
-        )
+        self.send_ntfy_notification(ntfy_title, ntfy_body, priority="high", tags=ntfy_tags)
 
         self._add_to_history({
             'type': 'all_positions_closed',
             'outcome': outcome,
             'total_closed': total_closed,
             'profit': total_profit,
+            'day_profit': day_profit,
+            'day_trades': day_trades,
             'title': title,
             'message': message,
             'timestamp': self._get_timestamp(),
         })
         logger.info(
-            "All positions closed: %s position(s), P/L %.2f (%s)",
+            "All positions closed: %s position(s), P/L %.2f (%s), day %.2f",
             total_closed,
             total_profit,
             outcome,
+            day_profit if day_profit is not None else float('nan'),
         )
         
         self.last_all_positions_closed_alert = current_time
+        # 4) flat com lucro do dia relevante -> agendar lembrete de saque (1h, repetir 3h)
+        self.schedule_withdrawal_check(day_profit if day_profit is not None else 0.0)
+
+    # ------------------------------------------------------------ loss streak
+    def alert_consecutive_losses(self, streak: int, day_profit: float):
+        """Losses seguidos no dia (só quando flat: cada batch fechado negativo)."""
+        title = f"⚠️ {streak}ª perda seguida hoje"
+        message = (f"Perda consecutiva #{streak} no dia. "
+                   f"Lucro diário agora: {day_profit:+.2f}. Considere parar ou reduzir risco.")
+        self.send_desktop_notification(title, message)
+        self.send_ntfy_notification(
+            f"⚠️ {streak} perdas seguidas",
+            f"Perda consecutiva #{streak}.\n📅 Lucro do dia: {day_profit:+.2f} USD",
+            priority="high",
+            tags=["warning", "chart_with_downwards_trend"],
+        )
+        self._add_to_history({
+            'type': 'consecutive_losses', 'streak': streak, 'day_profit': day_profit,
+            'title': title, 'message': message, 'timestamp': self._get_timestamp(),
+        })
+
+    # ------------------------------------------------------- withdrawal reminder
+    WITHDRAWAL_MIN_DAY_PROFIT = 25.0
+    WITHDRAWAL_FIRST_CHECK_SECONDS = 3600.0
+    WITHDRAWAL_REMINDER_INTERVAL_SECONDS = 3 * 3600.0
+
+    def schedule_withdrawal_check(self, day_profit: float):
+        """Open->flat: agenda a verificação de saque quando o dia fecha >= alvo."""
+        self._ensure_position_alert_state()
+        if day_profit is not None and day_profit >= self.WITHDRAWAL_MIN_DAY_PROFIT:
+            now = time.time()
+            self._withdrawal_due_at = now + self.WITHDRAWAL_FIRST_CHECK_SECONDS
+            self._withdrawal_next_reminder_at = self._withdrawal_due_at
+            self._withdrawal_target_profit = float(day_profit)
+            logger.info("withdrawal reminder scheduled in 1h (day profit %.2f)", day_profit)
+        else:
+            self._withdrawal_due_at = None
+            self._withdrawal_next_reminder_at = None
+
+    def cancel_withdrawal_reminder(self, reason: str):
+        if self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None:
+            logger.info("withdrawal reminder cancelled: %s", reason)
+        self._withdrawal_due_at = None
+        self._withdrawal_next_reminder_at = None
+
+    def withdrawal_check_due(self, now: Optional[float] = None) -> bool:
+        """True quando o lembrete está agendado e vencido (sem tocar o MT5)."""
+        self._ensure_position_alert_state()
+        if self._withdrawal_due_at is None and self._withdrawal_next_reminder_at is None:
+            return False
+        now = time.time() if now is None else float(now)
+        return now >= max(self._withdrawal_due_at or 0.0, self._withdrawal_next_reminder_at or 0.0)
+
+    def check_withdrawal_reminder(self, has_withdrawal: Optional[bool], now: Optional[float] = None) -> bool:
+        """Fire the pending withdrawal reminder. ``has_withdrawal`` is tri-state:
+
+        True → WD já realizado: cancela. False → nenhum WD: alerta quando due.
+        None → leitura MT5 falhou: mantém pendente sem alertar (fail-safe).
+        Returns True when an alert fired.
+        """
+        self._ensure_position_alert_state()
+        if self._withdrawal_due_at is None and self._withdrawal_next_reminder_at is None:
+            return False
+        now = time.time() if now is None else float(now)
+        if has_withdrawal is True:
+            self.cancel_withdrawal_reminder("withdrawal found in broker history")
+            return False
+        if has_withdrawal is None:
+            return False  # leitura desconhecida: mantém pendente, sem disparo
+        if now < max(self._withdrawal_due_at or 0.0, self._withdrawal_next_reminder_at or 0.0):
+            return False
+        day_profit = self._withdrawal_target_profit
+        title = "💸 Saque não realizado"
+        message = (f"Flat com lucro diário de {day_profit:+.2f} e nenhum saque registrado "
+                   f"(WD) na corretora. Considere retirar o lucro.")
+        self.send_desktop_notification(title, message)
+        self.send_ntfy_notification(
+            "💸 Saque nao realizado",
+            f"Lucro do dia: {day_profit:+.2f} USD\nNenhum WD encontrado na corretora.",
+            priority="high",
+            tags=["moneybag", "bell"],
+        )
+        self._add_to_history({
+            'type': 'withdrawal_reminder', 'day_profit': day_profit,
+            'title': title, 'message': message, 'timestamp': self._get_timestamp(),
+        })
+        logger.info("withdrawal reminder sent (day profit %.2f)", day_profit)
+        self._withdrawal_due_at = None
+        # repete a cada 3h até haver um saque
+        self._withdrawal_next_reminder_at = now + self.WITHDRAWAL_REMINDER_INTERVAL_SECONDS
+        self._withdrawal_last_alert_at = now
+        return True
     
     def alert_margin_warning(self, margin_level: float):
         """Alert when margin level is low."""
@@ -378,7 +491,7 @@ class AlertService:
         logger.info(f"Margin recovered to positive: {free_margin}")
     
     def alert_new_position(self, ticket: int, symbol: str, position_type: str, volume: float):
-        """Alert when a new position is opened."""
+        """Alert when a new position is opened (single)."""
         title = "New Position Opened"
         message = f"Position {ticket}: {position_type} {volume} {symbol}"
         
@@ -593,6 +706,20 @@ class AlertService:
             self._margin_warning_active = False
         return False
     
+    def _ensure_position_alert_state(self) -> None:
+        """A service rebuilt without __init__ (tests) still gets the defaults."""
+        for attr, default in (
+            ("_new_position_alert_until", 0.0),
+            ("_day_consecutive_losses", 0),
+            ("_last_day_profit_at_flat", None),
+            ("_withdrawal_due_at", None),
+            ("_withdrawal_next_reminder_at", None),
+            ("_withdrawal_target_profit", 0.0),
+            ("_withdrawal_last_alert_at", None),
+        ):
+            if not hasattr(self, attr):
+                setattr(self, attr, default)
+
     def check_new_positions(
         self,
         current_position_count: int,
@@ -600,35 +727,63 @@ class AlertService:
         *,
         closed_profit: Optional[float] = None,
         closed_count: Optional[int] = None,
+        day_profit: Optional[float] = None,
+        day_trades: Optional[int] = None,
     ):
         """Detect new positions and the transition from open to flat.
 
-        The first valid snapshot only seeds the counter, so pre-existing
-        positions are never replayed as new after a worker restart. When the
-        account goes flat, the caller can provide the realized P/L of the
-        closed batch so the all-positions-closed alert can choose win/loss.
+        Parameters
+        ----------
+        day_profit : float | None
+            Lucro total realizado do dia corrente (já encerradas posições).
+        day_trades : int | None
+            Número de trades encerrados no mesmo período day_profit.
         """
+        self._ensure_position_alert_state()
         previous_count = self.last_position_count
         if previous_count is None:
             self.last_position_count = current_position_count
             return
-
+        
+        # 1) throttle: nova operação aberta apenas uma vez a cada 60s
+        now = time.time()
+        if current_position_count > previous_count:
+            if now >= self._new_position_alert_until and positions_df is not None and not positions_df.empty:
+                self._new_position_alert_until = now + 60.0
+                row = positions_df.tail(1).iloc[0]
+                self.alert_new_position(
+                    int(row['ticket']),
+                    row['symbol'],
+                    row['type'],
+                    row['volume'],
+                )
+        
+        # 2) perda seguida no dia: um fechamento negativo (flat) é uma queda
+        # no lucro diário; batch positivo reinicia a contagem.
+        if current_position_count == 0:
+            dropped = (closed_profit is not None and closed_profit < 0) or (
+                closed_profit is None and day_profit is not None
+                and self._last_day_profit_at_flat is not None
+                and day_profit < self._last_day_profit_at_flat)
+            if dropped:
+                self._day_consecutive_losses += 1
+            elif closed_profit is not None and closed_profit >= 0:
+                self._day_consecutive_losses = 0
+            if day_profit is not None:
+                self._last_day_profit_at_flat = day_profit
+            if self._day_consecutive_losses >= 2:
+                self.alert_consecutive_losses(streak=self._day_consecutive_losses,
+                                              day_profit=day_profit if day_profit is not None else 0.0)
+        
+        # 3) pós-closing: alert all positions closed (já existente), mas agora com day_profit
         if previous_count > 0 and current_position_count == 0:
-            total_closed = int(closed_count) if closed_count else previous_count
-            self.alert_all_positions_closed(
-                total_closed,
-                float(closed_profit or 0.0),
-            )
-        elif current_position_count > previous_count:
-            new_count = current_position_count - previous_count
-            if new_count > 0 and positions_df is not None and not positions_df.empty:
-                for _, row in positions_df.tail(new_count).iterrows():
-                    self.alert_new_position(
-                        int(row['ticket']),
-                        row['symbol'],
-                        row['type'],
-                        row['volume']
-                    )
+            total = int(closed_count) if closed_count else previous_count
+            profit = float(closed_profit or 0.0)
+            if day_profit is None and day_trades is None:
+                self.alert_all_positions_closed(total, profit)
+            else:
+                self.alert_all_positions_closed(total, profit, day_profit=day_profit, day_trades=day_trades)
+        
         self.last_position_count = current_position_count
     
     def check_financial_alerts(self, current_profit: float, account_equity: float):

@@ -1,0 +1,127 @@
+"""Position-transition alert rules: 60s throttle, day P/L consolidation,
+consecutive-loss streak and the withdrawal reminder."""
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from services.alert_service import AlertService
+
+
+def _service() -> AlertService:
+    """A lightweight AlertService: providers replaced by recorders."""
+    svc = object.__new__(AlertService)
+    svc.last_position_count = None
+    svc.last_all_positions_closed_alert = None
+    svc.triggered_financial_alerts = set()
+    svc._new_position_alert_until = 0.0
+    svc._day_consecutive_losses = 0
+    svc._last_day_profit_at_flat = None
+    svc._withdrawal_due_at = None
+    svc._withdrawal_next_reminder_at = None
+    svc._withdrawal_target_profit = 0.0
+    svc._withdrawal_last_alert_at = None
+    svc.alert_history = []
+    svc._history_lock = __import__("threading").RLock()
+    svc.data_storage = SimpleNamespace(save_alert_history=lambda *a, **k: None)
+    svc.sent = {"desktop": [], "ntfy": []}
+    svc.sounds = []
+    svc.send_desktop_notification = lambda title, message: svc.sent["desktop"].append((title, message)) or True
+    svc.send_ntfy_notification = lambda title, message, **k: svc.sent["ntfy"].append((title, message)) or True
+    svc.send_sound_alert = lambda *a, **k: svc.sounds.append(k.get("alert_type") or a) or True
+    return svc
+
+
+def _positions(n: int = 1) -> pd.DataFrame:
+    return pd.DataFrame([
+        {"ticket": 100 + i, "symbol": "XAUUSD", "type": "buy", "volume": 0.1}
+        for i in range(n)
+    ])
+
+
+# ------------------------------------------------------------------ throttle
+def test_new_position_alerts_once_per_60s():
+    svc = _service()
+    svc.check_new_positions(1, _positions())          # seed
+    svc.check_new_positions(2, _positions(2))         # first new -> alerts
+    assert len(svc.sent["desktop"]) == 1
+    svc.check_new_positions(3, _positions(3))         # inside 60s window -> silent
+    svc.check_new_positions(4, _positions(4))
+    assert len(svc.sent["desktop"]) == 1              # nothing new was announced
+    svc._new_position_alert_until = time.time() - 1   # window elapsed
+    svc.check_new_positions(5, _positions(5))
+    assert len(svc.sent["desktop"]) == 2              # allowed again
+
+
+# ------------------------------------------------------- day P/L consolidation
+def test_flat_transition_carries_day_consolidation():
+    svc = _service()
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=35.0, closed_count=1,
+                            day_profit=80.0, day_trades=3)
+    assert any("Resultado do dia: +80.00" in msg and "3 trade(s)" in msg
+               for _, msg in svc.sent["desktop"])
+    assert svc.sent["ntfy"] and "Dia: +80.00" in svc.sent["ntfy"][0][1]
+    hist = [h for h in svc.alert_history if h["type"] == "all_positions_closed"]
+    assert hist and hist[0]["day_profit"] == 80.0 and hist[0]["day_trades"] == 3
+
+
+# ---------------------------------------------------------------- loss streak
+def test_consecutive_loss_streak_counts_only_when_day_profit_drops():
+    svc = _service()
+    svc.check_new_positions(1, _positions())
+    # 1st losing close (streak 1 -> no alert)
+    svc.check_new_positions(0, _positions(0), closed_profit=-10.0, day_profit=90.0)
+    assert not any("perda" in (t or "").lower() for t, _ in svc.sent["desktop"])
+    # position opens and closes losing again (streak 2 -> alert)
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=-15.0, day_profit=75.0)
+    assert any("2ª perda" in t for t, _ in svc.sent["desktop"])
+    # a profitable close resets the streak
+    sent_after_reset = len(svc.sent["desktop"])
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=20.0, day_profit=95.0)
+    assert svc._day_consecutive_losses == 0
+    # next drop starts counting again (streak 1, no alert)
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=-5.0, day_profit=90.0)
+    assert svc._day_consecutive_losses == 1
+    assert not any("perda seguida" in t for t, _ in svc.sent["desktop"][sent_after_reset:])
+
+
+# ------------------------------------------------------- withdrawal reminder
+def test_withdrawal_reminder_scheduled_only_above_threshold():
+    svc = _service()
+    svc.schedule_withdrawal_check(20.0)
+    assert svc._withdrawal_due_at is None           # below $25 -> nothing scheduled
+    svc.schedule_withdrawal_check(60.0)
+    assert svc._withdrawal_due_at is not None
+    assert not svc.withdrawal_check_due(now=time.time())          # not due yet (1h)
+    assert svc.withdrawal_check_due(now=time.time() + 3601)
+
+
+def test_withdrawal_reminder_fires_and_repeats_every_3h():
+    svc = _service()
+    svc.schedule_withdrawal_check(60.0)
+    t0 = time.time()
+    due = t0 + 3601
+    # WD found -> cancelled without alert
+    assert svc.check_withdrawal_reminder(has_withdrawal=True, now=due) is False
+    assert svc._withdrawal_due_at is None
+    # reschedule: no WD -> fires once, then only after 3h
+    svc.schedule_withdrawal_check(60.0)
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due) is True
+    assert any("Saque não realizado" in t for t, _ in svc.sent["desktop"])
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due + 60) is False
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due + 3 * 3600 + 1) is True
+
+
+def test_withdrawal_unknown_mt5_read_keeps_pending_without_firing():
+    svc = _service()
+    svc.schedule_withdrawal_check(60.0)
+    due = time.time() + 3601
+    assert svc.check_withdrawal_reminder(has_withdrawal=None, now=due) is False
+    assert svc._withdrawal_due_at is not None                      # still pending

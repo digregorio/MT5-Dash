@@ -126,6 +126,11 @@ class NotificationService:
         self._cycle_closed_count = 0
         self._cycle_closed_profit = 0.0
         self._last_positions_profit = 0.0
+        # Realized P/L do DIA (calendário local): alimenta o consolidado do
+        # open->flat, o contador de perdas seguidas e o lembrete de saque.
+        self._day_realized_profit = 0.0
+        self._day_realized_trades = 0
+        self._day_realized_date: Optional[str] = None
         
         # Session transition tracking
         self._last_session_check_time = 0.0
@@ -237,6 +242,10 @@ class NotificationService:
                 if journal_result and journal_result.get("closed_count"):
                     self._cycle_closed_count += int(journal_result["closed_count"])
                     self._cycle_closed_profit += float(journal_result.get("closed_profit") or 0.0)
+                    self._accumulate_day_realized(
+                        float(journal_result.get("closed_profit") or 0.0),
+                        int(journal_result["closed_count"]),
+                    )
 
                 # Persist trade snapshots so the operator can review history.
                 # Throttled: immediate on position set change, otherwise every 60s.
@@ -270,14 +279,19 @@ class NotificationService:
                         if closed_count
                         else self._last_positions_profit
                     )
+                    self._roll_day_realized_if_needed()
                     self._alert_service.check_new_positions(
                         count,
                         positions,
                         closed_profit=closed_profit,
                         closed_count=closed_count or None,
+                        day_profit=self._day_realized_profit,
+                        day_trades=self._day_realized_trades or None,
                     )
                 except (AttributeError, KeyError, TypeError, ValueError) as exc:
                     logger.debug("New-position check skipped: %s", exc)
+                # Lembrete de saque: só consulta o MT5 quando a checagem vence.
+                self._check_withdrawal_reminder_safe()
             self._check_price_alerts_safe()
             
             # 4. Check Special Profit Alerts (Cross 0)
@@ -532,6 +546,58 @@ class NotificationService:
                 self._alert_service.alert_profit_cross_zero(current_profit, direction)
             self._is_profit_positive = is_pos
             self._last_profit_cross_0_time = now
+
+    # ------------------------------------------------------- day P/L + withdrawal
+    def _roll_day_realized_if_needed(self) -> None:
+        """Zera o realizado do dia quando a data local muda."""
+        today = datetime.now().strftime("%Y-%m-%d")
+        if self._day_realized_date != today:
+            self._day_realized_date = today
+            self._day_realized_profit = 0.0
+            self._day_realized_trades = 0
+
+    def _accumulate_day_realized(self, profit: float, count: int) -> None:
+        self._roll_day_realized_if_needed()
+        self._day_realized_profit += profit
+        self._day_realized_trades += count
+
+    def _has_withdrawal_today(self) -> Optional[bool]:
+        """WD no histórico de deals de balance de hoje (tri-state; None = MT5 falhou).
+
+        ``history_deals_get`` roda no worker (dono do MT5) via fila serializada.
+        """
+        if not self._mt5_service:
+            return None
+        try:
+            from datetime import datetime as _dt, timedelta as _td
+
+            def fetch():
+                import MetaTrader5 as mt5
+                start = _dt.now().replace(hour=0, minute=0, second=0, microsecond=0)
+                deals = mt5.history_deals_get(start, _dt.now() + _td(days=1)) or ()
+                for d in deals:
+                    if getattr(d, "type", None) == 2:  # DEAL_TYPE_BALANCE
+                        comment = str(getattr(d, "comment", "") or "").lower()
+                        if "wd" in comment or "withdraw" in comment or "saque" in comment:
+                            return True
+                return False
+
+            try:
+                return bool(self._mt5_service.run_serialized(fetch, timeout=8.0, priority="bulk"))
+            except TypeError:
+                return bool(self._mt5_service.run_serialized(fetch, timeout=8.0))
+        except Exception:  # noqa: BLE001 - lembrete é best effort
+            logger.debug("withdrawal lookup failed", exc_info=True)
+            return None
+
+    def _check_withdrawal_reminder_safe(self) -> None:
+        """Dispara o lembrete de saque apenas quando vencido; MT5 só nesses instantes."""
+        if not self._alert_service or not self._alert_service.withdrawal_check_due():
+            return
+        try:
+            self._alert_service.check_withdrawal_reminder(self._has_withdrawal_today())
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            logger.debug("withdrawal reminder skipped: %s", exc)
 
     def _check_tp_execution(self):
         if time.time() - self._last_tp_check_time < 5.0: return
