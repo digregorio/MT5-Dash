@@ -1,0 +1,196 @@
+"""Live DEMA Supertrend ledger: signals -> tracked trades -> persistent ranking.
+
+Every armed signal opens one paper trade (entry = signal close, stop = the
+Supertrend band at the signal). Each new closed bar advances the ledger:
+
+* stop first (intrabar worst case: bar low/high touching the stop);
+* then Supertrend flip on close (exit at the close).
+
+The whole state lives in the ops SQLite kv (``dst_trades_state``) so a worker
+restart neither loses open trades nor replays closed bars. Results are in R
+multiples (risk = entry → stop), and the ranking is derived on the fly from
+the ledger — no incremental drift.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("dema_supertrend_tracker")
+
+STATE_KEY = "dst_trades_state"
+
+
+def compute_ranking(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rank by symbol|tf|direction: expectancy first, then total R."""
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for t in trades:
+        if t.get("exit_price") is None:
+            continue
+        key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
+        b = buckets.setdefault(key, {
+            "key": key, "trades": 0, "wins": 0, "losses": 0,
+            "total_r": 0.0, "profit_factor": None, "last_trade_at": None,
+        })
+        b["trades"] += 1
+        if t["profit_r"] > 0:
+            b["wins"] += 1
+        elif t["profit_r"] < 0:
+            b["losses"] += 1
+        b["total_r"] = round(b["total_r"] + t["profit_r"], 2)
+        b["last_trade_at"] = max(b["last_trade_at"] or "", str(t.get("exit_time") or ""))
+    for b in buckets.values():
+        b["win_rate"] = round(b["wins"] / b["trades"], 3) if b["trades"] else 0.0
+        b["expectancy_r"] = round(b["total_r"] / b["trades"], 3) if b["trades"] else 0.0
+        losses_r = abs(min(0.0, b["total_r"]))
+        if b["losses"] and losses_r:
+            # profit factor per bucket needs gross win/loss; approximate from
+            # per-trade Rs kept in the ledger (recomputed by the caller when
+            # precision matters). Here: expectancy/loss proxy is misleading,
+            # so compute properly in the tracker where trades are available.
+            b["profit_factor"] = None
+    return sorted(buckets.values(), key=lambda r: (-r["expectancy_r"], -r["total_r"]))
+
+
+def compute_ranking_full(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Ranking with exact profit factor (gross wins / gross losses per bucket)."""
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for t in trades:
+        if t.get("exit_price") is None:
+            continue
+        key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
+        b = buckets.setdefault(key, {
+            "key": key, "trades": 0, "wins": 0, "losses": 0,
+            "total_r": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "last_trade_at": None,
+        })
+        b["trades"] += 1
+        r = float(t.get("profit_r") or 0.0)
+        if r > 0:
+            b["wins"] += 1
+            b["gross_win"] += r
+        elif r < 0:
+            b["losses"] += 1
+            b["gross_loss"] += abs(r)
+        b["total_r"] = round(b["total_r"] + r, 2)
+        b["last_trade_at"] = max(b["last_trade_at"] or "", str(t.get("exit_time") or ""))
+    for b in buckets.values():
+        b["win_rate"] = round(b["wins"] / b["trades"], 3) if b["trades"] else 0.0
+        b["expectancy_r"] = round(b["total_r"] / b["trades"], 3) if b["trades"] else 0.0
+        b["profit_factor"] = round(b["gross_win"] / b["gross_loss"], 3) if b["gross_loss"] else None
+        b.pop("gross_win", None)
+        b.pop("gross_loss", None)
+    return sorted(buckets.values(), key=lambda r: (-r["expectancy_r"], -r["total_r"]))
+
+
+def overall_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+    closed = [t for t in trades if t.get("exit_price") is not None]
+    wins = sum(1 for t in closed if t["profit_r"] > 0)
+    losses = sum(1 for t in closed if t["profit_r"] < 0)
+    total_r = sum(float(t.get("profit_r") or 0.0) for t in closed)
+    equity, peak, max_dd = 0.0, 0.0, 0.0
+    for t in sorted(closed, key=lambda t: str(t.get("exit_time") or "")):
+        equity += t["profit_r"]
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+    return {
+        "open_trades": len(trades) - len(closed),
+        "closed_trades": len(closed),
+        "wins": wins, "losses": losses,
+        "win_rate": round(wins / len(closed), 3) if closed else None,
+        "total_r": round(total_r, 2),
+        "expectancy_r": round(total_r / len(closed), 3) if closed else None,
+        "max_drawdown_r": round(max_dd, 2),
+    }
+
+
+class DemaSupertrendTracker:
+    """Signal ledger backed by the ops SQLite kv store."""
+
+    def __init__(self, store: Any):
+        self.store = store
+        state = store.get_value(STATE_KEY, {}) or {}
+        self.trades: List[Dict[str, Any]] = list(state.get("trades") or [])
+        self.open: Dict[str, Dict[str, Any]] = dict(state.get("open") or {})
+        self.last_bar: Dict[str, str] = dict(state.get("last_bar") or {})
+        self._seq: int = int(state.get("seq") or 0)
+
+    # ------------------------------------------------------------------ state
+    def _persist(self) -> None:
+        self.store.set_value(STATE_KEY, {
+            "trades": self.trades[-500:],
+            "open": self.open,
+            "last_bar": self.last_bar,
+            "seq": self._seq,
+        })
+
+    def snapshot(self) -> Dict[str, Any]:
+        closed = [t for t in self.trades if t.get("exit_price") is not None]
+        return {
+            "open": sorted(self.open.values(), key=lambda t: str(t.get("entry_time"))),
+            "recent": sorted(closed, key=lambda t: str(t.get("exit_time") or ""), reverse=True)[:50],
+            "stats": overall_stats(self.trades),
+            "ranking": compute_ranking_full(self.trades),
+        }
+
+    # ------------------------------------------------------------------ engine
+    def process_signal(self, symbol: str, timeframe: str, sig: Dict[str, Any]) -> List[tuple[str, Dict[str, Any]]]:
+        """Advance the ledger with the latest closed bar. Returns events.
+
+        Events: ``("opened", trade)`` and ``("closed", trade)`` — the caller
+        turns them into desktop notifications.
+        """
+        if not sig or not sig.get("ready"):
+            return []
+        bar_time = str(sig.get("time") or "")
+        key = f"{symbol}|{timeframe}"
+        if not bar_time or self.last_bar.get(key) == bar_time:
+            return []  # bar already processed
+        self.last_bar[key] = bar_time
+        events: List[tuple[str, Dict[str, Any]]] = []
+
+        trade = self.open.get(key)
+        if trade:
+            exit_reason = None
+            exit_price = None
+            low, high = float(sig.get("bar_low") or 0.0), float(sig.get("bar_high") or 0.0)
+            stop = float(trade["stop"])
+            if trade["direction"] == "long" and low and low <= stop:
+                exit_reason, exit_price = "stop_loss", stop
+            elif trade["direction"] == "short" and high and high >= stop:
+                exit_reason, exit_price = "stop_loss", stop
+            elif trade["direction"] == "long" and sig.get("trend") == -1:
+                exit_reason, exit_price = "supertrend_exit", float(sig["close"])
+            elif trade["direction"] == "short" and sig.get("trend") == 1:
+                exit_reason, exit_price = "supertrend_exit", float(sig["close"])
+            if exit_reason:
+                self._close(trade, exit_time=bar_time, exit_price=exit_price, exit_reason=exit_reason)
+                events.append(("closed", trade))
+                self.open.pop(key, None)
+
+        if not self.open.get(key) and sig.get("entry_armed"):
+            self._seq += 1
+            new = {
+                "id": f"dst-{self._seq}",
+                "symbol": symbol, "timeframe": timeframe,
+                "direction": "long" if sig.get("trend") == 1 else "short",
+                "entry_time": bar_time,
+                "entry_price": float(sig["close"]),
+                "stop": float(sig["plan"]["stop"]),
+                "exit_time": None, "exit_price": None, "exit_reason": "open",
+                "profit_r": 0.0,
+            }
+            self.open[key] = new
+            self.trades.append(new)
+            events.append(("opened", new))
+
+        self._persist()
+        return events
+
+    def _close(self, trade: Dict[str, Any], *, exit_time: str, exit_price: float, exit_reason: str) -> None:
+        trade["exit_time"] = exit_time
+        trade["exit_price"] = exit_price
+        trade["exit_reason"] = exit_reason
+        risk = abs(float(trade["entry_price"]) - float(trade["stop"]))
+        move = (exit_price - trade["entry_price"]) if trade["direction"] == "long" \
+            else (trade["entry_price"] - exit_price)
+        trade["profit_r"] = round(move / risk, 3) if risk else 0.0

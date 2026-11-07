@@ -800,6 +800,14 @@ def dst_status():
             }}
 
 
+@app.get("/api/dema-supertrend/ledger")
+def dst_ledger():
+    """Ledger ao vivo: trades em aberto, recentes, stats e ranking (R)."""
+    from services.dema_supertrend_tracker import DemaSupertrendTracker
+    tracker = DemaSupertrendTracker(storage.sql)
+    return tracker.snapshot()
+
+
 @app.get("/api/tp-calculator")
 def tp_calculator(target_profit: float = 100.0):
     data = _worker_snapshot_resilient()

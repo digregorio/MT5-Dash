@@ -47,6 +47,52 @@ function BacktestView({ bt }) {
   </>;
 }
 
+function LiveLedger() {
+  const [ledger, setLedger] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api('/api/dema-supertrend/ledger').then(d => { if (alive) setLedger(d); }).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!ledger) return null;
+  const s = ledger.stats || {};
+  return (
+    <Panel title="Ranking ao vivo (ledger da estratégia)"
+      action={<span className="muted">{s.closed_trades || 0} fechadas · {s.open_trades || 0} em aberto · total {s.total_r ?? 0}R</span>}>
+      <div className="metrics metrics-6">
+        {[['Fechadas', s.closed_trades ?? 0], ['Win rate', s.win_rate != null ? pct(s.win_rate) : '—'],
+          ['Expectância (R)', s.expectancy_r != null ? num(s.expectancy_r) : '—'], ['Total (R)', num(s.total_r ?? 0)],
+          ['Max DD (R)', num(s.max_drawdown_r ?? 0)], ['Em aberto', s.open_trades ?? 0]]
+          .map(([k, v]) => <div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}
+      </div>
+      <div className="dashboard-grid">
+        <Panel title="Ranking por ativo · timeframe · direção">
+          <Table h={['Chave', 'Trades', 'Win rate', 'Expect. (R)', 'Total (R)', 'PF']} empty="Nenhum trade fechado ainda — o ledger acumula a partir do próximo sinal."
+            r={(ledger.ranking || []).map(r => [
+              <b>{r.key}</b>, r.trades, pct(r.win_rate),
+              <b className={r.expectancy_r >= 0 ? 'positive' : 'negative'}>{num(r.expectancy_r)}</b>,
+              <b className={r.total_r >= 0 ? 'positive' : 'negative'}>{num(r.total_r)}</b>,
+              r.profit_factor != null ? num(r.profit_factor) : '∞',
+            ])} />
+        </Panel>
+        <Panel title="Trades recentes">
+          <Table h={['Ativo', 'Dir.', 'Entrada', 'Stop', 'Saída', 'R']} empty="Sem trades."
+            r={(ledger.recent || []).slice(0, 12).map(t => [
+              `${t.symbol} ${t.timeframe}`,
+              <Badge tone={t.direction === 'long' ? 'ok' : 'bad'}>{t.direction}</Badge>,
+              num(t.entry_price, 5), num(t.stop, 5),
+              t.exit_price != null ? num(t.exit_price, 5) : <Badge tone="warn">aberto</Badge>,
+              <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r)}</b>,
+            ])} />
+        </Panel>
+      </div>
+      <p className="helper">Ledger persistido no SQLite do worker (reinício não perde trades nem repete barras). Sinais ao vivo abrem trades no ledger automaticamente quando o alert worker está rodando; resultados em R (risco = entrada → stop no sinal).</p>
+    </Panel>
+  );
+}
+
 export default function Strategies({ health }) {
   const symbols = useMemo(
     () => (health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol),
@@ -117,5 +163,7 @@ export default function Strategies({ health }) {
       <BacktestView bt={bt} />
       <p className="helper">Resultados em múltiplos de R (risco = entrada → stop no sinal). Backtest em barras fechadas do cache; sem slippage/custo — use como leitura de comportamento, não como promessa de resultado.</p>
     </Panel>}
+
+    <LiveLedger />
   </>;
 }

@@ -632,11 +632,14 @@ class IctAlertWorker:
 
     # ---------------------------------------------------- DEMA Supertrend
     def _dema_supertrend_alerts(self) -> None:
-        """Desktop alert when the DEMA Supertrend entry arms on a closed bar.
+        """Desktop alert + live ledger for the DEMA Supertrend strategy.
 
-        Dedup per (symbol, timeframe, bar time): the same signal never re-toasts
-        on later polls, and a restart cannot replay it.
+        Every armed signal opens a tracked trade; each new closed bar checks
+        stop/exit and feeds the persistent ranking. Dedup per
+        (symbol, timeframe, bar time): the same signal never re-toasts on
+        later polls, and a restart cannot replay it.
         """
+        from services.dema_supertrend_tracker import DemaSupertrendTracker
         symbols = [s for s in (getattr(config, "DST_ALERT_SYMBOLS", None) or []) if s]
         if not symbols:
             return
@@ -649,6 +652,8 @@ class IctAlertWorker:
             from services.dema_supertrend_indicators import latest_signal
         except Exception:  # noqa: BLE001 - import must never kill the loop
             return
+        if getattr(self, "_dst_tracker", None) is None:
+            self._dst_tracker = DemaSupertrendTracker(self.store)
         seen = self.store.get_value("dst_last_signal", {}) or {}
         dirty = False
         for symbol in symbols:
@@ -657,6 +662,22 @@ class IctAlertWorker:
                 if len(bars) < 210:
                     continue
                 sig = latest_signal(bars)
+                events = self._dst_tracker.process_signal(symbol, tf, sig)
+                for kind, trade in events:
+                    if kind == "closed":
+                        emoji = "✅" if trade["profit_r"] > 0 else "🛑"
+                        self._alert("DST_TRADE_CLOSED", symbol, symbol, tf,
+                                    zone={"zone_id": f"dst-close:{trade['id']}", "kind": "dema_supertrend", "bias": None, "score": 0},
+                                    message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})")
+                        self.notifier.notify(
+                            "dema_supertrend",
+                            f"{emoji} DEMA Supertrend encerrada — {symbol} {tf}",
+                            [f"{trade['direction']} aberto em {trade['entry_price']}",
+                             f"Saída ({trade['exit_reason']}) em {trade['exit_price']}",
+                             f"Resultado: {trade['profit_r']:+.2f}R"],
+                            tag=f"dst-close-{trade['id']}",
+                            url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
+                        )
                 if not sig.get("ready") or not sig.get("entry_armed"):
                     continue
                 key = f"{symbol}|{tf}|{sig.get('time')}"
