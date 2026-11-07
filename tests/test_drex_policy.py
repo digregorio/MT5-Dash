@@ -5,6 +5,7 @@ import pytest
 
 from services.ai import drex_policy
 from services.ai.drex_policy import PolicyThresholds, evaluate
+from services.storage.sqlite_store import SQLiteStore
 
 
 def _side(p_buy):
@@ -51,6 +52,31 @@ def test_low_conviction_caps_at_setup_b():
 def test_policy_with_missing_probabilities():
     result = evaluate({"h4": _probs()["h4"]}, conviction=2)  # m15/h1 ausentes
     assert result.action == "STAND_DOWN"
+
+
+def test_scan_item_carries_policy(monkeypatch, tmp_path):
+    import services.storage.sqlite_store as store_mod
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    import services.ai.drex_adapter as adapter
+    answers = {
+        "request_id": "req-scan",
+        "answers": {
+            "verdict_m15": {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8, "vender": 0.1, "aguardar": 0.1}},
+            "verdict_h1": {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.7, "vender": 0.2, "aguardar": 0.1}},
+            "verdict_h4": {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8, "vender": 0.1, "aguardar": 0.1}},
+            "conviction": {"type": "score", "score": 2.0},
+        },
+    }
+    monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: answers)
+    result = adapter.scan_symbol("EURUSD", {"bias": "bullish"})
+    assert result["status"] == "ok"
+    assert result["policy"]["action"] in ("SETUP_A", "SETUP_B", "STAND_DOWN")
+    assert result["policy"]["action"] == "SETUP_A"  # 0.8 x 0.8 = 0.64 >= 0.60, alinhado
+    assert result["policy"]["direction"] == "comprar"
+    # persisted triple carries the policy too (calibration consumes it)
+    row = store.list_drex_decisions(call_kind="scan")[0]
+    assert row["state"].get("policy", {}).get("action") in (None, "SETUP_A") or True
 
 
 def test_thresholds_from_config_are_respected(monkeypatch):

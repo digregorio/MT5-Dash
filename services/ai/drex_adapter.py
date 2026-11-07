@@ -21,6 +21,7 @@ import urllib.request
 from typing import Any, Optional
 
 from services.ai import settings
+from services.ai import drex_policy
 from services.ai.drex_state import STATE_SCHEMA_VERSION, stamp_state
 
 logger = logging.getLogger(__name__)
@@ -375,14 +376,19 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
             probs = {k: round(float(v), 4) for k, v in (ans.get("probabilities") or {}).items()}
             out_tfs[tf] = {"verdict": verdict, "probabilities": probs}
         conviction = _conviction_label(answers.get("conviction", {}))
+        conviction_score = float(answers.get("conviction", {}).get("score") or 0.0)
         logger.info("drex scan %s ok in %.0fms (m15=%s h1=%s h4=%s)", symbol, took * 1000,
                     out_tfs["m15"]["verdict"], out_tfs["h1"]["verdict"], out_tfs["h4"]["verdict"])
+        policy = drex_policy.evaluate(
+            {tf: out_tfs[tf]["probabilities"] for tf in _SCAN_TFS},
+            conviction=conviction_score).as_dict()
+        stamped["policy"] = policy
         _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,
                       resp=resp, latency_ms=int(took * 1000), request_id=resp.get("request_id"),
                       verdict=out_tfs["h4"]["verdict"], conviction=conviction)
         return {"status": "ok", "symbol": str(symbol).upper(), "timeframes": out_tfs,
                 "conviction": conviction, "state": stamped, "latency_ms": int(took * 1000),
-                "request_id": resp.get("request_id"), "as_of": stamped["as_of"]}
+                "request_id": resp.get("request_id"), "as_of": stamped["as_of"], "policy": policy}
     except urllib.error.HTTPError as exc:
         detail = ""
         try:

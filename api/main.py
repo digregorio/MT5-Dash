@@ -1661,7 +1661,13 @@ def ict_ai_drex_scan(body: dict = Body(default=None)):
                                    float((((item.get("timeframes") or {}).get("h4") or {}).get("probabilities") or {}).get("aguardar") or 0), 4)
         groups.setdefault(verdict, []).append(item)
     for verdict, lst in groups.items():
-        lst.sort(key=lambda it: (it.get("confidence") or 0, it.get("edge") or 0), reverse=True)
+        # Policy score first (D3): SETUP_A > SETUP_B > STAND_DOWN, then policy
+        # probability; items without a policy (older responses) keep the
+        # legacy confidence/edge ordering as fallback.
+        lst.sort(key=lambda it: (
+            {"SETUP_A": 2, "SETUP_B": 1}.get(((it.get("policy") or {}).get("action")) or "", -1),
+            float((it.get("policy") or {}).get("score") or 0.0),
+            it.get("confidence") or 0, it.get("edge") or 0), reverse=True)
     return {"status": "ok", "generated_at": _dt.now().isoformat(timespec="seconds"),
             "scanned": len(symbols), "ok": len(items) - len(errors), "errors": errors,
             "took_s": round(_time.time() - started, 1),
