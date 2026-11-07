@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, Badge, Panel, Table, num, dateTime } from '../lib.jsx';
+import { api, Badge, Panel, Table, num, pct, dateTime } from '../lib.jsx';
 
 const HEALTH = {
   ok: { tone: 'ok', label: 'Operando' },
@@ -204,7 +204,40 @@ export default function AiCommand() {
           />
         </Panel>
       </div>
+
+      <DrexCalibration report={data.drex_calibration} />
     </div>
+  );
+}
+
+/** Drex calibration panel: the real probabilities scored against realized R.
+ *  Additive — renders only when a calibration report exists. */
+function DrexCalibration({ report }) {
+  if (!report) return null;
+  return (
+    <Panel title="Calibração Drex (probabilidade real × R realizado)" className="aic-panel"
+      action={report.ready
+        ? <span className="muted">n={report.sample} · gerado {String(report.generated_at || '').replace('T', ' ').slice(0, 16)}</span>
+        : <Badge tone="muted">{report.reason || 'sem amostra'}</Badge>}>
+      {report.ready && <>
+        <div className="metrics metrics-6">
+          {[['Brier', num(report.brier, 3)], ['ECE', num(report.ece, 3)], ['Amostra', report.sample],
+            ['Sem prob.', report.skipped_no_prob ?? 0], ['Custo base', '0 (log local)'], ['Gate', report.sample >= 100 ? 'elegível p/ Platt' : 'n < 100']]
+            .map(([k, v]) => <div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}
+        </div>
+        <Table
+          h={['Faixa de probabilidade', 'Previsto', 'Observado', 'n']}
+          r={(report.reliability || []).map(b => [
+            <span className="muted">{b.bucket}</span>,
+            pct(b.predicted),
+            <b className={Math.abs(b.observed - b.predicted) <= 0.1 ? 'positive' : 'negative'}>{pct(b.observed)}</b>,
+            b.n,
+          ])}
+          empty="Sem buckets."
+        />
+        <p className="helper">Curva de confiabilidade do p(operar) do Drex contra o desfecho real das ideias (alvo=1, stop=0). Previsto ≈ observado = probabilidade confiável; desvio grande → Platt scaling no policy layer antes de qualquer uso de sizing.</p>
+      </>}
+    </Panel>
   );
 }
 

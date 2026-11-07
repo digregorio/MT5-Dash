@@ -1491,6 +1491,7 @@ def ict_ai_command():
         "tech_ranking": tech_ranking,
         "provider_health": provider_health,
         "leader": leader,
+        "drex_calibration": storage.sql.get_value("drex_calibration_report", None),
         "agreement": agreement,
         "gate": {"enabled": bool(app_config.ICT_AI_GATE), "min_labelled": 100,
                  "labelled_total": sum(a["operate"]["n"] + a["skip"]["n"] for a in arms.values())},
