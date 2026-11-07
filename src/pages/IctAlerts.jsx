@@ -84,7 +84,7 @@ function Levels({ idea }) {
   return <div className="ict-levels-grid">{cells.map(([k, v, s]) => <div key={k}><small>{k}</small><b>{v}</b>{s && <span>{s}</span>}</div>)}</div>;
 }
 
-function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chartError, now }) {
+function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chartError, now, resetSignal, onResetChart }) {
   if (!idea) return <Panel title="Ideia"><div className="empty small">Selecione uma ideia na lista para ver o gráfico, os níveis e o histórico do grupo.</div></Panel>;
   const prob = probabilityText(idea.probability);
   const { pros, cons } = prosCons(idea);
@@ -106,11 +106,12 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
             onClick={() => setLayers(l => ({ ...l, [k]: !l[k] }))}>{label}</button>)}
         </div>
         <div className="ict-seg" role="group" aria-label="Reset gráfico">
-          <button key="reset" type="button" title="Voltar ao timeframe e camadas originais" onClick={() => { setChartTf(null); setLayers(defaultLayers); }}>↺</button>
+          <button key="reset" type="button" title="Voltar ao timeframe, camadas e enquadramento originais"
+            onClick={() => { setChartTf(null); setLayers(defaultLayers); onResetChart(); }}>↺</button>
         </div>
       </div>
       {chartError && <div className="warning">{chartError}</div>}
-      <IctChart data={chart} idea={idea} layers={layers} height={460} />
+      <IctChart data={chart} idea={idea} layers={layers} height={460} resetSignal={resetSignal} />
       <p className="ict-chart-note">Hora local. {chart?.source === 'worker' ? 'Barras ao vivo do worker MT5.' : 'Barras do cache local (MT5 fora ou ideia passada).'} Faixas: killzones Ásia, Londres e NY. Linhas tracejadas: liquidez ainda não tomada.</p>
       <Levels idea={idea} />
       <div className="ict-prob-block">
@@ -488,6 +489,15 @@ const defaultLayers = { sessions: true, zones: false, liquidity: true, structure
 
   const setChartTfForDetail = useCallback((v) => setChartTfs(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
   const setLayersForDetail = useCallback((v) => setLayersMaps(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
+  // Reset nonce per idea: bumping it forces IctChart to re-frame the default
+  // view even when timeframe/layers were already at their defaults (the
+  // operator's pan/zoom is otherwise sticky and nothing visibly changes).
+  const [chartResets, setChartResets] = useState({});
+  const onResetChart = useCallback(() => {
+    const id = detail?.idea_id ?? selectedId;
+    if (!id) return;
+    setChartResets(m => ({ ...m, [id]: (m[id] || 0) + 1 }));
+  }, [detail, selectedId]);
 
   return <>
     {error && <div className="error" role="alert">{error}</div>}
@@ -524,7 +534,7 @@ const defaultLayers = { sessions: true, zones: false, liquidity: true, structure
         </p>
       </section>
       <section className="ict-detail">
-        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} />
+        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} resetSignal={chartResets[detail.idea_id] || 0} onResetChart={onResetChart} />
       </section>
     </div>
     <TrackRecord record={record} />

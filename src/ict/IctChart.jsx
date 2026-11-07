@@ -116,8 +116,13 @@ function ideaShapes(idea, times, barSeconds, offset, layers, digits) {
 /**
  * Candles with the ICT reading drawn on them. ``data`` is /api/ict/chart; ``idea`` the
  * idea in focus (zone box, position tool, M5 confirmation, timeline markers).
+ *
+ * ``resetSignal`` (a nonce) forces the default framing again: pan/zoom done by
+ * the operator stays until this number changes, so the "reset layers" button
+ * can bring the picture back even when timeframe and layers were already at
+ * their defaults (nothing else would have changed).
  */
-export default function IctChart({ data, idea, layers, height = 480 }) {
+export default function IctChart({ data, idea, layers, height = 480, resetSignal = 0 }) {
   const hostRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
@@ -219,7 +224,9 @@ export default function IctChart({ data, idea, layers, height = 480 }) {
       markers.sort((a, b) => a.time - b.time);
       try { markersRef.current?.setMarkers(markers.slice(-60)); } catch { /* invalid marker */ }
 
-      const frameKey = `${data.symbol}|${data.timeframe}|${idea?.idea_id || ''}`;
+      // Default framing: first draw of a frame, or an explicit reset request
+      // (the nonce changes when the operator hits "voltar ao original").
+      const frameKey = `${data.symbol}|${data.timeframe}|${idea?.idea_id || ''}|${resetSignal}`;
       if (framedRef.current !== frameKey && times.length) {
         framedRef.current = frameKey;
         const startT = idea ? Math.min(...[ep(idea.zone?.time), ep(idea.sweep?.time), ep(idea.detected_at)].filter(v => v != null)) : null;
