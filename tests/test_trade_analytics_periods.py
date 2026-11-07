@@ -54,7 +54,8 @@ def test_periods_bucket_by_calendar_boundaries(client):
     monkeypatch_rows(rows, api_client)
     body = api_client.get("/api/trade-analytics/periods").json()
     assert body["today"]["net_profit"] == 50.0 and body["today"]["trades"] == 1
-    assert body["today"]["win_rate"] == 1.0
+    # win_rate contract matches the analytics service: percent units (x100)
+    assert body["today"]["win_rate"] == 100.0
     # Week contains today's trade only (yesterday is before Monday's start when today is Monday;
     # otherwise yesterday belongs to the same week) — both cases must be internally consistent.
     assert body["week"]["trades"] >= 1

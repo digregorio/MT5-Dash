@@ -65,6 +65,17 @@ def test_calibration_reports_not_ready_below_min_sample(tmp_path):
     assert report["sample"] == 1
 
 
+def test_calibration_deduplicates_re_reviews_of_the_same_idea(tmp_path):
+    """Multiple logged reviews of one idea count once (latest decision wins)."""
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    _seed(store, "i1", "alvo")
+    _decision(store, "i1", 0.4)   # older review
+    _decision(store, "i1", 0.9)   # newer review (same idea, re-review)
+    report = calibrate(store, min_sample=1)
+    assert report["sample"] == 1
+    assert report["brier"] == pytest.approx((0.9 - 1) ** 2)  # newest (0.9) used
+
+
 def test_calibration_ignores_unresolved_ideas(tmp_path):
     store = SQLiteStore(tmp_path / "ops.sqlite")
     _seed(store, "i-open", None)          # ideia ainda em andamento

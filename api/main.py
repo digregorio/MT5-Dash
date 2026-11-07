@@ -396,8 +396,9 @@ def trade_analytics_periods():
         rows = [t for t in items if str(t.get("exit_time") or "")[:10] >= start_iso]
         net = sum(float(t.get("net_profit") or 0) for t in rows)
         wins = sum(1 for t in rows if str(t.get("outcome") or "").upper() == "WIN")
+        # win_rate contract matches TradeAnalyticsService: percent units (x100)
         return {"net_profit": round(net, 2), "trades": len(rows),
-                "win_rate": round(wins / len(rows), 3) if rows else None}
+                "win_rate": round(wins / len(rows) * 100, 2) if rows else None}
 
     return {name: bucket(start) for name, start in buckets.items()}
 

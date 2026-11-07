@@ -31,10 +31,16 @@ def calibrate(store: Any, *, min_sample: int = 20, now: datetime | None = None) 
     decisions = store.list_drex_decisions(call_kind="review", limit=5000)
     pairs: list[tuple[float, float, str | None]] = []
     skipped_no_prob = 0
+    seen_idea_ids: set[str] = set()
     for d in decisions:
         idea_id = d.get("idea_id")
         if not idea_id:
             continue
+        # Re-reviews log several rows per idea; keep only the newest decision
+        # (rows arrive newest-first) so the sample counts ideas, not retries.
+        if idea_id in seen_idea_ids:
+            continue
+        seen_idea_ids.add(str(idea_id))
         idea = store.get_idea(str(idea_id))
         outcome = (idea or {}).get("outcome")
         if outcome not in ("alvo", "stop"):

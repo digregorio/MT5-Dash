@@ -20,6 +20,12 @@ def _decision(**overrides):
     return payload
 
 
+def test_schema_version_matches_migrations(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    # Migration v6 (drex_decisions) is the latest applied version.
+    assert store.health()["schema_version"] == 6
+
+
 def test_insert_and_list_drex_decision(tmp_path):
     store = SQLiteStore(tmp_path / "ops.sqlite")
     rid = store.insert_drex_decision(_decision())
@@ -149,3 +155,24 @@ def test_failure_call_persists_error_row(tmp_path, monkeypatch):
     assert result["status"].startswith("error:")
     rows = store.list_drex_decisions(call_kind="review")
     assert len(rows) == 1 and rows[0]["error"] and rows[0]["answers"] is None
+
+
+def test_log_decision_without_stamped_state_persists_row(tmp_path, monkeypatch):
+    """The as_of fallback inside _log_decision must work on its own (no state stamp)."""
+    store = _with_real_store(tmp_path, monkeypatch)
+    from services.ai.drex_adapter import _log_decision
+    _log_decision(call_kind="query", symbol="XAUUSD", state=None, questions={}, error="x")
+    rows = store.list_drex_decisions(call_kind="query")
+    assert len(rows) == 1 and rows[0]["as_of"]  # fallback produced a timestamp
+
+
+def test_review_idea_malformed_idea_returns_error_not_raise(tmp_path, monkeypatch):
+    """A corrupted idea must become an error row, never abort the review cycle."""
+    store = _with_real_store(tmp_path, monkeypatch)
+    _fake_systemone(monkeypatch, {"answers": {"verdict": {"choice": "operar"}}})
+    from services.ai.drex_adapter import review_idea
+    bad_idea = {"symbol": "XAUUSD", "stats": {"similar": {"n": "not-a-number", "win_2r": "x"}}}
+    result = review_idea(bad_idea, idea_id="idea-bad")
+    assert result["status"].startswith("error:")
+    rows = store.list_drex_decisions(call_kind="review")
+    assert len(rows) == 1 and rows[0]["error"]

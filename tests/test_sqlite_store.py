@@ -11,7 +11,7 @@ def test_migrations_are_idempotent(tmp_path):
     SQLiteStore(path)
     store = SQLiteStore(path)  # reopen -> no error, single migration row
     health = store.health()
-    assert health["schema_version"] == 5
+    assert health["schema_version"] == 6
     assert set(health["counts"]) >= {"snapshots", "trades", "zones", "ict_bars", "alerts", "ict_ideas", "ict_ai_reviews"}
 
 

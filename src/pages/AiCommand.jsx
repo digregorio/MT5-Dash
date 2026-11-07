@@ -229,8 +229,8 @@ function DrexCalibration({ report }) {
           h={['Faixa de probabilidade', 'Previsto', 'Observado', 'n']}
           r={(report.reliability || []).map(b => [
             <span className="muted">{b.bucket}</span>,
-            pct(b.predicted),
-            <b className={Math.abs(b.observed - b.predicted) <= 0.1 ? 'positive' : 'negative'}>{pct(b.observed)}</b>,
+            pct(b.predicted * 100),
+            <b className={Math.abs(b.observed - b.predicted) <= 0.1 ? 'positive' : 'negative'}>{pct(b.observed * 100)}</b>,
             b.n,
           ])}
           empty="Sem buckets."

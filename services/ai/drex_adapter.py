@@ -18,6 +18,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from services.ai import settings
@@ -181,9 +182,11 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
         },
         **_CONVICTION_QUESTIONS,
     }
-    state = stamp_state(_state_from_idea(idea))
+    state = {}
     timeframe = str(idea.get("timeframe") or "")
+    started = time.monotonic()
     try:
+        state = stamp_state(_state_from_idea(idea))
         started = time.monotonic()
         resp = _systemone(state, questions, api_key)
         took = time.monotonic() - started
@@ -209,7 +212,7 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
                       idea_id=idea_id, state=state, questions=questions, error=reason,
                       latency_ms=int((time.monotonic() - started) * 1000))
         return {"status": status, "verdict": "aguardar", "conviction": "baixa", "reason": reason,
-                "idea_id": idea_id, "as_of": state["as_of"]}
+                "idea_id": idea_id, "as_of": state.get("as_of")}
 
 
 # --------------------------------------------------------------- on-demand query
