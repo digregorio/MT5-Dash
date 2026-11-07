@@ -1151,7 +1151,15 @@ def ict_ai_status():
             arm_skip = [r for r in rows_arm if r.get("verdict") in ("aguardar", "descartar")]
             ab[version] = {"labelled": len(rows_arm), "operate": _stats(arm_operate), "skip": _stats(arm_skip)}
     return {"reviewer": status, "provider": ai_settings.provider_info(), "counts": counts,
-            "shadow": comparison, "gate": bool(app_config.ICT_AI_GATE), "ab": ab, "by_model": models}
+            "shadow": comparison, "gate": bool(app_config.ICT_AI_GATE), "ab": ab, "by_model": models,
+            "drex_calibration": storage.sql.get_value("drex_calibration_report", None)}
+
+
+@app.post("/api/ict/ai/drex-calibrate")
+def ict_ai_drex_calibrate():
+    """Recompute the Drex calibration report (Brier/ECE vs realized R)."""
+    from services.ai.drex_calibration import calibrate
+    return calibrate(storage.sql)
 
 
 @app.get("/api/ict/reports/daily")
