@@ -372,6 +372,108 @@ def trade_analytics_filters():
     }
 
 
+@app.get("/api/trade-analytics/periods")
+def trade_analytics_periods():
+    """P&L claro por período calendário (hoje, semana, mês, ano correntes).
+
+    Sempre sobre o histórico completo (sem filtros): é a visão "como estou
+    indo" que o operador le primeiro. Semana comeca na segunda-feira; mes no
+    dia 1; ano em 1/1 — datas de SAIDA (exit_time).
+    """
+    from datetime import date, timedelta
+    items = _filtered_trades(None, None, None, None, None, None, None, True)
+    today = date.today()
+    buckets = {
+        "today": today.isoformat(),
+        "week": (today - timedelta(days=today.weekday())).isoformat(),
+        "month": today.replace(day=1).isoformat(),
+        "year": today.replace(month=1, day=1).isoformat(),
+    }
+
+    def bucket(start_iso: str) -> dict[str, Any]:
+        rows = [t for t in items if str(t.get("exit_time") or "")[:10] >= start_iso]
+        net = sum(float(t.get("net_profit") or 0) for t in rows)
+        wins = sum(1 for t in rows if str(t.get("outcome") or "").upper() == "WIN")
+        return {"net_profit": round(net, 2), "trades": len(rows),
+                "win_rate": round(wins / len(rows), 3) if rows else None}
+
+    return {name: bucket(start) for name, start in buckets.items()}
+
+
+@app.post("/api/trade-analytics/ai-insights")
+def trade_ai_insights(days: int = Query(30, ge=7, le=3650), force: bool = Query(False)):
+    """Análise de IA do histórico de um período: padrões, riscos e ações.
+
+    Uma chamada de modelo por solicitação, com cache de 6h por período (o
+    histórico muda devagar) — ``force=true`` regenera sob demanda. O modelo
+    recebe somente agregados do relatório (nunca credenciais) e responde um
+    JSON estruturado.
+    """
+    import json as _json
+    from datetime import date, datetime, timedelta
+    from services.ai import settings as ai_settings, vyce_client
+    from services.ict.ai_reviewer import _json_block
+
+    cache_key = "trade_ai_insights"
+    cached = storage.get_value(cache_key, None) or {}
+    if not force and cached.get("days") == days and cached.get("generated_at"):
+        try:
+            age_h = (datetime.now() - datetime.fromisoformat(str(cached["generated_at"]))).total_seconds() / 3600.0
+            if age_h < 6:
+                return {**cached, "cached": True}
+        except (TypeError, ValueError):
+            pass
+
+    date_to = date.today().isoformat()
+    date_from = (date.today() - timedelta(days=int(days))).isoformat()
+    items = _filtered_trades(None, None, None, None, date_from, date_to, None, include_journal=True)
+    report = analytics_service.analyze(items, storage.load_history_sync_metadata())
+    if report.get("status") != "ready":
+        raise HTTPException(404, f"Sem trades fechados no período {date_from} → {date_to}. Sincronize o histórico do MT5.")
+    s = report["summary"]
+    by_asset = sorted(report.get("by_asset") or [], key=lambda r: -(r.get("net_profit") or 0))
+    payload = {
+        "periodo_dias": days, "janela": {"de": date_from, "ate": date_to},
+        "resumo": {k: s.get(k) for k in ("trades", "net_profit", "win_rate", "profit_factor", "expectancy",
+                                          "payoff_ratio", "max_drawdown", "average_win", "average_loss",
+                                          "best_trade", "worst_trade", "max_consecutive_wins", "max_consecutive_losses")},
+        "onde_ha_edge": report.get("edge_candidates") or [],
+        "clusters_de_perda": report.get("loss_clusters") or [],
+        "melhores_ativos": by_asset[:6], "piores_ativos": list(reversed(by_asset[-6:] or [])),
+        "por_mes": (report.get("by_month") or [])[-6:], "por_dia_semana": report.get("by_weekday") or [],
+        "por_sessao": report.get("by_session") or [], "por_hora_entrada": report.get("by_entry_hour") or [],
+    }
+    system = (
+        "Voce e um analista de trading profissional. Analise EXCLUSIVAMENTE os dados fornecidos "
+        "(sem inventar numeros) e responda APENAS com um objeto JSON, em portugues, no schema: "
+        '{"overview": string (2-4 frases sobre o resultado do periodo, citando net_profit, win_rate, profit_factor), '
+        '"highlights": [{"title": string, "detail": string}] (3-5 achados numericos importantes), '
+        '"patterns_win": [string] (padroes que geram lucro, citando os dados), '
+        '"patterns_loss": [string] (padroes que geram perda, citando os dados), '
+        '"risks": [string] (riscos: drawdown, concentracao, amostras pequenas), '
+        '"actions": [string] (3-5 acoes acionaveis e concretas)}. '
+        "Se uma amostra for pequena (n<20), diga explicitamente que nao e evidencia estatistica."
+    )
+    try:
+        call = vyce_client.chat([{"role": "system", "content": system},
+                                 {"role": "user", "content": _json.dumps(payload, ensure_ascii=False)}],
+                                max_tokens=2400, temperature=0.2,
+                                timeout=max(120.0, float(getattr(__import__("config"), "ICT_AI_TIMEOUT", 120.0))))
+        insights = _json_block(call["content"])
+    except vyce_client.AiError as exc:
+        raise HTTPException(503, f"Provedor de IA indisponível ({exc.code}): {exc.detail[:200]}")
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Resposta da IA fora do contrato: {exc}")
+    out = {"days": days, "generated_at": datetime.now().isoformat(timespec="seconds"),
+           "model": ai_settings.model(), "period": {"date_from": date_from, "date_to": date_to, "trades": s.get("trades")},
+           "insights": insights}
+    try:
+        storage.set_value(cache_key, out)
+    except Exception:  # noqa: BLE001 - cache é best effort
+        pass
+    return out
+
+
 @app.post("/api/trade-history/sync")
 def sync_trade_history(days: int = Query(3650, ge=1, le=7300), wait: bool = Query(False, description="wait=true blocks up to 30s (legacy); default async with job_id")):
     """SYNC_HISTORY via bridge. Default async: returns job_id immediately so the

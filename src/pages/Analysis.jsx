@@ -3,23 +3,139 @@ import { api, money, num, pct, shortDate, Panel, Table, Badge, DivergentBars, Ca
 
 const SESSION_LABEL = { asia: 'Ásia', london: 'Londres', overlap: 'Overlap L/NY', new_york: 'Nova York', off_hours: 'Fora de sessão', unknown: 'Desconhecida' };
 const DIMENSION_LABEL = { asset: 'Ativo', entry_hour: 'Hora de entrada', exit_hour: 'Hora de saída', session: 'Sessão', killzone: 'Killzone', weekday: 'Dia da semana', direction: 'Direção', duration: 'Duração' };
+const PERIOD_LABEL = { today: 'Hoje', week: 'Semana atual', month: 'Mês atual', year: 'Ano atual' };
+
+/* ------------------------------------------------------------- P&L strip */
+function PeriodStrip({ periods, currency, onOpenAi, busy }) {
+  if (!periods) return null;
+  return (
+    <Panel title="Resultado por período — o essencial, sem ruído"
+      action={<button type="button" className="ai-cta" onClick={onOpenAi} disabled={busy}>🤖 Análise de IA</button>}>
+      <div className="period-strip">
+        {Object.entries(PERIOD_LABEL).map(([key, label]) => {
+          const p = periods[key] || {};
+          const net = Number(p.net_profit || 0);
+          return (
+            <div key={key} className={`period-card ${net > 0 ? 'is-win' : net < 0 ? 'is-loss' : ''}`}>
+              <small>{label}</small>
+              <strong className={net > 0 ? 'positive' : net < 0 ? 'negative' : ''}>{money(net, currency)}</strong>
+              <span className="muted">{p.trades ?? 0} trade(s) · win rate {p.win_rate != null ? pct(p.win_rate) : '—'}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="helper">Semana começa na segunda-feira; mês no dia 1; ano em 1/1. Datas de saída do trade, histórico completo do MT5.</p>
+    </Panel>
+  );
+}
+
+/* --------------------------------------------------- best / worst assets */
+function AssetExtremes({ byAsset, currency }) {
+  const ranked = [...(byAsset || [])].filter(a => Number(a.trades || 0) > 0).sort((a, b) => Number(b.net_profit || 0) - Number(a.net_profit || 0));
+  const best = ranked.filter(a => Number(a.net_profit) > 0).slice(0, 5);
+  const worst = ranked.filter(a => Number(a.net_profit) < 0).reverse().slice(0, 5);
+  if (!ranked.length) return null;
+  const rows = (list, tone) => list.map(a => (
+    <div key={a.asset} className={`asset-row ${tone}`}>
+      <b>{a.asset}</b>
+      <span className="asset-bar"><i style={{ width: `${Math.min(100, Math.abs(Number(a.net_profit)) / Math.max(...ranked.map(r => Math.abs(Number(r.net_profit)) || 1)) * 100)}%` }} /></span>
+      <b className={Number(a.net_profit) >= 0 ? 'positive' : 'negative'}>{money(a.net_profit, currency)}</b>
+      <small className="muted">{a.trades} trades · {pct(a.win_rate)}</small>
+    </div>
+  ));
+  return (
+    <div className="dashboard-grid">
+      <Panel title="🏆 Ativos que mais trazem resultado">
+        {best.length ? rows(best, 'win') : <div className="empty small">Nenhum ativo com resultado positivo no recorte.</div>}
+      </Panel>
+      <Panel title="🔻 Ativos que mais sangram">
+        {worst.length ? rows(worst, 'loss') : <div className="empty small">Nenhum ativo com resultado negativo no recorte.</div>}
+      </Panel>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ AI insight */
+const AI_PERIODS = [[30, 'Últimos 30 dias'], [90, 'Últimos 90 dias'], [180, 'Últimos 6 meses'], [365, 'Últimos 12 meses']];
+
+function AiInsightModal({ open, onClose, currency }) {
+  const [days, setDays] = useState(30);
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  const run = useCallback(async (force = false) => {
+    setLoading(true); setError('');
+    try {
+      const r = await api(`/api/trade-analytics/ai-insights?days=${days}${force ? '&force=true' : ''}`, { method: 'POST' });
+      setData(r);
+    } catch (e) { setError(e.message); } finally { setLoading(false); }
+  }, [days]);
+
+  useEffect(() => { if (open && !data) run(false); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!open) return null;
+  const i = data?.insights || {};
+  return (
+    <div className="econ-modal-backdrop" onClick={onClose}>
+      <div className="econ-modal ai-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Análise de IA">
+        <header className="econ-modal-head">
+          <h3>🤖 Análise de IA do histórico</h3>
+          <button type="button" className="econ-modal-close" onClick={onClose} aria-label="Fechar">✕</button>
+        </header>
+        <div className="ai-controls">
+          <label><span>Período</span>
+            <select value={days} onChange={e => { setDays(Number(e.target.value)); setData(null); }}>
+              {AI_PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => run(false)} disabled={loading}>Reavaliar</button>
+          <button type="button" onClick={() => run(true)} disabled={loading}>Regenerar (nova análise)</button>
+          {data && <small className="muted">gerado {data.generated_at?.replace('T', ' ')?.slice(0, 16)} · modelo {data.model} · {data.period?.trades} trades · {data.period?.date_from} → {data.period?.date_to}{data.cached ? ' · em cache' : ''}</small>}
+        </div>
+        {loading && <div className="toast-inline" role="status">Analisando o histórico com IA… leva até um minuto. A página segue utilizável.</div>}
+        {error && <div className="error" role="alert">{error}</div>}
+        {data?.insights && <>
+          <p className="ai-overview">{i.overview}</p>
+          {(i.highlights || []).length > 0 && <div className="ai-highlights">
+            {i.highlights.map((h, idx) => <div className="ai-highlight" key={idx}><b>{h.title}</b><span>{h.detail}</span></div>)}
+          </div>}
+          <div className="dashboard-grid">
+            <Panel title="O que está funcionando"><ul className="ai-list">{(i.patterns_win || []).map((t, idx) => <li key={idx} className="positive">✓ {t}</li>)}{(i.patterns_win || []).length === 0 && <li className="muted">—</li>}</ul></Panel>
+            <Panel title="O que está custando dinheiro"><ul className="ai-list">{(i.patterns_loss || []).map((t, idx) => <li key={idx} className="negative">✗ {t}</li>)}{(i.patterns_loss || []).length === 0 && <li className="muted">—</li>}</ul></Panel>
+          </div>
+          {(i.risks || []).length > 0 && <Panel title="Riscos detectados"><ul className="ai-list">{i.risks.map((t, idx) => <li key={idx}>⚠ {t}</li>)}</ul></Panel>}
+          {(i.actions || []).length > 0 && <Panel title="Ações recomendadas"><ol className="ai-list ai-actions">{i.actions.map((t, idx) => <li key={idx}>{t}</li>)}</ol></Panel>}
+          <p className="helper">Valores em {currency}. A análise usa apenas os agregados do recorte — nenhum dado sai do seu servidor além do resumo estatístico enviado ao provedor de IA.</p>
+        </>}
+      </div>
+    </div>
+  );
+}
 
 export default function Analysis({ health, busy }) {
   const [filters, setFilters] = useState({ broker: '', account_key: '', asset: '', session: '', direction: '', date_from: '', date_to: '' });
   const [options, setOptions] = useState(null);
   const [report, setReport] = useState(null);
   const [trades, setTrades] = useState([]);
+  const [periods, setPeriods] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
 
   const query = useMemo(() => Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'), [filters]);
 
   const load = useCallback(async (signal) => {
     setLoading(true); setError('');
     try {
-      const [f, a, t] = await Promise.all([api('/api/trade-analytics/filters', { signal }), api(`/api/trade-analytics?${query}`, { signal }), api(`/api/trade-history?limit=100&${query}`, { signal })]);
-      setOptions(f); setReport(a); setTrades(t.items || []);
+      const [f, a, t, p] = await Promise.all([
+        api('/api/trade-analytics/filters', { signal }),
+        api(`/api/trade-analytics?${query}`, { signal }),
+        api(`/api/trade-history?limit=100&${query}`, { signal }),
+        api('/api/trade-analytics/periods', { signal }),
+      ]);
+      setOptions(f); setReport(a); setTrades(t.items || []); setPeriods(p);
     } catch (e) { if (e.name !== 'AbortError') setError(e.message); } finally { setLoading(false); }
   }, [query]);
 
@@ -64,11 +180,8 @@ export default function Analysis({ health, busy }) {
     <Panel title="Fonte de dados" action={<div className="actions"><button type="button" onClick={sync} disabled={syncing || busy || !health?.commands_enabled} title={health?.commands_enabled ? 'Comando de leitura executado pelo worker MT5' : 'Comandos desativados no servidor'}>Sincronizar histórico MT5</button><button type="button" onClick={exportContract} disabled={busy}>Exportar trade_history.v1.json</button><button type="button" onClick={load} disabled={loading}>Atualizar</button></div>}>
       <div className="facts">
         <span>Sync <Badge tone={sync_.status === 'ok' ? 'ok' : sync_.status === 'error' ? 'bad' : 'muted'}>{sync_.status || 'nunca'}</Badge></span>
-        <span>Conta do último sync <b>{sync_.account?.account_key || '—'}</b></span>
         <span>Cobertura <b>{sync_.coverage?.first_exit ? `${shortDate(sync_.coverage.first_exit)} → ${shortDate(sync_.coverage.last_exit)}` : '—'}</b></span>
-        <span>Deals lidos <b>{sync_.deals_seen ?? '—'}</b> · trades <b>{sync_.trades_imported ?? '—'}</b></span>
-        <span>Offset servidor <b>{sync_.server_utc_offset_hours != null ? `UTC${sync_.server_utc_offset_hours >= 0 ? '+' : ''}${sync_.server_utc_offset_hours}` : '—'}</b></span>
-        <span>Aliases <Badge tone={options?.aliases?.source === 'shared_contract' ? 'ok' : 'muted'}>{options?.aliases?.source || '—'} · {options?.aliases?.canonical_count ?? 0} canônicos</Badge></span>
+        <span>Trades no histórico <b>{sync_.trades_imported ?? '—'}</b></span>
         {sync_.error && <span className="negative">{sync_.error}</span>}
       </div>
       {syncing && <div className="toast-inline" role="status">Sincronizando… job {syncing.job_id.slice(0, 8)} · a página segue utilizável.</div>}{message && <div className="toast-inline">{message}</div>}
@@ -84,16 +197,23 @@ export default function Analysis({ health, busy }) {
       </div>
     </Panel>
 
+    <PeriodStrip periods={periods} currency={currency} onOpenAi={() => setAiOpen(true)} />
+    <AiInsightModal open={aiOpen} onClose={() => setAiOpen(false)} currency={currency} />
+
     {report?.status === 'empty' && <div className="empty">Nenhum trade fechado no recorte. Sincronize o histórico do MT5 ou ajuste os filtros.</div>}
 
     {report?.status === 'ready' && <>
       {report.coverage?.small_sample && <div className="warning">Amostra pequena ({s.trades} trades): estatísticas abaixo não são evidência de edge. Mínimo sugerido: 20 por recorte.</div>}
-      <div className="metrics metrics-6">
-        {[['Trades', s.trades], ['Win rate', pct(s.win_rate)], ['Resultado líquido', money(s.net_profit, currency)], ['Expectância', money(s.expectancy, currency)], ['Profit factor', s.profit_factor === null ? '∞' : num(s.profit_factor)], ['Max drawdown', money(s.max_drawdown, currency)],
-          ['Média gain', money(s.average_win, currency)], ['Média loss', money(s.average_loss, currency)], ['Payoff', num(s.payoff_ratio)], ['Melhor', money(s.best_trade, currency)], ['Pior', money(s.worst_trade, currency)], ['Sequências', `${s.max_consecutive_wins}W / ${s.max_consecutive_losses}L`]]
-          .map(([k, v]) => <div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}
-      </div>
-      <div className="facts"><span>Contas <b>{report.coverage.accounts.length}</b></span><span>Corretoras <b>{report.coverage.brokers.join(', ') || '—'}</b></span><span>Ativos <b>{report.coverage.assets.length}</b></span>{report.coverage.multi_account_assets.length > 0 && <span>Consolidados entre contas <b>{report.coverage.multi_account_assets.join(', ')}</b></span>}</div>
+      <Panel title="Resumo do recorte (filtros aplicados)">
+        <div className="metrics metrics-6">
+          {[['Trades', s.trades], ['Win rate', pct(s.win_rate)], ['Resultado líquido', money(s.net_profit, currency)], ['Expectância por trade', money(s.expectancy, currency)], ['Profit factor', s.profit_factor === null ? '∞' : num(s.profit_factor)], ['Drawdown máximo', money(s.max_drawdown, currency)],
+            ['Média de ganho', money(s.average_win, currency)], ['Média de perda', money(s.average_loss, currency)], ['Payoff (ganho/perda)', num(s.payoff_ratio)], ['Melhor trade', money(s.best_trade, currency)], ['Pior trade', money(s.worst_trade, currency)], ['Sequências', `${s.max_consecutive_wins} ganhos / ${s.max_consecutive_losses} perdas`]]
+            .map(([k, v]) => <div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}
+        </div>
+        <div className="facts"><span>Contas <b>{report.coverage.accounts.length}</b></span><span>Corretoras <b>{report.coverage.brokers.join(', ') || '—'}</b></span><span>Ativos <b>{report.coverage.assets.length}</b></span>{report.coverage.multi_account_assets.length > 0 && <span>Consolidados entre contas <b>{report.coverage.multi_account_assets.join(', ')}</b></span>}</div>
+      </Panel>
+
+      <AssetExtremes byAsset={report.by_asset} currency={currency} />
 
       <div className="dashboard-grid">
         <section>
@@ -131,7 +251,7 @@ export default function Analysis({ health, busy }) {
         <section>
           <Panel title="Direção"><DivergentBars rows={report.by_direction} labelKey="direction" currency={currency} /></Panel>
           <Panel title="Tempo em posição"><CategoryBars rows={report.by_duration} labelKey="duration" currency={currency} /></Panel>
-          <Panel title="Por mês (saída)"><CategoryBars rows={report.by_month} labelKey="month" currency={currency} /></Panel>
+          <Panel title="Resultado por mês (saída)"><CategoryBars rows={report.by_month} labelKey="month" currency={currency} /></Panel>
         </section>
       </div>
     </>}
