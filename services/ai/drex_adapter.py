@@ -25,6 +25,8 @@ from services.ai import settings
 from services.ai import drex_policy
 from services.ai.drex_state import STATE_SCHEMA_VERSION, stamp_state
 
+import config
+
 logger = logging.getLogger(__name__)
 
 _MODEL = "drex-max-finance"
@@ -274,6 +276,9 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
         },
         **_CONVICTION_QUESTIONS,
     }
+    battery_on = bool(getattr(config, "DREX_BATTERY_ENABLED", True))
+    if battery_on:
+        questions.update(battery_questions())
     state = {}
     timeframe = str(idea.get("timeframe") or "")
     started = time.monotonic()
@@ -289,14 +294,18 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
         conviction = _conviction_label(answers.get("conviction", {}))
         latency_ms = int(took * 1000)
         logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
+        factors = extract_factors(answers) if battery_on else {}
         _log_decision(call_kind="review", symbol=str(idea.get("symbol") or "").upper(), timeframe=timeframe,
                       idea_id=idea_id, state=state, questions=questions, resp=resp,
                       latency_ms=latency_ms, request_id=resp.get("request_id"),
                       verdict=verdict, conviction=conviction)
-        return {"status": "valid", "verdict": verdict, "conviction": conviction,
-                "reasons": [f"drex: {verdict} (confianca {conviction})"],
-                "latency_ms": latency_ms, "tokens": _usage(resp)["tokens"],
-                "request_id": resp.get("request_id"), "idea_id": idea_id, "as_of": state["as_of"]}
+        result = {"status": "valid", "verdict": verdict, "conviction": conviction,
+                  "reasons": [f"drex: {verdict} (confianca {conviction})"],
+                  "latency_ms": latency_ms, "tokens": _usage(resp)["tokens"],
+                  "request_id": resp.get("request_id"), "idea_id": idea_id, "as_of": state["as_of"]}
+        if battery_on:
+            result["factors"] = factors
+        return result
     except Exception as exc:  # noqa: BLE001
         status, reason = _error_status(exc)
         logger.warning("drex review failed (%s): %s", status, reason)
@@ -456,6 +465,9 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
             "criteria": ["baixa", "media", "alta"],
         },
     }
+    battery_on = bool(getattr(config, "DREX_BATTERY_ENABLED", True))
+    if battery_on:
+        questions.update(battery_questions())
     try:
         started = time.monotonic()
         stamped = stamp_state(state)
@@ -478,12 +490,18 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
             {tf: out_tfs[tf]["probabilities"] for tf in _SCAN_TFS},
             conviction=conviction_score).as_dict()
         stamped["policy"] = policy
+        factors = extract_factors(answers) if battery_on else {}
+        if battery_on:
+            stamped["factors"] = factors
         _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,
                       resp=resp, latency_ms=int(took * 1000), request_id=resp.get("request_id"),
                       verdict=out_tfs["h4"]["verdict"], conviction=conviction)
-        return {"status": "ok", "symbol": str(symbol).upper(), "timeframes": out_tfs,
-                "conviction": conviction, "state": stamped, "latency_ms": int(took * 1000),
-                "request_id": resp.get("request_id"), "as_of": stamped["as_of"], "policy": policy}
+        result = {"status": "ok", "symbol": str(symbol).upper(), "timeframes": out_tfs,
+                  "conviction": conviction, "state": stamped, "latency_ms": int(took * 1000),
+                  "request_id": resp.get("request_id"), "as_of": stamped["as_of"], "policy": policy}
+        if battery_on:
+            result["factors"] = factors
+        return result
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
