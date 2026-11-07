@@ -7,6 +7,7 @@ import AutomationConsole from './components/AutomationConsole.jsx';
 import ProfitChart from './components/ProfitChart.jsx';
 import Analysis from './pages/Analysis.jsx';
 import IctAlerts from './pages/IctAlerts.jsx';
+import Strategies from './pages/Strategies.jsx';
 import Context from './pages/Context.jsx';
 import SoundSettings from './pages/SoundSettings.jsx';
 import AiCommand from './pages/AiCommand.jsx';
@@ -40,6 +41,7 @@ const TABS = {
   operational: { label: 'Console operacional', icon: '⚙' },
   analysis: { label: 'Análise de trades', icon: '📊' },
   ict: { label: 'Alertas ICT/SMC', icon: '🎯' },
+  strategies: { label: 'Estratégias', icon: '📈' },
   ai: { label: 'Centro de comando IA', icon: '🧠' },
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
   sounds: { label: 'Sons e alertas', icon: '🔔' },
@@ -146,6 +148,7 @@ function App() {
     switch (tab) {
       case 'analysis': return <Analysis health={health} busy={!health?.worker_alive} />;
       case 'ict': return <IctAlerts health={health} />;
+      case 'strategies': return <Strategies health={health} />;
       case 'ai': return <AiCommand />;
       case 'context': return <Context watch={watchlist} />;
       case 'sounds': return <SoundSettings />;

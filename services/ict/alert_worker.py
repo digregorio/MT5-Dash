@@ -630,12 +630,64 @@ class IctAlertWorker:
                     self._killzone_events[key] = event
                     self.store.set_value("ict_killzone_schedule_events", self._killzone_events)
 
+    # ---------------------------------------------------- DEMA Supertrend
+    def _dema_supertrend_alerts(self) -> None:
+        """Desktop alert when the DEMA Supertrend entry arms on a closed bar.
+
+        Dedup per (symbol, timeframe, bar time): the same signal never re-toasts
+        on later polls, and a restart cannot replay it.
+        """
+        symbols = [s for s in (getattr(config, "DST_ALERT_SYMBOLS", None) or []) if s]
+        if not symbols:
+            return
+        now = time.time()
+        if now - getattr(self, "_last_dst_check", 0.0) < 60.0:
+            return
+        self._last_dst_check = now
+        tf = str(getattr(config, "DST_ALERT_TIMEFRAME", "M15"))
+        try:
+            from services.dema_supertrend_indicators import latest_signal
+        except Exception:  # noqa: BLE001 - import must never kill the loop
+            return
+        seen = self.store.get_value("dst_last_signal", {}) or {}
+        dirty = False
+        for symbol in symbols:
+            try:
+                bars = self.store.list_bars(symbol, tf, limit=400)
+                if len(bars) < 210:
+                    continue
+                sig = latest_signal(bars)
+                if not sig.get("ready") or not sig.get("entry_armed"):
+                    continue
+                key = f"{symbol}|{tf}|{sig.get('time')}"
+                if seen.get(key):
+                    continue
+                seen[key] = datetime.now(tz=UTC).isoformat(timespec="seconds")
+                seen = dict(list(seen.items())[-200:])
+                dirty = True
+                side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
+                self._alert("DST_SIGNAL", symbol, symbol, tf,
+                            zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
+                            message=f"DEMA Supertrend {side} {symbol} {tf}")
+                self.notifier.notify(
+                    "dema_supertrend", f"📈 DEMA Supertrend {side} — {symbol} {tf}",
+                    [f"Entrada {side} @ {sig.get('close')}", f"Stop: {sig['plan'].get('stop')}",
+                     f"Saída: {sig['plan'].get('exit')}"],
+                    tag=f"dst-{symbol}-{tf}-{sig.get('time')}",
+                    url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
+                )
+            except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
+                logger.debug("dema supertrend alert failed for %s: %s", symbol, exc)
+        if dirty:
+            self.store.set_value("dst_last_signal", seen)
+
     def poll_prices(self) -> None:
         """Latest price of the instruments with ideas (for the UI) and the killzone feed."""
         now = time.time()
         if now - self.last_tick_poll < config.ICT_TICK_POLL_SECONDS:
             return
         self.last_tick_poll = now
+        self._dema_supertrend_alerts()
         offset = self.offset()
         computed_server_now = server_now_from_offset(offset)
         self._killzone_alerts(computed_server_now, offset)

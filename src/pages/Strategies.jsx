@@ -1,0 +1,121 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { api, Badge, Panel, Table, num, pct } from '../lib.jsx';
+
+const TF_OPTIONS = ['M5', 'M15', 'M30', 'H1', 'H4'];
+const SHORT = s => String(s || '').toUpperCase();
+
+function SignalCard({ sig }) {
+  if (!sig?.ready) return <div className="empty small">Indicadores ainda aquecendo neste timeframe (precisam ~{sig?.needed || 200} barras).</div>;
+  const bullish = sig.trend === 1;
+  return (
+    <div className="facts">
+      <span>Preço <b>{num(sig.close, 5)}</b></span>
+      <span>DEMA <b>{num(sig.dema, 5)}</b> <Badge tone={sig.above_dema ? 'ok' : 'bad'}>{sig.above_dema ? 'acima' : 'abaixo'}</Badge></span>
+      <span>Supertrend <b>{num(sig.supertrend_line, 5)}</b> <Badge tone={bullish ? 'ok' : 'bad'}>{bullish ? 'bullish' : 'bearish'}</Badge></span>
+      <span>Sinal no último fechamento <Badge tone={sig.flipped_on_last_bar ? 'warn' : 'muted'}>{sig.flipped_on_last_bar ? 'sim' : 'não'}</Badge></span>
+      <span>Entrada armada agora <Badge tone={sig.entry_armed ? 'ok' : 'muted'}>{sig.entry_armed ? 'SIM' : 'aguardando'}</Badge></span>
+      <span>Plano <b>{sig.plan.side === 'long' ? 'COMPRA' : 'VENDA'}</b> · stop {num(sig.plan.stop, 5)} · saída {sig.plan.exit}</span>
+    </div>
+  );
+}
+
+function BacktestView({ bt }) {
+  if (!bt) return null;
+  const s = bt.stats || {};
+  return <>
+    <div className="metrics metrics-6">
+      {[['Trades', s.trades], ['Win rate', pct(s.win_rate)], ['Expectância (R)', num(s.expectancy_r)], ['Total (R)', num(s.total_r)],
+        ['Profit factor', s.profit_factor >= 1e9 ? '∞' : num(s.profit_factor)], ['Max DD (R)', num(s.max_drawdown_r)]]
+        .map(([k, v]) => <div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}
+    </div>
+    <div className="dashboard-grid">
+      <Panel title="Ranking por direção (R acumulado)">
+        <Table h={['Chave', 'Trades', 'Vitórias', 'Total (R)']} empty="Sem trades no backtest."
+          r={(s.ranking || []).map(r => [r.key, r.trades, r.wins, <b className={r.total_r >= 0 ? 'positive' : 'negative'}>{num(r.total_r)}</b>])} />
+      </Panel>
+      <Panel title={`Trades do backtest (últimos ${Math.min(20, (bt.trades || []).length)})`}>
+        <Table h={['Entrada', 'Dir.', 'Entrada', 'Stop', 'Saída', 'Motivo', 'R']} empty="Sem trades."
+          r={(bt.trades || []).slice(-20).reverse().map(t => [
+            <span className="muted">{String(t.entry_time).replace('T', ' ').slice(0, 16)}</span>,
+            <Badge tone={t.direction === 'long' ? 'ok' : 'bad'}>{t.direction}</Badge>,
+            num(t.entry_price, 5), num(t.stop_loss, 5),
+            t.exit_price != null ? num(t.exit_price, 5) : '—',
+            t.exit_reason, <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r)}</b>,
+          ])} />
+      </Panel>
+    </div>
+  </>;
+}
+
+export default function Strategies({ health }) {
+  const symbols = useMemo(
+    () => (health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol),
+    [health],
+  );
+  const [symbol, setSymbol] = useState('XAUUSD');
+  const [timeframe, setTimeframe] = useState('M15');
+  const [bars, setBars] = useState(1500);
+  const [demaLength, setDemaLength] = useState(200);
+  const [atrPeriod, setAtrPeriod] = useState(12);
+  const [atrMult, setAtrMult] = useState(3.0);
+  const [sig, setSig] = useState(null);
+  const [bt, setBt] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState('');
+
+  useEffect(() => {
+    if (!symbol && symbols.length) setSymbol(symbols[0]);
+  }, [symbols, symbol]);
+
+  const params = `symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
+
+  const evaluate = async () => {
+    setLoading('eval'); setError(''); setSig(null);
+    try { setSig(await api(`/api/dema-supertrend/evaluate?${params}`)); }
+    catch (e) { setError(e.message); }
+    finally { setLoading(''); }
+  };
+
+  const backtest = async () => {
+    setLoading('bt'); setError(''); setBt(null);
+    try { setBt(await api(`/api/dema-supertrend/backtest?${params}`)); }
+    catch (e) { setError(e.message); }
+    finally { setLoading(''); }
+  };
+
+  return <>
+    <Panel title="DEMA Supertrend — regras">
+      <div className="facts">
+        <span>Entrada <b>compra</b>: preço acima da DEMA(200) e Supertrend(12, 3.0) vira bullish</span>
+        <span>Entrada <b>venda</b>: preço abaixo da DEMA(200) e Supertrend(12, 3.0) vira bearish</span>
+        <span>Stop <b>na banda do Supertrend no sinal</b></span>
+        <span>Saída: fechamento do lado oposto do Supertrend</span>
+      </div>
+    </Panel>
+
+    <Panel title="Console ao vivo"
+      action={<div className="actions">
+        <button type="button" onClick={evaluate} disabled={!!loading || !symbol}>{loading === 'eval' ? 'Avaliando…' : 'Avaliar agora'}</button>
+        <button type="button" onClick={backtest} disabled={!!loading || !symbol}>{loading === 'bt' ? 'Backtest…' : 'Backtest'}</button>
+      </div>}>
+      <div className="filters">
+        <label><span>Ativo</span>
+          <input aria-label="Símbolo" list="dst-symbols" value={symbol} onChange={e => setSymbol(SHORT(e.target.value))} />
+          <datalist id="dst-symbols">{symbols.map(s => <option key={s} value={s} />)}</datalist>
+        </label>
+        <label><span>Timeframe</span><select value={timeframe} onChange={e => setTimeframe(e.target.value)}>{TF_OPTIONS.map(t => <option key={t}>{t}</option>)}</select></label>
+        <label><span>Barras</span><input type="number" min={250} max={5000} step={100} value={bars} onChange={e => setBars(Number(e.target.value) || 1500)} /></label>
+        <label><span>DEMA len</span><input type="number" min={5} max={500} value={demaLength} onChange={e => setDemaLength(Number(e.target.value) || 200)} /></label>
+        <label><span>ATR per.</span><input type="number" min={2} max={100} value={atrPeriod} onChange={e => setAtrPeriod(Number(e.target.value) || 12)} /></label>
+        <label><span>ATR mult</span><input type="number" min={0.5} max={10} step={0.1} value={atrMult} onChange={e => setAtrMult(Number(e.target.value) || 3.0)} /></label>
+      </div>
+      {error && <div className="error" role="alert">{error}</div>}
+      {sig && <SignalCard sig={sig} />}
+    </Panel>
+
+    {bt && <Panel title={`Backtest DEMA Supertrend — ${bt.symbol} ${timeframe} (${bt.bars} barras)`}>
+      <BacktestView bt={bt} />
+      <p className="helper">Resultados em múltiplos de R (risco = entrada → stop no sinal). Backtest em barras fechadas do cache; sem slippage/custo — use como leitura de comportamento, não como promessa de resultado.</p>
+    </Panel>}
+  </>;
+}

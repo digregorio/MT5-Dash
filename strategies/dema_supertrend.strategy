@@ -1,0 +1,62 @@
+// DEMA Supertrend Strategy
+//@version=5
+strategy("DEMA Supertrend Strategy", overlay=true, initial_capital=1000, default_qty_type=strategy.percent_of_nav, default_qty_value=10)
+
+// DEMA 200
+length = input.int(200, minval=1)
+src = input.close
+e1 = ta.ema(src, length)
+e2 = ta.ema(e1, length)
+dema = 2 * e1 - e2
+plot(dema, "DEMA", color=#43A047, linewidth=2)
+
+// Supertrend
+atrLen = input.int(12, minval=1)
+mult = input.float(3.0, step=0.1, title="ATR Multiplier")
+srcST = input(close, title="Source for Supertrend")
+up = src - mult * atr(srcLen)
+down = src + mult * atr(srcLen)
+up1 = nz(up[1], up)
+up := close[1] > up1 ? max(up, up1) : up
+dn = src + mult * atr(srcLen)
+dn1 = nz(dn[1], dn)
+dn := close[1] < dn1 ? min(dn, dn1) : dn
+trend = 1
+trend := nz(trend[1], trend)
+trend := trend == -1 and close > dn1 ? 1 : trend == 1 and close < up1 ? -1 : trend
+upPlot = plot(trend == 1 ? up : na, title="Up Trend", style=plot.style_linebr, linewidth=2, color=color.green)
+downPlot = plot(trend == -1 ? down : na, title="Down Trend", style=plot.style_linebr, linewidth=2, color=color.red)
+bgcolor(trend == 1 ? color.new(color.green, 90) : color.new(color.red, 90), title="Background")
+
+// Plot DEMA
+demaLine = plot(dema, "DEMA", color=#2196F3, linewidth=2)
+
+// Sinais de entrada
+longCondition = close > dema and trend == 1 and trend[1] == -1
+shortCondition = close < dema and trend == -1 and trend[1] == 1
+
+// Entry execution
+if (longCondition)
+    strategy.entry("Long", strategy.long)
+    // Stop loss at the level where trend changed (1h ago)
+    strategy.stop_loss(close[1])
+
+if (shortCondition)
+    strategy.entry("Short", strategy.short)
+    strategy.stop_loss(close[1])
+
+// Exit conditions
+// Exit long when price closes below Supertrend
+if (trend == -1 and strategy.position_size > 0)
+    strategy.close("Long", when=trend == -1)
+
+// Exit short when price closes above Supertrend  
+if (trend == 1 and strategy.position_size < 0)
+    strategy.close("Short", when=trend == 1)
+
+// Visual feedback
+plotshape(longCondition, title="Long Entry", location=location.abovebar, color=color.green, style=shape.triangledown)
+plotshape(shortCondition, title="Short Entry", location=location.belowbar, color=color.red, style=shape.triangleup)
+
+// Strategy properties
+strategy.comment("DEMA Supertrend Strategy - " + str.tostring(timeframe.period))

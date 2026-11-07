@@ -36,6 +36,8 @@ from services.tp_calculator import calculate_aggregate_take_profit
 from services.trade_analytics_service import TradeAnalyticsService
 from services.automation_control import AutomationControl
 from services.automation_repository import AutomationRepository
+from services.dema_supertrend_strategy import DeSupertrendConfig
+from services import dema_supertrend_indicators as dst_ind
 
 bridge = OperationalBridge(OPERATIONAL_BRIDGE_DIR)
 storage = DataStorage()
@@ -751,6 +753,51 @@ def calendar_day_briefing():
     except Exception as exc:  # noqa: BLE001 - banner is best effort
         logger.warning("Calendar ensure_fresh failed (serving cached): %s", exc)
     return {"items": service.day_briefing()}
+
+
+# ------------------------------------------------------------ DEMA Supertrend
+DST_DEFAULTS = {"dema_length": 200, "atr_period": 12, "atr_multiplier": 3.0}
+
+
+def _dst_bars(symbol: str, timeframe: str, limit: int) -> list[dict[str, Any]]:
+    bars = storage.sql.list_bars(symbol, timeframe, limit=max(210, min(int(limit), 5000)))
+    return [b for b in bars if b.get("close")]
+
+
+@app.get("/api/dema-supertrend/evaluate")
+def dst_evaluate(symbol: str, timeframe: str = "M15", bars: int = 600,
+                 dema_length: int = 200, atr_period: int = 12, atr_multiplier: float = 3.0):
+    """Current DEMA/Supertrend state and the live trade plan for one symbol."""
+    rows = _dst_bars(symbol, timeframe, bars)
+    if len(rows) < max(dema_length, atr_period) + 5:
+        raise HTTPException(404, f"Barras insuficientes em cache para {symbol} {timeframe} (precisa ~{dema_length}). Rode o worker com ICT bar cache ou sincronize.")
+    result = dst_ind.latest_signal(rows, dema_length=dema_length, atr_period=atr_period,
+                                   atr_multiplier=atr_multiplier)
+    result.update({"symbol": symbol, "timeframe": timeframe, "bars_used": len(rows)})
+    return result
+
+
+@app.get("/api/dema-supertrend/backtest")
+def dst_backtest(symbol: str, timeframe: str = "M15", bars: int = 1500,
+                 dema_length: int = 200, atr_period: int = 12, atr_multiplier: float = 3.0):
+    """Backtest da estratégia DEMA Supertrend sobre o cache de barras fechadas."""
+    rows = _dst_bars(symbol, timeframe, bars)
+    if len(rows) < max(dema_length, atr_period) + 10:
+        raise HTTPException(404, f"Barras insuficientes para backtest de {symbol} {timeframe}.")
+    return dst_ind.run_backtest(rows, symbol=symbol, dema_length=dema_length,
+                                atr_period=atr_period, atr_multiplier=atr_multiplier)
+
+
+@app.get("/api/dema-supertrend/status")
+def dst_status():
+    """Parâmetros-padrão e onde os dados vêm (para o painel da estratégia)."""
+    return {"defaults": DST_DEFAULTS, "source": "ict bar cache (worker MT5)",
+            "rules": {
+                "long": "close > DEMA(200) e Supertrend(12,3.0) vira bullish",
+                "short": "close < DEMA(200) e Supertrend(12,3.0) vira bearish",
+                "stop": "banda do Supertrend no sinal",
+                "exit": "fechamento do lado oposto do Supertrend",
+            }}
 
 
 @app.get("/api/tp-calculator")
