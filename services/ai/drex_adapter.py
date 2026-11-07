@@ -36,6 +36,98 @@ QUERY_VERDICTS = ("comprar", "vender", "aguardar")
 # inside the 120 req/min rate limit, so this is a safety valve, not a throttle.
 SCAN_LIMIT = 40
 
+# Fase D — bateria atômica: perguntas independentes avaliadas em paralelo na
+# MESMA chamada /systemone. O veredito composto sai; os FATORES ficam e a
+# policy (código) decide o que fazer com eles. Desligável em runtime.
+_BATTERY_QUESTIONS: dict[str, dict[str, Any]] = {
+    "regime": {
+        "type": "choice",
+        "instructions": (
+            "Qual regime de mercado o estado descreve? "
+            "`tendencia` = estrutura direcional clara com respeitos de nivel. "
+            "`reversao` = mudanca de carater apos varrida/quebra relevante. "
+            "`caotico` = sem respeitos, amplitude erratica, discordanca entre TFs."
+        ),
+        "criteria": {"tendencia": "tendencia", "reversao": "reversao", "caotico": "caotico"},
+    },
+    "sweep_quality": {
+        "type": "score",
+        "instructions": (
+            "Qualidade da varrida de liquidez no estado (0-3). "
+            "`0` = sem varrida relevante. `1` = varrida continua (retomada imediata). "
+            "`2` = varrida limpa de pool menor. `3` = varrida limpa de pool maior (PDH/PDL/semanal) "
+            "com rejeicao imediata."
+        ),
+        "legend": {"0": "sem varrida", "1": "continua", "2": "limpa menor", "3": "limpa maior"},
+        "criteria": [0, 1, 2, 3],
+    },
+    "displacement_strength": {
+        "type": "score",
+        "instructions": (
+            "Forca do displacement a favor da estrutura (0-1). "
+            "`0` = sem deslocamento. `1` = deslocamento agressivo de multiplos candles."
+        ),
+        "legend": {"0": "fraco", "1": "forte"},
+        "criteria": [0, 1],
+    },
+    "zone_quality": {
+        "type": "score",
+        "instructions": (
+            "Qualidade da zona ativa mais proxima (0-3). "
+            "`0` = sem zona relevante. `1` = zona distante/fraca. "
+            "`2` = zona ativa com score decente. `3` = zona de origem HTF com preco dentro/na borda."
+        ),
+        "legend": {"0": "nenhuma", "1": "fraca", "2": "boa", "3": "otima"},
+        "criteria": [0, 1, 2, 3],
+    },
+    "news_risk": {
+        "type": "score",
+        "instructions": (
+            "Risco de noticia de alto impacto iminente (0-1). "
+            "`0` = sem evento relevante na janela. `1` = evento de alto impacto iminente."
+        ),
+        "legend": {"0": "sem risco", "1": "risco alto"},
+        "criteria": [0, 1],
+    },
+    "session_quality": {
+        "type": "score",
+        "instructions": (
+            "Qualidade da janela operacional atual (0-3). "
+            "`0` = fora de killzone. `1` = killzone menor (Asia). "
+            "`2` = killzone de Londres ou NY PM. `3` = killzone NY AM (abertura de NY)."
+        ),
+        "legend": {"0": "fora", "1": "menor", "2": "media", "3": "prime"},
+        "criteria": [0, 1, 2, 3],
+    },
+}
+
+
+def battery_questions() -> dict[str, dict[str, Any]]:
+    """The atomic question battery (same call, parallel, isolated answers)."""
+    return {name: dict(q) for name, q in _BATTERY_QUESTIONS.items()}
+
+
+def extract_factors(answers: Any) -> dict[str, Any]:
+    """Atomic factors from the battery answers; tolerant to missing questions."""
+    if not isinstance(answers, dict):
+        return {}
+    factors: dict[str, Any] = {}
+    for name in _BATTERY_QUESTIONS:
+        ans = answers.get(name)
+        if not isinstance(ans, dict):
+            continue
+        if name == "regime":
+            choice = ans.get("choice")
+            if choice in ("tendencia", "reversao", "caotico"):
+                factors["regime"] = choice
+            continue
+        try:
+            score = float(ans.get("score"))
+        except (TypeError, ValueError):
+            continue
+        factors[name] = score
+    return factors
+
 
 def _extract_probabilities(answers: Any) -> Optional[dict[str, dict[str, float]]]:
     """Probabilities per question, tolerant to missing/malformed shapes."""
