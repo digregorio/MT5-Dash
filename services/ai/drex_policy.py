@@ -1,0 +1,98 @@
+"""Drex policy engine (Drex System One D3): code decides, not the prompt.
+
+Pure function ``(probabilities, conviction) -> action``. The Drex battery
+answers *what* each timeframe sees; this module decides *what to do about it*
+with per-action thresholds from config (the cost of being wrong differs per
+action). Structural ICT rule lives here, not in a prompt: H4 governs the
+direction, M15 is the trigger, H1 resolves conflict — disagreement caps the
+action at SETUP_B.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import config
+
+
+@dataclass
+class PolicyThresholds:
+    setup_a: float = config.DREX_POLICY_SETUP_A
+    setup_b: float = config.DREX_POLICY_SETUP_B
+    min_conviction: float = config.DREX_POLICY_MIN_CONVICTION
+
+
+DEFAULT_THRESHOLDS = PolicyThresholds()
+
+
+@dataclass
+class PolicyResult:
+    action: str                     # SETUP_A (operar) / SETUP_B (observar) / STAND_DOWN
+    score: float = 0.0              # joint probability of the governed direction
+    direction: Optional[str] = None  # "comprar" | "vender" | None
+    reasons: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"action": self.action, "score": round(self.score, 4),
+                "direction": self.direction, "reasons": list(self.reasons)}
+
+
+def _top(probs: Optional[dict[str, float]]) -> tuple[Optional[str], float]:
+    """Highest-probability choice; ignores missing/non-numeric entries."""
+    if not isinstance(probs, dict):
+        return None, 0.0
+    best, best_p = None, 0.0
+    for key, value in probs.items():
+        try:
+            p = float(value)
+        except (TypeError, ValueError):
+            continue
+        if p > best_p:
+            best, best_p = str(key), p
+    return best, best_p
+
+
+def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
+             thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:
+    """Compose the action from per-timeframe direction probabilities."""
+    th = thresholds or DEFAULT_THRESHOLDS
+    p_h4 = (dir_probs or {}).get("h4")
+    p_m15 = (dir_probs or {}).get("m15")
+    p_h1 = (dir_probs or {}).get("h1")
+
+    h4_choice, h4_p = _top(p_h4)
+    if h4_choice is None or h4_choice == "aguardar":
+        return PolicyResult(action="STAND_DOWN", direction=None,
+                            reasons=["h4 sem direcao (aguardar ou sem dados): STAND_DOWN"])
+
+    m15_choice, m15_p = _top(p_m15)
+    if m15_choice is None or m15_choice != h4_choice:
+        return PolicyResult(action="STAND_DOWN", direction=h4_choice, score=0.0,
+                            reasons=[f"m15 contra ou sem gatilho (m15={m15_choice}, h4={h4_choice}): STAND_DOWN"])
+
+    score = h4_p * m15_p
+    reasons = [f"h4 {h4_choice} {h4_p:.2f} x m15 {m15_choice} {m15_p:.2f} = score {score:.2f}"]
+
+    capped = None
+    h1_choice, _ = _top(p_h1)
+    if p_h1 is not None and h1_choice != h4_choice:
+        capped = f"h1 em conflito ({h1_choice} vs {h4_choice}): teto SETUP_B"
+        reasons.append(capped)
+    if float(conviction or 0.0) < th.min_conviction:
+        capped = f"conviccao {conviction} < {th.min_conviction}: teto SETUP_B"
+        reasons.append(capped)
+
+    if capped is not None:
+        if score >= th.setup_b:
+            return PolicyResult(action="SETUP_B", score=score, direction=h4_choice, reasons=reasons)
+        reasons.append(f"score {score:.2f} < setup_b {th.setup_b}: STAND_DOWN")
+        return PolicyResult(action="STAND_DOWN", score=score, direction=h4_choice, reasons=reasons)
+
+    if score >= th.setup_a:
+        reasons.append(f"score >= setup_a {th.setup_a}: SETUP_A")
+        return PolicyResult(action="SETUP_A", score=score, direction=h4_choice, reasons=reasons)
+    if score >= th.setup_b:
+        reasons.append(f"setup_b <= score < setup_a: SETUP_B")
+        return PolicyResult(action="SETUP_B", score=score, direction=h4_choice, reasons=reasons)
+    reasons.append(f"score {score:.2f} < setup_b {th.setup_b}: STAND_DOWN")
+    return PolicyResult(action="STAND_DOWN", score=score, direction=h4_choice, reasons=reasons)

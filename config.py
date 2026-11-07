@@ -107,6 +107,12 @@ DST_ALERT_SYMBOLS = [s.strip().upper() for s in os.getenv(
 ).split(",") if s.strip()]
 DST_ALERT_TIMEFRAME = os.getenv("DST_ALERT_TIMEFRAME", "M15").strip().upper()
 
+# Drex policy engine (D3): limiares POR AÇÃO — errar SETUP_A custa mais que
+# errar SETUP_B. H4 rege direção; M15 dispara; H1 resolve conflito (no doc).
+DREX_POLICY_SETUP_A = float(os.getenv("DREX_POLICY_SETUP_A", "0.60"))
+DREX_POLICY_SETUP_B = float(os.getenv("DREX_POLICY_SETUP_B", "0.45"))
+DREX_POLICY_MIN_CONVICTION = float(os.getenv("DREX_POLICY_MIN_CONVICTION", "1"))
+
 # Trade ideas (docs/PLANO_ALERTAS_ICT_IA.md, phases 1-2). A setup with at least
 # ICT_IDEA_MIN_SCORE becomes an idea that is followed until its outcome (liquidity
 # target before stop, after an M5 confirmation). Only ideas with tier A/A+ (score
