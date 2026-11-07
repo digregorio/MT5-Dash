@@ -81,7 +81,12 @@ class NotificationService:
         # State
         self._last_alert_check_time = 0.0
         self._last_tp_check_time = 0.0
-        self._processed_tp_tickets = set()
+        # Time-ordered dedup: ticket -> monotonic first-seen time.  A sliding
+        # 5-minute window keeps a deal visible for up to 5 minutes, so the
+        # dedup must outlive that; pruning by age (15 min) instead of an
+        # arbitrary count keeps a fresh ticket from being evicted while it is
+        # still within its freshness window.
+        self._processed_tp_tickets: dict = {}
         # The first successful history read is a baseline, not a notification
         # source.  Otherwise every restart can replay an already-closed deal as
         # a brand new TP/SL event.
@@ -535,11 +540,16 @@ class NotificationService:
         if not self._history_service: return
         
         try:
-            # MT5 history APIs take absolute UTC timestamps.  Do not derive
-            # this window from the server-clock helper: applying the broker
-            # offset to an epoch timestamp can move the request hours into the
-            # past and make old exits look live.
-            end = datetime.now(timezone.utc)
+            # Broker-anchored clock: the local machine clock can drift from
+            # the broker (observed: several hours of drift).  Deriving the
+            # window from the local wall clock can pull deals hours old into
+            # the "live" range; anchoring to the broker tick clock prevents
+            # that.  Fall back to local UTC only when no consistent tick is
+            # available (offline, illiquid market).
+            server_now = self._mt5_service.get_server_time_utc() if self._mt5_service else None
+            if server_now is None:
+                server_now = datetime.now(timezone.utc)
+            end = server_now
             start = end - timedelta(minutes=5)
             # Fix: get_deals returns DataFrame, convert to records for iteration
             deals_df = self._history_service.get_deals(date_from=start, date_to=end)
@@ -548,9 +558,8 @@ class NotificationService:
                 # A worker restart must never replay the history window.  Keep
                 # the ids so the next poll sees only executions that arrive
                 # after this successful baseline.
-                self._processed_tp_tickets.update(
-                    deal.get('ticket') for deal in deal_rows if deal.get('ticket') is not None
-                )
+                for deal in deal_rows:
+                    self._mark_tp_seen(deal.get('ticket'))
                 self._tp_history_seeded = True
                 logger.info("TP/SL history baseline seeded with %d deal(s); no historical notifications sent", len(deal_rows))
                 return
@@ -558,7 +567,9 @@ class NotificationService:
                 return
 
             max_age = max(0.0, float(getattr(config, "DEAL_NOTIFICATION_MAX_AGE_SECONDS", 120.0)))
-            now_utc = datetime.now(timezone.utc)
+            # Freshness gate is also broker-anchored (same clock as the window),
+            # so a deal's age is measured in broker time, not local wall time.
+            now_utc = server_now
             new_deals: list[tuple[str, dict]] = []
             for deal in deal_rows:
                 ticket = deal.get('ticket')
@@ -566,11 +577,11 @@ class NotificationService:
                 # Only exit/in-out deals can be an executed TP/SL.  An opening
                 # deal with an arbitrary broker comment must not alert.
                 if deal.get('entry') not in (1, 2, '1', '2'):
-                    self._processed_tp_tickets.add(ticket)
+                    self._mark_tp_seen(ticket)
                     continue
                 occurred_at = self._deal_time_utc(deal)
                 if occurred_at is None or (now_utc - occurred_at).total_seconds() > max_age:
-                    self._processed_tp_tickets.add(ticket)
+                    self._mark_tp_seen(ticket)
                     logger.info("Suppressing stale TP/SL history deal ticket=%s symbol=%s occurred_at=%s", ticket, deal.get('symbol'), occurred_at)
                     continue
                 comment = str(deal.get('comment', '')).lower()
@@ -589,7 +600,7 @@ class NotificationService:
                         else "automation" if is_automation else None)
                 if kind:
                     new_deals.append((kind, deal))
-                self._processed_tp_tickets.add(ticket)
+                self._mark_tp_seen(ticket)
 
             # Batch guard: when the equity seeker (or the broker) closes MANY
             # positions at once, alerting per deal is spam (observed on HK50:
@@ -630,8 +641,14 @@ class NotificationService:
                     logger.info("automation close at loss: ticket=%s symbol=%s profit=%s (basket close, no SL sound)",
                                 ticket, symbol, profit)
                     
+            # Prune handled tickets by age (15 min, well past the 5-minute
+            # sliding window) instead of an arbitrary count, so a fresh ticket
+            # is never evicted while it can still reappear in a later poll.
+            cutoff = time.monotonic() - 900.0
             if len(self._processed_tp_tickets) > 100:
-                self._processed_tp_tickets = set(list(self._processed_tp_tickets)[-50:])
+                self._processed_tp_tickets = {
+                    t: ts for t, ts in self._processed_tp_tickets.items() if ts > cutoff
+                }
         except (AttributeError, KeyError, ValueError) as e:
             logger.error(f"Error checking TP execution: {e}", exc_info=True)
 
@@ -639,11 +656,10 @@ class NotificationService:
     def _deal_time_utc(deal: Dict[str, Any]) -> Optional[datetime]:
         """Normalize a history deal time for the stale-execution gate.
 
-        ``TradeHistoryService`` returns ISO server epochs as naive UTC wall
-        clock values; tests and older providers may return native datetimes.
-        Treat a naive value as UTC here because the history query itself is
-        UTC.  Unknown timestamps fail closed: a desktop SL toast without a
-        trustworthy execution time is worse than a missing duplicate toast.
+        ``TradeHistoryService`` may return ISO server epochs as naive UTC wall
+        clock values, native datetimes, or epoch floats.  Unknown timestamps
+        fail closed: a desktop SL toast without a trustworthy execution time is
+        worse than a missing duplicate toast.
         """
         value = deal.get('time_msc') or deal.get('time')
         if isinstance(value, datetime):
@@ -652,10 +668,21 @@ class NotificationService:
             try:
                 stamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
             except (TypeError, ValueError):
-                return None
+                # MT5 may return epoch floats (seconds since epoch); handle them.
+                try:
+                    stamp = datetime.fromtimestamp(float(value), tz=timezone.utc)
+                except (TypeError, ValueError, OSError):
+                    return None
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         return stamp.astimezone(timezone.utc)
+
+    def _mark_tp_seen(self, ticket) -> None:
+        """Record a deal ticket as handled (time-stamped for age-based pruning)."""
+        if ticket is None:
+            return
+        # Keep only the earliest sighting so age reflects first processing.
+        self._processed_tp_tickets.setdefault(ticket, time.monotonic())
 
     def _run_signal_scan_safe(self):
         """Run multi-strategy signal scan using RealtimeScanner."""
