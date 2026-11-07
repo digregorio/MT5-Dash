@@ -125,3 +125,61 @@ def test_policy_ignores_out_of_domain_factors():
     result = evaluate(_probs(h4=_side(0.80), m15=_side(0.80)), conviction=2,
                       factors={"sweep_quality": 99, "regime": "xpto", "news_risk": "alta"})
     assert result.action == "SETUP_A"
+
+
+# ------------------------------------- scan/review feed policy with factors
+def _battery_answers():
+    return {
+        "verdict": {"type": "choice", "choice": "operar",
+                    "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
+        "conviction": {"type": "score", "score": 2.0},
+        "regime": {"type": "choice", "choice": "tendencia"},
+        "sweep_quality": {"type": "score", "score": 3.0},
+        "displacement_strength": {"type": "score", "score": 0.8},
+        "zone_quality": {"type": "score", "score": 3.0},
+        "news_risk": {"type": "score", "score": 0.1},
+        "session_quality": {"type": "score", "score": 3.0},
+    }
+
+
+def test_scan_policy_uses_battery_factors(monkeypatch, tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    import services.storage.sqlite_store as store_mod
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    import services.ai.drex_adapter as adapter
+    answers = _battery_answers()
+    answers["news_risk"] = {"type": "score", "score": 0.9}  # veto
+    answers["verdict_m15"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8, "vender": 0.1, "aguardar": 0.1}}
+    answers["verdict_h1"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.7, "vender": 0.2, "aguardar": 0.1}}
+    answers["verdict_h4"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8, "vender": 0.1, "aguardar": 0.1}}
+    monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: {"answers": answers})
+    result = adapter.scan_symbol("EURUSD", {"bias": "bullish"})
+    assert result["policy"]["action"] == "STAND_DOWN"  # news_risk 0.9 >= 0.7 veta
+    assert result["factors"]["news_risk"] == 0.9
+
+
+def test_review_idea_policy_field(monkeypatch, tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    import services.storage.sqlite_store as store_mod
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: {"answers": _battery_answers()})
+    from services.ai.drex_adapter import review_idea
+    result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-pol")
+    assert result["policy"]["action"] == "SETUP_A"  # alinhado + fatores fortes
+    assert result["policy"]["direction"] is None    # review não tem direções por TF
+
+
+def test_scan_battery_keeps_existing_keys(monkeypatch, tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    import services.storage.sqlite_store as store_mod
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    import services.ai.drex_adapter as adapter
+    answers = _battery_answers()
+    answers["verdict_m15"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8}}
+    answers["verdict_h1"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.7}}
+    answers["verdict_h4"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8}}
+    monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: {"answers": answers})
+    result = adapter.scan_symbol("EURUSD", {"bias": "bullish"})
+    for key in ("status", "symbol", "timeframes", "conviction", "state", "latency_ms", "request_id", "as_of", "policy"):
+        assert key in result, key

@@ -292,9 +292,11 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
         if verdict not in REVIEW_VERDICTS:
             verdict = "aguardar"
         conviction = _conviction_label(answers.get("conviction", {}))
+        conviction_score = float(answers.get("conviction", {}).get("score") or 0.0)
         latency_ms = int(took * 1000)
         logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
         factors = extract_factors(answers) if battery_on else {}
+        policy = drex_policy.evaluate_factors_only(factors, conviction_score).as_dict() if battery_on else None
         _log_decision(call_kind="review", symbol=str(idea.get("symbol") or "").upper(), timeframe=timeframe,
                       idea_id=idea_id, state=state, questions=questions, resp=resp,
                       latency_ms=latency_ms, request_id=resp.get("request_id"),
@@ -305,6 +307,7 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
                   "request_id": resp.get("request_id"), "idea_id": idea_id, "as_of": state["as_of"]}
         if battery_on:
             result["factors"] = factors
+            result["policy"] = policy
         return result
     except Exception as exc:  # noqa: BLE001
         status, reason = _error_status(exc)
@@ -486,11 +489,11 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
         conviction_score = float(answers.get("conviction", {}).get("score") or 0.0)
         logger.info("drex scan %s ok in %.0fms (m15=%s h1=%s h4=%s)", symbol, took * 1000,
                     out_tfs["m15"]["verdict"], out_tfs["h1"]["verdict"], out_tfs["h4"]["verdict"])
+        factors = extract_factors(answers) if battery_on else {}
         policy = drex_policy.evaluate(
             {tf: out_tfs[tf]["probabilities"] for tf in _SCAN_TFS},
-            conviction=conviction_score).as_dict()
+            conviction=conviction_score, factors=factors).as_dict()
         stamped["policy"] = policy
-        factors = extract_factors(answers) if battery_on else {}
         if battery_on:
             stamped["factors"] = factors
         _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,

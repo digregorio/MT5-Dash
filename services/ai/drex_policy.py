@@ -52,6 +52,66 @@ def _top(probs: Optional[dict[str, float]]) -> tuple[Optional[str], float]:
     return best, best_p
 
 
+def _evaluate_factors_only(factors: dict[str, Any], conviction: float,
+                           th: PolicyThresholds) -> PolicyResult:
+    """Factors-only action: base SETUP_A, same vetoes/caps as the full path."""
+    score = 0.0
+    reasons: list[str] = ["sem direcoes por TF: policy por fatores (base SETUP_A)"]
+
+    def _num(key: str) -> Optional[float]:
+        try:
+            return float(factors.get(key))
+        except (TypeError, ValueError):
+            return None
+
+    news_risk = _num("news_risk")
+    if news_risk is not None and 0.0 <= news_risk <= 1.0 and news_risk >= config.DREX_POLICY_NEWS_RISK_MAX:
+        return PolicyResult(action="STAND_DOWN", score=score,
+                            reasons=[*reasons, f"news_risk {news_risk:.2f} >= {config.DREX_POLICY_NEWS_RISK_MAX}: STAND_DOWN"])
+
+    capped = None
+    regime = factors.get("regime")
+    if regime == "caotico":
+        capped = "regime caotico: teto SETUP_B"
+        reasons.append(capped)
+    sweep = _num("sweep_quality")
+    if sweep is not None and 0.0 <= sweep <= 3.0 and sweep < config.DREX_POLICY_MIN_SWEEP_QUALITY:
+        capped = f"sweep_quality {sweep:.0f} < {config.DREX_POLICY_MIN_SWEEP_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
+    displacement = _num("displacement_strength")
+    if displacement is not None and 0.0 <= displacement <= 1.0 and displacement < config.DREX_POLICY_MIN_DISPLACEMENT:
+        capped = f"displacement {displacement:.2f} < {config.DREX_POLICY_MIN_DISPLACEMENT}: teto SETUP_B"
+        reasons.append(capped)
+    zone = _num("zone_quality")
+    if zone is not None and 0.0 <= zone <= 3.0 and zone < config.DREX_POLICY_MIN_ZONE_QUALITY:
+        capped = f"zone_quality {zone:.0f} < {config.DREX_POLICY_MIN_ZONE_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
+    session = _num("session_quality")
+    if session is not None and 0.0 <= session <= 3.0 and session < config.DREX_POLICY_MIN_SESSION_QUALITY:
+        capped = f"session_quality {session:.0f} < {config.DREX_POLICY_MIN_SESSION_QUALITY}: teto SETUP_B"
+        reasons.append(capped)
+    if float(conviction or 0.0) < th.min_conviction:
+        capped = f"conviccao {conviction} < {th.min_conviction}: teto SETUP_B"
+        reasons.append(capped)
+
+    if capped is not None:
+        return PolicyResult(action="SETUP_B", score=score, reasons=reasons)
+    reasons.append("fatores dentro dos limiares: SETUP_A")
+    return PolicyResult(action="SETUP_A", score=score, reasons=reasons)
+
+
+def evaluate_factors_only(factors: Optional[dict[str, Any]], conviction: float,
+                          thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:
+    """Factor vetoes without per-TF direction (the review arm has no dir_probs).
+
+    Same structural rules as ``evaluate``: news_risk veto stands down, every
+    quality cap limits the action to SETUP_B; with all factors strong the
+    action is SETUP_A. Missing factors are ignored.
+    """
+    th = thresholds or DEFAULT_THRESHOLDS
+    return _evaluate_factors_only(factors if isinstance(factors, dict) else {}, conviction, th)
+
+
 def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
              factors: Optional[dict[str, Any]] = None,
              thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:
@@ -61,9 +121,20 @@ def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
     ``news_risk`` above max stands down; chaotic regime, weak sweep,
     weak displacement, weak zone or weak session each cap the action at
     SETUP_B. Missing or out-of-domain factors are ignored, never fatal.
+
+    Empty ``dir_probs`` (the review arm has no per-TF directions) switches to
+    factors-only mode: the base action is SETUP_A when all present factors
+    are strong, with the same vetoes/caps applied.
     """
     th = thresholds or DEFAULT_THRESHOLDS
     factors = factors if isinstance(factors, dict) else {}
+
+    if not dir_probs:
+        return _evaluate_factors_only(factors, conviction, th)
+
+    p_h4 = (dir_probs or {}).get("h4")
+    p_m15 = (dir_probs or {}).get("m15")
+    p_h1 = (dir_probs or {}).get("h1")
     p_h4 = (dir_probs or {}).get("h4")
     p_m15 = (dir_probs or {}).get("m15")
     p_h1 = (dir_probs or {}).get("h1")
