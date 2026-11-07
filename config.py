@@ -113,6 +113,19 @@ DREX_POLICY_SETUP_A = float(os.getenv("DREX_POLICY_SETUP_A", "0.60"))
 DREX_POLICY_SETUP_B = float(os.getenv("DREX_POLICY_SETUP_B", "0.45"))
 DREX_POLICY_MIN_CONVICTION = float(os.getenv("DREX_POLICY_MIN_CONVICTION", "1"))
 
+# Fase D — bateria atômica: uma chamada, várias perguntas (o custo marginal de
+# pergunta é ~zero). O veredito permanece no resultado para a corrida de braços.
+DREX_BATTERY_ENABLED = os.getenv("DREX_BATTERY_ENABLED", "true").lower() == "true"
+# Orçamento Drex sem teto (decisão do operador): o braço drex-* não consome o
+# teto horário compartilhado com os braços LLM; tokens sobem conforme a demanda.
+DREX_BUDGET_UNLIMITED = os.getenv("DREX_BUDGET_UNLIMITED", "true").lower() == "true"
+# Vetoes estruturais da policy sobre os fatores atômicos (código decide, não o prompt).
+DREX_POLICY_NEWS_RISK_MAX = float(os.getenv("DREX_POLICY_NEWS_RISK_MAX", "0.7"))
+DREX_POLICY_MIN_SWEEP_QUALITY = int(os.getenv("DREX_POLICY_MIN_SWEEP_QUALITY", "2"))
+DREX_POLICY_MIN_DISPLACEMENT = float(os.getenv("DREX_POLICY_MIN_DISPLACEMENT", "0.4"))
+DREX_POLICY_MIN_ZONE_QUALITY = int(os.getenv("DREX_POLICY_MIN_ZONE_QUALITY", "1"))
+DREX_POLICY_MIN_SESSION_QUALITY = int(os.getenv("DREX_POLICY_MIN_SESSION_QUALITY", "1"))
+
 # Trade ideas (docs/PLANO_ALERTAS_ICT_IA.md, phases 1-2). A setup with at least
 # ICT_IDEA_MIN_SCORE becomes an idea that is followed until its outcome (liquidity
 # target before stop, after an M5 confirmation). Only ideas with tier A/A+ (score
