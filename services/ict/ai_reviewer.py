@@ -304,7 +304,7 @@ class AiReviewer:
         # ── Drex decision-model path ──────────────────────────────────────────
         if arm.startswith("drex-"):
             from services.ai.drex_adapter import review_idea as _drex_review
-            result = _drex_review(idea)
+            result = _drex_review(idea, idea_id=idea_id)
             row = {
                 "idea_id": idea_id,
                 "input_hash": digest,

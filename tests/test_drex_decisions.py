@@ -55,3 +55,97 @@ def test_idea_id_round_trip(tmp_path):
     store.insert_drex_decision(_decision(call_kind="review", idea_id="idea-42"))
     rows = store.list_drex_decisions(call_kind="review")
     assert rows[0]["idea_id"] == "idea-42"
+
+
+# ------------------------------------------------ adapter persists triples
+def _with_real_store(tmp_path, monkeypatch):
+    import services.storage.sqlite_store as store_mod
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    return store
+
+
+def _fake_systemone(monkeypatch, answers):
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: answers)
+
+
+def test_review_idea_persists_triple(tmp_path, monkeypatch):
+    store = _with_real_store(tmp_path, monkeypatch)
+    _fake_systemone(monkeypatch, {
+        "request_id": "req-77",
+        "answers": {
+            "verdict": {"type": "choice", "choice": "operar",
+                        "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
+            "conviction": {"type": "score", "score": 2.0},
+        },
+    })
+    from services.ai.drex_adapter import review_idea
+    result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-77")
+    assert result["status"] == "valid"
+    rows = store.list_drex_decisions(call_kind="review")
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["idea_id"] == "idea-77" and row["symbol"] == "XAUUSD"
+    assert row["verdict"] == "operar" and row["conviction"] in ("alta", "media", "baixa")
+    assert row["probabilities"]["verdict"]["operar"] == 0.8
+    assert row["request_id"] == "req-77" and row["latency_ms"] is not None
+    assert row["state_schema_version"] == 1
+    assert row["as_of"] and "T" in row["as_of"]
+    assert "as_of" in row["state"] and "state_schema_version" in row["state"]
+
+
+def test_query_and_scan_persist_triples(tmp_path, monkeypatch):
+    store = _with_real_store(tmp_path, monkeypatch)
+    _fake_systemone(monkeypatch, {
+        "request_id": "req-q",
+        "answers": {
+            "verdict": {"type": "choice", "choice": "comprar",
+                        "probabilities": {"comprar": 0.6, "vender": 0.3, "aguardar": 0.1}},
+            "conviction": {"type": "score", "score": 1.0},
+        },
+    })
+    from services.ai.drex_adapter import query_asset, scan_symbol
+    query_asset("XAUUSD", {"bias": "bullish"})
+    scan_symbol("EURUSD", {"bias": "bearish"})
+    kinds = sorted(r["call_kind"] for r in store.list_drex_decisions())
+    assert kinds == ["query", "scan"]
+
+
+def test_decision_log_failure_is_silent(tmp_path, monkeypatch):
+    store = _with_real_store(tmp_path, monkeypatch)
+    _fake_systemone(monkeypatch, {
+        "answers": {"verdict": {"type": "choice", "choice": "operar",
+                                "probabilities": {"operar": 0.8}}},
+        "conviction": {"type": "score", "score": 2.0},
+    })
+    monkeypatch.setattr(store, "insert_drex_decision", lambda decision: (_ for _ in ()).throw(RuntimeError("db down")))
+    from services.ai.drex_adapter import review_idea
+    result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-1")
+    assert result["status"] == "valid"  # the call itself is unaffected
+
+
+def test_decision_without_probabilities_persists(tmp_path, monkeypatch):
+    store = _with_real_store(tmp_path, monkeypatch)
+    _fake_systemone(monkeypatch, {
+        "answers": {"verdict": {"type": "choice", "choice": "aguardar"},
+                    "conviction": {"type": "score", "score": 1.0}},
+    })
+    from services.ai.drex_adapter import review_idea
+    result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-2")
+    assert result["status"] == "valid"
+    rows = store.list_drex_decisions(call_kind="review")
+    assert len(rows) == 1 and rows[0]["probabilities"] is None
+
+
+def test_failure_call_persists_error_row(tmp_path, monkeypatch):
+    store = _with_real_store(tmp_path, monkeypatch)
+    import services.ai.drex_adapter as adapter
+    def boom(state, questions, api_key):
+        raise ValueError("boom")
+    monkeypatch.setattr(adapter, "_systemone", boom)
+    from services.ai.drex_adapter import review_idea
+    result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-3")
+    assert result["status"].startswith("error:")
+    rows = store.list_drex_decisions(call_kind="review")
+    assert len(rows) == 1 and rows[0]["error"] and rows[0]["answers"] is None

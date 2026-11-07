@@ -21,6 +21,7 @@ import urllib.request
 from typing import Any, Optional
 
 from services.ai import settings
+from services.ai.drex_state import STATE_SCHEMA_VERSION, stamp_state
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,48 @@ QUERY_VERDICTS = ("comprar", "vender", "aguardar")
 # Bulk scan ceiling: one Drex call per symbol; 22 mapped assets fit well
 # inside the 120 req/min rate limit, so this is a safety valve, not a throttle.
 SCAN_LIMIT = 40
+
+
+def _extract_probabilities(answers: Any) -> Optional[dict[str, dict[str, float]]]:
+    """Probabilities per question, tolerant to missing/malformed shapes."""
+    if not isinstance(answers, dict):
+        return None
+    out: dict[str, dict[str, float]] = {}
+    for name, ans in answers.items():
+        if not isinstance(ans, dict) or not isinstance(ans.get("probabilities"), dict):
+            continue
+        probs: dict[str, float] = {}
+        for key, value in ans["probabilities"].items():
+            try:
+                probs[str(key)] = float(value)
+            except (TypeError, ValueError):
+                continue
+        if probs:
+            out[str(name)] = probs
+    return out or None
+
+
+def _log_decision(*, call_kind: str, symbol: str, timeframe: str = "", idea_id: Optional[str] = None,
+                  state: Optional[dict] = None, questions: Optional[dict] = None, resp: Any = None,
+                  error: Optional[str] = None, latency_ms: Optional[int] = None,
+                  request_id: Optional[str] = None, verdict: Optional[str] = None,
+                  conviction: Optional[str] = None) -> None:
+    """Best-effort persistence of the decision triple (D1). Never raises."""
+    try:
+        from services.storage.sqlite_store import get_store
+        answers = resp.get("answers") if isinstance(resp, dict) else None
+        stamped = state if isinstance(state, dict) else {}
+        get_store().insert_drex_decision({
+            "symbol": symbol, "timeframe": timeframe, "call_kind": call_kind,
+            "idea_id": idea_id, "state": stamped, "questions": questions or {},
+            "answers": answers, "probabilities": _extract_probabilities(answers),
+            "error": error, "latency_ms": latency_ms, "request_id": request_id,
+            "as_of": stamped.get("as_of") or datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+            "state_schema_version": stamped.get("state_schema_version", STATE_SCHEMA_VERSION),
+            "model": _MODEL, "verdict": verdict, "conviction": conviction,
+        })
+    except Exception:  # noqa: BLE001 - telemetry never breaks the caller
+        logger.debug("drex decision log failed", exc_info=True)
 
 
 def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str) -> dict[str, Any]:
@@ -117,7 +160,7 @@ def _state_from_idea(idea: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ reviewer arm
-def review_idea(idea: dict[str, Any]) -> dict[str, Any]:
+def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str, Any]:
     """Review one ICT idea with Drex (race-compatible verdict enum)."""
     api_key = settings.api_key_4()
     if not api_key:
@@ -137,24 +180,35 @@ def review_idea(idea: dict[str, Any]) -> dict[str, Any]:
         },
         **_CONVICTION_QUESTIONS,
     }
+    state = stamp_state(_state_from_idea(idea))
+    timeframe = str(idea.get("timeframe") or "")
     try:
         started = time.monotonic()
-        resp = _systemone(_state_from_idea(idea), questions, api_key)
+        resp = _systemone(state, questions, api_key)
         took = time.monotonic() - started
         answers = resp.get("answers", {})
         verdict = answers.get("verdict", {}).get("choice") or "aguardar"
         if verdict not in REVIEW_VERDICTS:
             verdict = "aguardar"
         conviction = _conviction_label(answers.get("conviction", {}))
+        latency_ms = int(took * 1000)
         logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
+        _log_decision(call_kind="review", symbol=str(idea.get("symbol") or "").upper(), timeframe=timeframe,
+                      idea_id=idea_id, state=state, questions=questions, resp=resp,
+                      latency_ms=latency_ms, request_id=resp.get("request_id"),
+                      verdict=verdict, conviction=conviction)
         return {"status": "valid", "verdict": verdict, "conviction": conviction,
                 "reasons": [f"drex: {verdict} (confianca {conviction})"],
-                "latency_ms": int(took * 1000), "tokens": _usage(resp)["tokens"],
-                "request_id": resp.get("request_id")}
+                "latency_ms": latency_ms, "tokens": _usage(resp)["tokens"],
+                "request_id": resp.get("request_id"), "idea_id": idea_id, "as_of": state["as_of"]}
     except Exception as exc:  # noqa: BLE001
         status, reason = _error_status(exc)
         logger.warning("drex review failed (%s): %s", status, reason)
-        return {"status": status, "verdict": "aguardar", "conviction": "baixa", "reason": reason}
+        _log_decision(call_kind="review", symbol=str(idea.get("symbol") or "").upper(), timeframe=timeframe,
+                      idea_id=idea_id, state=state, questions=questions, error=reason,
+                      latency_ms=int((time.monotonic() - started) * 1000))
+        return {"status": status, "verdict": "aguardar", "conviction": "baixa", "reason": reason,
+                "idea_id": idea_id, "as_of": state["as_of"]}
 
 
 # --------------------------------------------------------------- on-demand query
@@ -196,6 +250,7 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
         },
         **_CONVICTION_QUESTIONS,
     }
+    state = stamp_state(state)
     try:
         started = time.monotonic()
         resp = _systemone(state, questions, api_key)
@@ -205,6 +260,9 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
         if verdict not in QUERY_VERDICTS:
             verdict = "aguardar"
         probabilities = {k: round(float(v), 4) for k, v in (answers.get("verdict", {}).get("probabilities") or {}).items()}
+        _log_decision(call_kind="query", symbol=str(symbol).upper(), state=state, questions=questions,
+                      resp=resp, latency_ms=int(took * 1000), request_id=resp.get("request_id"),
+                      verdict=verdict, conviction=_conviction_label(answers.get("conviction", {})))
         return {
             "status": "ok",
             "symbol": str(symbol).upper(),
@@ -214,6 +272,7 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
             "state": state,
             "latency_ms": int(took * 1000),
             "request_id": resp.get("request_id"),
+            "as_of": state["as_of"],
         }
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -222,10 +281,14 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
         except Exception:
             pass
         logger.warning("drex query HTTP %s — %s", exc.code, detail)
+        _log_decision(call_kind="query", symbol=str(symbol).upper(), state=state, questions=questions,
+                      error=f"drex HTTP {exc.code}: {detail}"[:400])
         return {"status": "error", "symbol": str(symbol).upper(),
                 "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
     except Exception as exc:  # noqa: BLE001
         logger.warning("drex query failed: %s", exc)
+        _log_decision(call_kind="query", symbol=str(symbol).upper(), state=state, questions=questions,
+                      error=str(exc)[:400])
         return {"status": "error", "symbol": str(symbol).upper(), "reason": str(exc)[:400]}
 
 
@@ -299,7 +362,8 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
     }
     try:
         started = time.monotonic()
-        resp = _systemone(state, questions, api_key)
+        stamped = stamp_state(state)
+        resp = _systemone(stamped, questions, api_key)
         took = time.monotonic() - started
         answers = resp.get("answers", {})
         out_tfs = {}
@@ -313,9 +377,12 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
         conviction = _conviction_label(answers.get("conviction", {}))
         logger.info("drex scan %s ok in %.0fms (m15=%s h1=%s h4=%s)", symbol, took * 1000,
                     out_tfs["m15"]["verdict"], out_tfs["h1"]["verdict"], out_tfs["h4"]["verdict"])
+        _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,
+                      resp=resp, latency_ms=int(took * 1000), request_id=resp.get("request_id"),
+                      verdict=out_tfs["h4"]["verdict"], conviction=conviction)
         return {"status": "ok", "symbol": str(symbol).upper(), "timeframes": out_tfs,
-                "conviction": conviction, "state": state, "latency_ms": int(took * 1000),
-                "request_id": resp.get("request_id")}
+                "conviction": conviction, "state": stamped, "latency_ms": int(took * 1000),
+                "request_id": resp.get("request_id"), "as_of": stamped["as_of"]}
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -323,10 +390,14 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
         logger.warning("drex scan %s HTTP %s — %s", symbol, exc.code, detail)
+        _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,
+                      error=f"drex HTTP {exc.code}: {detail}"[:400])
         return {"status": "error", "symbol": str(symbol).upper(),
                 "reason": f"drex HTTP {exc.code}: {detail}"[:400]}
     except Exception as exc:  # noqa: BLE001
         logger.warning("drex scan %s failed: %s", symbol, exc)
+        _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=stamped, questions=questions,
+                      error=str(exc)[:400])
         return {"status": "error", "symbol": str(symbol).upper(), "reason": str(exc)[:400]}
 
 
