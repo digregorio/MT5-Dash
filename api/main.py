@@ -640,6 +640,17 @@ def calendar(date_filter: str = "week"):
             "stale": not info.get("has_cache")}
 
 
+@app.get("/api/calendar/day-briefing")
+def calendar_day_briefing():
+    """Today's market-moving releases (tier-1 only) for the startup popup."""
+    service = get_calendar_service()
+    try:
+        service.ensure_fresh_async()
+    except Exception as exc:  # noqa: BLE001 - banner is best effort
+        logger.warning("Calendar ensure_fresh failed (serving cached): %s", exc)
+    return {"items": service.day_briefing()}
+
+
 @app.get("/api/tp-calculator")
 def tp_calculator(target_profit: float = 100.0):
     data = _worker_snapshot_resilient()

@@ -782,6 +782,40 @@ class EconomicCalendarService:
                 self._save_alert_state()
             return alerts
 
+    def day_briefing(self, past_minutes: float = 90.0) -> List[Dict[str, Any]]:
+        """Today's market-moving releases for the startup popup (tier-1 only).
+
+        Only releases that actually move the market make this list: US tier-1
+        (payroll, FOMC, CPI...) plus global tier-1 (central-bank decisions and
+        major CPIs). Includes recent past releases (they may have just dropped)
+        and everything still ahead, sorted chronologically.
+        """
+        self.reload_cache_if_newer()
+        with self._lock:
+            if self._cache is None or self._cache.empty:
+                return []
+            now = self._now_ny()
+            day = now.strftime("%d/%m/%Y")
+            items: List[Dict[str, Any]] = []
+            for ranked in self._ranked_day_events(day):
+                if ranked["tier"] not in ("us_tier1", "global_tier1"):
+                    continue
+                minutes = (ranked["event_dt"] - now).total_seconds() / 60
+                if minutes < -past_minutes:
+                    continue
+                items.append({
+                    "tier": ranked["tier"],
+                    "event": ranked["event"].get("event"),
+                    "currency": ranked["event"].get("currency"),
+                    "time": ranked["event_dt"].strftime("%H:%M"),
+                    "minutes": int(minutes),
+                    "actual": ranked["event"].get("actual") or "",
+                    "forecast": ranked["event"].get("forecast") or "",
+                    "previous": ranked["event"].get("previous") or "",
+                })
+            items.sort(key=lambda e: e["minutes"])
+            return items
+
     def next_dashboard_event(self, max_minutes: float = 26 * 60) -> Optional[Dict[str, Any]]:
         """Next market-moving release for the console banner (US tier-1 first).
 

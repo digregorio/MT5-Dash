@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
-import { api, money, Panel, Table } from './lib.jsx';
+import { api, Badge, money, Panel, Table } from './lib.jsx';
 import { springDefault } from './motion.js';
 import AutomationConsole from './components/AutomationConsole.jsx';
 import ProfitChart from './components/ProfitChart.jsx';
@@ -197,6 +197,7 @@ function App() {
           <TabErrorBoundary key={tab}>{renderTab()}</TabErrorBoundary>
         </motion.div>
       </AnimatePresence>
+      <DayBriefingModal />
     </main>
   </div>;
 }
@@ -225,6 +226,67 @@ const econCountdown = minutes => {
   if (minutes < 24 * 60) return m ? `em ${h}h${String(m).padStart(2, '0')}` : `em ${h}h`;
   return `em ${Math.floor(minutes / 1440)}d ${h % 24}h`;
 };
+
+const briefingDismissKey = () => `econ_briefing_dismissed_${new Date().toISOString().slice(0, 10)}`;
+
+/** Startup popup: today's market-moving releases (tier-1 only).
+ *
+ * Two distinct exits, on purpose:
+ * - "Não mostrar mais hoje" persists a per-day dismissal (localStorage) —
+ *   the popup stays closed for the rest of that calendar day.
+ * - Plain close (✕ / backdrop) only hides it now — it reopens the next time
+ *   the dashboard is opened on the same day.
+ */
+function DayBriefingModal() {
+  const [items, setItems] = useState(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api('/api/calendar/day-briefing').then(d => {
+      if (!alive) return;
+      const list = (d.items || []).filter(e => e.minutes >= -90);
+      setItems(list);
+      let dismissed = null;
+      try { dismissed = localStorage.getItem(briefingDismissKey()); } catch { /* sandboxed */ }
+      if (list.length && dismissed !== '1') setOpen(true);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const dismissToday = () => {
+    try { localStorage.setItem(briefingDismissKey(), '1'); } catch { /* sandboxed */ }
+    setOpen(false);
+  };
+
+  if (!open || !items?.length) return null;
+  return (
+    <div className="econ-modal-backdrop" onClick={() => setOpen(false)}>
+      <div className="econ-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Agenda de hoje">
+        <header className="econ-modal-head">
+          <h3>🗓️ Agenda de hoje — o que move o mercado</h3>
+          <button type="button" className="econ-modal-close" onClick={() => setOpen(false)} aria-label="Fechar">✕</button>
+        </header>
+        <Table
+          h={['Hora (NY)', 'Evento', 'Moeda', 'Status', 'Prév.']}
+          r={items.map(e => [
+            <b>{e.time}</b>,
+            <span>{e.event}</span>,
+            <span className="muted">{e.currency}</span>,
+            e.minutes <= 0
+              ? <Badge tone="muted">saiu {e.actual ? `· real ${e.actual}` : ''}</Badge>
+              : <Badge tone={e.tier === 'us_tier1' ? 'bad' : 'warn'}>{econCountdown(e.minutes)}</Badge>,
+            <span className="muted">{e.forecast || '—'}</span>,
+          ])}
+        />
+        <footer className="econ-modal-foot">
+          <small className="muted">Somente eventos de alto impacto real: dados críticos dos EUA (payroll, FOMC, CPI…) e bancos centrais/CPI globais.</small>
+          <button type="button" onClick={dismissToday}>Não mostrar mais hoje</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
 
 /** Market-moving release banner (payroll/FOMC/CPI first), below the killzone banner. */
 function EconomicEventBanner({ alert }) {

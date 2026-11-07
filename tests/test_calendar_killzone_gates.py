@@ -150,3 +150,23 @@ def test_next_dashboard_event_prefers_us_tier1(tmp_path):
     assert result["tier"] == "us_tier1"
     assert result["event"] == "Nonfarm Payrolls"
     assert result["minutes"] > 0
+
+
+def test_day_briefing_keeps_only_market_movers_and_sorts_chronologically(tmp_path):
+    now = NY_TZ.localize(datetime(2026, 11, 6, 9, 0))
+    events = [
+        _event("Nonfarm Payrolls", "USD", "10:30", day="06/11/2026"),      # ahead -> kept (US tier-1)
+        _event("BOJ Policy Rate", "JPY", "21:00", day="06/11/2026"),       # ahead -> kept (global tier-1)
+        _event("Employment Change", "CAD", "08:15", day="06/11/2026"),     # irrelevant -> dropped
+        _event("Crude Oil Inventories", "USD", "11:30", day="06/11/2026"), # routine US -> dropped
+        _event("Core CPI m/m", "USD", "07:40", day="06/11/2026"),          # 1h20m past -> kept (just dropped)
+        _event("FOMC Statement", "USD", "05:00", day="06/11/2026"),        # 4h past -> filtered out
+    ]
+    items = _service(tmp_path, events, now).day_briefing()
+    assert [e["event"] for e in items] == ["Core CPI m/m", "Nonfarm Payrolls", "BOJ Policy Rate"]
+    assert all(e["minutes"] >= -90 for e in items)
+    assert items[0]["minutes"] < 0 and items[0]["actual"] is not None
+
+
+def test_day_briefing_empty_without_cache(tmp_path):
+    assert _service(tmp_path, [], NY_TZ.localize(datetime(2026, 11, 6, 9, 0))).day_briefing() == []
