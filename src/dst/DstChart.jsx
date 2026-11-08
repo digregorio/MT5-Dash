@@ -27,8 +27,12 @@ function tradeMarkers(trades, times) {
   const out = [];
   for (const tr of trades || []) {
     const long = tr.direction === 'long';
+    const isOpen = tr.exit_price == null;
     const at = snap(ep(tr.entry_time));
-    if (at != null) out.push({ time: at, position: long ? 'belowBar' : 'aboveBar', color: long ? UP : DOWN, shape: long ? 'arrowUp' : 'arrowDown', text: 'entrada' });
+    if (at != null) out.push({
+      time: at, position: long ? 'belowBar' : 'aboveBar', color: long ? UP : DOWN,
+      shape: long ? 'arrowUp' : 'arrowDown', text: isOpen ? 'ENTRADA (em curso)' : 'ENTRADA', size: 2,
+    });
     const xt = snap(ep(tr.exit_time));
     if (xt != null) out.push({ time: xt, position: long ? 'aboveBar' : 'belowBar', color: '#82909a', shape: 'square', text: `saída ${tr.exit_reason || ''} ${tr.profit_r != null ? `${tr.profit_r > 0 ? '+' : ''}${Number(tr.profit_r).toFixed(2)}R` : ''}` });
   }
@@ -48,13 +52,15 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
   const stUpRef = useRef(null);
   const stDnRef = useRef(null);
   const markersRef = useRef(null);
+  const priceLinesRef = useRef([]);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [staleNote, setStaleNote] = useState('');
 
   useEffect(() => {
     let alive = true;
-    setLoading(true); setError(''); setData(null);
+    setLoading(true); setError(''); setData(null); setStaleNote('');
     api(`/api/dema-supertrend/chart?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&count=${count}`)
       .then(d => { if (alive) setData(d); })
       .catch(e => { if (alive) setError(e.message); })
@@ -94,6 +100,7 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
         chart.remove();
         chartRef.current = null; candleRef.current = null;
         demaRef.current = null; stUpRef.current = null; stDnRef.current = null; markersRef.current = null;
+        priceLinesRef.current = [];
       };
     } catch (e) { setError(`Falha ao criar o gráfico: ${e?.message || e}`); return undefined; }
   }, [height]);
@@ -134,6 +141,34 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       stDnRef.current?.setData(stDn);
       const markers = tradeMarkers(trades, times);
       try { markersRef.current?.setMarkers(markers.slice(-60)); } catch { /* invalid marker */ }
+      // Open trades (entrada em curso): dashed entry + stop price lines on the
+      // chart so the live trade position is unmissable.
+      for (const pl of priceLinesRef.current) { try { candle.removePriceLine(pl); } catch { /* gone */ } }
+      priceLinesRef.current = [];
+      for (const tr of (trades || []).filter(t => t.exit_price == null)) {
+        const long = tr.direction === 'long';
+        if (Number.isFinite(+tr.entry_price)) {
+          try {
+            priceLinesRef.current.push(candle.createPriceLine({
+              price: +tr.entry_price, color: long ? UP : DOWN, lineWidth: 2, lineStyle: 2,
+              title: `ENTRADA ${long ? 'compra' : 'venda'} (em curso)`,
+            }));
+          } catch { /* invalid price */ }
+        }
+        if (Number.isFinite(+tr.stop)) {
+          try {
+            priceLinesRef.current.push(candle.createPriceLine({
+              price: +tr.stop, color: DOWN, lineWidth: 1, lineStyle: 2, title: 'stop',
+            }));
+          } catch { /* invalid price */ }
+        }
+      }
+      // Weekend/stale market: last bar older than 3x the bar period -> hint the date.
+      const lastT = times[times.length - 1];
+      const ageSec = Date.now() / 1000 - lastT;
+      setStaleNote(ageSec > barSeconds * 3
+        ? `dados de ${new Date(lastT * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — mercado fechado`
+        : '');
       if (times.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, times.length - 180), to: times.length - 1 + 6 });
     } catch (e) {
       setError(`Falha ao desenhar o gráfico: ${e?.message || e}`);
@@ -143,6 +178,7 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
   if (!symbol) return <div className="empty small">Selecione um ativo no board.</div>;
   return (
     <div className="ict-chart-wrap">
+      {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
       <div ref={hostRef} className="ict-lwc" style={{ height }} role="img" aria-label={`Gráfico DEMA Supertrend ${symbol} ${timeframe}`} />
       {loading && <div className="empty small">Carregando barras…</div>}
       {!loading && error && <div className="error" role="alert">{error}</div>}

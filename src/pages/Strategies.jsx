@@ -18,8 +18,6 @@ const DstRow = ({ s, active, onClick }) => (
 
 function DstBoard({ selected, onSelect }) {
   const [board, setBoard] = useState(null);
-  const [query, setQuery] = useState('');
-  const [dirFilter, setDirFilter] = useState('tudo');
   const [showClosed, setShowClosed] = useState(false);
 
   useEffect(() => {
@@ -30,10 +28,7 @@ function DstBoard({ selected, onSelect }) {
     return () => { alive = false; clearInterval(t); };
   }, []);
 
-  const symbols = useMemo(() => (board?.symbols || []).filter(s =>
-    (!query || s.symbol.toUpperCase().includes(query.toUpperCase())) &&
-    (dirFilter === 'tudo' || (dirFilter === 'compra' && s.plan?.side === 'long') || (dirFilter === 'venda' && s.plan?.side === 'short'))
-  ), [board, query, dirFilter]);
+  const symbols = board?.symbols || [];
   const armed = symbols.filter(s => s.entry_armed && !s.open_trade);
   const open = symbols.filter(s => s.open_trade);
   const idle = symbols.filter(s => !s.entry_armed && !s.open_trade);
@@ -58,12 +53,6 @@ function DstBoard({ selected, onSelect }) {
   return (
     <Panel title={`DST Board — watchlist ${tf}`}
       action={<span className="muted">atualizado {updated || 'aguardando worker'} · poll 30s</span>}>
-      <div className="filters">
-        <label><span>Buscar</span><input aria-label="Buscar ativo" placeholder="ex: XAU" value={query} onChange={e => setQuery(SHORT(e.target.value))} /></label>
-        <label><span>Direção</span><select value={dirFilter} onChange={e => setDirFilter(e.target.value)}>
-          <option value="tudo">todas</option><option value="compra">compra</option><option value="venda">venda</option>
-        </select></label>
-      </div>
       <div className="dashboard-grid">
         <div className="dst-list">
           <Group title="ARMADOS AGORA" tone="warn" items={armed} empty="nenhum sinal armado neste ciclo" />
