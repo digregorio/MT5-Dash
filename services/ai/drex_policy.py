@@ -112,6 +112,57 @@ def evaluate_factors_only(factors: Optional[dict[str, Any]], conviction: float,
     return _evaluate_factors_only(factors if isinstance(factors, dict) else {}, conviction, th)
 
 
+def evaluate_risk_gate(factors: Optional[dict[str, Any]] = None,
+                         thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:
+    """GO/NO-GO gate for DEMA Supertrend risk filtering (Drex System One D4 re-eval).
+
+    The DST strategy is mechanical (price crosses DEMA 200, Supertrend(12,3) turns),
+    so Drex is NOT asked to generate or confirm the signal — only to risk-veto it.
+    This function answers: do market-wide risks (news, regime, volatility) permit a
+    DST entry? Returns SETUP_A (GO) or STAND_DOWN (NO-GO). Fail-open on missing data:
+    if no factor is vetoed the gate goes GO, because a missing risk assessment is
+    better than losing the signal while asking it again later.
+
+    Unlike ``evaluate``/``evaluate_factors_only``, there are no quality caps —
+    every veto that fires STAND_DOWN. The volatility state uses a threshold below
+    the score max so "extreme" (3) triggers NO-GO, not just "high".
+    """
+    th = thresholds or DEFAULT_THRESHOLDS
+    factors = factors if isinstance(factors, dict) else {}
+
+    score = 0.0
+    reasons: list[str] = ["decisao de risco cleita a armar no DST"]
+
+    def _num(key: str) -> Optional[float]:
+        try:
+            return float(factors.get(key))
+        except (TypeError, ValueError):
+            return None
+
+    # 1) Imunidade absoluta: anuncio iminente -> STAND_DOWN (DST gosta de calma)
+    news_risk = _num("news_risk")
+    if news_risk is not None and 0.0 <= news_risk <= 1.0 \
+            and news_risk >= config.DREX_RISK_GATE_NEWS_RISK_MAX:
+        return PolicyResult(action="STAND_DOWN", score=score, reasons=[*reasons,
+                                                 f"news_risk {news_risk:.2f} >= {config.DREX_RISK_GATE_NEWS_RISK_MAX}: NO-GO"])
+
+    # 2) Regime caotico faz o Supertrend chicotear -> STOP aposero
+    regime = factors.get("regime")
+    if regime == "caotico":
+        return PolicyResult(action="STAND_DOWN", score=score, reasons=[*reasons,
+                                            f"regime {regime}: NO-GO"])
+
+    # 3) Volatilidade extrema distorce o ATR -> stop/edição
+    volatility = _num("volatility_state")
+    if volatility is not None and 0.0 <= volatility <= 3.0 \
+            and volatility > config.DREX_RISK_GATE_MAX_VOLATILITY_STATE:
+        return PolicyResult(action="STAND_DOWN", score=score, reasons=[*reasons,
+                                            f"volatility_state {volatility:.0f} > {config.DREX_RISK_GATE_MAX_VOLATILITY_STATE}: NO-GO"])
+
+    reasons.append("risco de mercado de baixo a moderado: GO")
+    return PolicyResult(action="SETUP_A", score=score, reasons=reasons)
+
+
 def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
              factors: Optional[dict[str, Any]] = None,
              thresholds: Optional[PolicyThresholds] = None) -> PolicyResult:

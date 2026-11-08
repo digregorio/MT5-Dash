@@ -170,6 +170,36 @@ def test_review_idea_policy_field(monkeypatch, tmp_path):
     assert result["policy"]["direction"] is None    # review não tem direções por TF
 
 
+def test_risk_gate_go_when_all_clear():
+    from services.ai.drex_policy import evaluate_risk_gate
+    result = evaluate_risk_gate({"news_risk": 0.1, "regime": "tendencia", "volatility_state": 2})
+    assert result.action == "SETUP_A"  # GO
+
+
+def test_risk_gate_no_go_on_news():
+    from services.ai.drex_policy import evaluate_risk_gate
+    result = evaluate_risk_gate({"news_risk": 0.9, "regime": "tendencia"})
+    assert result.action == "STAND_DOWN"  # NO-GO
+
+
+def test_risk_gate_no_go_on_chaotic():
+    from services.ai.drex_policy import evaluate_risk_gate
+    result = evaluate_risk_gate({"news_risk": 0.1, "regime": "caotico"})
+    assert result.action == "STAND_DOWN"  # NO-GO
+
+
+def test_risk_gate_no_go_on_extreme_volatility():
+    from services.ai.drex_policy import evaluate_risk_gate
+    result = evaluate_risk_gate({"news_risk": 0.1, "regime": "tendencia", "volatility_state": 3})
+    assert result.action == "STAND_DOWN"  # NO-GO on extreme volatility
+
+
+def test_risk_gate_missing_factors_still_go():
+    from services.ai.drex_policy import evaluate_risk_gate
+    result = evaluate_risk_gate({})
+    assert result.action == "SETUP_A"  # fail-open: sem dados = GO
+
+
 def test_scan_battery_keeps_existing_keys(monkeypatch, tmp_path):
     store = SQLiteStore(tmp_path / "ops.sqlite")
     import services.storage.sqlite_store as store_mod
