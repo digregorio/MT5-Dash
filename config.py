@@ -86,6 +86,15 @@ ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS = float(os.getenv("ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", "180"))
 ICT_UNIVERSE_LIMIT = int(os.getenv("ICT_UNIVERSE_LIMIT", "80"))
 
+# --- Alert feed protections (config-driven, freqtrade vocabulary) ---
+ICT_PROT_ENABLED = os.getenv("ICT_PROT_ENABLED", "1") not in ("0", "false", "False")
+ICT_PROT_COOLDOWN_BARS = int(os.getenv("ICT_PROT_COOLDOWN_BARS", "4"))   # bars of idea's timeframe
+ICT_PROT_STOPLOSS_MAX_STOPS = int(os.getenv("ICT_PROT_STOPLOSS_MAX_STOPS", "3"))
+ICT_PROT_STOPLOSS_WINDOW_BARS = int(os.getenv("ICT_PROT_STOPLOSS_WINDOW_BARS", "48"))
+ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES = int(os.getenv("ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES", "5"))
+ICT_PROT_LOWPROFIT_MIN_IDEAS = int(os.getenv("ICT_PROT_LOWPROFIT_MIN_IDEAS", "10"))
+ICT_PROT_LOWPROFIT_MIN_ER = float(os.getenv("ICT_PROT_LOWPROFIT_MIN_ER", "0.0"))
+
 # Per-symbol daily cap on PRICE_* proximity alerts (0 = unlimited). Keeps the
 
 # alert feed/notification channel usable; structural alerts are not capped.
