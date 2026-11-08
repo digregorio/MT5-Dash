@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from services.ict import ideas as idea_lib
+from services.ict.protections import _parse_ts
 
 
 def _resolved(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
@@ -16,7 +17,9 @@ def _resolved(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
 
 
 def _chrono(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted(rows, key=lambda r: str(r.get("resolved_at") or r.get("detected_at") or ""))
+    # Epoch-based order (same semantics as protections): correct even when the
+    # store mixes naive server-time and aware ISO strings.
+    return sorted(rows, key=lambda r: _parse_ts(r.get("resolved_at") or r.get("detected_at")))
 
 
 def _win_streak(resolved_chrono: list[dict[str, Any]], kind: str) -> int:
@@ -45,6 +48,8 @@ def group_stats(rows: list[dict[str, Any]], key_fn: Callable[[dict], Any], kind:
     for label, group_rows in groups.items():
         resolved = _chrono(_resolved(group_rows, kind))
         stats = idea_lib.outcome_stats(group_rows, kind)
+        if not stats["n"]:
+            continue   # groups with zero resolved ideas are noise (parity with track-record's _stats_by)
         stats["label"] = label
         stats["last_outcome"] = resolved[-1].get(outcome_key) if resolved else None
         stats["win_streak"] = _win_streak(resolved, kind)

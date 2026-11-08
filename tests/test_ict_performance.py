@@ -81,3 +81,30 @@ def test_unresolved_rows_are_ignored():
     rows = [_row("a", outcome=None, result_r=None), _row("b", outcome="alvo", result_r=1.0)]
     by_symbol = performance_report(rows)["by_symbol"]
     assert len(by_symbol) == 1 and by_symbol[0]["n"] == 1
+
+
+def test_chrono_order_handles_mixed_tz_formats():
+    """String sort breaks when naive (server time) and aware rows mix: order by instant.
+
+    naive "2026-11-01T09:00:00" at server +2 == 07:00Z; aware "2026-11-01T08:00:00+00:00"
+    == 08:00Z. True order: alvo (07:00Z) then stop (08:00Z) → streak 0, last "stop".
+    A lexicographic sort would place the aware row first → streak 1, last "alvo".
+    """
+    from services.ict.protections import _parse_ts
+    rows = [
+        _row("a", outcome="alvo", result_r=1.0, resolved_at="2026-11-01T09:00:00"),        # 07:00Z (server +2)
+        _row("b", outcome="stop", result_r=-1.0, resolved_at="2026-11-01T08:00:00+00:00"),  # 08:00Z
+    ]
+    assert _parse_ts(rows[0]["resolved_at"]) < _parse_ts(rows[1]["resolved_at"])  # precondition
+    entry = group_stats(rows, lambda r: r["canonical_symbol"])[0]
+    assert entry["win_streak"] == 0 and entry["last_outcome"] == "stop"
+
+
+def test_zero_n_groups_are_dropped():
+    """Groups with only unresolved rows must not appear (parity with track-record's _stats_by)."""
+    rows = [
+        _row("a", outcome=None, result_r=None, zone_kind="FVG"),   # unresolved → n=0 group
+        _row("b", outcome="alvo", result_r=1.0, zone_kind="OB"),
+    ]
+    report = performance_report(rows)
+    assert [e["label"] for e in report["by_zone_kind"]] == ["OB"]

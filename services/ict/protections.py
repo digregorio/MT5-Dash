@@ -13,7 +13,7 @@ Outcome vocabulary (services.ict.reports.RESOLVED_STATES):
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 import config
 from services.storage.sqlite_store import SQLiteStore
@@ -129,9 +129,12 @@ class ProtectionManager:
         The window is ``ICT_PROT_STOPLOSS_WINDOW_BARS`` M15-equivalent bars.
         The mute persists until the history slides (i.e. it does not auto-expire
         based on wall clock — it clears when new wins accumulate).
+        A configured threshold of 0 disables the rule.
         """
-        window_sec = config.ICT_PROT_STOPLOSS_WINDOW_BARS * TIMEFRAME_SECONDS["M15"]
         threshold = config.ICT_PROT_STOPLOSS_MAX_STOPS
+        if threshold <= 0:
+            return
+        window_sec = config.ICT_PROT_STOPLOSS_WINDOW_BARS * TIMEFRAME_SECONDS["M15"]
         now = datetime.now(tz=UTC).timestamp()
         counts: dict[tuple[str, str], int] = {}
         for i in ideas:
@@ -154,8 +157,13 @@ class ProtectionManager:
 
     # ------------------------------------------------------- low profit
     def _apply_lowprofit_pairs(self, ideas: list[dict]) -> None:
-        """Mute a (symbol, tf) when mean result_r < threshold over min ideas."""
+        """Mute a (symbol, tf) when mean result_r < threshold over min ideas.
+
+        A configured minimum of 0 disables the rule.
+        """
         min_ideas = config.ICT_PROT_LOWPROFIT_MIN_IDEAS
+        if min_ideas <= 0:
+            return
         min_er = config.ICT_PROT_LOWPROFIT_MIN_ER
         groups: dict[tuple[str, str], list[float]] = {}
         for i in ideas:
@@ -182,9 +190,10 @@ class ProtectionManager:
 
         Clears automatically when the window slides past the old losses (i.e.
         any new win or non-loss in the last N ideas resets the global mute).
+        A configured N of 0 disables the rule (never a vacuous global mute).
         """
         n = config.ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES
-        if len(ideas) < n:
+        if n <= 0 or len(ideas) < n:
             return False, None
         tail = ideas[-n:]
         if all(i.get("outcome") == _LOSS for i in tail):

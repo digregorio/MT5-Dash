@@ -204,6 +204,26 @@ def test_global_mute_clears_when_window_slides(tmp_path, monkeypatch):
     assert mgr.status()["global_mute"] is False
 
 
+def test_zero_config_disables_rules(tmp_path, monkeypatch):
+    """A configured value of 0 must disable the rule — never mute everything."""
+    import config
+    store = _store(tmp_path, [])  # empty store
+    monkeypatch.setattr(config, "ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES", 0, raising=False)
+    mgr = ProtectionManager(store)
+    mgr.refresh()
+    assert mgr.status()["global_mute"] is False          # 0 losses required: disabled, not vacuous-True
+    assert mgr.is_muted("XAUUSD", "M15") is False
+    # Same for stoploss guard and lowprofit on a store WITH losses
+    monkeypatch.setattr(config, "ICT_PROT_COOLDOWN_BARS", 0, raising=False)
+    monkeypatch.setattr(config, "ICT_PROT_STOPLOSS_MAX_STOPS", 0, raising=False)
+    monkeypatch.setattr(config, "ICT_PROT_LOWPROFIT_MIN_IDEAS", 0, raising=False)
+    store2 = _store(tmp_path / "s2", [_idea("z1", state="stop", outcome="stop", result_r=-1.0,
+                                            detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    mgr2 = ProtectionManager(store2)
+    mgr2.refresh()
+    assert mgr2.is_muted("XAUUSD", "M15") is False
+
+
 # ----------------------------------------------------------- low profit
 def test_lowprofit_pairs_mutes_when_er_below_threshold(tmp_path, monkeypatch):
     """A symbol with mean result_r < threshold over min ideas should be muted."""
