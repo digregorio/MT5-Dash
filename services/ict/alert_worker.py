@@ -686,6 +686,45 @@ class IctAlertWorker:
                 seen[key] = datetime.now(tz=UTC).isoformat(timespec="seconds")
                 seen = dict(list(seen.items())[-200:])
                 dirty = True
+                # ---- DEMA Supertrend risk gate (D4) ----
+                # Ask Drex to vet the signal before it toasted; fail-open if
+                # the gate can't run (no config / API key error).
+                if config.DST_DREX_RISK_GATE:
+                    try:
+                        from services.ai import drex_adapter
+                        from services.ai.drex_policy import evaluate_risk_gate
+                        from services.ai.drex_adapter import dst_battery_questions, dst_extract_factors
+
+                        api_key = (
+                            getattr(config, "METATRADER_DASH_AI5_API_KEY", None)
+                            or getattr(config, "ICT_AI_API_KEY", None)
+                            or ""
+                        )
+                        state = {
+                            "symbol": symbol,
+                            "timeframe": tf,
+                            "trend": sig.get("trend", 0),
+                            "close": sig.get("close"),
+                            "ready": sig.get("ready", False),
+                        }
+                        questions = dst_battery_questions()
+                        resp = drex_adapter._systemone(state, questions, api_key)
+                        answers = resp.get("answers", {}) if isinstance(resp, dict) else {}
+                        factors = dst_extract_factors(answers)
+                        gate_result = evaluate_risk_gate(factors)
+                        if gate_result.action == "STAND_DOWN":
+                            logger.info(
+                                "DST risk gate vetoed alert for %s: %s",
+                                symbol,
+                                "; ".join(gate_result.reasons),
+                            )
+                            continue
+                    except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
+                        logger.debug(
+                            "DST risk gate check failed for %s: %s",
+                            symbol,
+                            exc,
+                        )
                 side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
                 self._alert("DST_SIGNAL", symbol, symbol, tf,
                             zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
