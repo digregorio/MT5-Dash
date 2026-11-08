@@ -37,6 +37,7 @@ from services.data_storage import DataStorage
 from services.ict import calibration, engine
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
+from services.ict import pairlist
 from services.ict.protections import ProtectionManager
 from services.instrument_identity import canonical_symbol, resolve_broker_symbols
 from services.operational_bridge import OperationalBridge
@@ -312,6 +313,29 @@ class IctAlertWorker:
             if broker_sym is not None and broker_sym not in symbols:
                 symbols[broker_sym] = canonical_symbol(broker_sym)
                 resolved.setdefault(symbols[broker_sym], {"canonical_symbol": symbols[broker_sym], "broker_symbol": broker_sym, "status": "mapped", "candidates": [broker_sym], "source": "watchlist"})
+        # Dynamic pairlist (phase 5): rank the mapped universe by liquidity quality
+        # and keep the best ones. Fail-open: any error keeps the previous slice.
+        if config.ICT_PAIRLIST_ENABLED:
+            try:
+                canon_to_broker = {canon: broker for broker, canon in symbols.items()}
+                prices = (self.store.get_value("ict_last_prices", {}) or {}).get("prices") or {}
+                metrics_by_symbol = {
+                    canon: pairlist.metrics(canon, self.store.list_bars(broker, "M15", limit=config.ICT_PAIRLIST_BARS), prices.get(broker))
+                    for canon, broker in canon_to_broker.items()
+                }
+                keep = set(pairlist.select(
+                    list(canon_to_broker), metrics_by_symbol,
+                    enabled=True, max_symbols=config.ICT_PAIRLIST_MAX_SYMBOLS,
+                    watchlist={str(s).upper() for s in watchlist},
+                    min_avg_volume=config.ICT_PAIRLIST_MIN_AVG_VOLUME,
+                    atr_pct_band=(config.ICT_PAIRLIST_ATR_PCT_MIN, config.ICT_PAIRLIST_ATR_PCT_MAX),
+                    max_spread_pct=config.ICT_PAIRLIST_MAX_SPREAD_PCT,
+                    min_range_stability=config.ICT_PAIRLIST_MIN_RANGE_STABILITY))
+                resolved = {canon: info for canon, info in resolved.items() if canon in keep}
+                symbols = {broker: canon for broker, canon in symbols.items() if canon in keep}
+                logger.info("pairlist: %d of %d mapped canonical symbols kept", len(keep), len(canon_to_broker))
+            except Exception as exc:  # noqa: BLE001 - a filter failure never empties the universe
+                logger.warning("pairlist filter failed (previous universe kept): %s", exc, exc_info=True)
         self.mapping = resolved
         self.symbols = symbols
         self.last_assets_at = now

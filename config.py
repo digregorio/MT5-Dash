@@ -99,6 +99,18 @@ ICT_PROT_LOWPROFIT_MIN_ER = float(os.getenv("ICT_PROT_LOWPROFIT_MIN_ER", "0.0"))
 # itself is the ICT_HYPEROPT_SPACE env var (JSON), read by services.ict.hyperopt.
 ICT_HYPEROPT_MAX_COMBOS = int(os.getenv("ICT_HYPEROPT_MAX_COMBOS", "24"))
 
+# Dynamic pairlist (phase 5): filters the mapped universe by liquidity quality.
+# Opt-in (default off = the old hand-mapped slice). Bars/ticks come from the
+# worker's own cache; any failure falls back to the previous universe.
+ICT_PAIRLIST_ENABLED = os.getenv("ICT_PAIRLIST_ENABLED", "0") not in ("0", "false", "False")
+ICT_PAIRLIST_MAX_SYMBOLS = int(os.getenv("ICT_PAIRLIST_MAX_SYMBOLS", "80"))
+ICT_PAIRLIST_BARS = int(os.getenv("ICT_PAIRLIST_BARS", "200"))
+ICT_PAIRLIST_MIN_AVG_VOLUME = float(os.getenv("ICT_PAIRLIST_MIN_AVG_VOLUME", "0"))
+ICT_PAIRLIST_ATR_PCT_MIN = float(os.getenv("ICT_PAIRLIST_ATR_PCT_MIN", "0"))
+ICT_PAIRLIST_ATR_PCT_MAX = float(os.getenv("ICT_PAIRLIST_ATR_PCT_MAX", "5"))
+ICT_PAIRLIST_MAX_SPREAD_PCT = float(os.getenv("ICT_PAIRLIST_MAX_SPREAD_PCT", "0.1"))
+ICT_PAIRLIST_MIN_RANGE_STABILITY = float(os.getenv("ICT_PAIRLIST_MIN_RANGE_STABILITY", "0"))
+
 # Per-symbol daily cap on PRICE_* proximity alerts (0 = unlimited). Keeps the
 
 # alert feed/notification channel usable; structural alerts are not capped.
