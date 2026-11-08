@@ -99,7 +99,7 @@ function DstBoard({ selected, onSelect, onEvaluate, onBacktest }) {
   return (
     <Panel title={`DST Board — watchlist ${tf}`}
       action={<span className="muted">atualizado {updated || 'aguardando worker'} · poll 30s</span>}>
-      <div className="dashboard-grid">
+      <div className="dst-layout">
         <div className="dst-list">
           <Group title="ARMADOS AGORA" tone="warn" items={armed} empty="nenhum sinal armado neste ciclo" />
           <Group title="EM OPERAÇÃO" tone="ok" items={open} empty="nenhum trade aberto" />
@@ -120,7 +120,7 @@ function DstBoard({ selected, onSelect, onEvaluate, onBacktest }) {
         <Panel title={selected ? `${selected} ${tf} — DEMA 200 + Supertrend(12,3)` : 'Gráfico'}
           action={sel ? <Badge tone={sel.above_dema ? 'ok' : 'bad'}>{sel.above_dema ? 'acima DEMA' : 'abaixo DEMA'}</Badge> : null}>
           {selected ? <>
-            <DstChart symbol={selected} timeframe={tf} trades={selTrades} height={400} />
+            <DstChart symbol={selected} timeframe={tf} trades={selTrades} height={480} />
             <DstDetail s={sel} recent={board?.recent || []} onEvaluate={onEvaluate} onBacktest={onBacktest} />
           </> : <div className="empty small">Clique em um ativo para ver o gráfico com DEMA 200 e Supertrend(12,3).</div>}
         </Panel>
