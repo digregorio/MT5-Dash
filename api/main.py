@@ -836,6 +836,30 @@ def dst_board():
     }
 
 
+@app.get("/api/dema-supertrend/chart")
+def dst_chart(symbol: str, timeframe: str = "M15", count: int = 300,
+              dema_length: int = 200, atr_period: int = 12, atr_multiplier: float = 3.0):
+    """Séries para o gráfico do board DST: barras fechadas + DEMA + Supertrend.
+
+    Com barras insuficientes em cache responde ``{"ready": false}`` (HTTP 200)
+    em vez de erro — o board segue navegável.
+    """
+    rows = _dst_bars(symbol, timeframe, count)
+    if len(rows) < max(dema_length, atr_period) + 5:
+        return {"ready": False, "reason": f"barras insuficientes em cache para {symbol} {timeframe}",
+                "symbol": symbol, "timeframe": timeframe}
+    closes = [float(b.get("close") or 0.0) for b in rows]
+    d_vals = dst_ind.dema(closes, dema_length)
+    st_points = dst_ind.supertrend(rows, atr_period, atr_multiplier)
+    bars = [{"time": b.get("time"), "open": b.get("open"), "high": b.get("high"),
+             "low": b.get("low"), "close": b.get("close")} for b in rows]
+    dema_series = [{"time": rows[i].get("time"), "value": d_vals[i]} for i in range(len(rows))]
+    supertrend_series = [{"time": rows[i].get("time"), "value": st_points[i].line,
+                          "trend": st_points[i].trend} for i in range(len(rows))]
+    return {"ready": True, "symbol": symbol, "timeframe": timeframe,
+            "bars": bars, "dema": dema_series, "supertrend": supertrend_series}
+
+
 @app.get("/api/tp-calculator")
 def tp_calculator(target_profit: float = 100.0):
     data = _worker_snapshot_resilient()

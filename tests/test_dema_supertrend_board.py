@@ -92,14 +92,17 @@ def _m5_bars(n=260, start=100.0):
 
 
 def test_chart_returns_bars_and_indicator_series(client):
+    """DEMA(200) has a 2x warm-up: only ~400 bars make the tail value defined."""
     api, store = client
-    store.upsert_bars("XAUUSD", "M15", _m5_bars(), keep=0)
-    body = api.get("/api/dema-supertrend/chart?symbol=XAUUSD&timeframe=M15&count=260").json()
+    store.upsert_bars("XAUUSD", "M15", _m5_bars(420), keep=0)
+    body = api.get("/api/dema-supertrend/chart?symbol=XAUUSD&timeframe=M15&count=420").json()
     assert body["ready"] is True
-    assert len(body["bars"]) == 260
-    assert len(body["dema"]) == 260
-    assert len(body["supertrend"]) == 260
-    assert body["dema"][-1]["value"] is not None
+    assert len(body["bars"]) == 420
+    assert len(body["dema"]) == 420
+    assert len(body["supertrend"]) == 420
+    assert body["dema"][0]["value"] is None        # warm-up
+    assert body["dema"][-1]["value"] is not None   # defined at the tail
+    assert body["supertrend"][-1]["value"] is not None
     assert body["supertrend"][-1]["trend"] in (1, -1)
 
 
