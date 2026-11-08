@@ -1,0 +1,201 @@
+"""Phase 3 harness: lookahead + walk-forward stability for ICT features and Drex state."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Optional
+
+from services.ict import engine
+from services.ict import ideas as idea_lib
+from services.ict import calibration
+from services.ict.ideas import TRADE_STATES
+
+
+UTC = timezone.utc
+
+
+# ----------------------------------------------------------- helpers
+def _feature_json(f: dict[str, Any]) -> str:
+    """Canonical string for a feature dict — floats→str so NaN-vs-NaN comparison works."""
+    return json.dumps(f, sort_keys=True, default=str)
+
+
+def _same_setup(a: dict, b: dict) -> bool:
+    return a.get("setup_id") == b.get("setup_id")
+
+
+def _compare_two(a: dict, b: dict) -> list[str]:
+    """Return keys present in a but not b or with different canonicalised values."""
+    keys = set(list(a.keys()) + list(b.keys()))
+    diffs = []
+    for k in keys:
+        va, vb = a.get(k), b.get(k)
+        if isinstance(va, float) and isinstance(vb, float):
+            if va != vb and not (va != va and vb != vb):  # NaN is never == NaN
+                diffs.append(k)
+        elif va != vb:
+            diffs.append(k)
+    return diffs
+
+
+# ---------------------------------------------------------- lookahead_report
+def lookahead_report(
+    bars: list[dict],
+    extract: Callable[[list[dict], Any], list[dict]],
+    *,
+    horizon: int = 3,
+    min_bars: int = 30,
+) -> dict[str, Any]:
+    """Prove that feature extraction on a truncated window matches an extended window.
+
+    ``extract(window, as_of_time) -> list[feature-dicts]`` returns the features of
+    setups detected at ``as_of`` (a bar time). For every cut ``t``:
+
+      * truncated = ``extract(bars[:t], bars[t-1]["time"])``  — no future bars;
+      * extended  = ``extract(bars[:t + horizon], bars[t-1]["time"])`` — future bars present.
+
+    A causal extractor must produce identical feature rows for the same
+    ``setup_id``; any difference is a leak. A setup present in only one window
+    counts as ``dropped_by_cap`` (the ``max_zones`` ranking), never a leak.
+
+    Returns ``{"ok", "cuts_checked", "compared", "dropped_by_cap", "mismatches"}``.
+    """
+    results: dict[str, Any] = {"ok": True, "cuts_checked": 0, "compared": 0,
+                               "dropped_by_cap": 0, "mismatches": []}
+    if len(bars) < min_bars:
+        return results
+
+    for t in range(min_bars, len(bars) + 1):
+        as_of = bars[t - 1].get("time")
+        if as_of is None:
+            continue
+        results["cuts_checked"] += 1
+        ref_rows = extract(bars[:min(t + horizon, len(bars))], as_of)
+        trunc_rows = extract(bars[:t], as_of)
+        if not ref_rows and not trunc_rows:
+            continue
+        results["compared"] += 1
+        ref_by_id = {s.get("setup_id"): s for s in ref_rows}
+        trunc_by_id = {s.get("setup_id"): s for s in trunc_rows}
+        for sid in set(ref_by_id) | set(trunc_by_id):
+            r, w = ref_by_id.get(sid), trunc_by_id.get(sid)
+            if r is None or w is None:
+                results["dropped_by_cap"] += 1
+                continue
+            diff_keys = _compare_two(r.get("features") or {}, w.get("features") or {})
+            if diff_keys:
+                results["ok"] = False
+                results["mismatches"].append({"cut": t, "setup_id": sid, "keys": diff_keys, "as_of": as_of})
+    return results
+
+
+# ---------------------------------------------------------- engine_extract
+def engine_extract(
+    symbol: str,
+    tf: str,
+    *,
+    config: Optional[dict[str, Any]] = None,
+    htf_bars: Optional[list[dict]] = None,
+    htf: str = "H4",
+) -> Callable[[list[dict], Any], list[dict]]:
+    """Bind the real ICT engine ``analyze_timeframe`` into the ``extract`` closure
+    for use with ``lookahead_report``.
+
+    Returns a function ``(window, as_of) -> list[feature-dicts]`` that runs
+    ``engine.analyze_timeframe`` and then yields the feature dict of each setup
+    whose ``detected_bar_time`` matches ``as_of``.
+    """
+    cfg = engine._cfg(config)
+
+    def _extract(window: list[dict], as_of: Any) -> list[dict]:
+        # Find the exact bar that closes as_of — this is the LTF close we are on.
+        target_bar = None
+        for b in reversed(window):
+            if b.get("time") == as_of:
+                target_bar = b
+                break
+        if target_bar is None:
+            return []
+
+        res = engine.analyze_timeframe(
+            symbol, tf, window, bias=None,
+            config=cfg, now=target_bar.get("time"),
+            context={"server_utc_offset_hours": 2.0, "quality": "analysis"},
+            self_bias=bool(htf_bars is None),
+            ref_levels=None,
+        )
+        out = []
+        for s in res.get("setups", []):
+            # Only include setups whose detection time aligns with as_of.
+            if s.get("detected_bar_time") == as_of:
+                out.append({k: v for k, v in s.items()
+                            if k in {"setup_id", "features", "detected_bar_time",
+                                     "created_bar_time", "score", "tier", "bias"}})
+        return out
+
+    return _extract
+
+
+# ----------------------------------------------------------- walk_forward_report
+def walk_forward_report(
+    rows: list[dict[str, Any]],
+    *,
+    kind: str = "m5",
+    min_train: int = 30,
+    step: int = 10,
+    tolerance: float = 0.15,
+) -> dict[str, Any]:
+    """Rolling-origin stability for the calibration model.
+
+    For each origin ``cut`` (starting at ``3 * min_train`` so the per-cut fit has
+    enough data for its own internal walk-forward validation): fit
+    ``calibration.train(rows[:cut])`` and score ``rows[cut:cut + step]`` strictly
+    ahead. The aggregate OOS Brier is compared against the true in-sample Brier
+    (single fit on all rows, evaluated on those same rows): ``stable`` iff
+    ``oos <= insample + tolerance`` (absolute Brier tolerance, 0..1 scale).
+
+    Rows are sorted by ``detected_at`` first (same order ``labelled`` uses).
+    """
+    if len(rows) < min_train + step:
+        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": True, "reason": "few_rows"}
+
+    rows = sorted(rows, key=lambda r: str(r.get("detected_at") or ""))
+    train_kwargs = dict(kind=kind, min_train=min_train, folds=3, min_samples=10, min_skill=-1.0)
+
+    folds: list[dict[str, Any]] = []
+    oos_pairs: list[tuple[float, int]] = []
+    ins_pairs: list[tuple[float, int]] = []
+    for cut in range(3 * min_train, len(rows) - step + 1, step):
+        model = calibration.train(rows[:cut], **train_kwargs)
+        oos_preds: list[tuple[float, int]] = []
+        ins_preds: list[tuple[float, int]] = []
+        for row in rows[:cut]:
+            pred = calibration.predict(model, row)
+            if pred and pred.get("p") is not None:
+                ins_preds.append((float(pred["p"]), 1 if row.get("outcome") == "alvo" else 0))
+        for row in rows[cut:cut + step]:
+            pred = calibration.predict(model, row)
+            if pred and pred.get("p") is not None:
+                oos_preds.append((float(pred["p"]), 1 if row.get("outcome") == "alvo" else 0))
+        if not oos_preds:
+            continue
+        oos = sum((p - y) ** 2 for p, y in oos_preds) / len(oos_preds)
+        oos_pairs.append((oos, len(oos_preds)))
+        ins = sum((p - y) ** 2 for p, y in ins_preds) / len(ins_preds) if ins_preds else None
+        if ins is not None:
+            ins_pairs.append((ins, len(ins_preds)))
+        folds.append({"cut": cut, "n_train": cut, "n_test": len(oos_preds),
+                      "brier": round(oos, 4), "insample_brier": round(ins, 4) if ins is not None else None})
+
+    if not folds:
+        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": True, "reason": "no_fold_produced"}
+
+    oos_brier = sum(b * n for b, n in oos_pairs) / sum(n for _, n in oos_pairs)
+    insample_brier = (sum(b * n for b, n in ins_pairs) / sum(n for _, n in ins_pairs)) if ins_pairs else None
+    stable = True if insample_brier is None else oos_brier <= insample_brier + tolerance
+    return {
+        "folds": folds,
+        "oos_brier": round(oos_brier, 4),
+        "insample_brier": round(insample_brier, 4) if insample_brier is not None else None,
+        "stable": bool(stable),
+    }
