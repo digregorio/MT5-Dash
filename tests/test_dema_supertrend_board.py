@@ -76,7 +76,105 @@ def test_board_empty_store_is_ok(client):
     assert body["stats"]["closed_trades"] == 0
 
 
-# ------------------------------------------------- chart route (Task 3)
+# ------------------------------------------------- risk gate integration (review fixes)
+class KvStore:
+    """Minimal kv + bars store for worker-level tests."""
+
+    def __init__(self):
+        self.data = {}
+
+    def get_value(self, key, default=None):
+        return self.data.get(key, default)
+
+    def set_value(self, key, value):
+        self.data[key] = value
+
+    def list_bars(self, symbol, tf, limit=400):
+        return [{"time": "2026-11-06T10:00:00", "close": 1.0}] * 400
+
+
+def _gate_worker(store, notified, alerted):
+    from services.ict.alert_worker import IctAlertWorker
+    w = object.__new__(IctAlertWorker)
+    w.store = store
+    w._last_dst_check = 0.0
+    w.notifier = SimpleNamespace(notify=lambda *a, **k: notified.append(a))
+    w._alert = lambda *a, **k: alerted.append(a)
+    return w
+
+
+def _armed_sig():
+    return {"ready": True, "time": "2026-11-06T10:00:00", "close": 1.25, "trend": 1,
+            "above_dema": True, "dema": 1.24, "supertrend_line": 1.23, "entry_armed": True,
+            "flipped_on_last_bar": True, "plan": {"side": "long", "stop": 1.23, "exit": "close below Supertrend"}}
+
+
+def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None):
+    """Run one _dema_supertrend_alerts cycle with the gate; return (notified, gate_calls)."""
+    import services.ict.alert_worker as aw
+    import services.dema_supertrend_indicators as dst_ind
+    import services.ai.drex_adapter as drex_adapter
+
+    monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
+    monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", gate_enabled)
+    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: _armed_sig())
+    gate_calls = []
+
+    def fake_systemone(state, questions, api_key):
+        gate_calls.append({"state": state, "api_key": api_key})
+        if raiser:
+            raise raiser
+        return {"answers": answers or {}}
+
+    monkeypatch.setattr(drex_adapter, "_systemone", fake_systemone)
+    store = KvStore()
+    notified, alerted = [], []
+    w = _gate_worker(store, notified, alerted)
+    w._dema_supertrend_alerts()
+    return notified, gate_calls, store
+
+
+def test_risk_gate_blocks_dst_alert(monkeypatch):
+    answers = {"news_risk": {"type": "score", "score": 0.9}}
+    notified, gate_calls, _ = _run_gate(monkeypatch, answers=answers)
+    assert gate_calls, "gate must be consulted"
+    assert notified == [], "NO-GO must suppress the toast"
+
+
+def test_risk_gate_allows_dst_alert(monkeypatch):
+    answers = {"news_risk": {"type": "score", "score": 0.1},
+               "regime": {"type": "choice", "choice": "tendencia"}}
+    notified, gate_calls, _ = _run_gate(monkeypatch, answers=answers)
+    assert len(notified) == 1
+
+
+def test_drex_failure_fails_open(monkeypatch):
+    notified, gate_calls, _ = _run_gate(monkeypatch, raiser=RuntimeError("boom"))
+    assert len(gate_calls) == 1
+    assert len(notified) == 1, "Drex failure must not lose the signal"
+
+
+def test_drex_risk_gate_disabled_bypasses(monkeypatch):
+    notified, gate_calls, _ = _run_gate(monkeypatch, gate_enabled=False)
+    assert gate_calls == []
+    assert len(notified) == 1
+
+
+def test_risk_gate_skips_call_without_key(monkeypatch):
+    """No provider key configured: gate must not call Drex at all (fail-open)."""
+    from services.ai import settings as ai_settings
+    monkeypatch.setattr(ai_settings, "api_key_4", lambda: "")
+    notified, gate_calls, _ = _run_gate(monkeypatch)
+    assert gate_calls == []
+    assert len(notified) == 1
+
+
+def test_risk_gate_uses_provider4_key(monkeypatch):
+    from services.ai import settings as ai_settings
+    monkeypatch.setattr(ai_settings, "api_key_4", lambda: "sk-provider4")
+    _, gate_calls, _ = _run_gate(monkeypatch)
+    assert gate_calls and gate_calls[0]["api_key"] == "sk-provider4"
 def _m5_bars(n=260, start=100.0):
     from datetime import datetime, timedelta
     rows = []
