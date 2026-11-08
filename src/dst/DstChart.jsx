@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createChart, CandlestickSeries, LineSeries, createSeriesMarkers } from 'lightweight-charts';
 import { api } from '../lib.jsx';
 import { serverToEpoch } from '../ict/format.js';
+import { IctOverlay } from '../ict/overlay.js';
 
 const UP = '#62e2a2', DOWN = '#ff7777', DEMA_COLOR = '#f2c879';
+const ZONE = '255,159,67', LEVEL = '127,29,29';   // Sweep Reversal Map colors (#FF9F43 / #7F1D1D)
 const TF_SECONDS = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 
 function tickFormatter(t, type) {
@@ -39,10 +41,35 @@ function tradeMarkers(trades, times) {
   return out.sort((a, b) => a.time - b.time);
 }
 
+/** Sweep Reversal Map shapes: zone boxes, dotted/solid level line, pivot "×". */
+function sweepShapes(sweeps, times, barSeconds) {
+  const boxes = [], lines = [], labels = [];
+  const lastT = times[times.length - 1];
+  const addZone = z => {
+    if (!z || z.level == null || z.extreme == null) return;
+    const from = ep(z.start_time), pivotT = ep(z.pivot_time);
+    if (from == null || pivotT == null) return;
+    const bear = z.side === 'bearish';
+    const top = bear ? +z.extreme : +z.level;
+    const bottom = bear ? +z.level : +z.extreme;
+    const confT = z.confirmed ? ep(z.confirmed_time) : null;
+    const to = z.confirmed && confT != null ? confT + 2 * barSeconds : lastT + barSeconds;
+    boxes.push({ from, to, top, bottom, fill: `rgba(${ZONE},${z.confirmed ? 0.65 : 0.12})`,
+                 stroke: `rgba(${ZONE},${z.confirmed ? 0.95 : 0.35})`, width: 1 });
+    lines.push({ price: +z.level, from: pivotT, to, color: `rgba(${LEVEL},${z.confirmed ? 0.8 : 0.25})`,
+                 dash: z.confirmed ? [] : [3, 3], label: z.confirmed ? 'sweep ✓' : 'sweep…' });
+    labels.push({ time: pivotT, price: +z.level, text: '×', color: `rgba(${LEVEL},0.9)` });
+  };
+  (sweeps?.confirmed || []).forEach(addZone);
+  addZone(sweeps?.developing?.bearish);
+  addZone(sweeps?.developing?.bullish);
+  return { boxes, lines, labels };
+}
+
 /**
  * DEMA Supertrend chart for one symbol: candles + DEMA line + Supertrend
- * (green while bullish, red while bearish) + ledger trade markers.
- * Bars/series come from GET /api/dema-supertrend/chart.
+ * (green while bullish, red while bearish) + ledger trade markers + Sweep
+ * Reversal Map zones. Bars/series come from GET /api/dema-supertrend/chart.
  */
 export default function DstChart({ symbol, timeframe, count = 500, trades, height = 420 }) {
   const hostRef = useRef(null);
@@ -53,6 +80,7 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
   const stDnRef = useRef(null);
   const markersRef = useRef(null);
   const priceLinesRef = useRef([]);
+  const sweepOverlayRef = useRef(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -89,6 +117,11 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       stUpRef.current = mkLine(UP);
       stDnRef.current = mkLine(DOWN);
       try { markersRef.current = createSeriesMarkers(candle, []); } catch { markersRef.current = null; }
+      try {
+        const sweepOverlay = new IctOverlay();
+        candle.attachPrimitive(sweepOverlay);
+        sweepOverlayRef.current = sweepOverlay;
+      } catch { sweepOverlayRef.current = null; }
       const ro = new ResizeObserver(entries => {
         const w = entries[0]?.contentRect?.width;
         if (w && chartRef.current) { try { chartRef.current.applyOptions({ width: Math.max(280, Math.floor(w)) }); } catch { /* resize race */ } }
@@ -100,7 +133,7 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
         chart.remove();
         chartRef.current = null; candleRef.current = null;
         demaRef.current = null; stUpRef.current = null; stDnRef.current = null; markersRef.current = null;
-        priceLinesRef.current = [];
+        priceLinesRef.current = []; sweepOverlayRef.current = null;
       };
     } catch (e) { setError(`Falha ao criar o gráfico: ${e?.message || e}`); return undefined; }
   }, [height]);
@@ -150,6 +183,9 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       demaRef.current?.setData(dema);
       stUpRef.current?.setData(stUp);
       stDnRef.current?.setData(stDn);
+      // Sweep Reversal Map zones (boxes + level + pivot marker)
+      const sweepOv = sweepOverlayRef.current;
+      if (sweepOv) sweepOv.setData(times, barSeconds, { bands: [], ...sweepShapes(data.sweeps, times, barSeconds) });
       const markers = tradeMarkers(trades, times);
       try { markersRef.current?.setMarkers(markers.slice(-60)); } catch { /* invalid marker */ }
       // Open trades (entrada em curso): dashed entry + stop price lines on the
