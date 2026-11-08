@@ -38,6 +38,7 @@ from services.automation_control import AutomationControl
 from services.automation_repository import AutomationRepository
 from services.dema_supertrend_strategy import DeSupertrendConfig
 from services import dema_supertrend_indicators as dst_ind
+from services import sweep_reversal as dst_sweep
 
 bridge = OperationalBridge(OPERATIONAL_BRIDGE_DIR)
 storage = DataStorage()
@@ -874,13 +875,15 @@ def dst_chart(symbol: str, timeframe: str = "M15", count: int = 300,
     closes = [float(b.get("close") or 0.0) for b in rows]
     d_vals = dst_ind.dema(closes, dema_length)
     st_points = dst_ind.supertrend(rows, atr_period, atr_multiplier)
+    sweeps = dst_sweep.detect_sweep_reversals(rows)
     bars = [{"time": b.get("time"), "open": b.get("open"), "high": b.get("high"),
              "low": b.get("low"), "close": b.get("close")} for b in rows]
     dema_series = [{"time": rows[i].get("time"), "value": d_vals[i]} for i in range(len(rows))]
     supertrend_series = [{"time": rows[i].get("time"), "value": st_points[i].line,
                           "trend": st_points[i].trend} for i in range(len(rows))]
     return {"ready": True, "symbol": symbol, "timeframe": timeframe,
-            "bars": bars, "dema": dema_series, "supertrend": supertrend_series}
+            "bars": bars, "dema": dema_series, "supertrend": supertrend_series,
+            "sweeps": sweeps}
 
 
 @app.get("/api/tp-calculator")
