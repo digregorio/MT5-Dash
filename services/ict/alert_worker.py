@@ -50,6 +50,35 @@ SEVERITY = {"SWEEP_DETECTED": "info", "MSS_CONFIRMED": "info", "KILLZONE_OPEN": 
 RETRAIN_SECONDS = 24 * 3600
 
 
+def build_dst_board_snapshot(timeframe: str, records: dict[str, dict]) -> dict:
+    """Compact per-asset DEMA Supertrend snapshot for the UI board.
+
+    ``records`` maps symbol -> raw ``latest_signal`` output. Assets whose
+    indicators are not ready (few bars) are dropped, never fatal. One kv
+    write per worker cycle keeps the API read-only and bridge-free.
+    """
+    symbols: dict[str, dict] = {}
+    for sym, rec in records.items():
+        if not isinstance(rec, dict) or not rec.get("ready"):
+            continue
+        symbols[sym] = {
+            "time": rec.get("time"),
+            "close": rec.get("close"),
+            "trend": rec.get("trend"),
+            "above_dema": rec.get("above_dema"),
+            "dema": rec.get("dema"),
+            "supertrend_line": rec.get("supertrend_line"),
+            "entry_armed": rec.get("entry_armed"),
+            "flipped_on_last_bar": rec.get("flipped_on_last_bar"),
+            "plan": rec.get("plan"),
+        }
+    return {
+        "updated_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+        "timeframe": timeframe,
+        "symbols": symbols,
+    }
+
+
 def _next_close_delay(seconds: int, offset_hours: float, now: Optional[float] = None) -> float:
     """Seconds until the next bar of ``seconds`` closes on the server clock, plus a 10 s grace."""
     now = time.time() if now is None else now
@@ -656,12 +685,15 @@ class IctAlertWorker:
             self._dst_tracker = DemaSupertrendTracker(self.store)
         seen = self.store.get_value("dst_last_signal", {}) or {}
         dirty = False
+        board_records: dict[str, dict] = {}
         for symbol in symbols:
             try:
                 bars = self.store.list_bars(symbol, tf, limit=400)
                 if len(bars) < 210:
                     continue
                 sig = latest_signal(bars)
+                if sig.get("ready"):
+                    board_records[symbol] = sig
                 events = self._dst_tracker.process_signal(symbol, tf, sig)
                 for kind, trade in events:
                     if kind == "closed":
@@ -740,6 +772,12 @@ class IctAlertWorker:
                 logger.debug("dema supertrend alert failed for %s: %s", symbol, exc)
         if dirty:
             self.store.set_value("dst_last_signal", seen)
+        # Persist the per-asset snapshot for the UI board (single kv write/cycle;
+        # written only after the full loop so a crash keeps the last good board).
+        try:
+            self.store.set_value("dst_board_state", build_dst_board_snapshot(tf, board_records))
+        except Exception as exc:  # noqa: BLE001 - board snapshot must never kill the loop
+            logger.debug("dst board snapshot write failed: %s", exc)
 
     def poll_prices(self) -> None:
         """Latest price of the instruments with ideas (for the UI) and the killzone feed."""
