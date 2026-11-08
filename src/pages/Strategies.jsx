@@ -1,8 +1,97 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table, num, pct } from '../lib.jsx';
+import DstChart from '../dst/DstChart.jsx';
 
 const TF_OPTIONS = ['M5', 'M15', 'M30', 'H1', 'H4'];
 const SHORT = s => String(s || '').toUpperCase();
+
+const DstRow = ({ s, active, onClick }) => (
+  <button type="button" className={`dst-row ${active ? 'active' : ''}`} onClick={onClick}>
+    <b>{s.symbol}</b>
+    <Badge tone={s.plan?.side === 'long' ? 'ok' : 'bad'}>{s.plan?.side === 'long' ? 'COMPRA' : 'VENDA'}</Badge>
+    <Badge tone={s.above_dema ? 'ok' : 'muted'}>{s.above_dema ? 'acima DEMA' : 'abaixo DEMA'}</Badge>
+    <span className="muted">ST {num(s.supertrend_line, 5)}</span>
+    {s.open_trade && <b className={s.open_trade.profit_r >= 0 ? 'positive' : 'negative'}>{num(s.open_trade.profit_r, 2)}R aberto</b>}
+    {s.entry_armed && !s.open_trade && <Badge tone="warn">armado</Badge>}
+  </button>
+);
+
+function DstBoard({ selected, onSelect }) {
+  const [board, setBoard] = useState(null);
+  const [query, setQuery] = useState('');
+  const [dirFilter, setDirFilter] = useState('tudo');
+  const [showClosed, setShowClosed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api('/api/dema-supertrend/board').then(d => { if (alive) setBoard(d); }).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
+  const symbols = useMemo(() => (board?.symbols || []).filter(s =>
+    (!query || s.symbol.toUpperCase().includes(query.toUpperCase())) &&
+    (dirFilter === 'tudo' || (dirFilter === 'compra' && s.plan?.side === 'long') || (dirFilter === 'venda' && s.plan?.side === 'short'))
+  ), [board, query, dirFilter]);
+  const armed = symbols.filter(s => s.entry_armed && !s.open_trade);
+  const open = symbols.filter(s => s.open_trade);
+  const idle = symbols.filter(s => !s.entry_armed && !s.open_trade);
+  const sel = (board?.symbols || []).find(s => s.symbol === selected);
+  const selTrades = useMemo(() => {
+    if (!selected) return [];
+    const recent = (board?.recent || []).filter(t => t.symbol === selected).slice(0, 8);
+    const mine = sel?.open_trade ? [sel.open_trade] : [];
+    return [...mine, ...recent];
+  }, [board, selected, sel]);
+  const tf = board?.timeframe || 'M15';
+  const updated = board?.updated_at ? String(board.updated_at).replace('T', ' ').slice(0, 16) : null;
+
+  const Group = ({ title, tone, items, empty }) => (
+    <div className="dst-group">
+      <div className="dst-group-title"><Badge tone={tone}>{title}</Badge> <span className="muted">({items.length})</span></div>
+      {items.length ? items.map(s => <DstRow key={s.symbol} s={s} active={s.symbol === selected} onClick={() => onSelect(s.symbol)} />)
+        : <div className="muted small">— {empty}</div>}
+    </div>
+  );
+
+  return (
+    <Panel title={`DST Board — watchlist ${tf}`}
+      action={<span className="muted">atualizado {updated || 'aguardando worker'} · poll 30s</span>}>
+      <div className="filters">
+        <label><span>Buscar</span><input aria-label="Buscar ativo" placeholder="ex: XAU" value={query} onChange={e => setQuery(SHORT(e.target.value))} /></label>
+        <label><span>Direção</span><select value={dirFilter} onChange={e => setDirFilter(e.target.value)}>
+          <option value="tudo">todas</option><option value="compra">compra</option><option value="venda">venda</option>
+        </select></label>
+      </div>
+      <div className="dashboard-grid">
+        <div className="dst-list">
+          <Group title="ARMADOS AGORA" tone="warn" items={armed} empty="nenhum sinal armado neste ciclo" />
+          <Group title="EM OPERAÇÃO" tone="ok" items={open} empty="nenhum trade aberto" />
+          <Group title="SEM GATILHO" tone="muted" items={idle} empty="watchlist sem sinais" />
+          <details className="dst-closed" open={showClosed} onToggle={e => setShowClosed(e.target.open)}>
+            <summary>Encerradas (últimas {Math.min(10, (board?.recent || []).length)})</summary>
+            <Table h={['Ativo', 'Dir.', 'Entrada', 'Saída', 'Motivo', 'R']} empty="Sem trades fechadas."
+              r={(board?.recent || []).slice(0, 10).map(t => [
+                `${t.symbol} ${t.timeframe}`,
+                <Badge tone={t.direction === 'long' ? 'ok' : 'bad'}>{t.direction}</Badge>,
+                num(t.entry_price, 5),
+                num(t.exit_price, 5),
+                t.exit_reason,
+                <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r, 2)}</b>,
+              ])} />
+          </details>
+        </div>
+        <Panel title={selected ? `${selected} ${tf} — DEMA 200 + Supertrend(12,3)` : 'Gráfico'}
+          action={sel ? <Badge tone={sel.above_dema ? 'ok' : 'bad'}>{sel.above_dema ? 'acima DEMA' : 'abaixo DEMA'}</Badge> : null}>
+          {selected ? <DstChart symbol={selected} timeframe={tf} trades={selTrades} height={460} />
+            : <div className="empty small">Clique em um ativo para ver o gráfico com DEMA 200 e Supertrend(12,3).</div>}
+        </Panel>
+      </div>
+    </Panel>
+  );
+}
+
 
 function SignalCard({ sig }) {
   if (!sig?.ready) return <div className="empty small">Indicadores ainda aquecendo neste timeframe (precisam ~{sig?.needed || 200} barras).</div>;
@@ -138,6 +227,8 @@ export default function Strategies({ health }) {
         <span>Saída: fechamento do lado oposto do Supertrend</span>
       </div>
     </Panel>
+
+    <DstBoard selected={symbol} onSelect={setSymbol} />
 
     <Panel title="Console ao vivo"
       action={<div className="actions">
