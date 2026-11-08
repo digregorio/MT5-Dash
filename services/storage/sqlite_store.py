@@ -603,18 +603,25 @@ class SQLiteStore:
         return known
 
     def ideas_for_training(self, sources: Iterable[str] = ("live", "replay")) -> list[dict[str, Any]]:
-        """Resolved ideas reduced to what the calibration reads (parsing full payloads is slow)."""
+        """Resolved ideas reduced to what the calibration reads (parsing full payloads is slow).
+
+        Includes ``canonical_symbol`` and ``resolved_at`` so consumers such as
+        ``services.ict.protections`` can group and order without extra queries.
+        """
         sources = list(sources)
         rows = self._rows(
-            "SELECT idea_id, source, timeframe, direction, score, detected_at, outcome, result_r, limit_outcome, limit_r, "
+            "SELECT idea_id, source, canonical_symbol, timeframe, direction, score, detected_at, resolved_at, "
+            "outcome, result_r, limit_outcome, limit_r, "
             "json_extract(payload, '$.features') AS features, json_extract(payload, '$.trade.rr') AS trade_rr, "
             "json_extract(payload, '$.limit_trade.rr') AS limit_rr, json_array_length(payload, '$.confluent') AS confluent "
             f"FROM ict_ideas WHERE source IN ({', '.join('?' * len(sources))}) AND (outcome IS NOT NULL OR limit_outcome IS NOT NULL) "
             "ORDER BY detected_at", sources)
         out = []
         for r in rows:
-            out.append({"idea_id": r["idea_id"], "source": r["source"], "timeframe": r["timeframe"], "direction": r["direction"],
-                        "score": r["score"], "detected_at": r["detected_at"], "outcome": r["outcome"], "result_r": r["result_r"],
+            out.append({"idea_id": r["idea_id"], "source": r["source"], "canonical_symbol": r["canonical_symbol"],
+                        "timeframe": r["timeframe"], "direction": r["direction"],
+                        "score": r["score"], "detected_at": r["detected_at"], "resolved_at": r["resolved_at"],
+                        "outcome": r["outcome"], "result_r": r["result_r"],
                         "limit_outcome": r["limit_outcome"], "limit_r": r["limit_r"], "features": _loads(r["features"]) or {},
                         "trade": {"rr": r["trade_rr"]}, "limit_trade": {"rr": r["limit_rr"]}, "confluent": [None] * int(r["confluent"] or 0)})
         return out
