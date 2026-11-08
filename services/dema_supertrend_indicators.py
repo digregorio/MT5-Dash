@@ -165,11 +165,14 @@ class BtStats:
     by_key: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
     def as_dict(self) -> Dict[str, Any]:
+        # profit_factor=inf (all-wins backtest) is not JSON-serializable — the
+        # route would 500. None reads as "no losing trade" downstream.
+        pf = round(self.profit_factor, 3) if self.profit_factor != float("inf") else None
         return {
             "trades": self.trades, "wins": self.wins, "losses": self.losses,
             "win_rate": round(self.win_rate, 3), "expectancy_r": round(self.expectancy_r, 3),
             "total_r": round(self.total_r, 2), "max_drawdown_r": round(self.max_drawdown_r, 2),
-            "profit_factor": round(self.profit_factor, 3), "open_trades": self.open_trades,
+            "profit_factor": pf, "open_trades": self.open_trades,
             "ranking": sorted(
                 ({"key": k, **v} for k, v in self.by_key.items()),
                 key=lambda r: -r.get("expectancy_r", 0.0),

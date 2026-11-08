@@ -779,6 +779,21 @@ def dst_evaluate(symbol: str, timeframe: str = "M15", bars: int = 600,
     return result
 
 
+def _json_safe(obj: Any) -> Any:
+    """FastAPI cannot JSON-encode inf/nan (ValueError -> 500 'Falha na API').
+
+    Recursively replaces non-finite floats with None so computed stats
+    (e.g. an all-wins backtest's profit_factor = win/0 = inf) serialize.
+    """
+    if isinstance(obj, float):
+        return obj if (obj == obj and obj != float("inf") and obj != float("-inf")) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
 @app.get("/api/dema-supertrend/backtest")
 def dst_backtest(symbol: str, timeframe: str = "M15", bars: int = 1500,
                  dema_length: int = 200, atr_period: int = 12, atr_multiplier: float = 3.0):
@@ -786,8 +801,13 @@ def dst_backtest(symbol: str, timeframe: str = "M15", bars: int = 1500,
     rows = _dst_bars(symbol, timeframe, bars)
     if len(rows) < max(dema_length, atr_period) + 10:
         raise HTTPException(404, f"Barras insuficientes para backtest de {symbol} {timeframe}.")
-    return dst_ind.run_backtest(rows, symbol=symbol, dema_length=dema_length,
-                                atr_period=atr_period, atr_multiplier=atr_multiplier)
+    try:
+        result = dst_ind.run_backtest(rows, symbol=symbol, dema_length=dema_length,
+                                      atr_period=atr_period, atr_multiplier=atr_multiplier)
+    except Exception as exc:  # noqa: BLE001 - report the real error instead of a bare 500
+        logger.error("dst backtest failed for %s %s: %s", symbol, timeframe, exc)
+        raise HTTPException(502, f"Backtest falhou para {symbol} {timeframe}: {exc}") from exc
+    return _json_safe(result)
 
 
 @app.get("/api/dema-supertrend/status")

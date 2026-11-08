@@ -92,6 +92,32 @@ def test_board_shows_open_trades_missing_from_snapshot(client):
     assert syms["BTCUSD"]["open_trade"]["direction"] == "long"
 
 
+# ------------------------------------------------- profit_factor=inf (500 fix)
+def test_bt_stats_as_dict_is_json_safe_on_infinite_profit_factor():
+    """All-wins backtests produce profit_factor=inf; FastAPI cannot JSON-encode
+    infinity (USDJPY 500 'Falha na API'). as_dict must hand back None instead."""
+    import json
+    from services.dema_supertrend_indicators import BtStats
+    out = BtStats(trades=2, wins=2, profit_factor=float("inf")).as_dict()
+    assert out["profit_factor"] is None
+    json.dumps(out)  # must not raise
+
+
+def test_backtest_route_survives_infinite_profit_factor(client, monkeypatch):
+    api, store = client
+    store.upsert_bars("XAUUSD", "M15", _m5_bars(260), keep=0)
+
+    def all_wins(rows, **kw):
+        return {"symbol": kw.get("symbol", "XAUUSD"), "bars": len(rows),
+                "config": {}, "stats": {"trades": 2, "wins": 2, "losses": 0,
+                                        "profit_factor": float("inf"), "total_r": 3.0},
+                "trades": []}
+
+    monkeypatch.setattr(main.dst_ind, "run_backtest", all_wins)
+    body = api.get("/api/dema-supertrend/backtest?symbol=XAUUSD&timeframe=M15&bars=1500").json()
+    assert body["stats"]["profit_factor"] is None
+
+
 def test_board_tolerates_corrupt_snapshot_record(client):
     api, store = client
     store.set_value("dst_board_state", {"updated_at": "u1", "timeframe": "M15",
