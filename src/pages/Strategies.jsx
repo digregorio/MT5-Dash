@@ -16,7 +16,53 @@ const DstRow = ({ s, active, onClick }) => (
   </button>
 );
 
-function DstBoard({ selected, onSelect }) {
+function DstDetail({ s, recent, onEvaluate, onBacktest }) {
+  if (!s) return null;
+  const ot = s.open_trade;
+  let openR = null;
+  if (ot && ot.exit_price == null) {
+    const entry = +ot.entry_price, stop = +ot.stop, close = +s.close;
+    if (Number.isFinite(entry) && Number.isFinite(stop) && entry !== stop && Number.isFinite(close)) {
+      openR = ot.direction === 'long' ? (close - entry) / (entry - stop) : (entry - close) / (stop - entry);
+    }
+  }
+  const closed = recent.filter(t => t.exit_price != null);
+  const wins = closed.filter(t => +t.profit_r > 0).length;
+  const totalR = closed.reduce((a, t) => a + (+t.profit_r || 0), 0);
+  return (
+    <div className="dst-detail">
+      <div className="facts">
+        <span>Preço <b>{num(s.close, 5)}</b></span>
+        <span>DEMA <b>{num(s.dema, 5)}</b> <Badge tone={s.above_dema ? 'ok' : 'muted'}>{s.above_dema ? 'acima' : 'abaixo'}</Badge></span>
+        <span>Supertrend <b>{num(s.supertrend_line, 5)}</b> <Badge tone={s.trend === 1 ? 'ok' : 'bad'}>{s.trend === 1 ? 'bullish' : 'bearish'}</Badge></span>
+        <span>Entrada armada <Badge tone={s.entry_armed ? 'ok' : 'muted'}>{s.entry_armed ? 'SIM' : 'aguardando'}</Badge></span>
+        <span>Plano <b>{s.plan?.side === 'long' ? 'COMPRA' : 'VENDA'}</b> · stop {num(s.plan?.stop, 5)}</span>
+      </div>
+      {ot && (
+        <div className="facts">
+          <span>Trade em curso <Badge tone={ot.direction === 'long' ? 'ok' : 'bad'}>{ot.direction}</Badge> entrada {num(ot.entry_price, 5)} · stop {num(ot.stop, 5)}</span>
+          {openR != null && <span>R não realizado <b className={openR >= 0 ? 'positive' : 'negative'}>{num(openR, 2)}R</b></span>}
+        </div>
+      )}
+      <div className="facts">
+        <span>Histórico do ativo: <b>{closed.length}</b> fechadas · win <b>{closed.length ? `${Math.round(100 * wins / closed.length)}%` : '—'}</b> · total <b className={totalR >= 0 ? 'positive' : 'negative'}>{num(totalR, 2)}R</b></span>
+      </div>
+      <Table h={['Entrada', 'Dir.', 'Entrada', 'Saída', 'Motivo', 'R']} empty="Sem trades fechadas para este ativo."
+        r={closed.slice(0, 8).map(t => [
+          String(t.entry_time || '').replace('T', ' ').slice(0, 16),
+          <Badge tone={t.direction === 'long' ? 'ok' : 'bad'}>{t.direction}</Badge>,
+          num(t.entry_price, 5), num(t.exit_price, 5), t.exit_reason,
+          <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r, 2)}</b>,
+        ])} />
+      <div className="actions">
+        <button type="button" onClick={() => onEvaluate?.(s.symbol)}>Avaliar agora</button>
+        <button type="button" onClick={() => onBacktest?.(s.symbol)}>Backtest</button>
+      </div>
+    </div>
+  );
+}
+
+function DstBoard({ selected, onSelect, onEvaluate, onBacktest }) {
   const [board, setBoard] = useState(null);
   const [showClosed, setShowClosed] = useState(false);
 
@@ -73,8 +119,10 @@ function DstBoard({ selected, onSelect }) {
         </div>
         <Panel title={selected ? `${selected} ${tf} — DEMA 200 + Supertrend(12,3)` : 'Gráfico'}
           action={sel ? <Badge tone={sel.above_dema ? 'ok' : 'bad'}>{sel.above_dema ? 'acima DEMA' : 'abaixo DEMA'}</Badge> : null}>
-          {selected ? <DstChart symbol={selected} timeframe={tf} trades={selTrades} height={460} />
-            : <div className="empty small">Clique em um ativo para ver o gráfico com DEMA 200 e Supertrend(12,3).</div>}
+          {selected ? <>
+            <DstChart symbol={selected} timeframe={tf} trades={selTrades} height={400} />
+            <DstDetail s={sel} recent={board?.recent || []} onEvaluate={onEvaluate} onBacktest={onBacktest} />
+          </> : <div className="empty small">Clique em um ativo para ver o gráfico com DEMA 200 e Supertrend(12,3).</div>}
         </Panel>
       </div>
     </Panel>
@@ -191,18 +239,18 @@ export default function Strategies({ health }) {
     if (!symbol && symbols.length) setSymbol(symbols[0]);
   }, [symbols, symbol]);
 
-  const params = `symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
-
-  const evaluate = async () => {
+  const evaluate = async (sym = symbol) => {
     setLoading('eval'); setError(''); setSig(null);
-    try { setSig(await api(`/api/dema-supertrend/evaluate?${params}`)); }
+    const p = `symbol=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
+    try { setSig(await api(`/api/dema-supertrend/evaluate?${p}`)); }
     catch (e) { setError(e.message); }
     finally { setLoading(''); }
   };
 
-  const backtest = async () => {
+  const backtest = async (sym = symbol) => {
     setLoading('bt'); setError(''); setBt(null);
-    try { setBt(await api(`/api/dema-supertrend/backtest?${params}`)); }
+    const p = `symbol=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
+    try { setBt(await api(`/api/dema-supertrend/backtest?${p}`)); }
     catch (e) { setError(e.message); }
     finally { setLoading(''); }
   };
@@ -217,7 +265,9 @@ export default function Strategies({ health }) {
       </div>
     </Panel>
 
-    <DstBoard selected={symbol} onSelect={setSymbol} />
+    <DstBoard selected={symbol} onSelect={setSymbol}
+      onEvaluate={sym => { setSymbol(sym); evaluate(sym); }}
+      onBacktest={sym => { setSymbol(sym); backtest(sym); }} />
 
     <Panel title="Console ao vivo"
       action={<div className="actions">
