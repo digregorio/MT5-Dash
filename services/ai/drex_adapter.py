@@ -220,8 +220,13 @@ def _log_decision(*, call_kind: str, symbol: str, timeframe: str = "", idea_id: 
         logger.debug("drex decision log failed", exc_info=True)
 
 
-def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """One POST to Drex /systemone; returns the parsed JSON body."""
+def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str,
+               timeout: Optional[float] = None) -> dict[str, Any]:
+    """One POST to Drex /systemone; returns the parsed JSON body.
+
+    ``timeout`` lets short-lived callers (e.g. the DST risk gate inside the
+    alert worker loop) cap the wait instead of the default 60s.
+    """
     body = json.dumps({"model": _MODEL, "state": state, "questions": questions}).encode("utf-8")
     req = urllib.request.Request(
         settings.base_url_4().rstrip("/") + "/systemone",
@@ -229,7 +234,7 @@ def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str) -
         method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:
+    with urllib.request.urlopen(req, timeout=float(timeout or _TIMEOUT_SECONDS)) as resp:
         return json.load(resp)
 
 

@@ -131,7 +131,7 @@ def evaluate_risk_gate(factors: Optional[dict[str, Any]] = None,
     factors = factors if isinstance(factors, dict) else {}
 
     score = 0.0
-    reasons: list[str] = ["decisao de risco cleita a armar no DST"]
+    reasons: list[str] = ["decisao de risco para armar no DST"]
 
     def _num(key: str) -> Optional[float]:
         try:
@@ -146,7 +146,7 @@ def evaluate_risk_gate(factors: Optional[dict[str, Any]] = None,
         return PolicyResult(action="STAND_DOWN", score=score, reasons=[*reasons,
                                                  f"news_risk {news_risk:.2f} >= {config.DREX_RISK_GATE_NEWS_RISK_MAX}: NO-GO"])
 
-    # 2) Regime caotico faz o Supertrend chicotear -> STOP aposero
+    # 2) Regime caotico faz o Supertrend chicotear -> STAND_DOWN
     regime = factors.get("regime")
     if regime == "caotico":
         return PolicyResult(action="STAND_DOWN", score=score, reasons=[*reasons,
@@ -183,9 +183,6 @@ def evaluate(dir_probs: dict[str, dict[str, float]], conviction: float,
     if not dir_probs:
         return _evaluate_factors_only(factors, conviction, th)
 
-    p_h4 = (dir_probs or {}).get("h4")
-    p_m15 = (dir_probs or {}).get("m15")
-    p_h1 = (dir_probs or {}).get("h1")
     p_h4 = (dir_probs or {}).get("h4")
     p_m15 = (dir_probs or {}).get("m15")
     p_h1 = (dir_probs or {}).get("h1")

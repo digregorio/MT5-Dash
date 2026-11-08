@@ -146,8 +146,8 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None):
     monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: _armed_sig())
     gate_calls = []
 
-    def fake_systemone(state, questions, api_key):
-        gate_calls.append({"state": state, "api_key": api_key})
+    def fake_systemone(state, questions, api_key, timeout=None):
+        gate_calls.append({"state": state, "api_key": api_key, "timeout": timeout})
         if raiser:
             raise raiser
         return {"answers": answers or {}}
@@ -200,6 +200,12 @@ def test_risk_gate_uses_provider4_key(monkeypatch):
     monkeypatch.setattr(ai_settings, "api_key_4", lambda: "sk-provider4")
     _, gate_calls, _ = _run_gate(monkeypatch)
     assert gate_calls and gate_calls[0]["api_key"] == "sk-provider4"
+
+
+def test_risk_gate_uses_short_timeout(monkeypatch):
+    """The gate runs inside the worker's hot loop: it must not wait 60s."""
+    _, gate_calls, _ = _run_gate(monkeypatch)
+    assert gate_calls and gate_calls[0]["timeout"] == 15
 def _m5_bars(n=260, start=100.0):
     from datetime import datetime, timedelta
     rows = []

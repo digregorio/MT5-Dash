@@ -740,7 +740,7 @@ class IctAlertWorker:
                                 "ready": sig.get("ready", False),
                             }
                             questions = dst_battery_questions()
-                            resp = drex_adapter._systemone(state, questions, api_key)
+                            resp = drex_adapter._systemone(state, questions, api_key, timeout=15)
                             answers = resp.get("answers", {}) if isinstance(resp, dict) else {}
                             factors = dst_extract_factors(answers)
                             gate_result = evaluate_risk_gate(factors)

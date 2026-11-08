@@ -11,8 +11,6 @@ from services.ai.vyce_client import reset_state as _vyce_reset
 from services.ict.ai_reviewer import AiReviewer
 from services.storage.sqlite_store import SQLiteStore
 
-sys_path_helpers = None  # noqa: E302 (placeholder to keep imports grouped)
-
 from tests.test_ict_ai_reviewer import FakeClient, FakeStore, VALID_REPLY, make_idea  # noqa: E402
 
 
@@ -168,12 +166,18 @@ def test_unlimited_drex_budget_bypasses_hourly_cap(monkeypatch, with_key):
     monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter, "_systemone",
+                        lambda state, questions, api_key, timeout=None: {"answers": {
+                            "verdict": {"type": "choice", "choice": "operar",
+                                        "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
+                            "conviction": {"type": "score", "score": 2.0}}})
     store = FakeStore()
     reviewer = AiReviewer(store=store, client=FakeClient([]))
     reviewer.hour_marks.append(time.time())  # shared hourly cap already spent
     first = reviewer.review_idea(make_idea(), model="drex-max-finance")
-    # the Drex call itself is NOT rate limited (adapter _systemone is mocked below)
-    assert first["status"] != "rate_limited"
+    # the Drex call itself is NOT rate limited (adapter _systemone mocked above)
+    assert first["status"] == "valid"
 
 
 def test_unlimited_drex_budget_does_not_free_llm_budget(monkeypatch, with_key):
