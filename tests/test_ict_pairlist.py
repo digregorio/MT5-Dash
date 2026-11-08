@@ -57,6 +57,22 @@ def test_select_keeps_watchlist_and_unscorable():
     assert set(out) == {"GOOD", "WATCH", "NOBARS"}
 
 
+def test_select_unknown_metrics_pass_fail_open():
+    """A symbol with bars but unknown metrics (no tick, no volume column) is KEPT.
+
+    Fail-open contract: only a KNOWN bad value drops a symbol — an unknown one
+    must never prune it (review finding: cleared ict_last_prices with warm bars
+    silently pruned scored symbols).
+    """
+    bars = [{"time": f"2026-11-01T10:{i:02d}:00", "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5}
+            for i in range(30)]                              # no volume column
+    m = metrics("XAUUSD", bars, None)                        # no tick
+    assert m["spread_pct"] is None and m["avg_volume"] is None
+    out = select(["XAUUSD"], {"XAUUSD": m}, enabled=True, max_symbols=10, watchlist=set(),
+                 min_avg_volume=100, atr_pct_band=(0.1, 5.0), max_spread_pct=0.05, min_range_stability=0.9)
+    assert out == ["XAUUSD"]
+
+
 def test_select_cap_keeps_best_first():
     ms = {s: metrics(s, [_bar(i, volume=5000, h=101, l=99) for i in range(50)], {"bid": 100.0, "ask": 100.02, "price": 100.01})
           for s in ("AAA", "BBB", "CCC")}

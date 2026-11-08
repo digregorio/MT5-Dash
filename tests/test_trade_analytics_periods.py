@@ -45,7 +45,9 @@ def client(tmp_path, monkeypatch):
 
 def test_periods_bucket_by_calendar_boundaries(client):
     api_client, _, _ = client
-    today = datetime.now()
+    # Noon anchor: "today - 1h" must stay inside today even when the suite runs
+    # within the first hour after local midnight (00:00-01:00).
+    today = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
     rows = [
         _trade(today - timedelta(hours=1), 50.0, "WIN", "p1"),                     # today
         _trade(today - timedelta(days=1), -30.0, "LOSS", "p2"),                    # yesterday

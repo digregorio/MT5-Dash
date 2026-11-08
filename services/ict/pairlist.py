@@ -48,16 +48,19 @@ def metrics(symbol: str, bars: list[dict[str, Any]], tick: Optional[dict[str, An
 
 def _passes(m: dict[str, Any], *, min_avg_volume: float, atr_pct_band: tuple[float, float],
             max_spread_pct: float, min_range_stability: float) -> bool:
-    if m.get("avg_volume") is None or m["avg_volume"] < min_avg_volume:
+    """Only a KNOWN bad value drops a symbol: an unknown metric (None) passes —
+    fail-open, so a cleared tick cache or a missing volume column never prunes."""
+    avg_volume = m.get("avg_volume")
+    if min_avg_volume > 0 and avg_volume is not None and avg_volume < min_avg_volume:
         return False
     atr_pct = m.get("atr_pct")
-    if atr_pct is None or not (atr_pct_band[0] <= atr_pct <= atr_pct_band[1]):
+    if atr_pct is not None and not (atr_pct_band[0] <= atr_pct <= atr_pct_band[1]):
         return False
     spread_pct = m.get("spread_pct")
-    if spread_pct is None or spread_pct > max_spread_pct:
+    if spread_pct is not None and spread_pct > max_spread_pct:
         return False
     stability = m.get("range_stability")
-    if stability is None or stability < min_range_stability:
+    if stability is not None and stability < min_range_stability:
         return False
     return True
 

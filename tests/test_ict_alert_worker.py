@@ -225,6 +225,9 @@ def test_no_zone_proximity_alerts_any_more(tmp_path, monkeypatch):
     bars = _bullish_setup_series(True)
     bridge = FakeBridge(bars, tick_time=_server_now_iso())
     worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    # Calendar alerts depend on the real clock (NY killzone windows); this test is
+    # about zone-proximity alerts, so keep the calendar out of the notification set.
+    worker._killzone_alerts = lambda *a, **k: None
     worker.run_cycle(force=True)
     worker.next_structure_run.clear()
     worker.run_cycle(force=True)
