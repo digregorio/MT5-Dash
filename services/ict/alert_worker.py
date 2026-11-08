@@ -37,6 +37,7 @@ from services.data_storage import DataStorage
 from services.ict import calibration, engine
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
+from services.ict.protections import ProtectionManager
 from services.instrument_identity import canonical_symbol, resolve_broker_symbols
 from services.operational_bridge import OperationalBridge
 from services.storage.sqlite_store import SQLiteStore, get_store
@@ -245,7 +246,8 @@ class IctAlertWorker:
         self.cycles = 0
         self.stats = {"alerts": 0, "zones": 0, "setups": 0}
         self.server_offset_hours: Optional[float] = None   # tick-derived broker offset (single source)
-        self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert)
+        self.prot_mgr = ProtectionManager(self.store)
+        self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert, protections=self.prot_mgr)
 
     # --------------------------------------------------------------- bridge
     def _command(self, action: str, payload: dict[str, Any], timeout: float = 20.0) -> Any:
@@ -826,6 +828,11 @@ class IctAlertWorker:
     # --------------------------------------------------------------- alerts
     def _alert(self, kind: str, symbol: str, canonical: str, tf: str, *, zone: dict[str, Any], message: str, explanation: list[str], extra: Optional[dict[str, Any]] = None) -> None:
         """Feed record (SQLite + daily JSONL). Notifications are decided by the idea tracker only."""
+        # Alert-feed protections: suppress per-symbol alerts for muted (canonical, tf).
+        # Broadcast records (symbol == "*": killzones, daily/weekly reports) are exempt.
+        if canonical != "*" and self.prot_mgr.is_muted(canonical, tf):
+            logger.debug("protection muted alert for %s %s (%s)", canonical, tf, kind)
+            return
         key = f"{symbol}|{tf}|{(extra or {}).get('idea_id') or zone.get('zone_id')}|{kind}|{(extra or {}).get('state') or ''}"
         alert = {
             "schema_version": 1, "alert_key": key, "type": kind, "severity": SEVERITY.get(kind, "info"), "symbol": symbol, "canonical_symbol": canonical, "timeframe": tf,
@@ -901,6 +908,14 @@ class IctAlertWorker:
     def run_cycle(self, force: bool = False) -> None:
         # `recent_errors` must describe this attempt, not every outage since the process started.
         self.errors = []
+        # Protections recompute from the idea store every cycle (~20 s): a cooldown
+        # must start as soon as a loss resolves, not up to an hour later when the
+        # universe refresh runs. Failure never stops the cycle (fail-open).
+        try:
+            self.prot_mgr.refresh()
+        except Exception as exc:  # noqa: BLE001 - protections never break the worker
+            self.errors.append(f"protections: {exc}")
+            logger.warning("protection refresh failed: %s", exc, exc_info=True)
         # Killzone time is calendar-based, not market-data-based. Keep its
         # desktop schedule alive while MT5 is temporarily unavailable, using
         # the last known broker offset (or the configured fallback).

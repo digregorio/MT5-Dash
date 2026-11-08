@@ -259,3 +259,83 @@ def test_lowprofit_pairs_needs_min_ideas(tmp_path, monkeypatch):
     mgr = ProtectionManager(store)
     mgr.refresh()
     assert mgr.is_muted("XAUUSD", "M15") is False
+
+
+# ---------------------------------------------------------------- worker gate
+class _FakeNotifier:
+    def __init__(self):
+        self.sent = []
+
+    def notify(self, kind, title, lines, *, tag=None, url=None):
+        self.sent.append((kind, title))
+        return {"sent": True, "reason": None}
+
+    def status(self):
+        return {"sent": len(self.sent)}
+
+
+class _FakeStorage:
+    def load_watchlist(self):
+        return []
+
+
+def _worker_with_loss(tmp_path):
+    """A worker whose store holds one recent XAUUSD|M15 loss (muted) and nothing else."""
+    from services.ict.alert_worker import IctAlertWorker
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    worker = IctAlertWorker(bridge=object(), store=store, storage=_FakeStorage(),
+                            notifier=_FakeNotifier(), contracts=object())
+    store.upsert_ideas([_idea("seed", tracking=False, state="stop", outcome="stop", result_r=-1.0,
+                              detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    worker.prot_mgr.refresh()
+    return worker, store
+
+
+def test_worker_gate_suppresses_muted_alerts(tmp_path):
+    """The worker's single emission point must drop alerts for muted (symbol, tf)."""
+    worker, store = _worker_with_loss(tmp_path)
+    assert worker.prot_mgr.is_muted("XAUUSD", "M15")
+    zone = {"zone_id": "z1", "kind": "OB", "bias": "bullish", "score": 0}
+    worker._alert("MSS_CONFIRMED", "GOLD", "XAUUSD", "M15", zone=zone, message="m1", explanation=[])
+    assert store.list_alerts() == []                       # muted -> nothing recorded
+    worker._alert("MSS_CONFIRMED", "US30.cash", "US30", "M15", zone=zone, message="m2", explanation=[])
+    assert [a["canonical_symbol"] for a in store.list_alerts()] == ["US30"]  # unmuted -> recorded
+
+
+def test_worker_gate_exempts_broadcast_alerts(tmp_path):
+    """Killzone/summary records (symbol == "*") are never suppressed."""
+    worker, store = _worker_with_loss(tmp_path)
+    worker._alert("KILLZONE_OPEN", "*", "*", "*", zone={"zone_id": "kz", "kind": "killzone", "bias": None, "score": 0},
+                  message="kz", explanation=[])
+    assert [a["type"] for a in store.list_alerts()] == ["KILLZONE_OPEN"]
+
+
+def test_worker_wires_protections_into_tracker(tmp_path):
+    """The tracker must share the worker's ProtectionManager instance."""
+    worker, _ = _worker_with_loss(tmp_path)
+    assert worker.tracker.protections is worker.prot_mgr
+
+
+def test_tracker_suppresses_push_and_record_for_muted_symbol(tmp_path):
+    """A muted (symbol, tf) suppresses both the desktop push and the feed record."""
+    from services.ict.idea_tracker import IdeaTracker
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    notifier = _FakeNotifier()
+    recorded: list[tuple] = []
+    store.upsert_ideas([_idea("seed", tracking=False, state="stop", outcome="stop", result_r=-1.0,
+                              detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    prot = ProtectionManager(store)
+    prot.refresh()
+    tracker = IdeaTracker(store, notifier, lambda *a, **k: recorded.append(a), protections=prot,
+                          min_score=0, notify_score=0)
+    idea = {"idea_id": "i1", "symbol": "GOLD", "canonical_symbol": "XAUUSD", "timeframe": "M15",
+            "direction": "long", "tier": "A", "score": 80, "eligible": True, "fresh": True}
+    event = {"state": "armada", "at": "2026-11-08T12:00:00", "text": "x"}
+    # bypass texts() (needs levels/digits); the gate sits before it
+    tracker.texts = lambda idea, state, event: ("t", ["l"])
+    tracker._publish(idea, event)
+    assert notifier.sent == [] and recorded == []          # muted: nothing pushed, nothing recorded
+    # Same idea on an unmuted symbol goes through
+    tracker.texts = lambda idea, state, event: ("t2", ["l2"])
+    tracker._publish({**idea, "symbol": "US30.cash", "canonical_symbol": "US30", "idea_id": "i2"}, event)
+    assert len(notifier.sent) == 1 and len(recorded) == 1  # unmuted: pushed + recorded

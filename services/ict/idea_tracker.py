@@ -60,10 +60,14 @@ def is_fresh(setup: dict[str, Any], timeframe: str, bars: int = 2) -> bool:
 
 class IdeaTracker:
     def __init__(self, store: Any, notifier: Any, record_alert: RecordAlert, *, min_score: Optional[int] = None,
-                 notify_score: Optional[int] = None, notify_exp_r: Optional[float] = None, min_rr_confirmed: Optional[float] = None) -> None:
+                 notify_score: Optional[int] = None, notify_exp_r: Optional[float] = None, min_rr_confirmed: Optional[float] = None,
+                 protections: Optional[Any] = None) -> None:
         self.store = store
         self.notifier = notifier
         self.record_alert = record_alert
+        # Optional services.ict.protections.ProtectionManager: when a (symbol, tf)
+        # is muted, idea lifecycle events are neither pushed nor recorded.
+        self.protections = protections
         self.min_score = int(config.ICT_IDEA_MIN_SCORE if min_score is None else min_score)
         self.notify_score = int(config.ICT_NOTIFY_MIN_SCORE if notify_score is None else notify_score)
         self.notify_exp_r = float(config.ICT_NOTIFY_MIN_EXP_R if notify_exp_r is None else notify_exp_r)
@@ -175,6 +179,13 @@ class IdeaTracker:
         state = event.get("state")
         kind = ALERT_TYPE.get(state)
         if kind is None:
+            return
+        # Alert-feed protections: a muted (symbol, tf) suppresses both the desktop
+        # push and the feed record for this idea event. The idea itself keeps being
+        # tracked and resolved — protections never touch the lifecycle.
+        canonical = idea.get("canonical_symbol") or idea["symbol"]
+        if self.protections is not None and self.protections.is_muted(canonical, idea["timeframe"]):
+            logger.debug("protection muted idea alert for %s %s (%s)", canonical, idea["timeframe"], state)
             return
         title, lines = self.texts(idea, state, event)
         pushed = None
