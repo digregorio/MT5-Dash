@@ -21,6 +21,9 @@ def test_grid_capped_and_deterministic():
     assert len(g) == 24
     assert g[0] == {"displacement_atr": 1.25, "sweep_max_bars": 2, "stop_buffer_atr": 0.4, "min_rr": 1.5}
     assert grid(DEFAULT_SPACE, max_combos=24) == g
+    # the parameter — not the env var — caps the grid (review finding #2)
+    assert len(grid({"min_rr": [1.5, 2.0, 2.5, 3.0]}, max_combos=2)) == 2
+    assert len(grid({"min_rr": [1.5, 2.0]}, max_combos=99)) == 2
 
 
 def test_objective_reports_both_paths():
@@ -83,6 +86,29 @@ def test_sweep_rejects_leaky_winner():
     assert len(report["rejected_by_lookahead"]) == 1
     assert report["best"] is not None
     assert report["best"]["params"] != report["rejected_by_lookahead"][0]["params"]
+
+
+def test_sweep_gates_before_the_expensive_replay(monkeypatch):
+    """A lookahead-rejected candidate must skip the replay entirely (cheap gate first)."""
+    import services.ict.hyperopt as h
+    fx = replay_fixture()
+    calls = {"evaluate": 0, "gate": 0}
+    real_evaluate = h.evaluate_candidate
+
+    def counting_evaluate(params, **kwargs):
+        calls["evaluate"] += 1
+        return real_evaluate(params, **kwargs)
+
+    def gate_rejects_all(params):
+        calls["gate"] += 1
+        return {"ok": False, "mismatches": [{"keys": ["x"]}]}
+
+    monkeypatch.setattr(h, "evaluate_candidate", counting_evaluate)
+    report = h.sweep({"displacement_atr": [1.25, 1.5]}, fx, {}, lookahead_fn=gate_rejects_all, max_combos=4)
+    assert calls["gate"] == 2
+    assert calls["evaluate"] == 0        # gate rejects BEFORE any replay runs
+    assert report["best"] is None
+    assert len(report["rejected_by_lookahead"]) == 2
 
 
 def test_sweep_empty_data():

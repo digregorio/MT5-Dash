@@ -161,6 +161,7 @@ def walk_forward_report(
 
     rows = sorted(rows, key=lambda r: str(r.get("detected_at") or ""))
     train_kwargs = dict(kind=kind, min_train=min_train, folds=3, min_samples=10, min_skill=-1.0)
+    outcome_key = calibration.LABEL_KEYS[kind][0]   # "outcome" (m5) / "limit_outcome" (limit)
 
     folds: list[dict[str, Any]] = []
     oos_pairs: list[tuple[float, int]] = []
@@ -172,11 +173,11 @@ def walk_forward_report(
         for row in rows[:cut]:
             pred = calibration.predict(model, row)
             if pred and pred.get("p") is not None:
-                ins_preds.append((float(pred["p"]), 1 if row.get("outcome") == "alvo" else 0))
+                ins_preds.append((float(pred["p"]), 1 if row.get(outcome_key) == "alvo" else 0))
         for row in rows[cut:cut + step]:
             pred = calibration.predict(model, row)
             if pred and pred.get("p") is not None:
-                oos_preds.append((float(pred["p"]), 1 if row.get("outcome") == "alvo" else 0))
+                oos_preds.append((float(pred["p"]), 1 if row.get(outcome_key) == "alvo" else 0))
         if not oos_preds:
             continue
         oos = sum((p - y) ** 2 for p, y in oos_preds) / len(oos_preds)

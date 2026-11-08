@@ -34,7 +34,7 @@ def grid(space: dict[str, list], max_combos: int) -> list[dict[str, Any]]:
     keys = sorted(space)
     combos = []
     for values in itertools.product(*(space[k] for k in keys)):
-        if len(combos) >= max(1, int(os.getenv("ICT_HYPEROPT_MAX_COMBOS", "24"))):
+        if len(combos) >= max(1, max_combos):
             break
         combos.append(dict(zip(keys, values)))
     return combos
@@ -110,17 +110,18 @@ def sweep(space: dict[str, list],
     best_rank: Optional[tuple] = None
 
     for params in grid(space, max_combos):
-        result = evaluate_candidate(params, bars_by_symbol=bars_by_symbol, m5_by_symbol=m5_by_symbol,
-                                    **replay_kwargs)
-        total_n = result["objective"]["limit"]["n"] + result["objective"]["m5"]["n"]
-        if not total_n:
-            continue                       # candidate produced no ideas — not rankable
         if lookahead_fn is not None:
+            # Cheap gate FIRST: a rejected candidate never pays for a replay.
             gate = lookahead_fn(params)
             if gate.get("ok") is False:
                 rejected_by_lookahead.append({"params": dict(params),
                                               "mismatches": gate.get("mismatches", [])})
                 continue
+        result = evaluate_candidate(params, bars_by_symbol=bars_by_symbol, m5_by_symbol=m5_by_symbol,
+                                    **replay_kwargs)
+        total_n = result["objective"]["limit"]["n"] + result["objective"]["m5"]["n"]
+        if not total_n:
+            continue                       # candidate produced no ideas — not rankable
         row = {"params": dict(params), "objective": result["objective"]}
         table.append(row)
         r = _rank_key(row)

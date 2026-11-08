@@ -85,6 +85,21 @@ def test_walk_forward_needs_min_rows():
     assert report.get("reason") == "few_rows"
 
 
+def test_walk_forward_limit_kind_uses_limit_outcome():
+    """kind='limit' must label rows by limit_outcome, not outcome (Brier truth)."""
+    rows = [
+        {"detected_at": (datetime(2026, 9, 1, 10, 0, tzinfo=timezone.utc) + timedelta(hours=i)).isoformat(),
+         "outcome": "stop", "limit_outcome": "alvo", "result_r": -1.0, "limit_r": 2.0,
+         "score": 80, "timeframe": "M15", "confluent": [], "features": {"rr": 3.0, "disp": True}}
+        for i in range(130)
+    ]
+    report = walk_forward_report(rows, kind="limit", min_train=30, step=10, tolerance=0.15)
+    assert report["folds"]
+    # The model predicts P(limit alvo)≈1 and the limit labels ARE alvo → low OOS brier.
+    assert report["oos_brier"] is not None
+    assert report["oos_brier"] < 0.5   # wrong key (outcome=stop) would give OOS ≈ 1.0
+
+
 def test_drex_state_only_stamps_metadata():
     from services.ai import drex_state
     state = {"symbol": "XAUUSD", "timeframe": "M15", "features": {"rr": 4.0}}
