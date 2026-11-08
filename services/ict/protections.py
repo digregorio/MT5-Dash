@@ -12,7 +12,7 @@ Outcome vocabulary (services.ict.reports.RESOLVED_STATES):
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import config
@@ -32,15 +32,24 @@ _WIN = "alvo"
 
 
 def _parse_ts(value: Any) -> float:
-    """Parse an ISO timestamp string to a Unix timestamp (UTC)."""
+    """Parse an ISO timestamp string to a Unix timestamp (UTC).
+
+    Worker-written times are naive **server** time (broker offset, e.g. UTC+2):
+    attach the configured offset so age math is correct regardless of the
+    machine's local zone. Aware timestamps are used as-is.
+    """
     if value is None:
         return 0.0
     if isinstance(value, (int, float)):
         return float(value)
     try:
-        return datetime.fromisoformat(str(value)).timestamp()
+        dt = datetime.fromisoformat(str(value))
     except ValueError:
         return 0.0
+    if dt.tzinfo is None:
+        offset_hours = float(getattr(config, "MT5_SERVER_UTC_OFFSET_HOURS", 0.0) or 0.0)
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=offset_hours)))
+    return dt.timestamp()
 
 
 class ProtectionManager:
