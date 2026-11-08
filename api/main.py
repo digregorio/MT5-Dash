@@ -1210,6 +1210,55 @@ def ict_protections():
     return status
 
 
+@app.get("/api/ict/performance")
+def ict_performance(days: int = 30, kind: str = "m5"):
+    """Per-symbol / per-setup performance report over resolved ideas.
+
+    Reuses the same ``ict_ideas`` source that ``/api/ict/track-record`` reads,
+    so every number (win rate, exp_r, total_r) reconciles exactly.
+
+    The mute flags from Phase 1 are inlined:
+      * ``global_mute`` — True while the trailing N ideas are all losses.
+      * ``muted`` — whether the symbol currently carries a mute rule.
+      * ``protection_rules`` — list of rule names that apply.
+    """
+    from datetime import datetime, timedelta, timezone
+    from services.ict import performance as perf_mod
+    from services.ict.protections import ProtectionManager
+
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    rows = [r for r in storage.sql.ideas_for_training(("live",))
+            if str(r.get("detected_at") or "") >= since]
+
+    report = perf_mod.performance_report(rows, kind=kind)
+
+    # Annotate mute status per symbol (aggregate across timeframes)
+    prot = ProtectionManager(storage.sql)
+    prot.refresh()
+    prot_status = prot.status()
+    flags: dict[str, set[str]] = {}
+    for m in prot_status["muted"]:
+        sym = m["symbol"]
+        flags.setdefault(sym, set()).update(m["rules"])
+    if prot_status["global_mute"]:
+        flags.setdefault("__GLOBAL_MUTE__", set()).add("max_drawdown")
+
+    annotated = []
+    for entry in report["by_symbol"]:
+        sym = entry["label"]
+        annotated.append({
+            **entry,
+            "muted": sym in flags or prot_status["global_mute"],
+            "protection_rules": sorted(flags.get(sym, [])),
+        })
+
+    report["by_symbol"] = annotated
+    report["global_mute"] = prot_status["global_mute"]
+    report["global_reason"] = prot_status["global_reason"]
+    report["generated_at"] = datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
+    return report
+
+
 # --------------------------------------------------------------------- ai (fase 3)
 
 @app.get("/api/ict/ai/status")
