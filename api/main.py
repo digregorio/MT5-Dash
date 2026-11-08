@@ -1965,6 +1965,10 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
         idea_overlay = {k: idea.get(k) for k in ("idea_id", "timeframe", "direction", "state", "state_reason", "zone", "levels", "confirmation",
                                                   "zone_entry", "trade", "limit_trade", "sweep", "mss", "leg", "events", "detected_at",
                                                   "resolved_at", "digits", "tier", "score", "confluent")}
+    # Idea markers (phase 6): the symbol's recent ideas, newest first — the chart
+    # draws them as a toggleable layer, so markers come and go with this payload.
+    idea_markers = [{k: i.get(k) for k in ("idea_id", "direction", "state", "tier", "score", "detected_at", "outcome")}
+                    for i in storage.sql.list_ideas(source="live", symbol=symbol, timeframe=timeframe, limit=20)]
     return {
         "symbol": symbol, "requested_symbol": requested_symbol, "timeframe": timeframe, "bars": bars if window is not None else bars[-count:],
         "forming": data.get("forming") if isinstance(data, dict) else None,
@@ -1976,6 +1980,7 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
         "dealing_range": analysis.get("dealing_range"), "setups": analysis.get("setups", []), "atr": analysis.get("atr"), "bias": analysis.get("bias"),
         "bias_source": analysis.get("bias_source"), "htf_bias": htf_bias, "htf_bias_source": "health" if htf_bias is not None else "structure",
         "killzones": killzones, "idea": idea_overlay, "price": (_ict_prices().get(symbol) or {}).get("price"),
+        "ideas": idea_markers,
     }
 
 

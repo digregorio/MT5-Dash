@@ -122,7 +122,10 @@ def test_worker_daily_summary_publishes_once_per_day(worker, monkeypatch):
     worker_obj.maybe_daily_summary()
     summary = store.get_value("ict_daily_report")
     assert summary and summary["resolved"] == 2
-    assert store.get_value("ict_daily_summary_last") == datetime.now().date().isoformat()
+    # The worker stamps the SERVER date (broker offset), not the machine's wall clock:
+    # compare against the same clock or the assertion flips at the UTC+offset midnight.
+    from services.trade_enrichment import server_now as _server_now
+    assert store.get_value("ict_daily_summary_last") == _server_now(config.MT5_SERVER_UTC_OFFSET_HOURS).date().isoformat()
     assert ("summary", "ICT · resumo do dia") in [(k, t) for k, t, *_ in notifier.sent] or notifier.sent
     # second call the same day does not duplicate
     sent_before = len(notifier.sent)

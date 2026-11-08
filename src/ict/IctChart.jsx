@@ -6,7 +6,7 @@ import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from './form
 const UP = '#62e2a2', DOWN = '#ff7777', GOLD = '#f2c879', BLUE = '#76b7ff', TEXT = '#dce6ea';
 const TF_SECONDS = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 const KZ_FILL = { asia_kz: 'rgba(118,183,255,.07)', london_kz: 'rgba(242,200,121,.08)', ny_am_kz: 'rgba(98,226,162,.07)', ny_pm_kz: 'rgba(98,226,162,.045)' };
-export const LAYERS = { sessions: 'Sessões', zones: 'Zonas', liquidity: 'Liquidez', structure: 'Estrutura', position: 'Posição' };
+export const LAYERS = { sessions: 'Sessões', zones: 'Zonas', liquidity: 'Liquidez', structure: 'Estrutura', ideas: 'Ideias', position: 'Posição' };
 
 const alpha = (hex, a) => {
   const n = parseInt(hex.slice(1), 16);
@@ -219,6 +219,22 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
           const t = snap(times, ep(s.time));
           if (t == null) continue;
           markers.push({ time: t, position: s.side === 'buy_side' ? 'aboveBar' : 'belowBar', color: alpha(GOLD, 0.8), shape: 'circle', text: s.pool });
+        }
+      }
+      if (layers.ideas) {
+        // Stored ideas of this symbol+timeframe (API `ideas` payload), newest first;
+        // the focused idea is skipped — its full drawing already exists above.
+        const seenIdeas = new Set();
+        for (const it of data.ideas || []) {
+          if (!it.idea_id || it.idea_id === idea?.idea_id || seenIdeas.has(it.idea_id)) continue;
+          seenIdeas.add(it.idea_id);
+          const t = snap(times, ep(it.detected_at));
+          if (t == null) continue;
+          const long = it.direction === 'long';
+          const color = it.state === 'alvo' ? UP : it.state === 'stop' ? DOWN : GOLD;
+          const active = !['alvo', 'stop', 'tempo', 'cancelada', 'expirada', 'invalidada'].includes(it.state);
+          markers.push({ time: t, position: long ? 'belowBar' : 'aboveBar', color: alpha(color, active ? 0.95 : 0.55),
+            shape: long ? 'arrowUp' : 'arrowDown', text: `ideia ${it.tier ?? ''} ${it.score ?? ''}`.trim() });
         }
       }
       markers.sort((a, b) => a.time - b.time);
