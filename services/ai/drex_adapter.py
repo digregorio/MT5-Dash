@@ -109,6 +109,53 @@ def battery_questions() -> dict[str, dict[str, Any]]:
     return {name: dict(q) for name, q in _BATTERY_QUESTIONS.items()}
 
 
+# Fase D reavaliada — bateria DEMA Supertrend: apenas 3 perguntas de risco.
+# Conceitos ICT (sweep, zone, displacement) NÃO se aplicam a uma estratégia
+# mecânica. O Drex é um FILTRO DE RISCO (GO/NO-GO), não gerador de sinal.
+_DST_BATTERY_QUESTIONS: dict[str, dict[str, Any]] = {
+    "news_risk": _BATTERY_QUESTIONS["news_risk"],
+    "regime": _BATTERY_QUESTIONS["regime"],
+    "volatility_state": {
+        "type": "score",
+        "instructions": (
+            "Como voce caracteriza a volatilidade atual (0-3)? "
+            "`0` = muito baixa (ranges apertados, whipsaw provavel). "
+            "`1` = baixa. `2` = normal/gerenciavel. "
+            "`3` = extrema (erratica, ranges largos, ATR distorcido)."
+        ),
+        "legend": {"0": "muito baixa", "1": "baixa", "2": "normal", "3": "extrema"},
+        "criteria": [0, 1, 2, 3],
+    },
+}
+
+
+def dst_battery_questions() -> dict[str, dict[str, Any]]:
+    """DEMA Supertrend battery: only risk-relevant questions (no ICT concepts)."""
+    return {name: dict(q) for name, q in _DST_BATTERY_QUESTIONS.items()}
+
+
+def dst_extract_factors(answers: Any) -> dict[str, Any]:
+    """Extract DEMA Supertrend risk factors; tolerant to missing questions."""
+    if not isinstance(answers, dict):
+        return {}
+    factors: dict[str, Any] = {}
+    for name in _DST_BATTERY_QUESTIONS:
+        ans = answers.get(name)
+        if not isinstance(ans, dict):
+            continue
+        if name == "regime":
+            choice = ans.get("choice")
+            if choice in ("tendencia", "reversao", "caotico"):
+                factors["regime"] = choice
+            continue
+        try:
+            score = float(ans.get("score"))
+        except (TypeError, ValueError):
+            continue
+        factors[name] = score
+    return factors
+
+
 def extract_factors(answers: Any) -> dict[str, Any]:
     """Atomic factors from the battery answers; tolerant to missing questions."""
     if not isinstance(answers, dict):

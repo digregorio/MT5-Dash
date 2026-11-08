@@ -1,11 +1,10 @@
-"""Drex battery (Phase D): config knobs, atomic question set, policy factors, unlimited budget."""
+"""Drex battery (Phase D): config knobs, atomic question set, policy factors, DEMA risk gate, unlimited budget."""
 from __future__ import annotations
 
 import time
 
 import config
 import pytest
-from services.ai import settings
 from services.ai import settings
 from services.ai.vyce_client import reset_state as _vyce_reset
 
@@ -37,7 +36,56 @@ def test_drex_battery_config_defaults():
     assert config.DREX_POLICY_MIN_SESSION_QUALITY == 1
 
 
-# ---------------------------------------------------------- battery questions
+def test_dst_drex_risk_gate_config_defaults():
+    assert config.DST_DREX_RISK_GATE is True
+
+
+# ---------------------------------------------------------- DST battery questions
+def test_dst_battery_questions_shape():
+    from services.ai.drex_adapter import dst_battery_questions
+    qs = dst_battery_questions()
+    assert set(qs.keys()) == {"news_risk", "regime", "volatility_state"}
+    assert qs["news_risk"]["type"] == "score"
+    assert qs["regime"]["type"] == "choice"
+    assert set(qs["regime"]["criteria"]) == {"tendencia", "reversao", "caotico"}
+    assert qs["volatility_state"]["type"] == "score"
+
+
+def test_dst_battery_reuses_shared_questions():
+    """news_risk and regime are the SAME objects as the main battery (no duplication)."""
+    from services.ai.drex_adapter import battery_questions, dst_battery_questions
+    main = battery_questions()
+    dst = dst_battery_questions()
+    assert dst["news_risk"]["instructions"] == main["news_risk"]["instructions"]
+    assert dst["regime"]["criteria"] == main["regime"]["criteria"]
+
+
+def test_dst_battery_excludes_ict_concepts():
+    """ICT-specific concepts (sweep, zone, displacement) must NOT be in the DST battery."""
+    from services.ai.drex_adapter import dst_battery_questions
+    qs = dst_battery_questions()
+    for ict_concept in ("sweep_quality", "zone_quality", "displacement_strength", "session_quality"):
+        assert ict_concept not in qs, f"{ict_concept} should not be in DST battery"
+
+
+def test_dst_extract_factors():
+    from services.ai.drex_adapter import dst_extract_factors
+    answers = {
+        "news_risk": {"type": "score", "score": 0.3},
+        "regime": {"type": "choice", "choice": "tendencia"},
+        "volatility_state": {"type": "score", "score": 2.0},
+    }
+    factors = dst_extract_factors(answers)
+    assert factors == {"news_risk": 0.3, "regime": "tendencia", "volatility_state": 2.0}
+
+
+def test_dst_extract_factors_tolerates_missing():
+    from services.ai.drex_adapter import dst_extract_factors
+    factors = dst_extract_factors({"news_risk": {"type": "score", "score": 0.1}})
+    assert factors == {"news_risk": 0.1}  # regime/volatility missing -> skipped
+
+
+# ---------------------------------------------------------- battery questions (main, ICT)
 def test_battery_questions_shape():
     from services.ai.drex_adapter import battery_questions
     qs = battery_questions()
@@ -76,7 +124,6 @@ def test_review_idea_with_battery_returns_factors(tmp_path, monkeypatch):
     f = result["factors"]
     assert f["regime"] == "tendencia" and f["sweep_quality"] == 3.0
     assert f["news_risk"] == 0.1 and f["displacement_strength"] == 0.8
-    # the questions sent to Drex carry the battery
     row = store.list_drex_decisions(call_kind="review")[0]
     assert "regime" in row["questions"] and "news_risk" in row["questions"]
 

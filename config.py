@@ -126,6 +126,14 @@ DREX_POLICY_MIN_DISPLACEMENT = float(os.getenv("DREX_POLICY_MIN_DISPLACEMENT", "
 DREX_POLICY_MIN_ZONE_QUALITY = int(os.getenv("DREX_POLICY_MIN_ZONE_QUALITY", "1"))
 DREX_POLICY_MIN_SESSION_QUALITY = int(os.getenv("DREX_POLICY_MIN_SESSION_QUALITY", "1"))
 
+# DEMA Supertrend — Drex como filtro de risco (GO/NO-GO), não gerador de sinal.
+# O sinal mecânico DEMA/Supertrend é a decisão primária; Drex apenas veta risco.
+DST_DREX_RISK_GATE = os.getenv("DST_DREX_RISK_GATE", "true").lower() == "true"
+
+# DEMA risk-gate thresholds (separate from ICT policy)
+DREX_RISK_GATE_NEWS_RISK_MAX = float(os.getenv("DREX_RISK_GATE_NEWS_RISK_MAX", "0.7"))
+DREX_RISK_GATE_MAX_VOLATILITY_STATE = int(os.getenv("DREX_RISK_GATE_MAX_VOLATILITY_STATE", "2"))
+
 # Trade ideas (docs/PLANO_ALERTAS_ICT_IA.md, phases 1-2). A setup with at least
 # ICT_IDEA_MIN_SCORE becomes an idea that is followed until its outcome (liquidity
 # target before stop, after an M5 confirmation). Only ideas with tier A/A+ (score
