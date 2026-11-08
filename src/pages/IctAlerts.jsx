@@ -392,6 +392,20 @@ function DrexScan({ symbols = [], onPick }) {
                             return <Badge key={tf} tone={t}>{tf.toUpperCase()} {v} {pctOf(tf)}</Badge>;
                           })}
                         </div>
+                        {it.factors && (
+                          <div style={{ display: 'flex', gap: 6, margin: '0 0 6px', flexWrap: 'wrap' }}>
+                            {it.factors.regime && <Badge tone={it.factors.regime === 'caotico' ? 'warn' : 'muted'}>regime {it.factors.regime}</Badge>}
+                            {it.factors.sweep_quality != null && <Badge tone={it.factors.sweep_quality >= 2 ? 'ok' : 'muted'}>sweep {Math.round(it.factors.sweep_quality)}/3</Badge>}
+                            {it.factors.displacement_strength != null && <Badge tone={it.factors.displacement_strength >= 0.4 ? 'ok' : 'muted'}>disp {Number(it.factors.displacement_strength).toFixed(2)}</Badge>}
+                            {it.factors.news_risk != null && <Badge tone={it.factors.news_risk >= 0.7 ? 'bad' : 'muted'}>notícia {Number(it.factors.news_risk).toFixed(2)}</Badge>}
+                          </div>
+                        )}
+                        {it.policy && (
+                          <div style={{ display: 'flex', gap: 6, margin: '0 0 6px', flexWrap: 'wrap' }}>
+                            <Badge tone={it.policy.action === 'SETUP_A' ? 'ok' : it.policy.action === 'SETUP_B' ? 'warn' : 'bad'}>{it.policy.action}</Badge>
+                            {(it.policy.reasons || []).slice(0, 2).map((r, i) => <span key={i} className="muted" style={{ fontSize: 11 }}>{r}</span>)}
+                          </div>
+                        )}
                         <div style={{ display: 'flex', gap: 10, fontSize: 11 }} className="muted">
                           <span>conv. <b>{it.conviction}</b></span>
                           {chg != null && <span>24h {Number(chg) > 0 ? '+' : ''}{Number(chg).toFixed(2)}%</span>}

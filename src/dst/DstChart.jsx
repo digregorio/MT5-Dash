@@ -130,11 +130,22 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
         const t = ep(p.time);
         if (t != null && p.value != null && Number.isFinite(+p.value)) dema.push({ time: t, value: +p.value });
       }
+      // Split the Supertrend band into two series by trend, but duplicate each
+      // flip point into BOTH series so the green and red segments meet exactly
+      // at the flip bar and no false line is drawn across an opposite phase.
       const stUp = [], stDn = [];
+      let prevTrend = null;
       for (const p of data.supertrend || []) {
         const t = ep(p.time);
         if (t == null || p.value == null || !Number.isFinite(+p.value)) continue;
-        (p.trend === 1 ? stUp : stDn).push({ time: t, value: +p.value });
+        const point = { time: t, value: +p.value };
+        const cur = p.trend === 1 ? 1 : -1;
+        if (prevTrend !== null && cur !== prevTrend) {
+          stUp.push(point); stDn.push(point);
+        } else {
+          (cur === 1 ? stUp : stDn).push(point);
+        }
+        prevTrend = cur;
       }
       demaRef.current?.setData(dema);
       stUpRef.current?.setData(stUp);

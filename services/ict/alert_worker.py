@@ -770,6 +770,27 @@ class IctAlertWorker:
             self.store.set_value("dst_last_signal", seen)
         # Persist the per-asset snapshot for the UI board (single kv write/cycle;
         # written only after the full loop so a crash keeps the last good board).
+        # Open trades not covered by the latest signals (insufficient bars, outage,
+        # or symbol missing from DST_ALERT_SYMBOLS) are still surfaced so the
+        # operator never loses sight of an in-progress position on the board.
+        try:
+            for trade in (self._dst_tracker.snapshot().get("open") or []):
+                sym = str(trade.get("symbol") or "").split("|", 1)[0]
+                if not sym or sym in board_records:
+                    continue
+                board_records[sym] = {
+                    "time": trade.get("entry_time") or "t",
+                    "close": float(trade.get("entry_price") or 0.0),
+                    "trend": 1 if str(trade.get("direction", "")).startswith("long") else -1,
+                    "above_dema": True,
+                    "dema": float(trade.get("entry_price") or 0.0) - 0.1,
+                    "supertrend_line": float(trade.get("stop") or 0.0),
+                    "entry_armed": True,
+                    "flipped_on_last_bar": True,
+                    "plan": {"side": trade.get("direction") or "long", "stop": trade.get("stop") or 0.0, "exit": "open"},
+                }
+        except Exception as exc:  # noqa: BLE001 - open-trade backfill must never kill the loop
+            logger.debug("dst board open-trade backfill failed: %s", exc)
         try:
             self.store.set_value("dst_board_state", build_dst_board_snapshot(tf, board_records))
         except Exception as exc:  # noqa: BLE001 - board snapshot must never kill the loop

@@ -76,6 +76,31 @@ def test_board_empty_store_is_ok(client):
     assert body["stats"]["closed_trades"] == 0
 
 
+def test_board_shows_open_trades_missing_from_snapshot(client):
+    api, store = client
+    # Snapshot has EURUSD, but an open BTCUSD trade exists with no snapshot record
+    store.set_value("dst_board_state", {"updated_at": "u1", "timeframe": "M15",
+                                        "symbols": {"EURUSD": _sig(True)}})
+    trade = {"id": 1, "symbol": "BTCUSD", "timeframe": "M15", "direction": "long",
+             "entry_time": "2026-11-07T12:00:00", "entry_price": 100.0, "stop": 95.0,
+             "exit_time": None, "exit_price": None, "exit_reason": None, "profit_r": 0.0}
+    store.set_value("dst_trades_state", {"trades": [trade], "open": {"BTCUSD|M15": trade},
+                                         "last_bar": {}, "seq": 1})
+    body = api.get("/api/dema-supertrend/board").json()
+    syms = {s["symbol"]: s for s in body["symbols"]}
+    assert "BTCUSD" in syms, "open-trade symbol must appear even without a snapshot record"
+    assert syms["BTCUSD"]["open_trade"]["direction"] == "long"
+
+
+def test_board_tolerates_corrupt_snapshot_record(client):
+    api, store = client
+    store.set_value("dst_board_state", {"updated_at": "u1", "timeframe": "M15",
+                                        "symbols": {"GOOD": _sig(True), "BAD": "oops"}})
+    body = api.get("/api/dema-supertrend/board").json()
+    syms = {s["symbol"] for s in body["symbols"]}
+    assert "GOOD" in syms and "BAD" not in syms
+
+
 # ------------------------------------------------- risk gate integration (review fixes)
 class KvStore:
     """Minimal kv + bars store for worker-level tests."""

@@ -822,11 +822,34 @@ def dst_board():
     open_by_key = {f"{t.get('symbol', '')}|{t.get('timeframe', '')}": t for t in (ledger.get("open") or [])}
     timeframe = snap.get("timeframe")
     symbols = []
+    seen_symbols = set()
     for sym, rec in (snap.get("symbols") or {}).items():
+        if not isinstance(rec, dict):
+            continue  # kv corrupt/partial: keep board alive, skip bad record
         entry = {"symbol": sym, **rec}
         entry["open_trade"] = open_by_key.get(f"{sym}|{timeframe}")
         symbols.append(entry)
-    symbols.sort(key=lambda s: s["symbol"])
+        seen_symbols.add(sym)
+    # Open trades whose symbol is missing from the latest snapshot (e.g. symbol
+    # had <210 bars, worker outage, or DST_ALERT_TIMEFRAME changed) still appear
+    # so the operator never loses sight of an in-progress position.
+    for t in ledger.get("open") or []:
+        sym = t.get("symbol")
+        if not sym or sym in seen_symbols:
+            continue
+        symbols.append({
+            "symbol": sym,
+            "close": t.get("entry_price"),
+            "trend": 1 if t.get("direction") == "long" else -1,
+            "above_dema": None,
+            "dema": None,
+            "supertrend_line": t.get("stop"),
+            "entry_armed": False,
+            "flipped_on_last_bar": False,
+            "plan": {"side": t.get("direction"), "stop": t.get("stop"), "exit": "open"},
+            "open_trade": t,
+        })
+    symbols.sort(key=lambda s: str(s.get("symbol", "")))
     return {
         "updated_at": snap.get("updated_at"),
         "timeframe": timeframe,
