@@ -496,8 +496,17 @@ class SQLiteStore:
         return len(rows)
 
     def list_bars(self, symbol: str, timeframe: str, limit: int = 2000) -> list[dict[str, Any]]:
+        tf = timeframe.upper()
         rows = self._rows("SELECT payload FROM ict_bars WHERE symbol = ? AND timeframe = ? ORDER BY timestamp DESC LIMIT ?",
-                          (symbol, timeframe.upper(), int(limit)))
+                          (symbol, tf, int(limit)))
+        if not rows and symbol:
+            # Broker-symbol case mismatch: the cache stores the broker case
+            # (e.g. 'SpotBrent') while canonical callers ask for 'SPOTBRENT'.
+            # Resolve once, case-insensitively, and retry with the stored case.
+            found = self._rows("SELECT DISTINCT symbol FROM ict_bars WHERE timeframe = ? AND UPPER(symbol) = UPPER(?)",
+                               (tf, symbol))
+            if found and found[0]["symbol"] != symbol:
+                return self.list_bars(found[0]["symbol"], timeframe, limit)
         return list(reversed([_loads(row["payload"]) for row in rows if _loads(row["payload"]) is not None]))
 
     def list_bars_since(self, symbol: str, timeframe: str, since: str, limit: int = 10000) -> list[dict[str, Any]]:

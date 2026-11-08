@@ -271,8 +271,8 @@ export default function Strategies({ health }) {
 
     <Panel title="Console ao vivo"
       action={<div className="actions">
-        <button type="button" onClick={evaluate} disabled={!!loading || !symbol}>{loading === 'eval' ? 'Avaliando…' : 'Avaliar agora'}</button>
-        <button type="button" onClick={backtest} disabled={!!loading || !symbol}>{loading === 'bt' ? 'Backtest…' : 'Backtest'}</button>
+        <button type="button" onClick={() => evaluate()} disabled={!!loading || !symbol}>{loading === 'eval' ? 'Avaliando…' : 'Avaliar agora'}</button>
+        <button type="button" onClick={() => backtest()} disabled={!!loading || !symbol}>{loading === 'bt' ? 'Backtest…' : 'Backtest'}</button>
       </div>}>
       <div className="filters">
         <label><span>Ativo</span>
