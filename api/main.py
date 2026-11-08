@@ -809,6 +809,33 @@ def dst_ledger():
     return tracker.snapshot()
 
 
+@app.get("/api/dema-supertrend/board")
+def dst_board():
+    """DST board: sinal DEMA Supertrend por ativo da watchlist + trade aberto.
+
+    Lê o snapshot gravado pelo alert worker (kv ``dst_board_state``) e o
+    ledger do tracker (kv ``dst_trades_state``) — só SQLite, sem bridge.
+    """
+    from services.dema_supertrend_tracker import DemaSupertrendTracker
+    snap = storage.sql.get_value("dst_board_state", {}) or {}
+    ledger = DemaSupertrendTracker(storage.sql).snapshot()
+    open_by_key = {f"{t.get('symbol', '')}|{t.get('timeframe', '')}": t for t in (ledger.get("open") or [])}
+    timeframe = snap.get("timeframe")
+    symbols = []
+    for sym, rec in (snap.get("symbols") or {}).items():
+        entry = {"symbol": sym, **rec}
+        entry["open_trade"] = open_by_key.get(f"{sym}|{timeframe}")
+        symbols.append(entry)
+    symbols.sort(key=lambda s: s["symbol"])
+    return {
+        "updated_at": snap.get("updated_at"),
+        "timeframe": timeframe,
+        "symbols": symbols,
+        "stats": ledger.get("stats") or {},
+        "recent": ledger.get("recent") or [],
+    }
+
+
 @app.get("/api/tp-calculator")
 def tp_calculator(target_profit: float = 100.0):
     data = _worker_snapshot_resilient()
