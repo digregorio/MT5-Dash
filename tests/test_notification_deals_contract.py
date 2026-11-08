@@ -118,9 +118,13 @@ def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
     class Alerts:
         def __init__(self):
             self.sl = []
+            self.tp = []
 
         def alert_sl_hit(self, ticket, symbol, profit):
             self.sl.append((ticket, symbol, profit))
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
 
     alerts = Alerts()
     notifications = object.__new__(NotificationService)
@@ -139,6 +143,133 @@ def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
 
     assert alerts.sl == []
     assert 12 in notifications._processed_tp_tickets
+
+
+def test_tp_check_never_fires_individual_loss_alerts(monkeypatch):
+    """Loss is ONLY alerted on the open→flat transition (alert_all_positions_closed).
+
+    Individual SL deals must never fire alert_sl_hit — the flat transition
+    alert covers the consolidated loss. 40 SL deals closing in a basket must
+    produce ZERO individual toasts, not 40.
+    """
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+            self.tp = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._alert_service = alerts
+    notifications._mt5_service = None
+
+    notifications._check_tp_execution()  # silent startup baseline
+
+    # Simulate a basket close: 5 SL deals arriving fresh (like equity seeker)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for i in range(5):
+        current.append(dict(DEALS[0], ticket=200 + i, entry=1, reason=4, profit=-25.0,
+                            symbol="XAUUSD", comment="sl", time=now_iso))
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    # ZERO individual SL toasts — the flat transition alert covers the loss
+    assert alerts.sl == [], f"Expected 0 SL toasts but got {len(alerts.sl)}"
+    # All 5 deals are still tracked (dedup works)
+    for i in range(5):
+        assert (200 + i) in notifications._processed_tp_tickets
+
+
+def test_tp_check_never_fires_sl_across_passes(monkeypatch):
+    """SL deals arriving in DIFFERENT poll passes must also never toast.
+
+    This is the 40-alert bug: each poll cycle saw 1-2 new SL deals from the
+    basket close, each firing its own toast because the batch guard only
+    catches 2+ deals in the SAME pass. The fix: SL never alerts individually,
+    regardless of how many arrive per pass.
+    """
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+            self.tp = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._alert_service = alerts
+    notifications._mt5_service = None
+
+    notifications._check_tp_execution()  # silent startup baseline
+
+    # Simulate SL deals arriving ONE PER PASS (the 40-alert bug scenario)
+    for i in range(5):
+        now_iso = datetime.now(timezone.utc).isoformat()
+        current.append(dict(DEALS[0], ticket=300 + i, entry=1, reason=4, profit=-25.0,
+                            symbol="XAUUSD", comment="sl", time=now_iso))
+        notifications._last_tp_check_time = 0.0
+        notifications._check_tp_execution()
+
+    # ZERO individual SL toasts across ALL passes
+    assert alerts.sl == [], f"Expected 0 SL toasts across passes but got {len(alerts.sl)}"
+    for i in range(5):
+        assert (300 + i) in notifications._processed_tp_tickets
+
+
+def test_tp_check_still_fires_tp_alerts(monkeypatch):
+    """TP (win) alerts still fire individually — only SL is suppressed."""
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.sl = []
+            self.tp = []
+
+        def alert_sl_hit(self, ticket, symbol, profit):
+            self.sl.append((ticket, symbol, profit))
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._alert_service = alerts
+    notifications._mt5_service = None
+
+    notifications._check_tp_execution()  # silent startup baseline
+    tp_deal = dict(DEALS[0], ticket=99, entry=1, reason=0, profit=50.0,
+                   symbol="EURUSD", comment="tp", time=datetime.now(timezone.utc).isoformat())
+    current.append(tp_deal)
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    # TP alerts still fire individually (wins are not suppressed)
+    assert alerts.tp == [(99, "EURUSD", 50.0)]
 
 
 def _clock_notifications(service, alerts, server_now):

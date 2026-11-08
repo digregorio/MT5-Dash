@@ -702,7 +702,12 @@ class NotificationService:
                 if kind == "tp":
                     self._alert_service.alert_tp_hit(ticket, symbol, profit)
                 elif kind == "sl":
-                    self._alert_service.alert_sl_hit(ticket, symbol, profit)
+                    # Loss is ONLY alerted on the open→flat transition
+                    # (alert_all_positions_closed). Individual SL deals are
+                    # logged but never toasted — a basket close of 40 SL deals
+                    # must produce ZERO individual toasts, not 40.
+                    logger.info("sl deal (suppressed toast, flat-transition alert covers it): "
+                                "ticket=%s symbol=%s profit=%s", ticket, symbol, profit)
                 else:
                     logger.info("automation close at loss: ticket=%s symbol=%s profit=%s (basket close, no SL sound)",
                                 ticket, symbol, profit)

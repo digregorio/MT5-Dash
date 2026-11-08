@@ -758,9 +758,10 @@ class AlertService:
                     row['volume'],
                 )
         
-        # 2) perda seguida no dia: um fechamento negativo (flat) é uma queda
-        # no lucro diário; batch positivo reinicia a contagem.
-        if current_position_count == 0:
+        # 2) perda seguida no dia: APENAS na transição open→flat (não em toda
+        # poll enquanto flat — o loop roda a cada 1s e incrementaria o contador
+        # 40+ vezes, disparando alert_consecutive_losses em loop).
+        if previous_count > 0 and current_position_count == 0:
             dropped = (closed_profit is not None and closed_profit < 0) or (
                 closed_profit is None and day_profit is not None
                 and self._last_day_profit_at_flat is not None

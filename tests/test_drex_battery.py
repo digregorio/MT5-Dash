@@ -1,10 +1,30 @@
 """Drex battery (Phase D): config knobs, atomic question set, policy factors, unlimited budget."""
 from __future__ import annotations
 
+import time
+
 import config
 import pytest
+from services.ai import settings
+from services.ai import settings
+from services.ai.vyce_client import reset_state as _vyce_reset
 
+from services.ict.ai_reviewer import AiReviewer
 from services.storage.sqlite_store import SQLiteStore
+
+sys_path_helpers = None  # noqa: E302 (placeholder to keep imports grouped)
+
+from tests.test_ict_ai_reviewer import FakeClient, FakeStore, VALID_REPLY, make_idea  # noqa: E402
+
+
+@pytest.fixture()
+def with_key(monkeypatch):
+    monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
+    monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
+    monkeypatch.setattr(settings, "base_url", lambda: "https://vyceai.test/v1")
+    _vyce_reset()
+    yield
+    _vyce_reset()
 
 
 def test_drex_battery_config_defaults():
@@ -94,3 +114,38 @@ def test_battery_missing_answer_is_tolerated(monkeypatch, tmp_path):
     assert result["status"] == "valid"
     assert "regime" not in result["factors"]
     assert result["factors"]["sweep_quality"] == 3.0
+
+
+# --------------------------------------- unlimited drex budget (Phase D)
+def test_unlimited_drex_budget_bypasses_hourly_cap(monkeypatch, with_key):
+    monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
+    monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
+    store = FakeStore()
+    reviewer = AiReviewer(store=store, client=FakeClient([]))
+    reviewer.hour_marks.append(time.time())  # shared hourly cap already spent
+    first = reviewer.review_idea(make_idea(), model="drex-max-finance")
+    # the Drex call itself is NOT rate limited (adapter _systemone is mocked below)
+    assert first["status"] != "rate_limited"
+
+
+def test_unlimited_drex_budget_does_not_free_llm_budget(monkeypatch, with_key):
+    monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
+    monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    store = FakeStore()
+    reviewer = AiReviewer(store=store, client=FakeClient([VALID_REPLY]))
+    reviewer.hour_marks.append(time.time())
+    first = reviewer.review_idea(make_idea())
+    assert first["status"] == "rate_limited"  # LLM arms still respect the shared cap
+
+
+def test_limited_drex_budget_counts_marks(monkeypatch, with_key):
+    monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", False)
+    monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
+    store = FakeStore()
+    reviewer = AiReviewer(store=store, client=FakeClient([]))
+    reviewer.hour_marks.append(time.time())
+    first = reviewer.review_idea(make_idea(), model="drex-max-finance")
+    assert first["status"] == "rate_limited"  # legacy behavior when opted out

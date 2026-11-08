@@ -92,6 +92,47 @@ def test_consecutive_loss_streak_counts_only_when_day_profit_drops():
     assert not any("perda seguida" in t for t, _ in svc.sent["desktop"][sent_after_reset:])
 
 
+def test_consecutive_losses_fires_ONCE_per_flat_transition_not_on_every_poll():
+    """THE 40-ALERT BUG: the consecutive losses counter incremented on EVERY
+    poll while flat (every 1s), firing alert_consecutive_losses 40+ times.
+
+    The fix: the counter only increments on the open→flat TRANSITION, never
+    on subsequent polls that still see 0 positions."""
+    svc = _service()
+    # Open a position, then close it at a loss (streak 1 -> no alert)
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=-10.0, day_profit=90.0)
+    assert svc._day_consecutive_losses == 1
+
+    # Open and close losing again (streak 2 -> alert fires ONCE)
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=-15.0, day_profit=75.0)
+    assert svc._day_consecutive_losses == 2
+    alerts_after_transition = len(svc.sent["desktop"])
+
+    # NOW: stay flat for 40 more polls (simulating the notification loop)
+    # The counter must NOT increment, and NO additional alerts must fire
+    for _ in range(40):
+        svc.check_new_positions(0, _positions(0), closed_profit=-15.0, day_profit=75.0)
+
+    assert svc._day_consecutive_losses == 2  # unchanged
+    assert len(svc.sent["desktop"]) == alerts_after_transition  # no new alerts
+
+
+def test_withdrawal_reminder_does_not_refire_while_flat():
+    """The withdrawal reminder must not re-schedule while the account stays flat."""
+    svc = _service()
+    # Flat transition with profit -> schedules withdrawal check
+    svc.check_new_positions(1, _positions())
+    svc.check_new_positions(0, _positions(0), closed_profit=50.0, day_profit=60.0)
+    assert svc._withdrawal_due_at is not None
+    scheduled_at = svc._withdrawal_due_at
+    # Stay flat for many polls — the withdrawal should NOT re-schedule
+    for _ in range(10):
+        svc.check_new_positions(0, _positions(0), closed_profit=0.0, day_profit=60.0)
+    assert svc._withdrawal_due_at == scheduled_at  # unchanged
+
+
 # ------------------------------------------------------- withdrawal reminder
 def test_withdrawal_reminder_scheduled_only_above_threshold():
     svc = _service()

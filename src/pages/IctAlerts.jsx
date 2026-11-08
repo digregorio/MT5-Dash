@@ -534,7 +534,7 @@ const defaultLayers = { sessions: true, zones: false, liquidity: true, structure
         </p>
       </section>
       <section className="ict-detail">
-        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} resetSignal={chartResets[detail.idea_id] || 0} onResetChart={onResetChart} />
+        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} resetSignal={detail ? chartResets[detail.idea_id] || 0 : 0} onResetChart={onResetChart} />
       </section>
     </div>
     <TrackRecord record={record} />

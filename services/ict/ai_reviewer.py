@@ -298,9 +298,10 @@ class AiReviewer:
         if not arm_key:
             return {"idea_id": idea_id, "status": "not_configured",
                     "error": "the selected model provider is not configured"}
-        if not self._hour_slot():
-            return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
-
+        # Hourly cap applies to all arms EXCEPT Drex when DREX_BUDGET_UNLIMITED=True
+        if not (arm.startswith("drex-") and config.DREX_BUDGET_UNLIMITED):
+            if not self._hour_slot():
+                return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
         # ── Drex decision-model path ──────────────────────────────────────────
         if arm.startswith("drex-"):
             from services.ai.drex_adapter import review_idea as _drex_review
