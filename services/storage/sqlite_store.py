@@ -70,6 +70,7 @@ _MIGRATIONS: dict[int, str] = {
         PRIMARY KEY(symbol, timeframe, timestamp)
     );
     CREATE INDEX IF NOT EXISTS idx_ict_bars_window ON ict_bars(symbol, timeframe, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_ict_bars_symbol_upper ON ict_bars(UPPER(symbol), timeframe);
     CREATE TABLE IF NOT EXISTS setups (
         setup_id TEXT PRIMARY KEY,
         symbol TEXT NOT NULL, canonical_symbol TEXT, timeframe TEXT NOT NULL,
@@ -502,8 +503,9 @@ class SQLiteStore:
         if not rows and symbol:
             # Broker-symbol case mismatch: the cache stores the broker case
             # (e.g. 'SpotBrent') while canonical callers ask for 'SPOTBRENT'.
-            # Resolve once, case-insensitively, and retry with the stored case.
-            found = self._rows("SELECT DISTINCT symbol FROM ict_bars WHERE timeframe = ? AND UPPER(symbol) = UPPER(?)",
+            # Resolve once, case-insensitively (expression index keeps this
+            # off the hot path), and retry with the stored case.
+            found = self._rows("SELECT symbol FROM ict_bars WHERE timeframe = ? AND UPPER(symbol) = UPPER(?) LIMIT 1",
                                (tf, symbol))
             if found and found[0]["symbol"] != symbol:
                 return self.list_bars(found[0]["symbol"], timeframe, limit)

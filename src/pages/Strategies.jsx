@@ -240,6 +240,7 @@ export default function Strategies({ health }) {
   }, [symbols, symbol]);
 
   const evaluate = async (sym = symbol) => {
+    if (typeof sym !== 'string') sym = symbol;  // guard: a future onClick={evaluate} must not send [object Object]
     setLoading('eval'); setError(''); setSig(null);
     const p = `symbol=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
     try { setSig(await api(`/api/dema-supertrend/evaluate?${p}`)); }
@@ -248,6 +249,7 @@ export default function Strategies({ health }) {
   };
 
   const backtest = async (sym = symbol) => {
+    if (typeof sym !== 'string') sym = symbol;  // same guard
     setLoading('bt'); setError(''); setBt(null);
     const p = `symbol=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=${bars}&dema_length=${demaLength}&atr_period=${atrPeriod}&atr_multiplier=${atrMult}`;
     try { setBt(await api(`/api/dema-supertrend/backtest?${p}`)); }

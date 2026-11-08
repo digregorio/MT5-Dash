@@ -52,7 +52,7 @@ start "ICT AI Reviewer" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ic
 rem Economic calendar: dedicated MT5-free job (weekly TTL + backoff). Never in the 60s hot loop.
 start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
 rem React/Vite dashboard - single source of truth (operacional, ICT/SMC, analise, contexto).
-start "MT5 Dashboard Web" /min cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173 1>web.log 2>&1"
+start "MT5 Dashboard Web" /min cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173 --strictPort 1>web.log 2>&1"
 timeout /t 3 /nobreak >nul
 start "" "http://127.0.0.1:5173"
 echo.

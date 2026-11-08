@@ -35,6 +35,9 @@ def test_list_bars_resolves_case_mismatch(store):
     assert len(store.list_bars("SPOTBRENT", "M15", limit=500)) == 260
     assert len(store.list_bars("SpotBrent", "M15", limit=500)) == 260
     assert store.list_bars("NOPE", "M15") == []
+    # the case-insensitive fallback must be index-backed, not a table scan
+    idx = [r["name"] for r in store._rows("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='ict_bars'")]
+    assert "idx_ict_bars_symbol_upper" in idx
 
 
 def test_dst_evaluate_finds_canonical_uppercase_symbol(store, monkeypatch):
