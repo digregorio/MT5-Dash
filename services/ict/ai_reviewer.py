@@ -328,7 +328,8 @@ class AiReviewer:
                 self.stats["failed"] += 1
             else:
                 self.stats["invalid"] += 1
-            self.hour_marks.append(time.time())
+            if not config.DREX_BUDGET_UNLIMITED:
+                self.hour_marks.append(time.time())  # legacy: Drex shares the hourly cap
             try:
                 self.store.insert_ai_review(row)
             except Exception:

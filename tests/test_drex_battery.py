@@ -187,6 +187,28 @@ def test_unlimited_drex_budget_does_not_free_llm_budget(monkeypatch, with_key):
     assert first["status"] == "rate_limited"  # LLM arms still respect the shared cap
 
 
+def test_unlimited_drex_reviews_leave_llm_budget_intact(monkeypatch, with_key):
+    """A Drex review under DREX_BUDGET_UNLIMITED must NOT consume the shared
+    hourly cap: hour_marks stays untouched and the next LLM review still passes."""
+    monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
+    monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter, "_systemone",
+                        lambda state, questions, api_key: {"answers": {
+                            "verdict": {"type": "choice", "choice": "operar",
+                                        "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
+                            "conviction": {"type": "score", "score": 2.0}}})
+    store = FakeStore()
+    reviewer = AiReviewer(store=store, client=FakeClient([VALID_REPLY]))
+    first = reviewer.review_idea(make_idea(), model="drex-max-finance")
+    assert first["status"] == "valid"
+    assert reviewer.hour_marks == [], "unlimited Drex review must not spend LLM budget"
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    second = reviewer.review_idea(make_idea())
+    assert second["status"] == "valid", "LLM arm must still have its full budget"
+
+
 def test_limited_drex_budget_counts_marks(monkeypatch, with_key):
     monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", False)
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
