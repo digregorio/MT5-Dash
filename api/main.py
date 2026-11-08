@@ -1187,6 +1187,29 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
             "definition": "sucesso = alvo de liquidez antes do stop; M5 = entrada no fechamento que confirma; limite = ordem na borda da zona"}
 
 
+# --------------------------------------------------------------------- protections
+
+
+@app.get("/api/ict/protections")
+def ict_protections():
+    """Current alert-feed protection state, recomputed read-only from the idea store.
+
+    The mute state lives in the database (resolved ideas), so the API derives it
+    on demand — no in-process coupling to the worker's own manager.
+    """
+    from datetime import datetime, timezone
+    from services.ict.protections import ProtectionManager
+    manager = ProtectionManager(storage.sql)
+    manager.refresh()
+    status = manager.status()
+    for entry in status["muted"]:
+        until = entry.get("until")
+        if isinstance(until, (int, float)):
+            entry["until"] = datetime.fromtimestamp(until, tz=timezone.utc).isoformat(timespec="seconds")
+    status["generated_at"] = datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
+    return status
+
+
 # --------------------------------------------------------------------- ai (fase 3)
 
 @app.get("/api/ict/ai/status")
