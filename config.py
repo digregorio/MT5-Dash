@@ -95,6 +95,10 @@ ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES = int(os.getenv("ICT_PROT_DRAWDOWN_MAX_
 ICT_PROT_LOWPROFIT_MIN_IDEAS = int(os.getenv("ICT_PROT_LOWPROFIT_MIN_IDEAS", "10"))
 ICT_PROT_LOWPROFIT_MIN_ER = float(os.getenv("ICT_PROT_LOWPROFIT_MIN_ER", "0.0"))
 
+# Hyperopt (phase 4): cap on the searched engine-threshold grid. The space
+# itself is the ICT_HYPEROPT_SPACE env var (JSON), read by services.ict.hyperopt.
+ICT_HYPEROPT_MAX_COMBOS = int(os.getenv("ICT_HYPEROPT_MAX_COMBOS", "24"))
+
 # Per-symbol daily cap on PRICE_* proximity alerts (0 = unlimited). Keeps the
 
 # alert feed/notification channel usable; structural alerts are not capped.
