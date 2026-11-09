@@ -901,9 +901,14 @@ def dst_chart(symbol: str, timeframe: str = "M15", count: int = 300,
     dema_series = [{"time": rows[i].get("time"), "value": d_vals[i]} for i in range(len(rows))]
     supertrend_series = [{"time": rows[i].get("time"), "value": st_points[i].line,
                           "trend": st_points[i].trend} for i in range(len(rows))]
+    # Per-asset price precision (personalization fix): the instrument's real digit
+    # count, derived from the raw cached bars — the string heuristic on a rounded
+    # close was giving 2-3 digits to instruments that trade with 3-5.
+    last_close = closes[-1] if closes else 0.0
+    digits = 2 if last_close >= 1000 else 3 if last_close >= 10 else 5 if last_close >= 1 else 6
     return {"ready": True, "symbol": symbol, "timeframe": timeframe,
             "bars": bars, "dema": dema_series, "supertrend": supertrend_series,
-            "sweeps": sweeps}
+            "sweeps": sweeps, "digits": digits}
 
 
 @app.get("/api/tp-calculator")
@@ -1999,6 +2004,16 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
     # draws them as a toggleable layer, so markers come and go with this payload.
     idea_markers = [{k: i.get(k) for k in ("idea_id", "direction", "state", "tier", "score", "detected_at", "outcome")}
                     for i in storage.sql.list_ideas(source="live", symbol=symbol, timeframe=timeframe, limit=20)]
+    # Per-asset price precision: from the focused idea, else from any recent idea
+    # of the instrument, else derived from the price magnitude — so every symbol's
+    # chart carries its own digits, not a generic heuristic (personalization fix).
+    digits = idea_overlay.get("digits") if idea_overlay else None
+    if not isinstance(digits, int):
+        digits = next((i.get("digits") for i in
+                       (storage.sql.list_ideas(source="live", symbol=symbol, limit=5))), None)
+    if not isinstance(digits, int):
+        last_close = bars[-1].get("close") if bars else None
+        digits = 2 if (last_close or 0) >= 1000 else 3 if (last_close or 0) >= 10 else 5 if (last_close or 0) >= 1 else 6
     return {
         "symbol": symbol, "requested_symbol": requested_symbol, "timeframe": timeframe, "bars": bars if window is not None else bars[-count:],
         "forming": data.get("forming") if isinstance(data, dict) else None,
@@ -2010,7 +2025,7 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
         "dealing_range": analysis.get("dealing_range"), "setups": analysis.get("setups", []), "atr": analysis.get("atr"), "bias": analysis.get("bias"),
         "bias_source": analysis.get("bias_source"), "htf_bias": htf_bias, "htf_bias_source": "health" if htf_bias is not None else "structure",
         "killzones": killzones, "idea": idea_overlay, "price": (_ict_prices().get(symbol) or {}).get("price"),
-        "ideas": idea_markers,
+        "ideas": idea_markers, "digits": digits,
     }
 
 

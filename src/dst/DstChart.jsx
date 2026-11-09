@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, CandlestickSeries, LineSeries, createSeriesMarkers } from 'lightweight-charts';
 import { api } from '../lib.jsx';
-import { serverToEpoch } from '../ict/format.js';
+import { digitsOf, serverToEpoch } from '../ict/format.js';
 import { IctOverlay } from '../ict/overlay.js';
 
 const UP = '#62e2a2', DOWN = '#ff7777', DEMA_COLOR = '#f2c879';
@@ -85,6 +85,8 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [staleNote, setStaleNote] = useState('');
+  const framedRef = useRef('');
+  const [resetSignal, setResetSignal] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -154,9 +156,6 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       }
       candles.sort((a, b) => a.time - b.time);
       const times = candles.map(c => c.time);
-      const digits = candles.length && Number.isFinite(candles[candles.length - 1].close)
-        ? Math.max(0, Math.min(8, (String(candles[candles.length - 1].close).split('.')[1] || '').length)) : 5;
-      candle.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: 1 / 10 ** digits } });
       candle.setData(candles);
       const dema = [];
       for (const p of data.dema || []) {
@@ -216,15 +215,33 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       setStaleNote(ageSec > barSeconds * 3
         ? `dados de ${new Date(lastT * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — mercado fechado`
         : '');
-      if (times.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, times.length - 180), to: times.length - 1 + 6 });
+      // Per-asset precision: real digits from the payload when present (the API
+      // derives them from the instrument), else the digitsOf heuristic on the last
+      // close — never the string-count heuristic (personalization fix).
+      const digits = digitsOf(null, data.digits ?? candles[candles.length - 1]?.close);
+      candle.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: 1 / 10 ** digits } });
+      // Default framing only when the frame actually changes (symbol/timeframe
+      // switch or an explicit reset) — the 30 s board poll must NEVER yank the
+      // operator's pan/zoom back to the default (the "chart keeps jumping" bug).
+      const frameKey = `${data.symbol || symbol}|${data.timeframe}|${resetSignal}`;
+      if (framedRef.current !== frameKey && times.length) {
+        framedRef.current = frameKey;
+        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, times.length - 180), to: times.length - 1 + 6 });
+      }
     } catch (e) {
       setError(`Falha ao desenhar o gráfico: ${e?.message || e}`);
     }
-  }, [data, trades]);
+  }, [data, trades, resetSignal, symbol, timeframe]);
 
   if (!symbol) return <div className="empty small">Selecione um ativo no board.</div>;
   return (
     <div className="ict-chart-wrap">
+      <div className="ict-chart-toolbar">
+        <div className="ict-seg" role="group" aria-label="Reset gráfico DEMA">
+          <button type="button" title="Voltar ao enquadramento original"
+            onClick={() => setResetSignal(n => n + 1)}>↺</button>
+        </div>
+      </div>
       {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
       <div ref={hostRef} className="ict-lwc" style={{ height }} role="img" aria-label={`Gráfico DEMA Supertrend ${symbol} ${timeframe}`} />
       {loading && <div className="empty small">Carregando barras…</div>}

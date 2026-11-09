@@ -18,7 +18,11 @@ const KZ = { asia_kz: 'Ásia', london_kz: 'Londres', ny_am_kz: 'NY-AM', ny_pm_kz
 export const killzoneName = k => KZ[k] || k || '';
 
 export function digitsOf(idea, fallbackPrice) {
+  // Real precision beats the heuristic: the focused idea's digits, then an
+  // explicit integer passed as fallbackPrice (the chart payload's `digits`),
+  // and only then the price-magnitude guess.
   if (idea && Number.isInteger(idea.digits)) return idea.digits;
+  if (Number.isInteger(fallbackPrice) && fallbackPrice > 0 && fallbackPrice <= 10) return fallbackPrice;
   const v = Math.abs(Number(fallbackPrice));
   if (!Number.isFinite(v) || v === 0) return 5;
   return v >= 1000 ? 2 : v >= 10 ? 3 : v >= 1 ? 5 : 6;

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table } from '../lib.jsx';
-import IctChart, { LAYERS } from '../ict/IctChart.jsx';
+import IctChart, { LAYERS, DEFAULT_LAYERS } from '../ict/IctChart.jsx';
 import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, stateLine } from '../ict/format.js';
 
 const GROUPS = [
@@ -85,6 +85,8 @@ function Levels({ idea }) {
 }
 
 function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chartError, now, resetSignal, onResetChart }) {
+  // DEFAULT_LAYERS imported at module scope — NOT the parent's state constant
+  // (that reference was a TDZ crash that silently killed the reset button).
   if (!idea) return <Panel title="Ideia"><div className="empty small">Selecione uma ideia na lista para ver o gráfico, os níveis e o histórico do grupo.</div></Panel>;
   const prob = probabilityText(idea.probability);
   const { pros, cons } = prosCons(idea);
@@ -107,7 +109,7 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
         </div>
         <div className="ict-seg" role="group" aria-label="Reset gráfico">
           <button key="reset" type="button" title="Voltar ao timeframe, camadas e enquadramento originais"
-            onClick={() => { setChartTf(null); setLayers(defaultLayers); onResetChart(); }}>↺</button>
+            onClick={() => { setChartTf(null); setLayers({ ...DEFAULT_LAYERS }); onResetChart(); }}>↺</button>
         </div>
       </div>
       {chartError && <div className="warning">{chartError}</div>}
@@ -437,7 +439,7 @@ export default function IctAlerts() {
   const [chartError, setChartError] = useState('');
 const [chartTfs, setChartTfs] = useState({});
 const [layersMaps, setLayersMaps] = useState({});
-const defaultLayers = { sessions: true, zones: false, liquidity: true, structure: true, ideas: false, position: true };
+const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ fix for the reset button
   const [filters, setFilters] = useState({ tf: '', side: '', tier: '', q: '', eligible: false });
   const [showClosed, setShowClosed] = useState(false);
   const [now, setNow] = useState(Date.now());

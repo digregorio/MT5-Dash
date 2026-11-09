@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createChart, CandlestickSeries, createSeriesMarkers } from 'lightweight-charts';
 import { IctOverlay } from './overlay.js';
 import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from './format.js';
+import { DEFAULT_LAYERS, LAYER_LABELS } from './layers.js';
 
 const UP = '#62e2a2', DOWN = '#ff7777', GOLD = '#f2c879', BLUE = '#76b7ff', TEXT = '#dce6ea';
 const TF_SECONDS = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 const KZ_FILL = { asia_kz: 'rgba(118,183,255,.07)', london_kz: 'rgba(242,200,121,.08)', ny_am_kz: 'rgba(98,226,162,.07)', ny_pm_kz: 'rgba(98,226,162,.045)' };
-export const LAYERS = { sessions: 'Sessões', zones: 'Zonas', liquidity: 'Liquidez', structure: 'Estrutura', ideas: 'Ideias', position: 'Posição' };
+
+export { LAYER_LABELS as LAYERS, DEFAULT_LAYERS };
 
 const alpha = (hex, a) => {
   const n = parseInt(hex.slice(1), 16);
@@ -175,7 +177,9 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
       const barSeconds = TF_SECONDS[data.timeframe] || 900;
       const candles = buildCandles(data, offset);
       const times = candles.map(c => c.time);
-      const digits = digitsOf(idea, candles[candles.length - 1]?.close);
+      // Per-asset precision: the focused idea's digits, else the chart payload's
+      // (`data.digits`, derived from the instrument by the API), else the heuristic.
+      const digits = digitsOf(idea, data.digits ?? candles[candles.length - 1]?.close);
       series.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: 1 / 10 ** digits } });
       series.setData(candles);
       const last = times[times.length - 1];
@@ -242,6 +246,9 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
 
       // Default framing: first draw of a frame, or an explicit reset request
       // (the nonce changes when the operator hits "voltar ao original").
+      // resetSignal MUST be in the effect's dependency array — a nonce-only
+      // change (button pressed, same data/idea/layers) must still re-run this
+      // effect, otherwise the reset never re-frames.
       const frameKey = `${data.symbol}|${data.timeframe}|${idea?.idea_id || ''}|${resetSignal}`;
       if (framedRef.current !== frameKey && times.length) {
         framedRef.current = frameKey;
@@ -256,7 +263,7 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
     } catch (e) {
       setError(`Falha ao desenhar o gráfico: ${e?.message || e}`);
     }
-  }, [data, idea, layers]);
+  }, [data, idea, layers, resetSignal]);
 
   const empty = !data ? 'Selecione uma ideia para ver o gráfico.' : !data.bars?.length ? 'Sem barras para este timeframe.' : null;
   return (

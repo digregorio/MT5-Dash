@@ -48,6 +48,21 @@ def test_chart_includes_idea_markers_payload(client):
     assert set(entry) >= {"idea_id", "direction", "state", "tier", "score", "detected_at", "outcome"}
 
 
+def test_chart_carries_per_asset_digits(client):
+    """Personalization: the payload must carry the instrument's real precision —
+    from the focused idea, else from any recent idea of the symbol (review B)."""
+    api, store = client
+    _bars(store)
+    idea = _idea("i1")
+    idea["digits"] = 2        # XAUUSD-like instrument
+    store.upsert_ideas([idea])
+    body = api.get("/api/ict/chart?symbol=GOLD&timeframe=M15&idea_id=i1").json()
+    assert body["digits"] == 2
+    # Without the focused idea, digits still come from the symbol's recent idea
+    body2 = api.get("/api/ict/chart?symbol=GOLD&timeframe=M15").json()
+    assert body2["digits"] == 2
+
+
 def test_chart_ideas_newest_first_capped(client):
     api, store = client
     _bars(store)
