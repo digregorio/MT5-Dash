@@ -819,13 +819,15 @@ class MT5Service:
             return account_info.get('profit', 0.0)
         return 0.0
 
-    def install_aggregate_take_profit(self, target_profit: float) -> dict:
-        """Install a broker-side TP for every open position.
+    def install_aggregate_take_profit(self, target_profit: float, tickets: Optional[list[int]] = None) -> dict:
+        """Install a broker-side TP for every open position in scope.
 
         The account target is converted into one price per position by the
         same live-sensitivity calculator exposed by the dashboard.  The MT5
         server then owns the primary exit; the worker remains responsible for
-        reconciliation when positions or the target change.
+        reconciliation when positions or the target change. ``tickets`` (the
+        first-asset scope) restricts which positions are touched — later
+        assets never receive an automated TP.
         """
         def install():
             from services.tp_calculator import calculate_aggregate_take_profit
@@ -835,6 +837,12 @@ class MT5Service:
                 return {'success': False, 'installed': 0, 'errors': ['position_snapshot_unavailable']}
             if not positions:
                 return {'success': True, 'installed': 0, 'confirmed': True, 'positions': []}
+            if tickets is not None:
+                wanted = {int(t) for t in tickets}
+                positions = [p for p in positions if int(p.ticket) in wanted]
+                if not positions:
+                    # Scope positions are gone (closed elsewhere): nothing to do.
+                    return {'success': True, 'installed': 0, 'confirmed': True, 'positions': []}
 
             rows = []
             for pos in positions:
@@ -912,6 +920,33 @@ class MT5Service:
         result = self.run_serialized(install, timeout=10.0)
         return result or {'success': False, 'confirmed': False, 'installed': 0,
                           'errors': ['native_tp_installation_timeout']}
+
+    def remove_aggregate_take_profit(self) -> dict:
+        """Clear the broker-side TP of every open position (disarm cleanup).
+
+        Only the TP field is touched; stop-loss values are preserved so a
+        manual SL never disappears with the automation's TP.
+        """
+        def remove():
+            positions = mt5.positions_get()
+            if positions is None:
+                return {'success': False, 'removed': 0, 'errors': ['position_snapshot_unavailable']}
+            changed, errors = [], []
+            for pos in positions:
+                current_tp = float(getattr(pos, 'tp', 0.0) or 0.0)
+                if current_tp == 0.0:
+                    continue                       # nothing to clear
+                request = {'action': mt5.TRADE_ACTION_SLTP, 'symbol': pos.symbol,
+                           'position': int(pos.ticket), 'sl': float(getattr(pos, 'sl', 0.0) or 0.0), 'tp': 0.0}
+                result = mt5.order_send(request)
+                if result is None or getattr(result, 'retcode', None) != mt5.TRADE_RETCODE_DONE:
+                    errors.append(f'{pos.ticket}: tp_clear_rejected')
+                    continue
+                changed.append(int(pos.ticket))
+            return {'success': not errors, 'removed': len(changed), 'changed': changed, 'errors': errors}
+
+        result = self.run_serialized(remove, timeout=10.0)
+        return result or {'success': False, 'removed': 0, 'errors': ['native_tp_removal_timeout']}
 
     def get_automation_sample(self):
         """Read identity, account and ticket set in one owner-thread operation."""

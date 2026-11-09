@@ -28,12 +28,14 @@ class AutomationRuntime:
     seek_zero_side: str | None = None
     account_key: str | None = None
     attempt_id: str | None = None
+    scope_tickets: tuple[int, ...] = ()   # first asset's tickets (TP/SL scope)
 
 
 class AutomationControl:
-    def __init__(self, repository=None, auto_disarm_when_flat=None):
+    def __init__(self, repository=None, auto_disarm_when_flat=None, on_disarm=None):
         self.repository = repository or AutomationRepository()
         self._lock = threading.RLock()
+        self.on_disarm = on_disarm   # worker-side cleanup callback (removes installed TP)
         if auto_disarm_when_flat is None:
             from config import OPERATIONAL_AUTO_DISABLE_WHEN_FLAT
             auto_disarm_when_flat = OPERATIONAL_AUTO_DISABLE_WHEN_FLAT
@@ -135,6 +137,11 @@ class AutomationControl:
             if not value:
                 r.armed = False
                 self._event('disarmed')
+                if self.on_disarm is not None:
+                    try:
+                        self.on_disarm()
+                    except Exception:
+                        logger.exception('disarm cleanup failed')
                 return self.snapshot(account)
             if r.busy or r.fired_rule:
                 raise RuntimeError('manual_reset_required')
@@ -157,6 +164,10 @@ class AutomationControl:
                 return self.snapshot(account)
             r.account_key = key
             r.saw_position = bool(account.get('positions_count'))
+            # First-asset scope: the tickets seen at arm time define which
+            # positions receive automated TP/SL. Later assets are ignored by
+            # automation and left for manual analysis.
+            r.scope_tickets = tuple(int(t) for t in account.get('tickets', []) if isinstance(t, int))
             r.initial_equity = account['equity']
             target = self.plan.equity_seeker_target
             r.equity_side = ('up' if account['equity'] < target else 'down' if account['equity'] > target else None) if target else None
@@ -242,6 +253,7 @@ class AutomationControl:
                         r.equity_side = None
                         r.last_error = None
                         r.account_key = None
+                        r.scope_tickets = ()
                         # Desativa completamente o que foi definido na operação
                         # anterior: um estado flat zera os switches do plano
                         # (enabled=False e cada regra desabilitada), impedindo

@@ -209,7 +209,7 @@ def test_reached_target_still_closes_when_the_broker_tp_cannot_be_installed(cont
         def get_automation_sample(self):
             return self.sample
 
-        def install_aggregate_take_profit(self, target):
+        def install_aggregate_take_profit(self, target, tickets=None):
             return {'success': False, 'installed': 0,
                     'errors': ['target_already_reached_before_tp_installation']}
 

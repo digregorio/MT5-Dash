@@ -96,7 +96,9 @@ function AutomationConsole({ commandsEnabled }) {
   const connected = telemetry?.connected ?? null;
   const recoverable = Boolean(remote?.last_error && remote?.fired_rule && !remote?.busy);
   const armed = remote?.armed === true;
-  const planEnabled = draft.enabled;
+  // planEnabled is DERIVED server-side from the configured rules (the redundant
+  // UI toggle was removed): it is display-only state now.
+  const planEnabled = Boolean(draft.stop_loss_enabled || draft.take_profit_enabled || draft.seek_zero_enabled || draft.equity_seeker_enabled);
   const backendPlanEnabled = persisted.enabled;
   // The live status is backend truth, never the draft. A draft switch that has
   // not been saved must not make the console claim protection (or its absence).
@@ -381,7 +383,6 @@ function AutomationConsole({ commandsEnabled }) {
     </div>
 
     <div className="ac-save-row">
-      <label className="ac-switch-label"><input type="checkbox" checked={planEnabled} onChange={event => update('enabled', event.target.checked)} disabled={!planLoaded} /><span className="ac-switch-track" aria-hidden="true"><i /></span><span><b>Plano de proteção habilitado</b><small>Ao salvar, o worker ativa as proteções automaticamente. Sem posições, o plano é zerado ao encerrar a operação.</small></span></label>
       <span className={`ac-plan-state ${protectionActive ? 'on' : ''}`}>{planStateLabel}</span>
       <div className="ac-command-buttons">
         <button className="ac-button ac-button-primary" type="button" onClick={savePlan} disabled={!canSave} title={saveHint}>

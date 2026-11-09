@@ -64,6 +64,11 @@ class AutomationPlan:
                 values[flag] = values[alias] not in (None, '')
         if 'seek_zero_enabled' not in values:
             values['seek_zero_enabled'] = any(values.get(k) not in (None, '') for k in ('zero_recovery', 'zero_protection'))
+        # The plan-level enable switch is DERIVED, not operator input (the UI
+        # toggle was removed): a plan with any configured rule is enabled, an
+        # empty plan is disabled. Saving IS the activation gesture.
+        rules = ('stop_loss_enabled', 'take_profit_enabled', 'seek_zero_enabled', 'equity_seeker_enabled')
+        values['enabled'] = any(bool(values.get(rule)) for rule in rules)
         # has_been_armed and armed_at default to False/None if not provided
         if 'has_been_armed' not in values:
             values['has_been_armed'] = False

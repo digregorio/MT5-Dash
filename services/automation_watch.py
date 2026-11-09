@@ -41,6 +41,11 @@ class AutomationWatch:
             return
         self.control.evaluate(sample, self.mt5.execute_automation_close)
 
+    def _scope_tickets(self):
+        """The first asset's tickets, frozen at arm time (TP/SL scope)."""
+        runtime = getattr(self.control, 'runtime', None)
+        return tuple(t for t in (getattr(runtime, 'scope_tickets', None) or ()) if isinstance(t, int))
+
     def _ensure_armed(self, sample):
         """An enabled, saved plan is operational without a second operator step.
 
@@ -55,6 +60,12 @@ class AutomationWatch:
         if not getattr(plan, 'enabled', False) or not rules:
             return True
         if getattr(runtime, 'armed', False) or getattr(runtime, 'fired_rule', None) or getattr(runtime, 'busy', False):
+            return True
+        # An explicit operator disarm must stick: only a fresh plan save (the
+        # AUTOMATION_PLAN_REPLACE path, which resets the runtime) or a worker
+        # restart may re-arm. Without this, the disarm is overwritten on the
+        # next cycle and the deleted TP keeps coming back.
+        if getattr(runtime, 'last_event', None) == 'disarmed':
             return True
         # A plan that already saw a position and is flat again belongs to a
         # finished operation. Do not re-arm it here: evaluate() must clear the
@@ -84,6 +95,11 @@ class AutomationWatch:
         plan = getattr(self.control, "plan", None)
         if plan is None:
             return True
+        # Disarm is respected unconditionally: a disarmed plan never installs or
+        # refreshes a server-side TP, no matter what the persisted plan says.
+        runtime = getattr(self.control, "runtime", None)
+        if not getattr(runtime, "armed", False):
+            return True
         target = None
         if getattr(plan, "take_profit_enabled", False) and getattr(plan, "take_profit_value", None) is not None:
             target = plan.take_profit_value
@@ -108,7 +124,8 @@ class AutomationWatch:
         if installer is None:
             return True
         try:
-            result = installer(target)
+            scope = self._scope_tickets()
+            result = installer(target, tickets=scope or None)
             if not isinstance(result, dict) or not result.get('success'):
                 errors = (result or {}).get('errors') or []
                 # The broker cannot install a TP that the market has already

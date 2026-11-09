@@ -62,7 +62,7 @@ class OperationalRuntime:
         positions = PositionManager(mt5)
         cycle = OperationCycleTracker(storage)
         alerts = AlertService(storage)
-        automation = AutomationControl()
+        automation = AutomationControl(on_disarm=lambda: mt5.remove_aggregate_take_profit())
         # Persisted configuration is loaded but is not silently destroyed on restart.
         # Arming/disarming is an explicit operator action handled by the worker.
         journal = TradeJournalService(storage)
