@@ -100,8 +100,9 @@ ICT_PROT_LOWPROFIT_MIN_ER = float(os.getenv("ICT_PROT_LOWPROFIT_MIN_ER", "0.0"))
 ICT_HYPEROPT_MAX_COMBOS = int(os.getenv("ICT_HYPEROPT_MAX_COMBOS", "24"))
 
 # Dynamic pairlist (phase 5): filters the mapped universe by liquidity quality.
-# Opt-in (default off = the old hand-mapped slice). Bars/ticks come from the
-# worker's own cache; any failure falls back to the previous universe.
+# Opt-in (default off = the old hand-mapped slice; the cap below only applies
+# when ICT_PAIRLIST_ENABLED=true). Bars/ticks come from the worker's own cache;
+# any failure falls back to the previous universe.
 ICT_PAIRLIST_ENABLED = os.getenv("ICT_PAIRLIST_ENABLED", "0") not in ("0", "false", "False")
 ICT_PAIRLIST_MAX_SYMBOLS = int(os.getenv("ICT_PAIRLIST_MAX_SYMBOLS", "80"))
 ICT_PAIRLIST_BARS = int(os.getenv("ICT_PAIRLIST_BARS", "200"))

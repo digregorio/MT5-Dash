@@ -359,3 +359,68 @@ def test_tracker_suppresses_push_and_record_for_muted_symbol(tmp_path):
     tracker.texts = lambda idea, state, event: ("t2", ["l2"])
     tracker._publish({**idea, "symbol": "US30.cash", "canonical_symbol": "US30", "idea_id": "i2"}, event)
     assert len(notifier.sent) == 1 and len(recorded) == 1  # unmuted: pushed + recorded
+
+
+# -------------------------------------------------- worker publish + fail-open
+def test_worker_publishes_protection_state(tmp_path):
+    """publish_status carries the current protection status (the API reads the kv
+    instead of rescanning ideas per request — review #10)."""
+    from services.ict.alert_worker import IctAlertWorker
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    worker = IctAlertWorker(bridge=object(), store=store, storage=_FakeStorage(),
+                            notifier=_FakeNotifier(), contracts=object())
+    store.upsert_ideas([_idea("seed", tracking=False, state="stop", outcome="stop", result_r=-1.0,
+                              detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    worker.prot_mgr.refresh()
+    worker.publish_status("RUNNING")
+    published = store.get_value("ict_worker_status")["protections"]
+    assert published["global_mute"] is False
+    assert any(m["symbol"] == "XAUUSD" and m["timeframe"] == "M15" for m in published["muted"])
+
+
+def test_protection_refresh_failure_clears_mutes(tmp_path, monkeypatch):
+    """Fail-open: a failed refresh must NOT keep stale suppression (finding #15)."""
+    import config
+    from services.ict.alert_worker import IctAlertWorker
+
+    class _CycleBridge:
+        def read_snapshot(self, max_age=None):
+            return {"state": "MONITORING", "connected": True, "stale": False, "published_at": 0}
+
+    monkeypatch.setattr(config, "ICT_DAILY_SUMMARY", False)
+    monkeypatch.setattr(config, "ICT_WEEKLY_REPORT", False)
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    worker = IctAlertWorker(bridge=_CycleBridge(), store=store, storage=_FakeStorage(),
+                            notifier=_FakeNotifier(), contracts=object())
+    store.upsert_ideas([_idea("seed", tracking=False, state="stop", outcome="stop", result_r=-1.0,
+                              detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    worker.prot_mgr.refresh()
+    assert worker.prot_mgr.is_muted("XAUUSD", "M15")
+
+    def flaky():
+        raise RuntimeError("db glitch")
+
+    worker.prot_mgr.refresh = flaky
+    worker.run_cycle(force=True)     # its top-of-cycle refresh raises → fail-open reset
+    assert worker.prot_mgr.is_muted("XAUUSD", "M15") is False   # cleared, not stale
+    assert any("protections" in e for e in worker.errors)
+
+
+def test_worker_gate_uses_canonical_for_broker_named_alerts(tmp_path):
+    """DST-style alerts now pass canonical_symbol(broker) as canonical (review #8);
+    the gate must suppress them via the muted canonical, not the broker name."""
+    from services.instrument_identity import canonical_symbol
+    from services.ict.alert_worker import IctAlertWorker
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    worker = IctAlertWorker(bridge=object(), store=store, storage=_FakeStorage(),
+                            notifier=_FakeNotifier(), contracts=object())
+    store.upsert_ideas([_idea("seed", tracking=False, state="stop", outcome="stop", result_r=-1.0,
+                              detected_at=_now_iso(-3600), resolved_at=_now_iso(-300))])
+    worker.prot_mgr.refresh()
+    zone = {"zone_id": "d1", "kind": "dema_supertrend", "bias": None, "score": 0}
+    # what the fixed DST call sites pass: canonical_symbol(broker)
+    worker._alert("DST_SIGNAL", "GOLD", canonical_symbol("GOLD"), "M15", zone=zone, message="x", explanation=[])
+    assert store.list_alerts() == []      # muted via canonical XAUUSD, not GOLD
+    # an unmuted canonical still records
+    worker._alert("DST_SIGNAL", "US30.cash", canonical_symbol("US30.cash"), "M15", zone=zone, message="y", explanation=[])
+    assert [a["canonical_symbol"] for a in store.list_alerts()] == ["US30"]

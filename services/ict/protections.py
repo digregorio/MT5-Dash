@@ -31,7 +31,7 @@ _LOSS = "stop"
 _WIN = "alvo"
 
 
-def _parse_ts(value: Any) -> float:
+def parse_ts(value: Any) -> float:
     """Parse an ISO timestamp string to a Unix timestamp (UTC).
 
     Worker-written times are naive **server** time (broker offset, e.g. UTC+2):
@@ -50,6 +50,10 @@ def _parse_ts(value: Any) -> float:
         offset_hours = float(getattr(config, "MT5_SERVER_UTC_OFFSET_HOURS", 0.0) or 0.0)
         dt = dt.replace(tzinfo=timezone(timedelta(hours=offset_hours)))
     return dt.timestamp()
+
+
+# Backwards-compatible alias (the private name is used by services.ict.performance).
+_parse_ts = parse_ts
 
 
 class ProtectionManager:
@@ -89,6 +93,16 @@ class ProtectionManager:
 
     def is_muted(self, canonical_symbol: str, timeframe: str) -> bool:
         return self._global_mute or (canonical_symbol, timeframe) in self._muted
+
+    def reset(self) -> None:
+        """Drop every mute decision (fail-open).
+
+        Called by the worker when a refresh fails: unknown protection state must
+        not keep suppressing alerts indefinitely (stale-mute finding #15).
+        """
+        self._muted.clear()
+        self._global_mute = False
+        self._global_reason = None
 
     def status(self) -> dict[str, Any]:
         return {

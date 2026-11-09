@@ -82,9 +82,11 @@ def select(candidates: list[str], metrics_by_symbol: dict[str, dict[str, Any]], 
            max_spread_pct: float, min_range_stability: float) -> list[str]:
     """The filtered, ranked, capped universe.
 
-    Disabled → the candidates unchanged (the old hand-mapped slice, no cap).
-    Enabled → symbols that pass all thresholds, ranked best-first, capped;
-    watchlist symbols and symbols without cached data are always kept (fail-open).
+    Disabled → the candidates unchanged (the old hand-mapped slice; note the cap
+    and filters do NOT apply with the pairlist off).
+    Enabled → symbols that pass all thresholds, ranked best-first; the cap is
+    applied to the ranked set only, so watchlist symbols and symbols without
+    cached data keep their slot (fail-open). ``max_symbols=0`` means unlimited.
     """
     if not enabled:
         return list(candidates)
@@ -100,5 +102,7 @@ def select(candidates: list[str], metrics_by_symbol: dict[str, dict[str, Any]], 
         elif symbol in watchlist:
             kept.append(symbol)                    # operator's explicit choice
     scored.sort(key=_quality_key)
-    out = [m["symbol"] for m in scored] + kept
-    return out[:max(0, max_symbols)] if max_symbols else out
+    if not max_symbols:
+        return [m["symbol"] for m in scored] + kept          # 0 = unlimited
+    room = max(0, max_symbols - len(kept))                   # reserve slots for kept
+    return [m["symbol"] for m in scored[:room]] + kept

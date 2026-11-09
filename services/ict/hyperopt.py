@@ -108,6 +108,7 @@ def sweep(space: dict[str, list],
     rejected_by_lookahead: list[dict[str, Any]] = []
     best: Optional[dict[str, Any]] = None
     best_rank: Optional[tuple] = None
+    gate_status = "off" if lookahead_fn is None else "unknown"
 
     for params in grid(space, max_combos):
         if lookahead_fn is not None:
@@ -117,6 +118,7 @@ def sweep(space: dict[str, list],
                 rejected_by_lookahead.append({"params": dict(params),
                                               "mismatches": gate.get("mismatches", [])})
                 continue
+            gate_status = "unavailable" if gate.get("gate") == "unavailable" else "ok"
         result = evaluate_candidate(params, bars_by_symbol=bars_by_symbol, m5_by_symbol=m5_by_symbol,
                                     **replay_kwargs)
         total_n = result["objective"]["limit"]["n"] + result["objective"]["m5"]["n"]
@@ -131,11 +133,12 @@ def sweep(space: dict[str, list],
     if best is None:
         return {"current": None, "table": table, "best": None, "best_score": None,
                 "rejected_by_lookahead": rejected_by_lookahead, "engine_config_json": "",
-                "reason": "no_ideas"}
+                "reason": "no_ideas", "gate": gate_status}
     return {"current": best, "table": table, "best": best,
             "best_score": {"limit_exp_r": best["objective"]["limit"]["exp_r"],
                            "m5_exp_r": best["objective"]["m5"]["exp_r"]},
             "rejected_by_lookahead": rejected_by_lookahead,
+            "gate": gate_status,
             "engine_config_json": json.dumps(best["params"])}
 
 
@@ -152,6 +155,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     from services.storage.sqlite_store import SQLiteStore
     store = SQLiteStore(args.db) if args.db else SQLiteStore()
     timeframes = [tf for tf in config.ICT_TIMEFRAMES if tf in idea_lib.TF_MINUTES]
+    if not timeframes:
+        print("ICT_TIMEFRAMES has no valid timeframe — nothing to sweep")
+        return 1
     htf = config.ICT_HTF_TIMEFRAME
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()] or \
         sorted(set(store.bar_symbols(htf)) & set(store.bar_symbols(timeframes[-1])))
@@ -169,10 +175,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     def lookahead_fn(params: dict[str, Any]) -> dict[str, Any]:
         from services.ict.analysis import engine_extract, lookahead_report
         if not bars_by_symbol:
-            return {"ok": True, "mismatches": []}
+            return {"ok": True, "mismatches": [], "gate": "unavailable"}
         symbol = sorted(bars_by_symbol)[0]
-        extract = engine_extract(symbol, "M15", config={**params}, htf_bars=bars_by_symbol[symbol].get(htf), htf=htf)
-        return lookahead_report(bars_by_symbol[symbol]["M15"], extract, horizon=3)
+        # Analyse the finest timeframe this symbol actually has cached (review #7:
+        # a symbol without M15 bars must not crash the sweep).
+        tf_order = {"M1": 0, "M5": 1, "M15": 2, "M30": 3, "H1": 4, "H4": 5, "D1": 6}
+        analysis_tf = sorted((tf for tf in bars_by_symbol[symbol] if tf in tf_order),
+                             key=lambda tf: tf_order[tf])[0]
+        extract = engine_extract(symbol, analysis_tf, config={**params},
+                                 htf_bars=bars_by_symbol[symbol].get(htf), htf=htf)
+        gate = lookahead_report(bars_by_symbol[symbol][analysis_tf], extract, horizon=3)
+        if not gate.get("compared"):
+            # A gate that compared nothing validates nothing — say so (review #1).
+            gate["gate"] = "unavailable"
+        return gate
 
     report = sweep(space(), bars_by_symbol, m5_by_symbol,
                    lookahead_fn=lookahead_fn,
@@ -182,6 +198,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(report, ensure_ascii=False, default=str))
         return 0
     print(f"candidates evaluated: {len(report['table'])} (rejected by lookahead: {len(report['rejected_by_lookahead'])})")
+    if report.get("gate") == "unavailable":
+        print("WARNING: lookahead gate unavailable (0 setups compared) — the winner was NOT causality-checked")
     if report["best"] is None:
         print("no rankable candidate (reason: %s)" % report.get("reason"))
         return 0

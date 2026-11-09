@@ -724,7 +724,7 @@ class IctAlertWorker:
                 for kind, trade in events:
                     if kind == "closed":
                         emoji = "✅" if trade["profit_r"] > 0 else "🛑"
-                        self._alert("DST_TRADE_CLOSED", symbol, symbol, tf,
+                        self._alert("DST_TRADE_CLOSED", symbol, canonical_symbol(symbol), tf,
                                     zone={"zone_id": f"dst-close:{trade['id']}", "kind": "dema_supertrend", "bias": None, "score": 0},
                                     message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})")
                         self.notifier.notify(
@@ -780,7 +780,7 @@ class IctAlertWorker:
                     except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
                         logger.warning("DST risk gate check failed for %s (fail-open): %s", symbol, exc)
                 side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
-                self._alert("DST_SIGNAL", symbol, symbol, tf,
+                self._alert("DST_SIGNAL", symbol, canonical_symbol(symbol), tf,
                             zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
                             message=f"DEMA Supertrend {side} {symbol} {tf}")
                 self.notifier.notify(
@@ -922,6 +922,7 @@ class IctAlertWorker:
             "server_utc_offset_hours": self.offset(), "engine_version": engine.ENGINE_VERSION,
             "universe": {"mapped": len(self.symbols), "unmapped": sum(1 for i in self.mapping.values() if i["status"] == "unmapped"), "total": len(self.mapping)},
             "stats": self.stats, "ideas": self.tracker.summary(), "notifications": notifier_status,
+            "protections": self.prot_mgr.status(),
             "error": error, "recent_errors": self.errors[-5:],
             "config": {"min_setup_score": config.ICT_MIN_SETUP_SCORE, "idea_min_score": self.tracker.min_score, "notify_min_score": self.tracker.notify_score,
                        "notify_min_exp_r": self.tracker.notify_exp_r, "min_rr_confirmed": self.tracker.min_rr_confirmed, "push_per_day": config.ICT_PUSH_PER_DAY,
@@ -938,6 +939,8 @@ class IctAlertWorker:
         try:
             self.prot_mgr.refresh()
         except Exception as exc:  # noqa: BLE001 - protections never break the worker
+            # Fail-open: unknown protection state must not keep suppressing alerts.
+            self.prot_mgr.reset()
             self.errors.append(f"protections: {exc}")
             logger.warning("protection refresh failed: %s", exc, exc_info=True)
         # Killzone time is calendar-based, not market-data-based. Keep its

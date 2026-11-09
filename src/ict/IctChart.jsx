@@ -238,7 +238,7 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
         }
       }
       markers.sort((a, b) => a.time - b.time);
-      try { markersRef.current?.setMarkers(markers.slice(-60)); } catch { /* invalid marker */ }
+      try { markersRef.current?.setMarkers(markers.slice(-80)); } catch { /* invalid marker */ }
 
       // Default framing: first draw of a frame, or an explicit reset request
       // (the nonce changes when the operator hits "voltar ao original").

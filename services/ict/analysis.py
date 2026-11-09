@@ -9,6 +9,7 @@ from services.ict import engine
 from services.ict import ideas as idea_lib
 from services.ict import calibration
 from services.ict.ideas import TRADE_STATES
+from services.trade_enrichment import naive, parse_time
 
 
 UTC = timezone.utc
@@ -101,11 +102,26 @@ def engine_extract(
     """Bind the real ICT engine ``analyze_timeframe`` into the ``extract`` closure
     for use with ``lookahead_report``.
 
-    Returns a function ``(window, as_of) -> list[feature-dicts]`` that runs
-    ``engine.analyze_timeframe`` and then yields the feature dict of each setup
-    whose ``detected_bar_time`` matches ``as_of``.
+    With HTF bars, the bias effective at ``as_of`` is derived causally from the
+    H4 bars already closed by then (``self_bias`` on that closed slice) — the
+    same rule live and ``backfill.replay_symbol`` follow. Without HTF bars the
+    timeframe biases itself. Either way the extract MUST produce setups, or the
+    harness compares nothing and the gate is vacuous.
     """
     cfg = engine._cfg(config)
+    htf_minutes = idea_lib.TF_MINUTES.get(htf, 240)
+
+    def _htf_bias_for(as_of_dt: Optional[datetime]) -> Optional[str]:
+        """Bias from the HTF bars closed by ``as_of`` (never a future bar)."""
+        if not htf_bars or as_of_dt is None:
+            return None
+        closed = [b for b in htf_bars
+                  if (idea_lib._dt(b.get("time")) or as_of_dt) + timedelta(minutes=htf_minutes) <= as_of_dt]
+        if not closed:
+            return None
+        res = engine.analyze_timeframe(symbol, htf, closed[-400:], config=cfg, now=closed[-1].get("time"),
+                                       context={"server_utc_offset_hours": 2.0, "quality": "analysis"}, self_bias=True)
+        return res.get("bias") if res.get("status") == "ok" else None
 
     def _extract(window: list[dict], as_of: Any) -> list[dict]:
         # Find the exact bar that closes as_of — this is the LTF close we are on.
@@ -116,12 +132,13 @@ def engine_extract(
                 break
         if target_bar is None:
             return []
-
+        as_of_dt = naive(parse_time(as_of))
+        bias = _htf_bias_for(as_of_dt)
         res = engine.analyze_timeframe(
-            symbol, tf, window, bias=None,
+            symbol, tf, window, bias=bias,
             config=cfg, now=target_bar.get("time"),
             context={"server_utc_offset_hours": 2.0, "quality": "analysis"},
-            self_bias=bool(htf_bars is None),
+            self_bias=bias is None,
             ref_levels=None,
         )
         out = []

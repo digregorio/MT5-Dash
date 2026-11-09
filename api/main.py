@@ -1192,22 +1192,40 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
 
 @app.get("/api/ict/protections")
 def ict_protections():
-    """Current alert-feed protection state, recomputed read-only from the idea store.
+    """Current alert-feed protection state.
 
-    The mute state lives in the database (resolved ideas), so the API derives it
-    on demand — no in-process coupling to the worker's own manager.
+    Prefers the worker's fresh published state (updated every cycle); recomputes
+    read-only from the idea store when the worker hasn't published it yet or the
+    kv is stale (> 120 s) — no full idea scan per dashboard poll in the normal case.
     """
     from datetime import datetime, timezone
     from services.ict.protections import ProtectionManager
-    manager = ProtectionManager(storage.sql)
-    manager.refresh()
-    status = manager.status()
+    published = storage.sql.get_value("ict_worker_status", {}) or {}
+    published_at = _kv_age_seconds(published.get("updated_at"))
+    status = published.get("protections") if isinstance(published.get("protections"), dict) else None
+    source = "published"
+    if status is None or "muted" not in status or published_at is None or published_at > 120:
+        manager = ProtectionManager(storage.sql)
+        manager.refresh()
+        status = manager.status()
+        source = "recomputed"
     for entry in status["muted"]:
         until = entry.get("until")
         if isinstance(until, (int, float)):
             entry["until"] = datetime.fromtimestamp(until, tz=timezone.utc).isoformat(timespec="seconds")
+    status["source"] = source
     status["generated_at"] = datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
     return status
+
+
+def _kv_age_seconds(value: Any) -> Optional[float]:
+    """Age of a naive-local ISO timestamp (the worker writes ``datetime.now()``)."""
+    from datetime import datetime
+    try:
+        ts = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return (datetime.now() - ts).total_seconds()
 
 
 @app.get("/api/ict/performance")
@@ -1232,29 +1250,41 @@ def ict_performance(days: int = 30, kind: str = "m5"):
 
     report = perf_mod.performance_report(rows, kind=kind)
 
-    # Annotate mute status per symbol (aggregate across timeframes)
-    prot = ProtectionManager(storage.sql)
-    prot.refresh()
-    prot_status = prot.status()
+    # Annotate mute status per symbol (aggregate across timeframes). Prefer the
+    # worker's published state when fresh (~20 s cycle); recompute only when it is
+    # stale or absent (review #10 — no full idea scan per request).
+    published = storage.sql.get_value("ict_worker_status", {}) or {}
+    published_at = _kv_age_seconds(published.get("updated_at"))
+    prot_status = published.get("protections") if isinstance(published.get("protections"), dict) else None
+    prot_source = "published"
+    if prot_status is None or "muted" not in prot_status or published_at is None or published_at > 120:
+        prot = ProtectionManager(storage.sql)
+        prot.refresh()
+        prot_status = prot.status()
+        prot_source = "recomputed"
     flags: dict[str, set[str]] = {}
     for m in prot_status["muted"]:
         sym = m["symbol"]
         flags.setdefault(sym, set()).update(m["rules"])
     if prot_status["global_mute"]:
-        flags.setdefault("__GLOBAL_MUTE__", set()).add("max_drawdown")
+        global_reason = str(prot_status.get("global_reason") or "max_drawdown")
 
     annotated = []
     for entry in report["by_symbol"]:
         sym = entry["label"]
+        rules = sorted(flags.get(sym, set()))
+        if prot_status["global_mute"] and not rules:
+            rules = [global_reason]              # the mute has a visible cause (review #9)
         annotated.append({
             **entry,
             "muted": sym in flags or prot_status["global_mute"],
-            "protection_rules": sorted(flags.get(sym, [])),
+            "protection_rules": rules,
         })
 
     report["by_symbol"] = annotated
     report["global_mute"] = prot_status["global_mute"]
     report["global_reason"] = prot_status["global_reason"]
+    report["gate_protections_source"] = prot_source
     report["generated_at"] = datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
     return report
 

@@ -437,7 +437,7 @@ export default function IctAlerts() {
   const [chartError, setChartError] = useState('');
 const [chartTfs, setChartTfs] = useState({});
 const [layersMaps, setLayersMaps] = useState({});
-const defaultLayers = { sessions: true, zones: false, liquidity: true, structure: true, position: true };
+const defaultLayers = { sessions: true, zones: false, liquidity: true, structure: true, ideas: false, position: true };
   const [filters, setFilters] = useState({ tf: '', side: '', tier: '', q: '', eligible: false });
   const [showClosed, setShowClosed] = useState(false);
   const [now, setNow] = useState(Date.now());

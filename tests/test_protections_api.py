@@ -37,6 +37,22 @@ def test_protections_endpoint_empty_store(client):
     assert body["global_mute"] is False
     assert body["global_reason"] is None
     assert body["muted"] == []
+    assert body["source"] == "recomputed"      # no worker kv -> derived from the DB
+
+
+def test_protections_endpoint_prefers_fresh_published_state(client):
+    """Fresh worker kv wins over a recompute (review #10) — a state that disagrees
+    with the DB proves the source."""
+    api, store = client
+    store.set_value("ict_worker_status", {
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "protections": {"global_mute": True, "global_reason": "worker said so",
+                        "muted": [{"symbol": "PUB", "timeframe": "H1", "rules": ["cooldown"], "until": None}]},
+    })
+    body = api.get("/api/ict/protections").json()
+    assert body["source"] == "published"
+    assert body["global_mute"] is True and body["global_reason"] == "worker said so"
+    assert [m["symbol"] for m in body["muted"]] == ["PUB"]
 
 
 def test_protections_endpoint_shows_muted_symbol(client):

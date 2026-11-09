@@ -27,3 +27,5 @@ def test_main_prints_report(tmp_path, monkeypatch, capsys):
     assert report["best"] is not None
     assert report["best"]["params"] == {"displacement_atr": 1.5}
     assert report["best"]["objective"]["limit"]["n"] >= 1
+    # The real path (H4 bars supplied) must be a REAL gate now, not vacuous (review #1).
+    assert report["gate"] == "ok"

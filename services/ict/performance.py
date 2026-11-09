@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from services.ict import ideas as idea_lib
-from services.ict.protections import _parse_ts
+from services.ict.protections import parse_ts
 
 
 def _resolved(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
@@ -19,7 +19,7 @@ def _resolved(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
 def _chrono(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     # Epoch-based order (same semantics as protections): correct even when the
     # store mixes naive server-time and aware ISO strings.
-    return sorted(rows, key=lambda r: _parse_ts(r.get("resolved_at") or r.get("detected_at")))
+    return sorted(rows, key=lambda r: parse_ts(r.get("resolved_at") or r.get("detected_at")))
 
 
 def _win_streak(resolved_chrono: list[dict[str, Any]], kind: str) -> int:

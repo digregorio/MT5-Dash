@@ -119,3 +119,35 @@ def test_performance_endpoint_kind_param(client):
     resp = api.get("/api/ict/performance?kind=m5")
     assert resp.status_code == 200
     assert resp.json()["by_symbol"][0]["label"] == "XAUUSD"
+
+
+def test_performance_prefers_fresh_worker_published_protections(client):
+    """The endpoint must use the worker's published state when fresh — not rescan
+    the ideas per request (review #10). A published state that DISAGREES with the
+    DB proves which source was used."""
+    api, store = client
+    store.set_value("ict_worker_status", {
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "protections": {"global_mute": False, "global_reason": None,
+                        "muted": [{"symbol": "PUBLISHED", "timeframe": "M15",
+                                   "rules": ["cooldown"], "until": None}]},
+    })
+    body = api.get("/api/ict/performance").json()
+    assert body["global_mute"] is False
+    # PUBLISHED exists only in the kv (no ideas in the DB): a recompute would show nothing.
+    published_row = next((e for e in body["by_symbol"] if e["label"] == "PUBLISHED"), None)
+    assert published_row is None     # no ideas -> no performance row; kv mutes don't invent rows
+    assert body["gate_protections_source"] == "published"
+
+
+def test_performance_recomputes_when_published_stale(client):
+    """A stale (> 120 s) published state must not be trusted — recompute (review #10)."""
+    api, store = client
+    store.set_value("ict_worker_status", {
+        "updated_at": (datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds"),
+        "protections": {"global_mute": True, "global_reason": "stale",
+                        "muted": [{"symbol": "STALE", "timeframe": "M15", "rules": ["x"], "until": None}]},
+    })
+    body = api.get("/api/ict/performance").json()
+    assert body["global_mute"] is False      # recomputed from the empty DB
+    assert body["gate_protections_source"] == "recomputed"

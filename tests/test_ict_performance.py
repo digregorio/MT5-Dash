@@ -90,12 +90,12 @@ def test_chrono_order_handles_mixed_tz_formats():
     == 08:00Z. True order: alvo (07:00Z) then stop (08:00Z) → streak 0, last "stop".
     A lexicographic sort would place the aware row first → streak 1, last "alvo".
     """
-    from services.ict.protections import _parse_ts
+    from services.ict.protections import parse_ts
     rows = [
         _row("a", outcome="alvo", result_r=1.0, resolved_at="2026-11-01T09:00:00"),        # 07:00Z (server +2)
         _row("b", outcome="stop", result_r=-1.0, resolved_at="2026-11-01T08:00:00+00:00"),  # 08:00Z
     ]
-    assert _parse_ts(rows[0]["resolved_at"]) < _parse_ts(rows[1]["resolved_at"])  # precondition
+    assert parse_ts(rows[0]["resolved_at"]) < parse_ts(rows[1]["resolved_at"])  # precondition
     entry = group_stats(rows, lambda r: r["canonical_symbol"])[0]
     assert entry["win_streak"] == 0 and entry["last_outcome"] == "stop"
 
