@@ -24,6 +24,17 @@ def test_lookahead_ok_on_causal_engine():
     assert report["compared"] > 0
 
 
+def test_lookahead_real_path_compares_with_htf_bias():
+    """The production path (HTF bars supplied → bias derived from them) must also
+    produce setups — a gate that compares 0 setups validates nothing (review #1)."""
+    from hyperopt_fixture import replay_fixture
+    fx = replay_fixture()["TEST"]
+    extract = engine_extract("TEST", "M15", config=None, htf_bars=fx["H4"], htf="H4")
+    report = lookahead_report(fx["M15"], extract, horizon=3)
+    assert report["compared"] > 0, "a vacuous gate (compared=0) validates nothing"
+    assert report["ok"] is True
+
+
 def test_lookahead_bites_on_injected_leak():
     """A feature that reads bars after as_of must be flagged — proof the harness detects leaks."""
     bars = _bullish_setup_series(True)

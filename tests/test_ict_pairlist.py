@@ -79,3 +79,27 @@ def test_select_cap_keeps_best_first():
     out = select(["CCC", "AAA", "BBB"], ms, enabled=True, max_symbols=2, watchlist=set(),
                  min_avg_volume=100, atr_pct_band=(0.1, 5.0), max_spread_pct=0.1, min_range_stability=0.5)
     assert out == ["AAA", "BBB"]    # ranked by quality (deterministic), cap 2
+
+
+def test_select_unknown_stability_ranks_last():
+    """Unknown stability must rank WORST, not best (regression pin: the sentinel
+    -1.0 negates to +1.0, larger than any real key, so it sorts last)."""
+    ms = {
+        "REAL_HIGH": {"symbol": "REAL_HIGH", "bars": 10, "avg_volume": 5000, "atr_pct": 1.0, "spread_pct": 0.01, "range_stability": 0.9},
+        "REAL_LOW": {"symbol": "REAL_LOW", "bars": 10, "avg_volume": 5000, "atr_pct": 1.0, "spread_pct": 0.01, "range_stability": 0.1},
+        "NONE_STAB": {"symbol": "NONE_STAB", "bars": 10, "avg_volume": 5000, "atr_pct": 1.0, "spread_pct": 0.01, "range_stability": None},
+    }
+    out = select(["REAL_LOW", "NONE_STAB", "REAL_HIGH"], ms, enabled=True, max_symbols=10, watchlist=set(),
+                 min_avg_volume=0, atr_pct_band=(0, 5), max_spread_pct=1, min_range_stability=0)
+    assert out == ["REAL_HIGH", "REAL_LOW", "NONE_STAB"]
+
+
+def test_select_cap_reserves_room_for_watchlist():
+    """The cap applies to the ranked set only: watchlist/cold-start symbols keep
+    their slot (review #3 — before, the cap truncated them)."""
+    ms = {s: metrics(s, [_bar(i, volume=5000, h=101, l=99) for i in range(50)], {"bid": 100.0, "ask": 100.02, "price": 100.01})
+          for s in ("AAA", "BBB", "CCC")}
+    ms["WATCH"] = metrics("WATCH", [_bar(i, volume=1.0, h=101, l=99) for i in range(50)], {"bid": 100.0, "ask": 100.02, "price": 100.01})
+    out = select(["AAA", "BBB", "CCC", "WATCH"], ms, enabled=True, max_symbols=3, watchlist={"WATCH"},
+                 min_avg_volume=100, atr_pct_band=(0.1, 5.0), max_spread_pct=0.1, min_range_stability=0.5)
+    assert "WATCH" in out and len(out) == 3 and out[-1] == "WATCH"
