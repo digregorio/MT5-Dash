@@ -10,6 +10,17 @@ where npm >nul 2>&1 || (echo npm not found.&pause&exit /b 1)
 if not exist "node_modules" call npm install
 if errorlevel 1 goto failed
 
+rem ALWAYS rebuild the frontend before serving: vite preview serves dist/ as-is,
+rem so a stale dist/ is how "my fix still doesn't work" happens (the running
+rem dashboard keeps showing the old bundle). The hash in dist/assets changes
+rem on every successful build — it is the freshness proof.
+echo Building frontend (npm run build)...
+call npm run build
+if errorlevel 1 goto failed
+rem Freshness proof: the newest dist asset must be newer than this script started.
+for /f %%H in ('powershell -NoProfile -Command "(Get-ChildItem dist\assets -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime.ToString('yyyyMMddHHmmss')"') do set BUNDLE_TS=%%H
+echo Frontend bundle built at %BUNDLE_TS%.
+
 rem Single-instance guard: double-clicking this file used to start a second MT5
 rem worker that fought the first one over the bridge (blinking snapshots).
 rem Exit codes: 0 = owner alive (skip), 1 = no owner file (start), 2 = stale (start).

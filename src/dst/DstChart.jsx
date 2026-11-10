@@ -71,7 +71,34 @@ function sweepShapes(sweeps, times, barSeconds) {
  * (green while bullish, red while bearish) + ledger trade markers + Sweep
  * Reversal Map zones. Bars/series come from GET /api/dema-supertrend/chart.
  */
+/**
+ * DEMA Supertrend chart for one symbol: candles + DEMA line + Supertrend
+ * (green while bullish, red while bearish) + ledger trade markers + Sweep
+ * Reversal Map zones. Bars/series come from GET /api/dema-supertrend/chart.
+ *
+ * Reset contract (same as IctChart): the wrapper owns the nonce and remounts
+ * the canvas component via `key` — a fresh chart instance always frames by
+ * default, independent of effect timing.
+ */
 export default function DstChart({ symbol, timeframe, count = 500, trades, height = 420 }) {
+  const [resetSignal, setResetSignal] = useState(0);
+  if (!symbol) return <div className="empty small">Selecione um ativo no board.</div>;
+  return (
+    <div className="ict-chart-wrap">
+      <div className="ict-chart-toolbar">
+        <div className="ict-seg" role="group" aria-label="Reset gráfico DEMA">
+          <button type="button" title="Voltar ao enquadramento original"
+            onClick={() => setResetSignal(n => n + 1)}>↺</button>
+        </div>
+      </div>
+      {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
+      <DstChartCanvas key={`dst-chart-${symbol}-${timeframe}-${resetSignal}`}
+        symbol={symbol} timeframe={timeframe} count={count} trades={trades} height={height} />
+    </div>
+  );
+}
+
+function DstChartCanvas({ symbol, timeframe, count = 500, trades, height = 420 }) {
   const hostRef = useRef(null);
   const chartRef = useRef(null);
   const candleRef = useRef(null);
@@ -86,7 +113,6 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
   const [loading, setLoading] = useState(false);
   const [staleNote, setStaleNote] = useState('');
   const framedRef = useRef('');
-  const [resetSignal, setResetSignal] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -220,10 +246,10 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
       // close — never the string-count heuristic (personalization fix).
       const digits = digitsOf(null, data.digits ?? candles[candles.length - 1]?.close);
       candle.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: 1 / 10 ** digits } });
-      // Default framing only when the frame actually changes (symbol/timeframe
-      // switch or an explicit reset) — the 30 s board poll must NEVER yank the
-      // operator's pan/zoom back to the default (the "chart keeps jumping" bug).
-      const frameKey = `${data.symbol || symbol}|${data.timeframe}|${resetSignal}`;
+      // Default framing on the first draw of a frame only — the 30 s board poll
+      // must NEVER yank the operator's pan/zoom back (the "keeps jumping" bug).
+      // A reset re-frames structurally: the WRAPPER remounts this component via `key`.
+      const frameKey = `${data.symbol || symbol}|${data.timeframe}`;
       if (framedRef.current !== frameKey && times.length) {
         framedRef.current = frameKey;
         chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, times.length - 180), to: times.length - 1 + 6 });
@@ -231,18 +257,10 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
     } catch (e) {
       setError(`Falha ao desenhar o gráfico: ${e?.message || e}`);
     }
-  }, [data, trades, resetSignal, symbol, timeframe]);
+  }, [data, trades, symbol, timeframe]);
 
-  if (!symbol) return <div className="empty small">Selecione um ativo no board.</div>;
   return (
     <div className="ict-chart-wrap">
-      <div className="ict-chart-toolbar">
-        <div className="ict-seg" role="group" aria-label="Reset gráfico DEMA">
-          <button type="button" title="Voltar ao enquadramento original"
-            onClick={() => setResetSignal(n => n + 1)}>↺</button>
-        </div>
-      </div>
-      {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
       <div ref={hostRef} className="ict-lwc" style={{ height }} role="img" aria-label={`Gráfico DEMA Supertrend ${symbol} ${timeframe}`} />
       {loading && <div className="empty small">Carregando barras…</div>}
       {!loading && error && <div className="error" role="alert">{error}</div>}

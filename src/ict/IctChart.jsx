@@ -119,13 +119,14 @@ function ideaShapes(idea, times, barSeconds, offset, layers, digits) {
  * Candles with the ICT reading drawn on them. ``data`` is /api/ict/chart; ``idea`` the
  * idea in focus (zone box, position tool, M5 confirmation, timeline markers).
  *
- * ``resetSignal`` (a nonce) forces the default framing again. The chart is
- * REMOUNTED on every nonce change via the ``chartKey`` prop: a fresh
- * lightweight-charts instance always draws with the default framing, so the
- * reset works regardless of effect dependency timing (the previous nonce-only
- * approach still failed for operators — this is the structural guarantee).
+ * Reset contract: the PARENT remounts this component via its `key` (nonce in
+ * the key). A fresh lightweight-charts instance always draws with the default
+ * framing — the reset is structural, independent of effect timing.
  */
-export default function IctChart({ data, idea, layers, height = 480, resetSignal = 0 }) {
+export default function IctChart({ data, idea, layers, height = 480 }) {
+  // Reset contract: the PARENT remounts this component via its `key` (nonce in
+  // the key) — no resetSignal prop here by design; a nonce inside the component
+  // was dead code after the remount switch.
   const hostRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
@@ -245,12 +246,10 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
       markers.sort((a, b) => a.time - b.time);
       try { markersRef.current?.setMarkers(markers.slice(-80)); } catch { /* invalid marker */ }
 
-      // Default framing: first draw of a frame, or an explicit reset request
-      // (the nonce changes when the operator hits "voltar ao original").
-      // resetSignal MUST be in the effect's dependency array — a nonce-only
-      // change (button pressed, same data/idea/layers) must still re-run this
-      // effect, otherwise the reset never re-frames.
-      const frameKey = `${data.symbol}|${data.timeframe}|${idea?.idea_id || ''}|${resetSignal}`;
+      // Default framing: first draw of a frame. Re-framing on idea/timeframe
+      // change; a reset re-frames structurally because the PARENT remounts this
+      // component via `key` (a fresh instance always frames by default).
+      const frameKey = `${data.symbol}|${data.timeframe}|${idea?.idea_id || ''}`;
       if (framedRef.current !== frameKey && times.length) {
         framedRef.current = frameKey;
         const startT = idea ? Math.min(...[ep(idea.zone?.time), ep(idea.sweep?.time), ep(idea.detected_at)].filter(v => v != null)) : null;
@@ -264,7 +263,7 @@ export default function IctChart({ data, idea, layers, height = 480, resetSignal
     } catch (e) {
       setError(`Falha ao desenhar o gráfico: ${e?.message || e}`);
     }
-  }, [data, idea, layers, resetSignal]);
+  }, [data, idea, layers]);
 
   const empty = !data ? 'Selecione uma ideia para ver o gráfico.' : !data.bars?.length ? 'Sem barras para este timeframe.' : null;
   return (
