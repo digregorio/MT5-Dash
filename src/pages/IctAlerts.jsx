@@ -113,7 +113,9 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
         </div>
       </div>
       {chartError && <div className="warning">{chartError}</div>}
-      <IctChart data={chart} idea={idea} layers={layers} height={460} resetSignal={resetSignal} />
+      {/* key remounts the whole chart on reset: a fresh chart instance ALWAYS
+          draws with the default framing — structural reset, no nonce race. */}
+      <IctChart key={`ict-chart-${idea.idea_id}-${resetSignal}`} data={chart} idea={idea} layers={layers} height={460} />
       <p className="ict-chart-note">Hora local. {chart?.source === 'worker' ? 'Barras ao vivo do worker MT5.' : 'Barras do cache local (MT5 fora ou ideia passada).'} Faixas: killzones Ásia, Londres e NY. Linhas tracejadas: liquidez ainda não tomada.</p>
       <Levels idea={idea} />
       <div className="ict-prob-block">

@@ -119,10 +119,11 @@ function ideaShapes(idea, times, barSeconds, offset, layers, digits) {
  * Candles with the ICT reading drawn on them. ``data`` is /api/ict/chart; ``idea`` the
  * idea in focus (zone box, position tool, M5 confirmation, timeline markers).
  *
- * ``resetSignal`` (a nonce) forces the default framing again: pan/zoom done by
- * the operator stays until this number changes, so the "reset layers" button
- * can bring the picture back even when timeframe and layers were already at
- * their defaults (nothing else would have changed).
+ * ``resetSignal`` (a nonce) forces the default framing again. The chart is
+ * REMOUNTED on every nonce change via the ``chartKey`` prop: a fresh
+ * lightweight-charts instance always draws with the default framing, so the
+ * reset works regardless of effect dependency timing (the previous nonce-only
+ * approach still failed for operators — this is the structural guarantee).
  */
 export default function IctChart({ data, idea, layers, height = 480, resetSignal = 0 }) {
   const hostRef = useRef(null);
