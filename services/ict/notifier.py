@@ -52,8 +52,11 @@ SOUNDS: dict[str, list[tuple[int, int]]] = {
     "cancelled": [(523, 140)],
     "summary": [(659, 120), (880, 120), (1047, 220)],
     "killzone": [(1047, 130), (1318, 180)],
+    "dst_signal": [(800, 100), (0, 50), (1000, 200)],
+    "dst_closed": [(600, 150), (0, 50), (800, 250)],
 }
 HARD_KINDS = {"confirmed", "target", "stop", "timeout", "killzone"}
+DST_KINDS = {"dst_signal", "dst_closed"}
 STICKY_KINDS = {"confirmed", "in_zone"}
 
 
@@ -83,7 +86,9 @@ class IctNotifier:
         self._sound_lock = threading.Lock()
         self._day = ""
         self.count = 0
+        self.dst_count = 0
         self.dropped = 0
+        self.dst_dropped = 0
         self.last: Optional[dict[str, Any]] = None
         self.ntfy = None
         use_ntfy = getattr(config, "ICT_NOTIFY_NTFY", False) if ntfy is None else ntfy
@@ -99,6 +104,7 @@ class IctNotifier:
         day = datetime.now().date().isoformat()
         if day != self._day:
             self._day, self.count, self.dropped = day, 0, 0
+            self.dst_count, self.dst_dropped = 0, 0
 
     def status(self) -> dict[str, Any]:
         self._roll_day()
@@ -107,32 +113,59 @@ class IctNotifier:
 
     def notify(self, kind: str, title: str, lines: list[str], *, tag: Optional[str] = None, url: Optional[str] = None) -> dict[str, Any]:
         self._roll_day()
-        if self.per_day > 0 and self.count >= self.per_day and kind not in HARD_KINDS:
-            self.dropped += 1
+        hard = kind in HARD_KINDS
+        dst = kind in DST_KINDS
+        budget = config.DST_PUSH_PER_DAY if dst else self.per_day
+        count = self.dst_count if dst else self.count
+        if budget > 0 and count >= budget and not hard:
+            if dst:
+                self.dst_dropped += 1
+            else:
+                self.dropped += 1
             return {"sent": False, "reason": "budget"}
         if not (self.desktop or self.sound or self.ntfy):
             return {"sent": False, "reason": "disabled"}
-        self.count += 1
         self.last = {"kind": kind, "title": title, "at": datetime.now().isoformat(timespec="seconds")}
         if self.dry_run:
             logger.info("[dry-run] %s | %s", title, " | ".join(lines))
-            return {"sent": True, "reason": "dry_run"}
+            self._spend(kind)
+            return {"sent": True, "reason": "dry_run", "channels": {"toast": None, "sound": bool(self.sound), "ntfy": self.ntfy is not None}}
+        toast_ok: Optional[bool] = None
         if self.desktop:
-            self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
+            toast_ok = self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
         if self.sound:
             self._play(kind)
+        ntfy_ok: Optional[bool] = None
         if self.ntfy is not None:
             try:
                 self.ntfy.send(title, "\n".join(lines), priority="high" if kind in HARD_KINDS else "default")
+                ntfy_ok = True
             except Exception:  # noqa: BLE001
                 logger.debug("ntfy send failed", exc_info=True)
-        return {"sent": True, "reason": None}
+                ntfy_ok = False
+        sent = toast_ok is True or ntfy_ok is True
+        # Sound alone only counts as delivery when both desktop and ntfy are off.
+        if not sent and toast_ok is None and ntfy_ok is None and self.sound:
+            sent = True
+        if not sent:
+            # Nothing went out, so the daily budget is not consumed.
+            return {"sent": False, "reason": "toast_failed", "channels": {"toast": False, "sound": bool(self.sound), "ntfy": ntfy_ok}}
+        self._spend(kind)
+        return {"sent": True, "reason": None, "channels": {"toast": toast_ok, "sound": bool(self.sound), "ntfy": ntfy_ok}}
+
+    def _spend(self, kind: str) -> None:
+        """Consume the daily budget of the counter the kind belongs to."""
+        if kind in DST_KINDS:
+            self.dst_count += 1
+        elif kind not in HARD_KINDS:
+            self.count += 1
 
     # -------------------------------------------------------------- channels
-    def _toast(self, title: str, lines: list[str], *, tag: Optional[str], url: Optional[str], sticky: bool) -> None:
+    def _toast(self, title: str, lines: list[str], *, tag: Optional[str], url: Optional[str], sticky: bool) -> bool:
+        """Show the toast; wait up to 8s so the caller knows if it went out."""
         if not self.windows:
             logger.info("toast (non-Windows): %s | %s", title, " | ".join(lines))
-            return
+            return True
         env = {**os.environ, "ICT_TOAST_XML": toast_xml(title, lines, url, sticky), "ICT_TOAST_APP": TOAST_APP_ID,
                "ICT_TOAST_TAG": (tag or "")[:60]}
         try:
@@ -141,7 +174,7 @@ class IctNotifier:
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as exc:
             logger.warning("toast could not start PowerShell: %s", exc)
-            return
+            return False
 
         def _reap() -> None:
             try:
@@ -152,7 +185,20 @@ class IctNotifier:
                 proc.kill()
                 logger.warning("toast timed out")
 
-        threading.Thread(target=_reap, name="ict-toast", daemon=True).start()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            # Slow PowerShell is not a delivery failure: the reaper thread keeps
+            # watching the process and logs the outcome when it finishes.
+            threading.Thread(target=_reap, name="ict-toast", daemon=True).start()
+            logger.info("toast ok (slow PowerShell, reaper watching)")
+            return True
+        if proc.returncode:
+            err = proc.stderr.read() or b""
+            logger.warning("toast failed (%s): %s", proc.returncode, err.decode("utf-8", "ignore").strip()[:300])
+            return False
+        logger.info("toast ok")
+        return True
 
     def _play(self, kind: str) -> None:
         pattern = SOUNDS.get(kind) or SOUNDS["armed"]

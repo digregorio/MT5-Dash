@@ -738,7 +738,7 @@ class IctAlertWorker:
                                     message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})",
                                     explanation=[f"Entrada {trade['entry_price']} · saída {trade['exit_price']} · {trade['exit_reason']}"])
                         self.notifier.notify(
-                            "dema_supertrend",
+                            "dst_closed",
                             f"{emoji} DEMA Supertrend encerrada — {symbol} {tf}",
                             [f"{trade['direction']} aberto em {trade['entry_price']}",
                              f"Saída ({trade['exit_reason']}) em {trade['exit_price']}",
@@ -810,7 +810,7 @@ class IctAlertWorker:
                             zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
                             message=f"DEMA Supertrend {side} {symbol} {tf}")
                 self.notifier.notify(
-                    "dema_supertrend", f"📈 DEMA Supertrend {side} — {symbol} {tf}",
+                    "dst_signal", f"📈 DEMA Supertrend {side} — {symbol} {tf}",
                     [f"Entrada {side} @ {sig.get('close')}", f"Stop: {sig['plan'].get('stop')}",
                      f"Saída: {sig['plan'].get('exit')}"],
                     tag=f"dst-{symbol}-{tf}-{sig.get('time')}",

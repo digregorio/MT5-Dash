@@ -176,6 +176,7 @@ ICT_NOTIFY_MIN_EXP_R = float(os.getenv("ICT_NOTIFY_MIN_EXP_R", "0.15"))
 ICT_MIN_RR_CONFIRMED = float(os.getenv("ICT_MIN_RR_CONFIRMED", "1.0"))
 # Desktop only by default: Windows toast window + sound, never the phone.
 ICT_PUSH_PER_DAY = int(os.getenv("ICT_PUSH_PER_DAY", "20"))
+DST_PUSH_PER_DAY = int(os.getenv("DST_PUSH_PER_DAY", "30"))
 ICT_NOTIFY_NTFY = os.getenv("ICT_NOTIFY_NTFY", "false").lower() == "true"
 ICT_DASHBOARD_URL = os.getenv("ICT_DASHBOARD_URL", "http://127.0.0.1:5173").rstrip("/")
 # M5 bars kept per symbol with ideas in progress (7000 bars ~ 24 days of a 24/7 market,
