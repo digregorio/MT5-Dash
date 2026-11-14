@@ -1,6 +1,8 @@
 """Live DEMA Supertrend ledger: persistence, stop/exit rules and ranking."""
 from __future__ import annotations
 
+import json
+
 from services.dema_supertrend_tracker import DemaSupertrendTracker, compute_ranking_full, overall_stats
 
 
@@ -13,6 +15,19 @@ class FakeStore:
 
     def set_value(self, key, value):
         self.values[key] = value
+
+
+class JsonStore:
+    """Round-trips through JSON like the real kv store (FakeStore hides identity bugs)."""
+
+    def __init__(self):
+        self.kv: dict = {}
+
+    def get_value(self, key, default=None):
+        return json.loads(self.kv[key]) if key in self.kv else default
+
+    def set_value(self, key, value):
+        self.kv[key] = json.dumps(value)
 
 
 def _sig(time: str, *, trend: int, armed: bool, close: float, low: float, high: float, stop: float):
@@ -98,3 +113,51 @@ def test_compute_ranking_full_profit_factor():
     assert ranking[0]["profit_factor"] == 2.0
     stats = overall_stats(trades)
     assert stats["closed_trades"] == 2 and stats["win_rate"] == 0.5 and stats["total_r"] == 1.0
+
+
+def test_close_after_restart_is_persisted_in_the_ledger():
+    store = JsonStore()
+    DemaSupertrendTracker(store).process_signal(
+        "XAUUSD", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0))
+    restarted = DemaSupertrendTracker(store)
+    events = restarted.process_signal(
+        "XAUUSD", "M15", _sig("t2", trend=1, armed=False, close=97.5, low=97.4, high=98.2, stop=98.0))
+    assert [k for k, _ in events] == ["closed"]
+    state = store.get_value("dst_trades_state")
+    assert state["open"] == {}
+    assert state["trades"][0]["exit_reason"] == "stop_loss" and state["trades"][0]["exit_price"] == 98.0
+    stats = restarted.snapshot()["stats"]
+    assert stats["closed_trades"] == 1 and stats["open_trades"] == 0 and stats["total_r"] == -1.0
+
+
+def test_open_entry_missing_from_trades_is_readopted_not_lost():
+    store = JsonStore()
+    orphan_open = {"id": "dst-9", "symbol": "XAUUSD", "timeframe": "M15", "direction": "long",
+                   "entry_time": "t1", "entry_price": 100.0, "stop": 98.0,
+                   "exit_time": None, "exit_price": None, "exit_reason": "open", "profit_r": 0.0}
+    store.set_value("dst_trades_state", {"trades": [], "open": {"XAUUSD|M15": orphan_open}, "last_bar": {}, "seq": 9})
+    tracker = DemaSupertrendTracker(store)
+    assert tracker.open["XAUUSD|M15"] is tracker.trades[0]
+
+
+def test_malformed_state_does_not_raise():
+    store = JsonStore()
+    store.set_value("dst_trades_state", {"trades": [{"symbol": "X"}, "garbage"], "open": {"X|M15": None}, "seq": "7"})
+    tracker = DemaSupertrendTracker(store)
+    assert tracker.open == {} and tracker._seq == 7
+
+
+def test_persistence_keeps_open_trade_and_500_latest_closed():
+    store = JsonStore()
+    open_trade = {"id": "dst-open", "exit_price": None}
+    closed = [{"id": f"dst-{n}", "exit_price": 1.0} for n in range(501)]
+    store.set_value("dst_trades_state", {
+        "trades": [open_trade, *closed],
+        "open": {"XAUUSD|M15": open_trade},
+    })
+    tracker = DemaSupertrendTracker(store)
+    tracker._persist()
+    trades = store.get_value("dst_trades_state")["trades"]
+    assert len(trades) == 501
+    assert trades[0]["id"] == "dst-open"
+    assert [t["id"] for t in trades[1:]] == [f"dst-{n}" for n in range(1, 501)]

@@ -109,15 +109,35 @@ class DemaSupertrendTracker:
     def __init__(self, store: Any):
         self.store = store
         state = store.get_value(STATE_KEY, {}) or {}
-        self.trades: List[Dict[str, Any]] = list(state.get("trades") or [])
-        self.open: Dict[str, Dict[str, Any]] = dict(state.get("open") or {})
+        self.trades: List[Dict[str, Any]] = []
+        trades_by_id: Dict[str, Dict[str, Any]] = {}
+        for trade in state.get("trades") or []:
+            if not isinstance(trade, dict) or not trade.get("id"):
+                logger.warning("Discarding malformed trade ledger entry: %r", trade)
+                continue
+            self.trades.append(trade)
+            trades_by_id[trade["id"]] = trade
+        self.open: Dict[str, Dict[str, Any]] = {}
+        for key, trade in (state.get("open") or {}).items():
+            if not isinstance(trade, dict) or not trade.get("id"):
+                logger.warning("Discarding malformed open trade entry %s: %r", key, trade)
+                continue
+            canonical = trades_by_id.get(trade["id"])
+            if canonical is None:
+                canonical = trade
+                self.trades.append(canonical)
+                trades_by_id[canonical["id"]] = canonical
+            self.open[key] = canonical
         self.last_bar: Dict[str, str] = dict(state.get("last_bar") or {})
         self._seq: int = int(state.get("seq") or 0)
 
     # ------------------------------------------------------------------ state
     def _persist(self) -> None:
+        retained = {id(trade) for trade in self.open.values()}
+        closed = [trade for trade in self.trades if id(trade) not in retained]
+        retained.update(id(trade) for trade in closed[-500:])
         self.store.set_value(STATE_KEY, {
-            "trades": self.trades[-500:],
+            "trades": [trade for trade in self.trades if id(trade) in retained],
             "open": self.open,
             "last_bar": self.last_bar,
             "seq": self._seq,
