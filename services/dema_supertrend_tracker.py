@@ -25,7 +25,7 @@ def compute_ranking(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Rank by symbol|tf|direction: expectancy first, then total R."""
     buckets: Dict[str, Dict[str, Any]] = {}
     for t in trades:
-        if t.get("exit_price") is None:
+        if t.get("excluded") or t.get("exit_price") is None:
             continue
         key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
         b = buckets.setdefault(key, {
@@ -56,7 +56,7 @@ def compute_ranking_full(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Ranking with exact profit factor (gross wins / gross losses per bucket)."""
     buckets: Dict[str, Dict[str, Any]] = {}
     for t in trades:
-        if t.get("exit_price") is None:
+        if t.get("excluded") or t.get("exit_price") is None:
             continue
         key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
         b = buckets.setdefault(key, {
@@ -83,7 +83,8 @@ def compute_ranking_full(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def overall_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
-    closed = [t for t in trades if t.get("exit_price") is not None]
+    included = [t for t in trades if not t.get("excluded")]
+    closed = [t for t in included if t.get("exit_price") is not None]
     wins = sum(1 for t in closed if t["profit_r"] > 0)
     losses = sum(1 for t in closed if t["profit_r"] < 0)
     total_r = sum(float(t.get("profit_r") or 0.0) for t in closed)
@@ -93,7 +94,7 @@ def overall_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
         peak = max(peak, equity)
         max_dd = max(max_dd, peak - equity)
     return {
-        "open_trades": len(trades) - len(closed),
+        "open_trades": len(included) - len(closed),
         "closed_trades": len(closed),
         "wins": wins, "losses": losses,
         "win_rate": round(wins / len(closed), 3) if closed else None,
