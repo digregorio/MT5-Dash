@@ -32,18 +32,21 @@ def calibrate(store: Any, *, min_sample: int = 20, now: datetime | None = None) 
     pairs: list[tuple[float, float, str | None]] = []
     skipped_no_prob = 0
     seen_idea_ids: set[str] = set()
-    for d in decisions:
+    # Rows arrive newest-first; walk backwards so the EARLIEST decision per
+    # idea wins. An idea is only marked as seen after a row proves usable
+    # (valid probability + resolved outcome), so failed/error rows never
+    # consume the idea — a later valid row can still be sampled.
+    for d in reversed(decisions):
         idea_id = d.get("idea_id")
         if not idea_id:
             continue
-        # Re-reviews log several rows per idea; keep only the newest decision
-        # (rows arrive newest-first) so the sample counts ideas, not retries.
         if idea_id in seen_idea_ids:
             continue
-        seen_idea_ids.add(str(idea_id))
         idea = store.get_idea(str(idea_id))
         outcome = (idea or {}).get("outcome")
         if outcome not in ("alvo", "stop"):
+            continue
+        if d.get("error"):
             continue
         p = ((d.get("probabilities") or {}).get("verdict") or {}).get("operar")
         if p is None:
@@ -53,6 +56,8 @@ def calibrate(store: Any, *, min_sample: int = 20, now: datetime | None = None) 
             pairs.append((float(p), 1.0 if outcome == "alvo" else 0.0, d.get("conviction")))
         except (TypeError, ValueError):
             skipped_no_prob += 1
+            continue
+        seen_idea_ids.add(str(idea_id))
 
     sample = len(pairs)
     if sample < min_sample:
