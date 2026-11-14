@@ -7,6 +7,7 @@ smoke test lives separately in ``test_ict_ai_smoke.py``.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -89,8 +90,12 @@ class FakeStore:
         return []
 
     def ai_review_by_input_hash(self, digest, model=None):
-        return next((r for r in self.reviews if r["input_hash"] == digest and r["status"] == "valid"
-                     and (model is None or r.get("model") == model)), None)
+        # Same contract as the real store: prefer a valid review, else the
+        # latest attempt of any status (deterministic failures are cached).
+        rows = [r for r in self.reviews if r["input_hash"] == digest
+                and (model is None or r.get("model") == model)]
+        pool = [r for r in rows if r["status"] == "valid"] or rows
+        return pool[-1] if pool else None
 
     def insert_ai_review(self, review):
         review = {**review, "review_id": f"{review['idea_id']}:{review['input_hash'][:12]}", "created_at": "2026-10-24 10:00:00"}
@@ -664,6 +669,62 @@ def test_cycle_pauses_when_primary_and_fallback_both_down(with_wusrouter, monkey
     reviewer = AiReviewer(store=store, client=client)
     written = reviewer.run_cycle(limit=1)
     assert written == 0 and reviewer.stats["skipped"] == 1 and client.calls == []
+
+
+# ------------------------------------------------- one arm down never stops the race (C1)
+def test_unavailable_arm_does_not_block_the_others(with_key, monkeypatch):
+    """C1: breaker open only on arm-a — arm-b must still review; the cycle is
+    not cancelled as a whole."""
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1", "minimax/minimax-m3.1-flash"])
+    monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 45)
+    monkeypatch.setattr(settings, "api_key_2", lambda: "")        # minimax provider unconfigured
+    monkeypatch.setattr(settings, "base_url_2", lambda: P2_BASE)  # and its breaker open
+    monkeypatch.setattr(settings, "api_key_5", lambda: "")        # → fallback not ready either
+    store = FakeStore()
+    store.list_ideas = lambda **kwargs: [make_idea(idea_id="id-1")]
+    client = FakeRaceClient({"deepseek-v4.1": [VALID_REPLY]}, open_bases=[P2_BASE])
+    reviewer = AiReviewer(store=store, client=client)
+    written = reviewer.run_cycle(limit=1)
+    assert written == 1
+    assert store.reviews[0]["model"] == "deepseek-v4.1"
+
+
+# ------------------------------------------------- TTL per error class (C2)
+def _seed_cached_error(store: FakeStore, status: str, hours_ago: float) -> None:
+    """A cached non-valid attempt for idea id-1 / arm deepseek-4.1-flash-1017."""
+    digest = review_payload.input_hash(review_payload.build_payload(make_idea()))
+    store.reviews.append({
+        "idea_id": "id-1", "input_hash": digest, "status": status, "error": "falhou",
+        "prompt_version": review_v1.VERSION, "model": "deepseek-4.1-flash-1017",
+        "created_at": (datetime.now() - timedelta(hours=hours_ago)).isoformat(timespec="seconds"),
+    })
+
+
+def test_transient_error_is_retried_after_one_hour(with_key, monkeypatch):
+    """C2: an error:timeout cached 2 h ago is past the 1 h transient TTL —
+    the arm reviews the input again instead of replaying the failure."""
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    monkeypatch.setattr(config, "ICT_AI_PROMPT_AB", False)
+    store = FakeStore()
+    _seed_cached_error(store, "error:timeout", hours_ago=2)
+    client = FakeClient([VALID_REPLY])
+    reviewer = AiReviewer(store=store, client=client)
+    result = reviewer.review_idea(make_idea())
+    assert result.get("cached") is not True
+    assert result["status"] == "valid" and len(client.calls) == 1
+
+
+def test_deterministic_error_stays_cached(with_key, monkeypatch):
+    """C2: a deterministic error (http_422) keeps the long invalid TTL — 2 h
+    later it is still cached and no provider call is paid."""
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    monkeypatch.setattr(config, "ICT_AI_PROMPT_AB", False)
+    store = FakeStore()
+    _seed_cached_error(store, "error:http_422", hours_ago=2)
+    client = FakeClient([])
+    reviewer = AiReviewer(store=store, client=client)
+    result = reviewer.review_idea(make_idea())
+    assert result["cached"] is True and client.calls == []
 
 
 # ------------------------------------------------- Drex arm: real data, persisted failures

@@ -276,13 +276,20 @@ class AiReviewer:
             same_prompt = cached.get("prompt_version") == prompt.VERSION
             fresh = True
             if cached.get("status") != "valid":
-                # An invalid/error cache entry expires after the TTL so the arm
+                # A non-valid cache entry expires after a TTL so the arm
                 # eventually re-reviews the input (provider/model improvements).
+                # Transient errors (timeouts, upstream blips, rate limits) get a
+                # short TTL — they are worth retrying sooner — while
+                # deterministic failures keep the long invalid TTL.
+                status = str(cached.get("status") or "")
+                ttl = (config.ICT_AI_TRANSIENT_CACHE_TTL_HOURS
+                       if status in config.ICT_AI_TRANSIENT_ERRORS
+                       else config.ICT_AI_INVALID_CACHE_TTL_HOURS)
                 created = cached.get("created_at")
                 try:
                     from datetime import datetime as _dt
                     age_h = (_dt.now() - _dt.fromisoformat(str(created))).total_seconds() / 3600.0
-                    fresh = age_h < config.ICT_AI_INVALID_CACHE_TTL_HOURS
+                    fresh = age_h < ttl
                 except (ValueError, TypeError):
                     fresh = True
             if cached.get("status") == "valid" and same_prompt:
@@ -424,12 +431,9 @@ class AiReviewer:
         if not settings.api_key():
             self.publish_status("not_configured")
             return 0
-        # An arm only pauses the cycle when its provider AND mapped fallback are
-        # both down — paired samples must not diverge.
-        if any(self._arm_unavailable(m) for m in self.models()):
-            self.stats["skipped"] += 1
-            self.publish_status("running")
-            return 0
+        # An unavailable arm (provider AND mapped fallback both down) now only
+        # skips itself: the other arms keep reviewing — the race never stalls
+        # because one provider is down.
         if not self._hour_slot():
             self.publish_status("running")
             return 0
@@ -443,8 +447,14 @@ class AiReviewer:
         ordered = arms[offset:] + arms[:offset]
         for idea in candidates:
             for arm in ordered:
-                if not self._hour_slot() or self._arm_unavailable(arm):
-                    break
+                if self._arm_unavailable(arm):
+                    self.stats["skipped"] += 1
+                    continue
+                if not self._hour_slot():
+                    # The per-hour budget is spent — nothing more can be
+                    # reviewed this hour.
+                    self.publish_status("running")
+                    return written
                 result = self.review_idea(idea, model=arm)
                 if result.get("status") == "valid":
                     written += 1

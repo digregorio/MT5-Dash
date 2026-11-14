@@ -201,14 +201,19 @@ ICT_AI_MAX_PER_HOUR = int(os.getenv("ICT_AI_MAX_PER_HOUR", "1000"))
 # after it expires the arm reviews the same input again, picking up provider or
 # model improvements without paying for immediate retries.
 ICT_AI_INVALID_CACHE_TTL_HOURS = int(os.getenv("ICT_AI_INVALID_CACHE_TTL_HOURS", "24"))
+# Transient failures (timeouts, upstream blips, rate limits, empty replies) are
+# worth retrying much sooner than deterministic ones: they expire from the
+# review cache after this many hours instead of the 24 h invalid TTL.
+ICT_AI_TRANSIENT_CACHE_TTL_HOURS = float(os.getenv("ICT_AI_TRANSIENT_CACHE_TTL_HOURS", "1"))
+ICT_AI_TRANSIENT_ERRORS = ("error:timeout", "error:upstream", "error:empty_content",
+                           "error:http_429", "error:http_5xx")
 # Fase 5 — model race (investigação): every model in this list reviews the same
 # payloads in shadow mode; each review records its model and the shadow
 # comparison ranks the arms by E[R] of their "operar" verdicts. Same provider
 # and key; with >1 model the prompt A/B is paused (v1 only) so the sample per
 # arm is not diluted.
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
-    "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,"
-                      "wusrouter/gpt-5.6-terra:free,wusrouter/gpt-6-luna:free,experientiallabs/hy4,drex-max-finance").split(",") if m.strip()]
+    "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,drex-max-finance").split(",") if m.strip()]
 # Explicit historical arms. The maintenance command deletes only this narrow
 # allow-list; active race evidence is never removed by an automatic migration.
 ICT_AI_RETIRED_MODELS = (
