@@ -168,13 +168,14 @@ def _armed_sig():
             "flipped_on_last_bar": True, "plan": {"side": "long", "stop": 1.23, "exit": "close below Supertrend"}}
 
 
-def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key="sk-test", patch_signal=True, signal=None):
+def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key="sk-test", patch_signal=True, signal=None, mode="enforce"):
     """Run one _dema_supertrend_alerts cycle with the gate; return (notified, gate_calls)."""
     import services.ict.alert_worker as aw
     import services.dema_supertrend_indicators as dst_ind
     import services.ai.drex_adapter as drex_adapter
 
     monkeypatch.setattr(drex_adapter.settings, "api_key_4", lambda: api_key)
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE_MODE", mode)
 
     monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
@@ -277,7 +278,7 @@ def test_symbol_below_min_bars_is_skipped_without_alert_or_trade(monkeypatch):
 
 def test_risk_gate_blocks_dst_alert(monkeypatch):
     answers = {"news_risk": {"type": "score", "score": 0.9}}
-    notified, gate_calls, _ = _run_gate(monkeypatch, answers=answers)
+    notified, gate_calls, _ = _run_gate(monkeypatch, answers=answers, mode="enforce")
     assert gate_calls, "gate must be consulted"
     assert notified == [], "NO-GO must suppress the toast"
 
@@ -317,6 +318,50 @@ def test_risk_gate_uses_short_timeout(monkeypatch):
     """The gate runs inside the worker's hot loop: it must not wait 60s."""
     _, gate_calls, _ = _run_gate(monkeypatch)
     assert gate_calls and gate_calls[0]["timeout"] == 15
+
+
+# ------------------------------------------------- Task 10: shadow mode + annotate
+def test_shadow_mode_never_suppresses_but_records_the_veto(monkeypatch):
+    """mode=shadow: NO_GO does not suppress, but the gate result is recorded
+    on the paper trade (the control sample)."""
+    answers = {"news_risk": {"type": "score", "score": 0.9}}
+    notified, gate_calls, store = _run_gate(monkeypatch, answers=answers, mode="shadow")
+    assert len(notified) == 1, "shadow mode must never suppress the toast"
+    trades = (store.get_value("dst_trades_state") or {}).get("trades", [])
+    assert trades, "paper trade opens in shadow mode too"
+    gate = trades[0].get("gate")
+    assert gate and gate["action"] == "NO_GO" and gate["mode"] == "shadow"
+    assert gate["status"] == "ok" and gate["reasons"]
+
+
+def test_enforce_mode_suppresses_the_alert_and_keeps_the_paper_trade(monkeypatch):
+    """mode=enforce: NO_GO suppresses the toast, but the paper trade still
+    opens (control sample) with the gate annotated in enforce mode."""
+    answers = {"news_risk": {"type": "score", "score": 0.9}}
+    notified, gate_calls, store = _run_gate(monkeypatch, answers=answers, mode="enforce")
+    assert notified == [], "enforce NO_GO must suppress the toast"
+    trades = (store.get_value("dst_trades_state") or {}).get("trades", [])
+    assert trades, "paper trade must still open in enforce mode"
+    assert trades[0]["gate"]["mode"] == "enforce"
+    assert trades[0]["gate"]["action"] == "NO_GO"
+
+
+def test_worker_passes_real_risk_context_to_the_gate(monkeypatch):
+    """The gate call state carries the three risk keys + minutes_to_event."""
+    answers = {"news_risk": {"type": "score", "score": 0.1}}
+    notified, gate_calls, _ = _run_gate(monkeypatch, answers=answers, mode="shadow")
+    assert gate_calls
+    state = gate_calls[0]["state"]
+    for key in ("atr_ratio", "dema_distance_atr", "flips_last_50"):
+        assert key in state, key
+
+
+def test_gate_failure_still_opens_trade_and_notifies(monkeypatch):
+    """A Drex failure fails open in both modes: trade opens, toast goes out."""
+    notified, gate_calls, store = _run_gate(monkeypatch, raiser=RuntimeError("boom"), mode="shadow")
+    assert len(notified) == 1
+    trades = (store.get_value("dst_trades_state") or {}).get("trades", [])
+    assert trades, "paper trade opens even when the gate fails"
 def _m5_bars(n=260, start=100.0):
     from datetime import datetime, timedelta
     rows = []

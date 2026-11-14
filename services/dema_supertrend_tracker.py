@@ -230,3 +230,23 @@ class DemaSupertrendTracker:
         move = (exit_price - trade["entry_price"]) if trade["direction"] == "long" \
             else (trade["entry_price"] - exit_price)
         trade["profit_r"] = round(move / risk, 3) if risk else 0.0
+
+    def annotate(self, trade_id: str, **fields: Any) -> bool:
+        """Write arbitrary fields onto a tracked trade and persist.
+
+        Used by the DST risk gate to record the Drex GO/NO-GO decision on the
+        paper trade that was just opened (the control sample), so the operator
+        can later compare the R of GO trades against NO-GO trades.
+        """
+        trade = self._find(trade_id)
+        if trade is None:
+            return False
+        trade.update(fields)
+        self._persist()
+        return True
+
+    def _find(self, trade_id: str) -> Optional[Dict[str, Any]]:
+        for trade in self.trades:
+            if str(trade.get("id")) == str(trade_id):
+                return trade
+        return None

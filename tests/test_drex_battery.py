@@ -271,3 +271,75 @@ def test_scan_symbol_returns_error_when_stamping_fails(tmp_path, monkeypatch):
     assert result["status"] == "error"
     rows = store.list_drex_decisions(call_kind="scan")
     assert len(rows) == 1 and rows[0]["error"] and rows[0]["answers"] is None
+
+
+# ------------------------------------------------- DST risk gate (Task 10)
+def _armed_sig():
+    return {"ready": True, "time": "2026-11-06T10:00:00", "close": 1.25, "trend": 1,
+            "above_dema": True, "dema": 1.24, "supertrend_line": 1.23, "entry_armed": True,
+            "flipped_on_last_bar": True, "plan": {"side": "long", "stop": 1.23, "exit": "close below Supertrend"}}
+
+
+RISK = {"atr_ratio": 1.1, "dema_distance_atr": 0.8, "flips_last_50": 3}
+
+
+def test_gate_sends_risk_state_and_logs_the_decision(tmp_path, monkeypatch):
+    """_systemone -> news_risk 0.9: the gate must veto and persist the decision."""
+    import services.storage.sqlite_store as store_mod
+    from services.storage.sqlite_store import SQLiteStore
+    import services.ai.drex_adapter as adapter
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    seen_state = {}
+
+    def fake(state, questions, api_key, timeout=None):
+        seen_state.update(state)
+        return {"answers": {"news_risk": {"type": "score", "score": 0.9},
+                            "regime": {"type": "choice", "choice": "tendencia"},
+                            "volatility_state": {"type": "score", "score": 1.0}}}
+
+    monkeypatch.setattr(adapter, "_systemone", fake)
+    out = adapter.dst_risk_gate("XAUUSD", "M15", _armed_sig(), risk=RISK, minutes_to_event=12)
+    assert out["action"] == "NO_GO"
+    assert seen_state["minutes_to_high_impact_event"] == 12
+    assert "atr_ratio" in seen_state and seen_state["atr_ratio"] == 1.1
+    assert seen_state["side"] == "long" and seen_state["close"] == 1.25
+    rows = store.list_drex_decisions(call_kind="dst_gate")
+    assert rows and rows[0]["symbol"] == "XAUUSD"
+    assert rows[0]["error"] is None
+
+
+def test_gate_error_is_go_and_logged(tmp_path, monkeypatch):
+    """_systemone levanta: the gate must fail-open and log the error."""
+    import services.storage.sqlite_store as store_mod
+    from services.storage.sqlite_store import SQLiteStore
+    import services.ai.drex_adapter as adapter
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(adapter, "_systemone", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    out = adapter.dst_risk_gate("XAUUSD", "M15", _armed_sig(), risk=RISK, minutes_to_event=12)
+    assert out["status"] == "error" and out["action"] == "GO"
+    rows = store.list_drex_decisions(call_kind="dst_gate")
+    assert rows and rows[0]["error"]
+
+
+def test_gate_without_key_is_skipped(tmp_path, monkeypatch):
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "")
+    out = adapter.dst_risk_gate("XAUUSD", "M15", _armed_sig(), risk=RISK, minutes_to_event=12)
+    assert out["status"] == "skipped" and out["action"] == "GO"
+    assert "key" in " ".join(out["reasons"]).lower()
+
+
+def test_gate_go_action_when_risk_is_clean(tmp_path, monkeypatch):
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(adapter, "_systemone",
+                        lambda state, questions, api_key, timeout=None: {"answers": {
+                            "news_risk": {"type": "score", "score": 0.1},
+                            "regime": {"type": "choice", "choice": "tendencia"},
+                            "volatility_state": {"type": "score", "score": 1.0}}})
+    out = adapter.dst_risk_gate("XAUUSD", "M15", _armed_sig(), risk=RISK, minutes_to_event=12)
+    assert out["action"] == "GO" and out["status"] == "ok"

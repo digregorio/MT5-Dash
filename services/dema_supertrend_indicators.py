@@ -340,3 +340,50 @@ def latest_signal(bars: List[Dict[str, Any]], *, dema_length: int = 200,
         return {"ready": False}
     return signal_series(bars, dema_length=dema_length, atr_period=atr_period,
                          atr_multiplier=atr_multiplier)[-1]
+
+
+def _median(values: List[Optional[float]]) -> Optional[float]:
+    xs = sorted(v for v in values if v is not None)
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2.0
+
+
+def dst_risk_context(bars: List[Dict[str, Any]], sigs: List[Dict[str, Any]]) -> dict:
+    """Real risk context for the DST risk gate.
+
+    ``{"atr_ratio": ATR(12) at the last bar ÷ median ATR of the last 100 bars,
+    "dema_distance_atr": |close − dema| ÷ ATR, "flips_last_50": int}``.
+
+    Returns ``None`` values (instead of crashing) when there isn't enough
+    history to compute a measure; ``flips_last_50`` is still counted.
+    """
+    n = len(bars)
+    if not sigs:
+        return {"atr_ratio": None, "dema_distance_atr": None, "flips_last_50": 0}
+
+    closes = [float(b.get("close") or 0.0) for b in bars]
+    atr_series = wilder_atr(bars, 12)
+    dema_series = dema(closes, 30)
+
+    atr_now = atr_series[-1] if atr_series else None
+    last = sigs[-1]
+
+    # ATR ratio: current ATR ÷ median ATR over the last 100 bars (needs >=100 bars).
+    atr_ratio = None
+    if atr_now is not None and n >= 100:
+        med = _median(atr_series[n - 100:])
+        atr_ratio = atr_now / med if med else None
+
+    # DEMA distance in ATR units (needs dema value defined).
+    dema_distance_atr = None
+    d = dema_series[-1] if dema_series else None
+    close = closes[-1] if closes else 0.0
+    if atr_now and d is not None and atr_now > 0:
+        dema_distance_atr = abs(close - d) / atr_now
+
+    flips_last_50 = sum(1 for s in sigs[-50:] if s.get("flipped_on_last_bar"))
+
+    return {"atr_ratio": atr_ratio, "dema_distance_atr": dema_distance_atr,
+            "flips_last_50": flips_last_50}

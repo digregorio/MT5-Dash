@@ -163,6 +163,21 @@ def test_malformed_state_preserves_valid_entries_and_warns(caplog):
     assert len(warnings) == 7
 
 
+def test_annotate_persists_fields_on_trade():
+    store = JsonStore()
+    tracker = DemaSupertrendTracker(store)
+    tracker.process_signal("XAUUSD", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0))
+    assert tracker.annotate("dst-1", gate={"action": "NO_GO", "status": "ok", "reasons": ["x"], "mode": "shadow"}) is True
+    reloaded = DemaSupertrendTracker(store)
+    assert reloaded.trades[0]["gate"]["action"] == "NO_GO"
+    assert reloaded.trades[0]["gate"]["mode"] == "shadow"
+
+
+def test_annotate_unknown_trade_returns_false():
+    assert DemaSupertrendTracker(FakeStore()).annotate("nope", gate={"a": 1}) is False
+
+
+# ------------------------------------------------------- missed bars (Task 7)
 def test_persistence_keeps_open_trade_and_500_latest_closed():
     store = JsonStore()
     open_trade = {"id": "dst-open", "exit_price": None}

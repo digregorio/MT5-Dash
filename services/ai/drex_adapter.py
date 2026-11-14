@@ -632,3 +632,53 @@ def status() -> dict[str, Any]:
         "enabled": is_configured(),
         "reason": None if is_configured() else "METATRADER_DASH_AI4_API_KEY not configured",
     }
+
+
+def dst_risk_gate(symbol: str, timeframe: str, sig: dict[str, Any], *,
+                  risk: dict[str, Any], minutes_to_event: Optional[int] = None,
+                  timeout: float = 15.0) -> dict[str, Any]:
+    """DEMA Supertrend risk gate: asks Drex to vet the signal before alerting.
+
+    Returns ``{"status": "ok"|"skipped"|"error", "action": "GO"|"NO_GO",
+    "reasons": list[str], "factors": dict}``.
+
+    State sent to Drex: ``symbol, timeframe, side, close,
+    minutes_to_high_impact_event`` plus the three ``risk`` keys
+    (``atr_ratio``, ``dema_distance_atr``, ``flips_last_50``).
+
+    Always calls ``_log_decision(call_kind="dst_gate", ...)``.
+    On error or missing key the gate fails open: ``action="GO"``.
+    """
+    api_key = settings.api_key_4()
+    if not api_key:
+        return {"status": "skipped", "action": "GO", "reasons": ["Drex provider key not configured"], "factors": {}}
+
+    side = "long" if int(sig.get("trend", 0)) == 1 else "short"
+    close = float(sig.get("close", 0.0))
+
+    state = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "side": side,
+        "close": close,
+        "atr_ratio": risk.get("atr_ratio"),
+        "dema_distance_atr": risk.get("dema_distance_atr"),
+        "flips_last_50": risk.get("flips_last_50"),
+        "minutes_to_high_impact_event": minutes_to_event,
+    }
+    questions = dst_battery_questions()
+
+    try:
+        resp = _systemone(state, questions, api_key, timeout=timeout)
+        answers = resp.get("answers", {}) if isinstance(resp, dict) else {}
+        factors = dst_extract_factors(answers)
+        gate_result = drex_policy.evaluate_risk_gate(factors)
+        action = "GO" if gate_result.action == "SETUP_A" else "NO_GO"
+        _log_decision(call_kind="dst_gate", symbol=symbol, timeframe=timeframe, state=state,
+                      questions=questions, resp=resp, verdict=action, conviction="media")
+        return {"status": "ok", "action": action, "reasons": gate_result.reasons, "factors": factors}
+    except Exception as exc:  # noqa: BLE001
+        # Fail-open: on any error the gate does not block the signal.
+        _log_decision(call_kind="dst_gate", symbol=symbol, timeframe=timeframe, state=state,
+                      questions=questions, error=str(exc)[:400])
+        return {"status": "error", "action": "GO", "reasons": [f"gate error: {exc}"], "factors": {}}

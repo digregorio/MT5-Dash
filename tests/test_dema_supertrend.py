@@ -5,6 +5,7 @@ import math
 
 from services.dema_supertrend_indicators import (
     dema,
+    dst_risk_context,
     ema,
     exit_for,
     latest_signal,
@@ -196,3 +197,36 @@ def test_backtest_and_tracker_agree_on_the_same_bars():
     live = [(t["entry_time"], t["exit_reason"], t["profit_r"]) for t in tracker.trades if t["exit_price"] is not None]
     back = [(t["entry_time"], t["exit_reason"], round(t["profit_r"], 3)) for t in bt["trades"] if t["exit_price"] is not None]
     assert live == back and len(live) >= 3
+
+
+# ------------------------------------------------- risk context (Task 10)
+def _ctx_bars(n: int = 400) -> list:
+    return [_bar(f"t{i}", 100.0 + 0.1 * i, 100.6 + 0.1 * i, 99.6 + 0.1 * i) for i in range(n)]
+
+
+def test_risk_context_has_the_three_measures():
+    bars = _ctx_bars()
+    ctx = dst_risk_context(bars, signal_series(bars, dema_length=30))
+    assert set(ctx) == {"atr_ratio", "dema_distance_atr", "flips_last_50"} and ctx["atr_ratio"] > 0
+    assert ctx["dema_distance_atr"] >= 0
+    assert isinstance(ctx["flips_last_50"], int)
+
+
+def test_risk_context_constant_range_atr_ratio_is_one():
+    bars = [_bar(f"t{i}", 100.0, 101.0, 99.0) for i in range(200)]
+    ctx = dst_risk_context(bars, signal_series(bars, dema_length=30))
+    assert abs(ctx["atr_ratio"] - 1.0) < 1e-9
+
+
+def test_risk_context_insufficient_history_is_none():
+    bars = [_bar(f"t{i}", 100.0 + 0.1 * i, 100.6 + 0.1 * i, 99.6 + 0.1 * i) for i in range(10)]
+    ctx = dst_risk_context(bars, signal_series(bars, dema_length=30))
+    assert ctx["atr_ratio"] is None and ctx["dema_distance_atr"] is None
+    assert isinstance(ctx["flips_last_50"], int)  # count still defined (0)
+
+
+def test_risk_context_counts_flips_in_the_last_50_bars():
+    bars = _trend_bars(120)
+    sigs = signal_series(bars, dema_length=30, atr_period=10, atr_multiplier=2.0)
+    ctx = dst_risk_context(bars, sigs)
+    assert ctx["flips_last_50"] == sum(1 for s in sigs[-50:] if s.get("flipped_on_last_bar"))
