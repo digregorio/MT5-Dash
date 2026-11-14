@@ -146,13 +146,19 @@ class KvStore:
         return [{"time": "2026-11-06T10:00:00", "close": 1.0}] * limit
 
 
+def _strict_alert(alerted):
+    def _alert(kind, symbol, canonical, tf, *, zone, message, explanation, extra=None):
+        alerted.append({"kind": kind, "symbol": symbol, "zone": zone, "message": message, "explanation": explanation})
+    return _alert
+
+
 def _gate_worker(store, notified, alerted):
     from services.ict.alert_worker import IctAlertWorker
     w = object.__new__(IctAlertWorker)
     w.store = store
     w._last_dst_check = 0.0
     w.notifier = SimpleNamespace(notify=lambda *a, **k: notified.append(a))
-    w._alert = lambda *a, **k: alerted.append(a)
+    w._alert = _strict_alert(alerted)
     return w
 
 
@@ -162,7 +168,7 @@ def _armed_sig():
             "flipped_on_last_bar": True, "plan": {"side": "long", "stop": 1.23, "exit": "close below Supertrend"}}
 
 
-def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key="sk-test"):
+def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key="sk-test", patch_signal=True, signal=None):
     """Run one _dema_supertrend_alerts cycle with the gate; return (notified, gate_calls)."""
     import services.ict.alert_worker as aw
     import services.dema_supertrend_indicators as dst_ind
@@ -173,7 +179,8 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key
     monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", gate_enabled)
-    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: _armed_sig())
+    if patch_signal:
+        monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: signal or _armed_sig())
     gate_calls = []
 
     def fake_systemone(state, questions, api_key, timeout=None):
@@ -188,6 +195,71 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key
     w = _gate_worker(store, notified, alerted)
     w._dema_supertrend_alerts()
     return notified, gate_calls, store
+
+
+def _stopped_sig():
+    sig = {**_armed_sig(), "time": "2026-11-06T10:15:00", "close": 1.20,
+           "bar_low": 1.22, "entry_armed": False, "flipped_on_last_bar": False}
+    return sig
+
+
+def _run_two_cycles(monkeypatch, second):
+    import services.ict.alert_worker as aw
+    import services.dema_supertrend_indicators as dst_ind
+
+    monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
+    monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", False)
+    signals = iter([_armed_sig(), second])
+    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: next(signals))
+    store = KvStore()
+    notified, alerted = [], []
+    w = _gate_worker(store, notified, alerted)
+    w._dema_supertrend_alerts()
+    w._last_dst_check = 0.0
+    w._dema_supertrend_alerts()
+    return notified, alerted
+
+
+def _board_after_cycle_with_open_short(monkeypatch):
+    trade = {"id": "dst-1", "symbol": "XAUUSD", "timeframe": "M15", "direction": "short",
+             "entry_time": "2026-11-06T10:00:00", "entry_price": 1.25, "stop": 1.27,
+             "exit_time": None, "exit_price": None, "exit_reason": "open", "profit_r": 0.0}
+    store = KvStore()
+    store.set_value("dst_trades_state", {"trades": [trade], "open": {"XAUUSD|M15": trade},
+                                         "last_bar": {}, "seq": 1})
+    import services.ict.alert_worker as aw
+    import services.dema_supertrend_indicators as dst_ind
+    monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
+    monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", False)
+    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: {"ready": False})
+    notified, alerted = [], []
+    _gate_worker(store, notified, alerted)._dema_supertrend_alerts()
+    return store.get_value("dst_board_state")
+
+
+def test_closed_trade_is_recorded_in_the_feed_and_toasted(monkeypatch):
+    notified, alerted = _run_two_cycles(monkeypatch, second=_stopped_sig())
+    closed = [a for a in alerted if a["kind"] == "DST_TRADE_CLOSED"]
+    assert len(closed) == 1 and closed[0]["explanation"]
+    assert any("encerrada" in n[1] for n in notified)
+
+
+def test_failure_inside_the_dst_block_is_logged_as_warning(monkeypatch, caplog):
+    import services.dema_supertrend_indicators as dst_ind
+    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: (_ for _ in ()).throw(RuntimeError("boom")))
+    with caplog.at_level("WARNING", logger="ict_alert_worker"):
+        _run_gate(monkeypatch, gate_enabled=False, patch_signal=False)
+    assert "dema supertrend alert failed for XAUUSD" in caplog.text
+
+
+def test_board_backfill_does_not_fabricate_indicator_values(monkeypatch):
+    board = _board_after_cycle_with_open_short(monkeypatch)
+    rec = board["symbols"]["XAUUSD"]
+    assert rec["trend"] == -1 and rec["entry_armed"] is False
+    assert rec["dema"] is None and rec["above_dema"] is None
+    assert rec["flipped_on_last_bar"] is False and rec["stale"] is True
 
 
 def test_worker_reads_the_configured_window(monkeypatch):

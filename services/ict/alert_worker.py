@@ -72,6 +72,7 @@ def build_dst_board_snapshot(timeframe: str, records: dict[str, dict]) -> dict:
             "supertrend_line": rec.get("supertrend_line"),
             "entry_armed": rec.get("entry_armed"),
             "flipped_on_last_bar": rec.get("flipped_on_last_bar"),
+            "stale": rec.get("stale", False),
             "plan": rec.get("plan"),
         }
     return {
@@ -731,7 +732,8 @@ class IctAlertWorker:
                         emoji = "✅" if trade["profit_r"] > 0 else "🛑"
                         self._alert("DST_TRADE_CLOSED", symbol, canonical_symbol(symbol), tf,
                                     zone={"zone_id": f"dst-close:{trade['id']}", "kind": "dema_supertrend", "bias": None, "score": 0},
-                                    message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})")
+                                    message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})",
+                                    explanation=[f"Entrada {trade['entry_price']} · saída {trade['exit_price']} · {trade['exit_reason']}"])
                         self.notifier.notify(
                             "dema_supertrend",
                             f"{emoji} DEMA Supertrend encerrada — {symbol} {tf}",
@@ -796,7 +798,7 @@ class IctAlertWorker:
                     url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
                 )
             except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
-                logger.debug("dema supertrend alert failed for %s: %s", symbol, exc)
+                logger.warning("dema supertrend alert failed for %s: %s", symbol, exc, exc_info=True)
         if dirty:
             self.store.set_value("dst_last_signal", seen)
         # Persist the per-asset snapshot for the UI board (single kv write/cycle;
@@ -810,22 +812,24 @@ class IctAlertWorker:
                 if not sym or sym in board_records:
                     continue
                 board_records[sym] = {
+                    "ready": True,
                     "time": trade.get("entry_time") or "t",
                     "close": float(trade.get("entry_price") or 0.0),
                     "trend": 1 if str(trade.get("direction", "")).startswith("long") else -1,
-                    "above_dema": True,
-                    "dema": float(trade.get("entry_price") or 0.0) - 0.1,
+                    "above_dema": None,
+                    "dema": None,
                     "supertrend_line": float(trade.get("stop") or 0.0),
-                    "entry_armed": True,
-                    "flipped_on_last_bar": True,
+                    "entry_armed": False,
+                    "flipped_on_last_bar": False,
+                    "stale": True,
                     "plan": {"side": trade.get("direction") or "long", "stop": trade.get("stop") or 0.0, "exit": "open"},
                 }
         except Exception as exc:  # noqa: BLE001 - open-trade backfill must never kill the loop
-            logger.debug("dst board open-trade backfill failed: %s", exc)
+            logger.warning("dst board open-trade backfill failed: %s", exc, exc_info=True)
         try:
             self.store.set_value("dst_board_state", build_dst_board_snapshot(tf, board_records))
         except Exception as exc:  # noqa: BLE001 - board snapshot must never kill the loop
-            logger.debug("dst board snapshot write failed: %s", exc)
+            logger.warning("dst board snapshot write failed: %s", exc, exc_info=True)
 
     def poll_prices(self) -> None:
         """Latest price of the instruments with ideas (for the UI) and the killzone feed."""
