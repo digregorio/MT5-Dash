@@ -109,6 +109,8 @@ def evaluate_factors_only(factors: Optional[dict[str, Any]], conviction: float,
     action is SETUP_A. Missing factors are ignored.
     """
     th = thresholds or DEFAULT_THRESHOLDS
+    # ``conviction`` is the single-scale integer index (0-2) produced by
+    # ``drex_adapter.conviction_index`` — the same number behind the label.
     return _evaluate_factors_only(factors if isinstance(factors, dict) else {}, conviction, th)
 
 

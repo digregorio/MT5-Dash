@@ -41,6 +41,19 @@ SCAN_LIMIT = 40
 # Fase D — bateria atômica: perguntas independentes avaliadas em paralelo na
 # MESMA chamada /systemone. O veredito composto sai; os FATORES ficam e a
 # policy (código) decide o que fazer com eles. Desligável em runtime.
+#
+# Score questions must send ``criteria`` as the legend's label strings, in
+# legend order (the provider rejects numeric criteria — 422). ``legend``
+# carries the human-readable scale; ``criteria`` is its string form.
+def _score_question(instructions: str, legend: dict[str, str]) -> dict[str, Any]:
+    return {
+        "type": "score",
+        "instructions": instructions,
+        "legend": dict(legend),
+        "criteria": list(legend.values()),
+    }
+
+
 _BATTERY_QUESTIONS: dict[str, dict[str, Any]] = {
     "regime": {
         "type": "choice",
@@ -52,55 +65,35 @@ _BATTERY_QUESTIONS: dict[str, dict[str, Any]] = {
         ),
         "criteria": {"tendencia": "tendencia", "reversao": "reversao", "caotico": "caotico"},
     },
-    "sweep_quality": {
-        "type": "score",
-        "instructions": (
-            "Qualidade da varrida de liquidez no estado (0-3). "
-            "`0` = sem varrida relevante. `1` = varrida continua (retomada imediata). "
-            "`2` = varrida limpa de pool menor. `3` = varrida limpa de pool maior (PDH/PDL/semanal) "
-            "com rejeicao imediata."
-        ),
-        "legend": {"0": "sem varrida", "1": "continua", "2": "limpa menor", "3": "limpa maior"},
-        "criteria": [0, 1, 2, 3],
-    },
-    "displacement_strength": {
-        "type": "score",
-        "instructions": (
-            "Forca do displacement a favor da estrutura (0-1). "
-            "`0` = sem deslocamento. `1` = deslocamento agressivo de multiplos candles."
-        ),
-        "legend": {"0": "fraco", "1": "forte"},
-        "criteria": [0, 1],
-    },
-    "zone_quality": {
-        "type": "score",
-        "instructions": (
-            "Qualidade da zona ativa mais proxima (0-3). "
-            "`0` = sem zona relevante. `1` = zona distante/fraca. "
-            "`2` = zona ativa com score decente. `3` = zona de origem HTF com preco dentro/na borda."
-        ),
-        "legend": {"0": "nenhuma", "1": "fraca", "2": "boa", "3": "otima"},
-        "criteria": [0, 1, 2, 3],
-    },
-    "news_risk": {
-        "type": "score",
-        "instructions": (
-            "Risco de noticia de alto impacto iminente (0-1). "
-            "`0` = sem evento relevante na janela. `1` = evento de alto impacto iminente."
-        ),
-        "legend": {"0": "sem risco", "1": "risco alto"},
-        "criteria": [0, 1],
-    },
-    "session_quality": {
-        "type": "score",
-        "instructions": (
-            "Qualidade da janela operacional atual (0-3). "
-            "`0` = fora de killzone. `1` = killzone menor (Asia). "
-            "`2` = killzone de Londres ou NY PM. `3` = killzone NY AM (abertura de NY)."
-        ),
-        "legend": {"0": "fora", "1": "menor", "2": "media", "3": "prime"},
-        "criteria": [0, 1, 2, 3],
-    },
+    "sweep_quality": _score_question(
+        "Qualidade da varrida de liquidez no estado (0-3). "
+        "`0` = sem varrida relevante. `1` = varrida continua (retomada imediata). "
+        "`2` = varrida limpa de pool menor. `3` = varrida limpa de pool maior (PDH/PDL/semanal) "
+        "com rejeicao imediata.",
+        {"0": "sem varrida", "1": "continua", "2": "limpa menor", "3": "limpa maior"},
+    ),
+    "displacement_strength": _score_question(
+        "Forca do displacement a favor da estrutura (0-1). "
+        "`0` = sem deslocamento. `1` = deslocamento agressivo de multiplos candles.",
+        {"0": "fraco", "1": "forte"},
+    ),
+    "zone_quality": _score_question(
+        "Qualidade da zona ativa mais proxima (0-3). "
+        "`0` = sem zona relevante. `1` = zona distante/fraca. "
+        "`2` = zona ativa com score decente. `3` = zona de origem HTF com preco dentro/na borda.",
+        {"0": "nenhuma", "1": "fraca", "2": "boa", "3": "otima"},
+    ),
+    "news_risk": _score_question(
+        "Risco de noticia de alto impacto iminente (0-1). "
+        "`0` = sem evento relevante na janela. `1` = evento de alto impacto iminente.",
+        {"0": "sem risco", "1": "risco alto"},
+    ),
+    "session_quality": _score_question(
+        "Qualidade da janela operacional atual (0-3). "
+        "`0` = fora de killzone. `1` = killzone menor (Asia). "
+        "`2` = killzone de Londres ou NY PM. `3` = killzone NY AM (abertura de NY).",
+        {"0": "fora", "1": "menor", "2": "media", "3": "prime"},
+    ),
 }
 
 
@@ -115,17 +108,13 @@ def battery_questions() -> dict[str, dict[str, Any]]:
 _DST_BATTERY_QUESTIONS: dict[str, dict[str, Any]] = {
     "news_risk": _BATTERY_QUESTIONS["news_risk"],
     "regime": _BATTERY_QUESTIONS["regime"],
-    "volatility_state": {
-        "type": "score",
-        "instructions": (
-            "Como voce caracteriza a volatilidade atual (0-3)? "
-            "`0` = muito baixa (ranges apertados, whipsaw provavel). "
-            "`1` = baixa. `2` = normal/gerenciavel. "
-            "`3` = extrema (erratica, ranges largos, ATR distorcido)."
-        ),
-        "legend": {"0": "muito baixa", "1": "baixa", "2": "normal", "3": "extrema"},
-        "criteria": [0, 1, 2, 3],
-    },
+    "volatility_state": _score_question(
+        "Como voce caracteriza a volatilidade atual (0-3)? "
+        "`0` = muito baixa (ranges apertados, whipsaw provavel). "
+        "`1` = baixa. `2` = normal/gerenciavel. "
+        "`3` = extrema (erratica, ranges largos, ATR distorcido).",
+        {"0": "muito baixa", "1": "baixa", "2": "normal", "3": "extrema"},
+    ),
 }
 
 
@@ -265,15 +254,26 @@ def _error_status(exc: Exception) -> tuple[str, str]:
     return "error:internal", str(exc)[:400]
 
 
-def _conviction_label(conviction_data: dict[str, Any]) -> str:
-    """Drex score answer -> conviction label."""
-    if conviction_data.get("type") != "score":
-        return CONVICTION[1]
+def conviction_index(conviction_data: Optional[dict[str, Any]]) -> int:
+    """Single conviction scale: the score rounded to an integer and clamped 0-2.
+
+    0 when the answer is missing, malformed or of the wrong type. This index
+    is the ONE scale shared by the label (``CONVICTION[idx]``) and the
+    ``conviction`` value passed to the policy — label and code decision can
+    never drift apart.
+    """
+    if not isinstance(conviction_data, dict) or conviction_data.get("type") != "score":
+        return 0
     try:
-        idx = int(round(float(conviction_data.get("score", 0.0))))
+        idx = int(round(float(conviction_data.get("score"))))
     except (TypeError, ValueError):
-        return CONVICTION[1]
-    return CONVICTION[max(0, min(len(CONVICTION) - 1, idx))]
+        return 0
+    return max(0, min(len(CONVICTION) - 1, idx))
+
+
+def _conviction_label(conviction_data: dict[str, Any]) -> str:
+    """Drex score answer -> conviction label (via the single conviction scale)."""
+    return CONVICTION[conviction_index(conviction_data)]
 
 
 _CONVICTION_QUESTIONS = {
@@ -343,12 +343,12 @@ def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str
         verdict = answers.get("verdict", {}).get("choice") or "aguardar"
         if verdict not in REVIEW_VERDICTS:
             verdict = "aguardar"
+        conviction_idx = conviction_index(answers.get("conviction"))
         conviction = _conviction_label(answers.get("conviction", {}))
-        conviction_score = float(answers.get("conviction", {}).get("score") or 0.0)
         latency_ms = int(took * 1000)
         logger.info("drex review ok in %.0fms verdict=%s conviction=%s", took * 1000, verdict, conviction)
         factors = extract_factors(answers) if battery_on else {}
-        policy = drex_policy.evaluate_factors_only(factors, conviction_score).as_dict() if battery_on else None
+        policy = drex_policy.evaluate_factors_only(factors, conviction_idx).as_dict() if battery_on else None
         _log_decision(call_kind="review", symbol=str(idea.get("symbol") or "").upper(), timeframe=timeframe,
                       idea_id=idea_id, state=state, questions=questions, resp=resp,
                       latency_ms=latency_ms, request_id=resp.get("request_id"),
@@ -524,8 +524,15 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
     if battery_on:
         questions.update(battery_questions())
     try:
-        started = time.monotonic()
         stamped = stamp_state(state)
+    except Exception as exc:  # noqa: BLE001 - stamping must not leak a raw crash
+        logger.warning("drex scan %s failed to stamp state: %s", symbol, exc)
+        _log_decision(call_kind="scan", symbol=str(symbol).upper(), state=state, questions=questions,
+                      error=f"drex state stamp failed: {exc}"[:400])
+        return {"status": "error", "symbol": str(symbol).upper(),
+                "reason": f"drex state stamp failed: {exc}"[:400]}
+    try:
+        started = time.monotonic()
         resp = _systemone(stamped, questions, api_key)
         took = time.monotonic() - started
         answers = resp.get("answers", {})
@@ -537,14 +544,14 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
                 verdict = "aguardar"
             probs = {k: round(float(v), 4) for k, v in (ans.get("probabilities") or {}).items()}
             out_tfs[tf] = {"verdict": verdict, "probabilities": probs}
+        conviction_idx = conviction_index(answers.get("conviction"))
         conviction = _conviction_label(answers.get("conviction", {}))
-        conviction_score = float(answers.get("conviction", {}).get("score") or 0.0)
         logger.info("drex scan %s ok in %.0fms (m15=%s h1=%s h4=%s)", symbol, took * 1000,
                     out_tfs["m15"]["verdict"], out_tfs["h1"]["verdict"], out_tfs["h4"]["verdict"])
         factors = extract_factors(answers) if battery_on else {}
         policy = drex_policy.evaluate(
             {tf: out_tfs[tf]["probabilities"] for tf in _SCAN_TFS},
-            conviction=conviction_score, factors=factors).as_dict()
+            conviction=conviction_idx, factors=factors).as_dict()
         stamped["policy"] = policy
         if battery_on:
             stamped["factors"] = factors
