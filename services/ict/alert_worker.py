@@ -691,7 +691,9 @@ class IctAlertWorker:
         """Desktop alert + live ledger for the DEMA Supertrend strategy.
 
         Every armed signal opens a tracked trade; each new closed bar checks
-        stop/exit and feeds the persistent ranking. Dedup per
+        stop/exit and feeds the persistent ranking. Missed bars are replayed
+        in order, so a stop touched while the worker was down is recorded.
+        Dedup per
         (symbol, timeframe, bar time): the same signal never re-toasts on
         later polls, and a restart cannot replay it.
         """
@@ -705,7 +707,7 @@ class IctAlertWorker:
         self._last_dst_check = now
         tf = str(getattr(config, "DST_ALERT_TIMEFRAME", "M15"))
         try:
-            from services.dema_supertrend_indicators import latest_signal
+            from services.dema_supertrend_indicators import signal_series
         except Exception:  # noqa: BLE001 - import must never kill the loop
             return
         if getattr(self, "_dst_tracker", None) is None:
@@ -723,10 +725,11 @@ class IctAlertWorker:
                         logger.warning("DST short history for %s %s: %s bars (need %s)", symbol, tf, len(bars), config.DST_MIN_BARS)
                         short_history.add(symbol)
                     continue
-                sig = latest_signal(bars)
+                sigs = signal_series(bars)
+                sig = sigs[-1] if sigs else {"ready": False}
                 if sig.get("ready"):
                     board_records[symbol] = sig
-                events = self._dst_tracker.process_signal(symbol, tf, sig)
+                events = self._dst_tracker.process_bars(symbol, tf, sigs)
                 for kind, trade in events:
                     if kind == "closed":
                         emoji = "✅" if trade["profit_r"] > 0 else "🛑"

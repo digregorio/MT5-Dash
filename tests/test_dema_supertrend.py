@@ -6,8 +6,10 @@ import math
 from services.dema_supertrend_indicators import (
     dema,
     ema,
+    exit_for,
     latest_signal,
     run_backtest,
+    signal_series,
     supertrend,
     wilder_atr,
 )
@@ -136,3 +138,61 @@ def test_latest_signal_returns_plan():
     sig = latest_signal(bars, dema_length=30, atr_period=10, atr_multiplier=2.0)
     assert sig["ready"] is True and sig["trend"] in (1, -1)
     assert sig["plan"]["side"] == "long" if sig["trend"] == 1 else sig["plan"]["side"] == "short"
+
+
+# ------------------------------------------------- single exit rule (Task 7)
+def _trend_bars(n: int) -> list:
+    """Steady upward trend with small wicks: DEMA(30) converges and the
+    Supertrend is defined on the last bar."""
+    return [_bar(f"t{i}", 100.0 + 0.2 * i, 100.5 + 0.2 * i, 99.5 + 0.2 * i) for i in range(n)]
+
+
+def _whipsaw_bars(n: int) -> list:
+    """Sawtooth with sharp reversals: several Supertrend flips, plus a deep
+    wick every other leg (5 bars in) that pierces the entry stop intrabar —
+    so trades close by both stop_loss and supertrend_exit."""
+    bars = []
+    price = 100.0
+    for i in range(n):
+        leg = i // 14
+        pos = i % 14
+        if leg % 2 == 0:
+            price += 1.0
+            wick = price - 8.0 if (pos == 5 and leg % 4 == 0) else price - 0.4
+            bars.append(_bar(f"b{i}", price, price + 0.4, wick))
+        else:
+            price -= 1.0
+            wick = price + 8.0 if (pos == 5 and leg % 4 == 3) else price + 0.4
+            bars.append(_bar(f"b{i}", price, wick, price - 0.4))
+    return bars
+
+
+def test_exit_rule_stop_uses_the_wick_not_the_close():
+    assert exit_for("long", 98.0, low=97.9, high=100.5, close=100.0, trend=1) == ("stop_loss", 98.0)
+    assert exit_for("short", 102.0, low=99.0, high=102.1, close=100.0, trend=-1) == ("stop_loss", 102.0)
+
+
+def test_exit_rule_stop_wins_over_flip_and_flip_exits_at_close():
+    assert exit_for("long", 98.0, low=97.0, high=100.0, close=97.5, trend=-1) == ("stop_loss", 98.0)
+    assert exit_for("long", 98.0, low=99.0, high=104.5, close=104.0, trend=-1) == ("supertrend_exit", 104.0)
+    assert exit_for("long", 98.0, low=99.0, high=101.0, close=100.5, trend=1) is None
+
+
+def test_signal_series_last_item_equals_latest_signal():
+    bars = _trend_bars(400)
+    sig = latest_signal(bars, dema_length=30)
+    assert sig["ready"] is True
+    assert signal_series(bars, dema_length=30)[-1] == sig
+
+
+def test_backtest_and_tracker_agree_on_the_same_bars():
+    from services.dema_supertrend_tracker import DemaSupertrendTracker
+    from test_dema_supertrend_tracker import JsonStore
+    bars = _whipsaw_bars(600)
+    bt = run_backtest(bars, symbol="X", dema_length=30, atr_period=10, atr_multiplier=2.0)
+    tracker = DemaSupertrendTracker(JsonStore())
+    for sig in signal_series(bars, dema_length=30, atr_period=10, atr_multiplier=2.0):
+        tracker.process_signal("X", "M15", sig)
+    live = [(t["entry_time"], t["exit_reason"], t["profit_r"]) for t in tracker.trades if t["exit_price"] is not None]
+    back = [(t["entry_time"], t["exit_reason"], round(t["profit_r"], 3)) for t in bt["trades"] if t["exit_price"] is not None]
+    assert live == back and len(live) >= 3

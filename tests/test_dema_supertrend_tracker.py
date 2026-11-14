@@ -177,3 +177,22 @@ def test_persistence_keeps_open_trade_and_500_latest_closed():
     assert len(trades) == 501
     assert trades[0]["id"] == "dst-open"
     assert [t["id"] for t in trades[1:]] == [f"dst-{n}" for n in range(1, 501)]
+
+
+# ------------------------------------------------------- missed bars (Task 7)
+def test_process_bars_catches_a_stop_hit_while_the_worker_was_down():
+    store = JsonStore()
+    t = DemaSupertrendTracker(store)
+    t.process_signal("XAUUSD", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0))
+    missed = [_sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0),
+              _sig("t2", trend=1, armed=False, close=99.0, low=97.5, high=100.0, stop=98.0),   # stop tocado aqui
+              _sig("t3", trend=1, armed=False, close=101.0, low=100.0, high=101.5, stop=98.0)]
+    events = DemaSupertrendTracker(store).process_bars("XAUUSD", "M15", missed)
+    assert [(k, tr["exit_time"]) for k, tr in events] == [("closed", "t2")]
+
+
+def test_process_bars_first_sight_only_uses_the_last_bar():
+    t = DemaSupertrendTracker(JsonStore())
+    history = [_sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0),
+               _sig("t2", trend=1, armed=False, close=101.0, low=100.5, high=101.5, stop=98.0)]
+    assert t.process_bars("XAUUSD", "M15", history) == [] and t.trades == []

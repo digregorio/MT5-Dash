@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from services.dema_supertrend_indicators import exit_for
+
 logger = logging.getLogger("dema_supertrend_tracker")
 
 STATE_KEY = "dst_trades_state"
@@ -171,19 +173,13 @@ class DemaSupertrendTracker:
 
         trade = self.open.get(key)
         if trade:
-            exit_reason = None
-            exit_price = None
-            low, high = float(sig.get("bar_low") or 0.0), float(sig.get("bar_high") or 0.0)
-            stop = float(trade["stop"])
-            if trade["direction"] == "long" and low and low <= stop:
-                exit_reason, exit_price = "stop_loss", stop
-            elif trade["direction"] == "short" and high and high >= stop:
-                exit_reason, exit_price = "stop_loss", stop
-            elif trade["direction"] == "long" and sig.get("trend") == -1:
-                exit_reason, exit_price = "supertrend_exit", float(sig["close"])
-            elif trade["direction"] == "short" and sig.get("trend") == 1:
-                exit_reason, exit_price = "supertrend_exit", float(sig["close"])
-            if exit_reason:
+            exit_res = exit_for(
+                trade["direction"], float(trade["stop"]),
+                low=float(sig.get("bar_low") or 0.0), high=float(sig.get("bar_high") or 0.0),
+                close=float(sig["close"]), trend=int(sig.get("trend") or 0),
+            )
+            if exit_res is not None:
+                exit_reason, exit_price = exit_res
                 self._close(trade, exit_time=bar_time, exit_price=exit_price, exit_reason=exit_reason)
                 events.append(("closed", trade))
                 self.open.pop(key, None)
@@ -205,6 +201,25 @@ class DemaSupertrendTracker:
             events.append(("opened", new))
 
         self._persist()
+        return events
+
+    def process_bars(self, symbol: str, timeframe: str, signals: List[Dict[str, Any]]) -> List[tuple[str, Dict[str, Any]]]:
+        """Replay missed closed bars through :meth:`process_signal`, in order.
+
+        Only bars with ``time`` strictly greater than the last processed bar
+        for the key are applied. Without a ``last_bar`` for the key (first
+        sight), only the last bar is processed — no historical trades are
+        fabricated.
+        """
+        key = f"{symbol}|{timeframe}"
+        last = self.last_bar.get(key)
+        if last is None:
+            signals = signals[-1:]
+        else:
+            signals = [s for s in signals if str(s.get("time") or "") > last]
+        events: List[tuple[str, Dict[str, Any]]] = []
+        for sig in signals:
+            events.extend(self.process_signal(symbol, timeframe, sig))
         return events
 
     def _close(self, trade: Dict[str, Any], *, exit_time: str, exit_price: float, exit_reason: str) -> None:

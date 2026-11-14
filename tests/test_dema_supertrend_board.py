@@ -180,7 +180,7 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", gate_enabled)
     if patch_signal:
-        monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: signal or _armed_sig())
+        monkeypatch.setattr(dst_ind, "signal_series", lambda bars, **kw: [signal or _armed_sig()])
     gate_calls = []
 
     def fake_systemone(state, questions, api_key, timeout=None):
@@ -211,7 +211,7 @@ def _run_two_cycles(monkeypatch, second):
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", False)
     signals = iter([_armed_sig(), second])
-    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: next(signals))
+    monkeypatch.setattr(dst_ind, "signal_series", lambda bars, **kw: [next(signals)])
     store = KvStore()
     notified, alerted = [], []
     w = _gate_worker(store, notified, alerted)
@@ -233,7 +233,7 @@ def _board_after_cycle_with_open_short(monkeypatch):
     monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", False)
-    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: {"ready": False})
+    monkeypatch.setattr(dst_ind, "signal_series", lambda bars, **kw: [{"ready": False}])
     notified, alerted = [], []
     _gate_worker(store, notified, alerted)._dema_supertrend_alerts()
     return store.get_value("dst_board_state")
@@ -248,7 +248,7 @@ def test_closed_trade_is_recorded_in_the_feed_and_toasted(monkeypatch):
 
 def test_failure_inside_the_dst_block_is_logged_as_warning(monkeypatch, caplog):
     import services.dema_supertrend_indicators as dst_ind
-    monkeypatch.setattr(dst_ind, "latest_signal", lambda bars: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(dst_ind, "signal_series", lambda bars, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
     with caplog.at_level("WARNING", logger="ict_alert_worker"):
         _run_gate(monkeypatch, gate_enabled=False, patch_signal=False)
     assert "dema supertrend alert failed for XAUUSD" in caplog.text

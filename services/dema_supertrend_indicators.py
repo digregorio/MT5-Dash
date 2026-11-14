@@ -180,6 +180,67 @@ class BtStats:
         }
 
 
+def exit_for(direction: str, stop: float, *, low: float, high: float,
+             close: float, trend: int) -> Optional[tuple[str, float]]:
+    """Single exit rule shared by the backtest and the live ledger.
+
+    Stop has precedence and is tested on the bar's low/high (intrabar worst
+    case); a Supertrend flip on close exits at the close. Returns
+    ``("stop_loss", stop)``, ``("supertrend_exit", close)`` or ``None``.
+    A non-positive wick is treated as missing data (no stop test).
+    """
+    if direction == "long" and low and low <= stop:
+        return ("stop_loss", stop)
+    if direction == "short" and high and high >= stop:
+        return ("stop_loss", stop)
+    if direction == "long" and trend == -1:
+        return ("supertrend_exit", close)
+    if direction == "short" and trend == 1:
+        return ("supertrend_exit", close)
+    return None
+
+
+def _signal_at(bars: List[Dict[str, Any]], i: int, closes: List[float],
+               dema_series: List[Optional[float]], st: List[SupertrendPoint]) -> Dict[str, Any]:
+    """Signal dict for bar ``i`` in the same format as ``latest_signal``."""
+    d = dema_series[i]
+    point = st[i]
+    if d is None or point.line is None:
+        return {"ready": False}
+    close = closes[i]
+    plan: Dict[str, Any]
+    if point.trend == 1:
+        plan = {"side": "long", "stop": point.up, "exit": "close below Supertrend"}
+    else:
+        plan = {"side": "short", "stop": point.dn, "exit": "close above Supertrend"}
+    return {
+        "ready": True,
+        "time": str(bars[i].get("time") or ""),
+        "close": close,
+        "bar_high": float(bars[i].get("high") or 0.0),
+        "bar_low": float(bars[i].get("low") or 0.0),
+        "dema": round(d, 5),
+        "above_dema": close > d,
+        "trend": point.trend,
+        "supertrend_line": round(point.line, 5),
+        "flipped_on_last_bar": point.flipped,
+        "entry_armed": bool(point.flipped and ((point.trend == 1 and close > d) or (point.trend == -1 and close < d))),
+        "plan": plan,
+    }
+
+
+def signal_series(bars: List[Dict[str, Any]], *, dema_length: int = 200,
+                  atr_period: int = 12, atr_multiplier: float = 3.0) -> List[Dict[str, Any]]:
+    """One signal dict per bar, same format as ``latest_signal``.
+
+    ``{"ready": False}`` while the indicators do not exist yet.
+    """
+    closes = [float(b.get("close") or 0.0) for b in bars]
+    dema_series = dema(closes, dema_length)
+    st = supertrend(bars, atr_period, atr_multiplier)
+    return [_signal_at(bars, i, closes, dema_series, st) for i in range(len(bars))]
+
+
 def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 200,
                  atr_period: int = 12, atr_multiplier: float = 3.0) -> Dict[str, Any]:
     """Replay the strategy over closed bars and return trades + stats.
@@ -189,9 +250,11 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
       stop at the flip band (``up``), exit when Supertrend flips bearish.
     * short entry: close < DEMA and Supertrend flips bearish; stop at ``dn``,
       exit when Supertrend flips bullish.
-    * one position at a time; opposite flip while in a trade = exit (and the
-      same bar may not re-enter in the opposite direction — the DEMA filter
-      decides on the NEXT flip).
+    * one position at a time; exit is decided by :func:`exit_for` — stop
+      first (intrabar worst case on the bar's low/high), then the flip.
+    * re-entry on the flip bar IS allowed (aligns the backtest with the live
+      tracker and the Pine script): after a flip-exit, the same bar can open
+      the opposite trade.
     """
     closes = [float(b.get("close") or 0.0) for b in bars]
     dema_series = dema(closes, dema_length)
@@ -208,25 +271,21 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
             continue
 
         if open_trade is not None:
-            # stop first (intrabar worst case), then Supertrend flip exit.
-            if open_trade.direction == "long" and close <= open_trade.stop_loss:
-                open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, open_trade.stop_loss, "stop_loss"
-            elif open_trade.direction == "short" and close >= open_trade.stop_loss:
-                open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, open_trade.stop_loss, "stop_loss"
-            elif open_trade.direction == "long" and point.trend == -1:
-                open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, close, "supertrend_exit"
-            elif open_trade.direction == "short" and point.trend == 1:
-                open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, close, "supertrend_exit"
-            if open_trade.exit_price is not None:
+            exit_res = exit_for(open_trade.direction, open_trade.stop_loss,
+                                low=float(b.get("low") or 0.0), high=float(b.get("high") or 0.0),
+                                close=close, trend=point.trend)
+            if exit_res is not None:
+                reason, price = exit_res
+                open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, price, reason
                 risk = abs(open_trade.entry_price - open_trade.stop_loss)
                 move = (open_trade.exit_price - open_trade.entry_price) if open_trade.direction == "long" \
                     else (open_trade.entry_price - open_trade.exit_price)
                 open_trade.profit_r = move / risk if risk else 0.0
                 trades.append(open_trade)
                 open_trade = None
-            continue
+            # No continue: the flip bar may open the opposite trade below.
 
-        if point.flipped:
+        if open_trade is None and point.flipped:
             if point.trend == 1 and close > d:      # buy signal above DEMA
                 open_trade = BtTrade(symbol=symbol, direction="long", entry_time=t_iso,
                                      entry_price=close, stop_loss=point.up or close)
@@ -274,32 +333,10 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
 
 def latest_signal(bars: List[Dict[str, Any]], *, dema_length: int = 200,
                   atr_period: int = 12, atr_multiplier: float = 3.0) -> Dict[str, Any]:
-    """Current indicator state for the live console: DEMA, Supertrend band,
-    trend, whether the last closed bar was a signal, and the trade plan."""
-    closes = [float(b.get("close") or 0.0) for b in bars]
-    d = dema(closes, dema_length)
-    st = supertrend(bars, atr_period, atr_multiplier)
-    if not bars or d[-1] is None or st[-1].line is None:
+    """Current indicator state for the live console (last item of
+    :func:`signal_series`): DEMA, Supertrend band, trend, whether the last
+    closed bar was a signal, and the trade plan."""
+    if not bars:
         return {"ready": False}
-    i = len(bars) - 1
-    close = closes[i]
-    point = st[i]
-    plan: Dict[str, Any]
-    if point.trend == 1:
-        plan = {"side": "long", "stop": point.up, "exit": "close below Supertrend"}
-    else:
-        plan = {"side": "short", "stop": point.dn, "exit": "close above Supertrend"}
-    return {
-        "ready": True,
-        "time": str(bars[i].get("time") or ""),
-        "close": close,
-        "bar_high": float(bars[i].get("high") or 0.0),
-        "bar_low": float(bars[i].get("low") or 0.0),
-        "dema": round(d[-1], 5),
-        "above_dema": close > d[-1],
-        "trend": point.trend,
-        "supertrend_line": round(point.line, 5),
-        "flipped_on_last_bar": point.flipped,
-        "entry_armed": bool(point.flipped and ((point.trend == 1 and close > d[-1]) or (point.trend == -1 and close < d[-1]))),
-        "plan": plan,
-    }
+    return signal_series(bars, dema_length=dema_length, atr_period=atr_period,
+                         atr_multiplier=atr_multiplier)[-1]
