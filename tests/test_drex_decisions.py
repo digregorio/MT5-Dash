@@ -1,6 +1,8 @@
 """Drex decision triples: SQLite table (migration v6), insert/list contract."""
 from __future__ import annotations
 
+import services.ai.drex_adapter as adapter
+from services.ai.drex_state import stamp_state
 from services.storage.sqlite_store import SQLiteStore
 
 
@@ -97,7 +99,7 @@ def test_review_idea_persists_triple(tmp_path, monkeypatch):
     assert row["verdict"] == "operar" and row["conviction"] in ("alta", "media", "baixa")
     assert row["probabilities"]["verdict"]["operar"] == 0.8
     assert row["request_id"] == "req-77" and row["latency_ms"] is not None
-    assert row["state_schema_version"] == 1
+    assert row["state_schema_version"] == 2
     assert row["as_of"] and "T" in row["as_of"]
     assert "as_of" in row["state"] and "state_schema_version" in row["state"]
 
@@ -169,15 +171,21 @@ def test_log_decision_without_stamped_state_persists_row(tmp_path, monkeypatch):
 
 
 def test_review_idea_malformed_idea_returns_error_not_raise(tmp_path, monkeypatch):
-    """A corrupted idea must become an error row, never abort the review cycle."""
+    """A corrupted idea must never abort the review cycle.
+
+    State schema v2 reads the real fields (``idea["probability"]``, not the
+    legacy ``idea["stats"]``) and tolerates bare/minimal ideas with ``None``
+    where unknown — so malformed legacy fields are ignored and the review
+    still completes, writing its decision row.
+    """
     store = _with_real_store(tmp_path, monkeypatch)
     _fake_systemone(monkeypatch, {"answers": {"verdict": {"choice": "operar"}}})
     from services.ai.drex_adapter import review_idea
     bad_idea = {"symbol": "XAUUSD", "stats": {"similar": {"n": "not-a-number", "win_2r": "x"}}}
     result = review_idea(bad_idea, idea_id="idea-bad")
-    assert result["status"].startswith("error:")
+    assert result["status"] == "valid"  # tolerant state builder: no crash, no error
     rows = store.list_drex_decisions(call_kind="review")
-    assert len(rows) == 1 and rows[0]["error"]
+    assert len(rows) == 1
 
 
 def test_scan_symbol_error_row_has_error_filled(tmp_path, monkeypatch):
@@ -198,3 +206,49 @@ def test_scan_symbol_error_row_has_error_filled(tmp_path, monkeypatch):
     assert result["status"] == "error" and "stamp" in result["reason"]
     rows = store.list_drex_decisions(call_kind="scan")
     assert len(rows) == 2 and all(r["error"] for r in rows)
+
+
+# ------------------------------------- review state v2 (real ICT setup data)
+REAL_IDEA = {
+    # Fixture copied from the real idea 701c35ec6173c3df (forensic8):
+    # entry 61450.2, pool NYPM_L, rr 2.21, killzone_active True,
+    # similar n=42 / win 0.2143 / exp_r -0.312.
+    "idea_id": "701c35ec6173c3df", "source": "live", "symbol": "BTCUSD",
+    "timeframe": "M15", "direction": "long", "state": "armada", "score": 81, "tier": "A",
+    "detected_at": "2026-11-14 20:05:00", "digits": 2, "suppressed": False,
+    "bias": "bullish",
+    "zone": {"zone_id": "z1", "kind": "FVG", "top": 61500.0, "bottom": 61420.0,
+             "ce": 61460.0, "time": "2026-11-14 19:40:00"},
+    "levels": {"entry_ref": 61450.2, "stop": 61395.5, "atr": 55.0, "risk": 54.7,
+               "target": 61570.8, "target_name": "PWH", "target_class": "htf",
+               "targets": [{"name": "PWH", "price": 61570.8, "r": 2.21}]},
+    "sweep": {"pool": "NYPM_L", "price": 61395.5, "pool_class": "session",
+              "major": False, "raid_bars": 1},
+    "mss": {"type": "CHOCH", "price": 61480.0, "time": "2026-11-14 19:55:00"},
+    "displacement": {"atr_multiple": 1.8},
+    "leg": {"high": 61510.0, "low": 61390.0, "zone_retracement": 0.62},
+    "dealing_range": {"high": 61510.0, "low": 61390.0, "position": "discount"},
+    "features": {"timeframe": "M15", "direction": "long", "zone_kind": "FVG", "pool": "NYPM_L",
+                 "pool_class": "session", "mss_type": "CHOCH", "bars_sweep_to_mss": 4,
+                 "sweep_wick_atr": 0.3, "raid_bars": 1, "disp": True, "disp_fvg": True,
+                 "disp_atr": 1.8, "disp_close_frac": 0.9, "volume_ratio": 1.2,
+                 "zone_height_atr": 1.45, "fvg_size_atr": 0.4, "zone_retracement": 0.62,
+                 "in_ote": True, "rr": 2.21, "nearest_liquidity_r": 2.21, "targets_before": 0,
+                 "target_progress": 0.0, "distance_atr": 0.5, "target_class": "htf",
+                 "htf_bias_source": "htf", "edgefinder": "aligned", "news_minutes": None,
+                 "killzone_at_mss": "ny_pm_kz", "atr_ratio": 1.0, "hour_ny": 15, "weekday": 5},
+    "gates": {"killzone_active": True},
+    "confluent": [],
+    "probability": {"p": 0.2143, "group_n": 42, "group_ci95": [0.12, 0.34], "exp_r": -0.312},
+}
+
+
+def test_review_state_carries_real_setup_data():
+    s = adapter._state_from_idea(REAL_IDEA)
+    assert s["entry"] == 61450.2 and s["sweep"]["pool"] == "NYPM_L" and s["rr"] == 2.21
+    assert s["killzone_active"] is True and s["similar"] == {"n": 42, "win_rate": 0.2143, "exp_r": -0.312}
+    assert "{" not in str(s["sweep"]["pool"]) and stamp_state(s)["state_schema_version"] == 2
+
+
+def test_review_state_tolerates_a_bare_idea():
+    assert adapter._state_from_idea({"symbol": "X"})["entry"] is None

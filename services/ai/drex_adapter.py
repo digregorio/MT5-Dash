@@ -292,18 +292,57 @@ _CONVICTION_QUESTIONS = {
 
 
 def _state_from_idea(idea: dict[str, Any]) -> dict[str, Any]:
-    edge = idea.get("edge") if isinstance(idea.get("edge"), dict) else {}
-    similar = idea.get("stats", {}).get("similar", {}) if isinstance(idea.get("stats"), dict) else {}
-    levels = idea.get("levels", {}) if isinstance(idea.get("levels"), dict) else {}
+    """State schema v2: the real ICT setup data, scalars only.
+
+    v1 sent ``str(dict)`` debris (``swept_pool`` = repr cut at 120 chars,
+    ``entry_level`` reading the wrong key) and ``idea["stats"]``, which never
+    exists — the real group statistics live in ``idea["probability"]``. v2
+    carries the closed scalars Drex needs, and a bare idea still works
+    (unknown values come back as ``None``).
+    """
+    def _sub(key: str) -> dict[str, Any]:
+        value = idea.get(key)
+        return value if isinstance(value, dict) else {}
+
+    def _num(value: Any) -> Optional[float]:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _int(value: Any) -> Optional[int]:
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return None
+
+    levels, sweep, features = _sub("levels"), _sub("sweep"), _sub("features")
+    mss, zone, gates, prob = _sub("mss"), _sub("zone"), _sub("gates"), _sub("probability")
+    edge = _sub("edge")
     return {
         "symbol": idea.get("symbol") or "",
+        "timeframe": idea.get("timeframe") or "",
+        "direction": idea.get("direction"),
         # Keep the state vocabulary aligned with ICT's actual higher timeframe
-        # field. ``h3_bias`` was a typo and made Drex receive an orphan field.
+        # field (``h3_bias`` was a typo and made Drex receive an orphan field).
         "h4_bias": edge.get("bias") or idea.get("bias") or "neutral",
-        "swept_pool": str(idea.get("sweep") or "")[:120],
-        "entry_level": str(levels.get("entry", "")),
-        "similar_n": int(similar.get("n", 0)),
-        "similar_win_2r": float(similar.get("win_2r", 0.0)),
+        "score": _num(idea.get("score")),
+        "entry": _num(levels.get("entry_ref")),
+        "stop": _num(levels.get("stop")),
+        "rr": _num(features.get("rr")),
+        "sweep": {"pool": sweep.get("pool"), "pool_class": sweep.get("pool_class"),
+                  "wick_atr": _num(features.get("sweep_wick_atr")),
+                  "raid_bars": _int(features.get("raid_bars"))},
+        "structure": {"mss_type": features.get("mss_type") or mss.get("type"),
+                      "displacement_atr": _num(features.get("disp_atr")),
+                      "displacement_fvg": bool(features.get("disp_fvg"))},
+        "zone": {"kind": zone.get("kind"), "height_atr": _num(features.get("zone_height_atr")),
+                 "retracement": _num(features.get("zone_retracement")), "in_ote": features.get("in_ote")},
+        "killzone": features.get("killzone_at_mss"),
+        "killzone_active": gates.get("killzone_active"),
+        "minutes_to_event": _num(features.get("news_minutes")),
+        "similar": {"n": _int(prob.get("group_n")), "win_rate": _num(prob.get("p")),
+                    "exp_r": _num(prob.get("exp_r"))},
     }
 
 

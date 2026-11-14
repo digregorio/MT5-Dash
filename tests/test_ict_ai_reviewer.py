@@ -664,3 +664,45 @@ def test_cycle_pauses_when_primary_and_fallback_both_down(with_wusrouter, monkey
     reviewer = AiReviewer(store=store, client=client)
     written = reviewer.run_cycle(limit=1)
     assert written == 0 and reviewer.stats["skipped"] == 1 and client.calls == []
+
+
+# ------------------------------------------------- Drex arm: real data, persisted failures
+def test_drex_failure_row_has_error_filled(monkeypatch, with_key):
+    """A Drex timeout must reach ict_ai_reviews with status and error filled in."""
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(adapter, "_systemone", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    row = AiReviewer(store=FakeStore(), client=FakeClient([])).review_idea(make_idea(), model="drex-max-finance")
+    assert row["status"] == "error:timeout" and row["error"]
+
+
+def test_drex_valid_row_carries_policy_summary(monkeypatch, with_key):
+    """A valid Drex review carries the policy action as machine summary plus the
+    policy reasons — the factors stay derivable from drex_decisions.answers."""
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    from tests.test_drex_battery import _battery_answers
+    monkeypatch.setattr(adapter, "_systemone", lambda *a, **k: {"answers": _battery_answers()})
+    row = AiReviewer(store=FakeStore(), client=FakeClient([])).review_idea(make_idea(), model="drex-max-finance")
+    assert row["status"] == "valid"
+    assert row["summary"].startswith("policy ") and any(
+        "SETUP" in r or "STAND_DOWN" in r for r in row["reasons"])
+
+
+def test_drex_insert_failure_logs_warning_not_silent(monkeypatch, with_key, caplog):
+    """A failed insert_ai_review must never pass silently: it becomes a warning."""
+    import logging
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(adapter, "_systemone", lambda *a, **k: {"answers": {
+        "verdict": {"type": "choice", "choice": "operar",
+                    "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
+        "conviction": {"type": "score", "score": 2.0}}})
+    store = FakeStore()
+    def broken_insert(review):
+        raise RuntimeError("db down")
+    store.insert_ai_review = broken_insert
+    with caplog.at_level(logging.WARNING, logger="ict_ai_reviewer"):
+        row = AiReviewer(store=store, client=FakeClient([])).review_idea(make_idea(), model="drex-max-finance")
+    assert row["status"] == "valid"  # the review itself is unaffected
+    assert any("insert" in r.message.lower() or "db down" in r.message for r in caplog.records)

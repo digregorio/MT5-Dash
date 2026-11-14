@@ -306,15 +306,30 @@ class AiReviewer:
         if arm.startswith("drex-"):
             from services.ai.drex_adapter import review_idea as _drex_review
             result = _drex_review(idea, idea_id=idea_id)
+            status = result.get("status", "invalid")
+            policy = result.get("policy") if isinstance(result.get("policy"), dict) else {}
+            reasons = list(result.get("reasons") or [])
+            summary = result.get("summary")
+            if status == "valid":
+                # The machine summary is the policy action; the policy's own
+                # reasons explain it (factors stay in drex_decisions.answers).
+                summary = f"policy {policy.get('action') or 'STAND_DOWN'}"
+                reasons = [*reasons, *(str(r) for r in policy.get("reasons") or [])]
+            elif result.get("reason"):
+                # A failure must persist with its actual error value, not a
+                # blank row — the reason doubles as the error field.
+                reasons = [*reasons, str(result["reason"])]
             row = {
                 "idea_id": idea_id,
                 "input_hash": digest,
-                "status": result.get("status", "invalid"),
+                "status": status,
                 "verdict": result.get("verdict", "aguardar"),
                 "conviction": result.get("conviction", "baixa"),
                 # Drex answers calibrated probabilities, not free text: the
                 # machine summary is the only reason line.
-                "reasons": result.get("reasons") or ([result["reason"]] if result.get("reason") else []),
+                "reasons": reasons,
+                "summary": summary,
+                "error": result.get("reason") if status != "valid" else None,
                 "source": source,
                 "prompt_version": prompt.VERSION,
                 "model": arm,
@@ -322,9 +337,9 @@ class AiReviewer:
                 "tokens": result.get("tokens"),
                 "latency_ms": result.get("latency_ms"),
             }
-            if result.get("status") == "valid":
+            if status == "valid":
                 self.stats["reviews"] += 1
-            elif str(result.get("status", "")).startswith("error:"):
+            elif str(status).startswith("error:"):
                 self.stats["failed"] += 1
             else:
                 self.stats["invalid"] += 1
@@ -332,8 +347,8 @@ class AiReviewer:
                 self.hour_marks.append(time.time())  # legacy: Drex shares the hourly cap
             try:
                 self.store.insert_ai_review(row)
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001 - persistence must not break the review
+                logger.warning("drex review %s: failed to insert_ai_review", idea_id, exc_info=True)
             return {**row, "review_id": row.get("review_id")}
         # ── end Drex path ──────────────────────────────────────────────────────
 
