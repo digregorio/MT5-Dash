@@ -133,6 +133,7 @@ class KvStore:
 
     def __init__(self):
         self.data = {}
+        self.limits = []
 
     def get_value(self, key, default=None):
         return self.data.get(key, default)
@@ -141,7 +142,8 @@ class KvStore:
         self.data[key] = value
 
     def list_bars(self, symbol, tf, limit=400):
-        return [{"time": "2026-11-06T10:00:00", "close": 1.0}] * 400
+        self.limits.append(limit)
+        return [{"time": "2026-11-06T10:00:00", "close": 1.0}] * limit
 
 
 def _gate_worker(store, notified, alerted):
@@ -186,6 +188,19 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key
     w = _gate_worker(store, notified, alerted)
     w._dema_supertrend_alerts()
     return notified, gate_calls, store
+
+
+def test_worker_reads_the_configured_window(monkeypatch):
+    _, _, store = _run_gate(monkeypatch, gate_enabled=False)
+    assert store.limits == [1000]
+
+
+def test_symbol_below_min_bars_is_skipped_without_alert_or_trade(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "DST_BARS", 699)          # KvStore devolve `limit` barras
+    notified, _, store = _run_gate(monkeypatch, gate_enabled=False)
+    assert notified == []
+    assert (store.get_value("dst_trades_state") or {}).get("trades", []) == []
 
 
 def test_risk_gate_blocks_dst_alert(monkeypatch):

@@ -132,6 +132,8 @@ DST_ALERT_SYMBOLS = [s.strip().upper() for s in os.getenv(
     "XAUUSD,EURUSD,AUDUSD,AUDNZD,NAS100,US500,USDJPY,GBPUSD,HK50,US30,JPN225,SPOTBRENT,UK100,USDCAD,US2000,BTCUSD",
 ).split(",") if s.strip()]
 DST_ALERT_TIMEFRAME = os.getenv("DST_ALERT_TIMEFRAME", "M15").strip().upper()
+DST_BARS = int(os.getenv("DST_BARS", "1000"))
+DST_MIN_BARS = int(os.getenv("DST_MIN_BARS", "700"))
 
 # Drex policy engine (D3): limiares POR AÇÃO — errar SETUP_A custa mais que
 # errar SETUP_B. H4 rege direção; M15 dispara; H1 resolve conflito (no doc).

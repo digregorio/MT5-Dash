@@ -712,10 +712,15 @@ class IctAlertWorker:
         seen = self.store.get_value("dst_last_signal", {}) or {}
         dirty = False
         board_records: dict[str, dict] = {}
+        short_history: set[str] = getattr(self, "_dst_short_history", set())
+        self._dst_short_history = short_history
         for symbol in symbols:
             try:
-                bars = self.store.list_bars(symbol, tf, limit=400)
-                if len(bars) < 210:
+                bars = self.store.list_bars(symbol, tf, limit=config.DST_BARS)
+                if len(bars) < config.DST_MIN_BARS:
+                    if symbol not in short_history:
+                        logger.warning("DST short history for %s %s: %s bars (need %s)", symbol, tf, len(bars), config.DST_MIN_BARS)
+                        short_history.add(symbol)
                     continue
                 sig = latest_signal(bars)
                 if sig.get("ready"):

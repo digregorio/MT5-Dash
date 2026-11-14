@@ -18,6 +18,23 @@ def _bar(time: str, close: float, high: float = None, low: float = None) -> dict
             "low": low if low is not None else close, "close": close}
 
 
+def test_dema_200_needs_a_long_window_to_converge():
+    import random
+    rng = random.Random(7)
+    closes, price = [], 1000.0
+    for _ in range(3000):
+        price += rng.gauss(0.0, 1.0)
+        closes.append(price)
+    full = dema(closes, 200)[-1]
+    assert abs(dema(closes[-400:], 200)[-1] - full) > 0.1     # medido: 0.2161
+    assert abs(dema(closes[-1000:], 200)[-1] - full) < 0.01   # medido: 0.0054
+
+
+def test_dst_window_config_defaults():
+    import config
+    assert config.DST_BARS == 1000 and config.DST_MIN_BARS == 700
+
+
 # ------------------------------------------------------------------- math
 def test_ema_seeds_after_length():
     out = ema([1.0] * 5, 3)

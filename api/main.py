@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import logging
 
+import config
 from config import (
     OPERATIONAL_ALLOW_COMMANDS,
     OPERATIONAL_API_TOKEN,
@@ -767,7 +768,7 @@ def _dst_bars(symbol: str, timeframe: str, limit: int) -> list[dict[str, Any]]:
 
 
 @app.get("/api/dema-supertrend/evaluate")
-def dst_evaluate(symbol: str, timeframe: str = "M15", bars: int = 600,
+def dst_evaluate(symbol: str, timeframe: str = "M15", bars: int = 1000,
                  dema_length: int = 200, atr_period: int = 12, atr_multiplier: float = 3.0):
     """Current DEMA/Supertrend state and the live trade plan for one symbol."""
     rows = _dst_bars(symbol, timeframe, bars)
@@ -775,7 +776,8 @@ def dst_evaluate(symbol: str, timeframe: str = "M15", bars: int = 600,
         raise HTTPException(404, f"Barras insuficientes em cache para {symbol} {timeframe} (precisa ~{dema_length}). Rode o worker com ICT bar cache ou sincronize.")
     result = dst_ind.latest_signal(rows, dema_length=dema_length, atr_period=atr_period,
                                    atr_multiplier=atr_multiplier)
-    result.update({"symbol": symbol, "timeframe": timeframe, "bars_used": len(rows)})
+    result.update({"symbol": symbol, "timeframe": timeframe, "bars_used": len(rows),
+                   "converged": len(rows) >= config.DST_MIN_BARS})
     return result
 
 
