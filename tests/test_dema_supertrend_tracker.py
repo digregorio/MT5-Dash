@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from services.dema_supertrend_tracker import DemaSupertrendTracker, compute_ranking_full, overall_stats
 
@@ -140,11 +141,26 @@ def test_open_entry_missing_from_trades_is_readopted_not_lost():
     assert tracker.open["XAUUSD|M15"] is tracker.trades[0]
 
 
-def test_malformed_state_does_not_raise():
+def test_malformed_state_preserves_valid_entries_and_warns(caplog):
     store = JsonStore()
-    store.set_value("dst_trades_state", {"trades": [{"symbol": "X"}, "garbage"], "open": {"X|M15": None}, "seq": "7"})
+    valid_trade = {"id": "dst-valid"}
+    store.set_value("dst_trades_state", {
+        "trades": [valid_trade, {"id": ["bad"]}, {"id": {"bad": True}}, {"symbol": "X"}, "garbage"],
+        "open": {
+            "X|M15": {"id": "dst-valid"},
+            "list-id": {"id": ["bad"]},
+            "dict-id": {"id": {"bad": True}},
+            "none": None,
+        },
+        "seq": "7",
+    })
+    caplog.set_level(logging.WARNING, logger="dema_supertrend_tracker")
     tracker = DemaSupertrendTracker(store)
-    assert tracker.open == {} and tracker._seq == 7
+    assert tracker.trades == [valid_trade]
+    assert tracker.open["X|M15"] is tracker.trades[0]
+    assert len(tracker.open) == 1 and tracker._seq == 7
+    warnings = [r for r in caplog.records if "Discarding malformed" in r.message]
+    assert len(warnings) == 7
 
 
 def test_persistence_keeps_open_trade_and_500_latest_closed():

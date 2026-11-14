@@ -112,14 +112,14 @@ class DemaSupertrendTracker:
         self.trades: List[Dict[str, Any]] = []
         trades_by_id: Dict[str, Dict[str, Any]] = {}
         for trade in state.get("trades") or []:
-            if not isinstance(trade, dict) or not trade.get("id"):
+            if not isinstance(trade, dict) or not trade.get("id") or isinstance(trade["id"], (list, dict)):
                 logger.warning("Discarding malformed trade ledger entry: %r", trade)
                 continue
             self.trades.append(trade)
             trades_by_id[trade["id"]] = trade
         self.open: Dict[str, Dict[str, Any]] = {}
         for key, trade in (state.get("open") or {}).items():
-            if not isinstance(trade, dict) or not trade.get("id"):
+            if not isinstance(trade, dict) or not trade.get("id") or isinstance(trade["id"], (list, dict)):
                 logger.warning("Discarding malformed open trade entry %s: %r", key, trade)
                 continue
             canonical = trades_by_id.get(trade["id"])
