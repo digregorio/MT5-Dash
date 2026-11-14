@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import copy
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -39,22 +39,37 @@ def _close(trade: dict[str, Any], *, bar: dict[str, Any], reason: str, price: fl
     trade["profit_r"] = round(move / risk, 3) if risk else 0.0
 
 
+def _parse_timestamp(value: Any) -> datetime:
+    """Parse ISO-8601 and normalize naive timestamps as UTC for comparison."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("missing or non-string timestamp")
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _replay(store: Any, trade: dict[str, Any]) -> bool:
     """Close from cached bars; return False when no exit can be established."""
     from services.dema_supertrend_indicators import latest_signal
 
     bars = store.list_bars(trade["symbol"], trade.get("timeframe") or "M15", limit=5000)
-    entry_time = str(trade.get("entry_time") or "")
+    try:
+        entry_time = _parse_timestamp(trade.get("entry_time"))
+        timed_bars = [(_parse_timestamp(bar.get("time")), bar) for bar in bars]
+    except (TypeError, ValueError, OverflowError):
+        return False
+    timed_bars.sort(key=lambda item: item[0])
     direction = trade["direction"]
     stop = float(trade["stop"])
-    for index, bar in enumerate(bars):
-        if str(bar.get("time") or "") <= entry_time:
+    for index, (bar_time, bar) in enumerate(timed_bars):
+        if bar_time <= entry_time:
             continue
         low, high = float(bar.get("low") or 0.0), float(bar.get("high") or 0.0)
         if (direction == "long" and low and low <= stop) or (direction == "short" and high and high >= stop):
             _close(trade, bar=bar, reason="stop_loss", price=stop)
             return True
-        signal = latest_signal(bars[:index + 1])
+        signal = latest_signal([item[1] for item in timed_bars[:index + 1]])
         if not signal.get("ready"):
             continue
         if (direction == "long" and signal.get("trend") == -1) or (direction == "short" and signal.get("trend") == 1):
