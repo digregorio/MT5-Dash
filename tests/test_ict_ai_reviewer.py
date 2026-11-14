@@ -7,6 +7,7 @@ smoke test lives separately in ``test_ict_ai_smoke.py``.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -16,7 +17,7 @@ import config
 from services.ai import settings, vyce_client
 from services.ict import review_payload
 from services.ict.ai_reviewer import AiReviewer, _json_block, _repair_glm_json
-from services.ict.prompts import review_v1
+from services.ict.prompts import review_v2
 
 
 # --------------------------------------------------------------- helpers
@@ -66,6 +67,28 @@ def make_idea(**overrides: Any) -> dict[str, Any]:
     }
     idea.update(overrides)
     return idea
+
+
+REAL_IDEA: dict[str, Any] = {
+    "idea_id": "id-real", "source": "live", "symbol": "EURUSD.r", "canonical_symbol": "EURUSD",
+    "timeframe": "M15", "direction": "long", "state": "armada", "score": 78, "tier": "A",
+    "detected_at": "2026-10-23 15:45:00", "digits": 5, "suppressed": False,
+    "killzone": "asia_kz", "killzone_active": True, "zone_entry": None,
+    "gates": {"killzone_active": True},
+    "zone": {"zone_id": "z1", "kind": "OB", "top": 1.08560, "bottom": 1.08480, "ce": 1.08520, "time": "2026-10-23 15:00:00"},
+    "levels": {"entry_ref": 1.08560, "stop": 1.08440, "atr": 0.0012, "risk": 0.0012,
+               "targets": [{"name": "PDH", "price": 1.08790, "r": 1.92}]},
+    "sweep": {"pool": "PDL", "pool_class": "htf"},
+    "mss": {"type": "CHOCH", "price": 1.08600},
+    "leg": {"zone_retracement": 0.68},
+    "features": {"mss_type": "CHOCH", "bars_sweep_to_mss": 5, "sweep_wick_atr": 0.4,
+                 "disp_fvg": True, "disp_atr": 2.1, "volume_ratio": 1.4,
+                 "zone_height_atr": 0.67, "zone_retracement": 0.68, "in_ote": True,
+                 "rr": 1.92, "htf_bias_source": "htf", "edgefinder": "aligned",
+                 "news_minutes": None, "killzone_at_mss": "asia_kz", "atr_ratio": 1.1},
+    "confluent": [],
+    "probability": {"p": 0.34, "group_n": 42, "group_ci95": [0.27, 0.41], "exp_r": 0.05},
+}
 
 
 VALID_REPLY = json.dumps({
@@ -272,8 +295,7 @@ def test_build_payload_contract():
     assert payload["levels"]["entry"] == 1.08560 and payload["levels"]["stop"] == 1.08440
     assert payload["levels"]["targets"][0] == {"name": "PDH", "price": 1.08790, "r": 1.92}
     assert payload["structure"]["displacement_atr"] == 2.1
-    assert payload["location"]["in_ote"] is True and payload["location"]["side"] == "discount"
-    assert payload["htf"]["h4_leg_side"] == "discount"
+    assert payload["location"]["in_ote"] is True
     assert payload["stats"]["similar"]["n"] == 184
     text = json.dumps(payload)
     assert "sk-" not in text and "password" not in text and "login" not in text
@@ -373,17 +395,30 @@ def test_build_payload_h4_trend_from_features():
 
 
 def test_prompt_cited_paths_exist_in_payload():
-    """P1/R-1 lock: every field path cited in the system prompt example and evaluation
-    steps must exist in a real payload — no phantom citations survive validation."""
-    payload = review_payload.build_payload(make_idea())
+    """P1/R-1 lock (v2): every field path cited in the v2 prompt must exist in a
+    real payload — the removed phantom fields no longer survive validation."""
+    payload = review_payload.build_payload(make_idea(), probability=make_idea()["probability"])
     paths = review_payload._paths(payload)
-    cited = ["htf.h4_bias", "htf.h4_trend", "htf.h4_leg_side", "liquidity.opposing",
+    cited = ["htf.h4_bias", "htf.h4_trend", "liquidity.opposing",
              "liquidity.beyond_stop", "structure.displacement_atr", "structure.displacement_fvg",
-             "structure.bars_sweep_to_mss", "sweep.pool", "location.side", "location.in_ote",
-             "zone.height_atr", "levels.targets", "news.minutes_to_event", "volatility.spread_atr",
-             "stats.similar", "edgefinder.direction"]
+             "structure.bars_sweep_to_mss", "sweep.pool", "location.in_ote",
+             "zone.height_atr", "zone.entered", "levels.targets", "news.minutes_to_event",
+             "volatility.atr_ratio", "stats.similar", "edgefinder.direction",
+             "session.killzone", "session.killzone_now"]
     missing = [p for p in cited if p not in paths]
     assert not missing, f"prompt cites paths the payload does not have: {missing}"
+
+
+def test_payload_reads_the_real_idea_fields():
+    p = review_payload.build_payload(REAL_IDEA, probability=REAL_IDEA["probability"])
+    assert p["session"]["killzone_now"] is True and p["session"]["killzone"] == "asia_kz"
+    assert p["zone"]["entered"] is False and p["stats"]["similar"]["n"] == 42 and p["setup_score"] == REAL_IDEA["score"]
+    assert "h4_leg_side" not in p["htf"] and "side" not in p["location"] and "spread_atr" not in p["volatility"]
+
+
+def test_every_field_the_v2_prompt_cites_exists_in_the_payload():
+    cited = set(re.findall(r"\b[a-z_0-9]+(?:\.[a-z_0-9]+)+\b", review_v2.SYSTEM_PROMPT))
+    assert cited and cited <= review_payload._paths(review_payload.build_payload(REAL_IDEA, probability=REAL_IDEA["probability"]))
 
 
 def test_json_block_tolerates_fences():
@@ -490,7 +525,7 @@ def test_model_race_reviews_every_arm_of_each_candidate(with_key, monkeypatch):
     client = FakeClient([VALID_REPLY] * 3)
     reviewer = AiReviewer(store=store, client=client)
     assert reviewer.research is True
-    assert reviewer.prompt_for({"idea_id": "id-1"}) is review_v1   # prompt A/B paused
+    assert reviewer.prompt_for({"idea_id": "id-1"}) is review_v2   # prompt A/B retired; v2 for all arms
     written = reviewer.run_cycle(limit=1)
     assert written == 3
     used_models = [call["model"] for call in client.calls]
@@ -698,10 +733,11 @@ def test_unavailable_arm_does_not_block_the_others(with_key, monkeypatch):
 # ------------------------------------------------- TTL per error class (C2)
 def _seed_cached_error(store: FakeStore, status: str, hours_ago: float) -> None:
     """A cached non-valid attempt for idea id-1 / arm deepseek-4.1-flash-1017."""
-    digest = review_payload.input_hash(review_payload.build_payload(make_idea()))
+    idea = make_idea()
+    digest = review_payload.input_hash(review_payload.build_payload(idea, probability=idea["probability"]))
     store.reviews.append({
         "idea_id": "id-1", "input_hash": digest, "status": status, "error": "falhou",
-        "prompt_version": review_v1.VERSION, "model": "deepseek-4.1-flash-1017",
+        "prompt_version": review_v2.VERSION, "model": "deepseek-4.1-flash-1017",
         "created_at": (datetime.now() - timedelta(hours=hours_ago)).isoformat(timespec="seconds"),
     })
 

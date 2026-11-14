@@ -1,4 +1,4 @@
-"""Payload builder (plan §7.2, contract ``ict-review-input-v1``) and reply validation (§3.4).
+"""Payload builder (plan §7.2, contract ``ict-review-input-v2``) and reply validation (§3.4).
 
 The payload carries only what the engine measured at detection time — no login,
 balance, positions, key or user trade history. Validation is strict:
@@ -21,7 +21,7 @@ from typing import Any
 from services.ict.prompts.review_v1 import CONVICTIONS, VERDICTS
 
 SCHEMA_VERSION = 1
-CONTRACT = "ict-review-input-v1"
+CONTRACT = "ict-review-input-v2"
 
 _WORD = re.compile(r"[\w.,%+\-]*\d[\w.,%+\-]*")
 
@@ -58,7 +58,7 @@ def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = 
     leg = dict(idea.get("leg") or {})
     mss = dict(idea.get("mss") or {})
     sweep = dict(idea.get("sweep") or {})
-    dr = dict(idea.get("dealing_range") or {})
+    gates = dict(idea.get("gates") or {})
 
     targets = []
     for item in levels.get("targets") or []:
@@ -105,18 +105,19 @@ def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = 
         "sweep": {"pool": sweep.get("pool"), "pool_class": sweep.get("pool_class"), "wick_atr": features.get("sweep_wick_atr"),
                   "raid_bars": features.get("raid_bars")},
         "location": {"leg_pct": features.get("zone_retracement"),
-                     "side": "discount" if direction == "long" else "premium",
                      "in_ote": bool(features.get("in_ote"))},
         "zone": {"kind": zone.get("kind"), "height_atr": features.get("zone_height_atr"),
-                 "touches": idea.get("zone_entry_count") or 0},
+                 "entered": bool(idea.get("zone_entry"))},
         "htf": {"h4_bias": h4_bias if h4_bias in ("bullish", "bearish") else None,
-                "h4_trend": (str(features.get("htf_trend")) if features.get("htf_trend") else None),
-                "h4_leg_side": dr.get("position")},
+                "h4_trend": (str(features.get("htf_trend")) if features.get("htf_trend") else None)},
         "liquidity": {"opposing": opposing, "beyond_stop": beyond_stop},
-        "session": {"killzone_at_mss": features.get("killzone_at_mss"), "killzone_now": idea.get("killzone_active")},
+        "session": {"killzone_at_mss": features.get("killzone_at_mss"),
+                    "killzone_now": gates.get("killzone_active"),
+                    "killzone": idea.get("killzone")},
         "news": {"minutes_to_event": features.get("news_minutes"),
                  "event": (idea.get("suppressed_reason") or None) if idea.get("suppressed") else None},
-        "edgefinder": {"direction": features.get("edgefinder"), "score": idea.get("score")},
+        "edgefinder": {"direction": features.get("edgefinder")},
+        "setup_score": idea.get("score"),
         "po3": (features.get("po3") or None) and {
             "phase": features["po3"].get("phase"),
             "sequence_ok": features["po3"].get("sequence_ok"),
@@ -125,7 +126,7 @@ def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = 
             "distribution_disp_atr": (features["po3"].get("distribution") or {}).get("disp_atr"),
             "killzone": features["po3"].get("killzone"),
         },
-        "volatility": {"spread_atr": None, "atr_percentile_90d": features.get("atr_ratio")},
+        "volatility": {"atr_ratio": features.get("atr_ratio")},
         "checklist": [
             {"id": "htf_aligned", "ok": bool(features.get("htf_bias_source") == "htf")},
             {"id": "htf_liquidity_swept", "ok": sweep.get("pool_class") == "htf"},

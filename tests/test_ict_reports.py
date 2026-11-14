@@ -7,7 +7,7 @@ import pytest
 
 import config
 from services.ict import reports
-from services.ict.prompts import review_v1, review_v1b
+from services.ict.prompts import review_v2
 from services.storage.sqlite_store import SQLiteStore
 
 
@@ -61,24 +61,23 @@ def _reviewer(monkeypatch):
     return ar.AiReviewer(store=SQLiteStore(":memory:"))
 
 
-def test_prompt_ab_is_deterministic_and_both_variants_work(monkeypatch):
+def test_prompt_ab_is_deterministic_and_uses_v2(monkeypatch):
     reviewer = _reviewer(monkeypatch)
     arms = {reviewer.prompt_for({"idea_id": f"id-{i}"}).VERSION for i in range(40)}
-    assert arms == {review_v1.VERSION, review_v1b.VERSION}
+    assert arms == {review_v2.VERSION}
     idea = {"idea_id": "x", "symbol": "XAUUSD", "timeframe": "M15"}
-    for prompt in (review_v1, review_v1b):
-        messages = prompt.messages_for({"levels": {}})
-        assert messages[0]["role"] == "system" and messages[1]["role"] == "user"
-        retry = prompt.retry_message(idea, ["campo ausente"])
-        assert retry[-1]["role"] == "user"
+    messages = review_v2.messages_for({"levels": {}})
+    assert messages[0]["role"] == "system" and messages[1]["role"] == "user"
+    retry = review_v2.retry_message(idea, ["campo ausente"])
+    assert retry[-1]["role"] == "user"
     # same idea always the same arm
     assert reviewer.prompt_for(idea) is reviewer.prompt_for(dict(idea))
 
 
-def test_prompt_ab_disabled_uses_v1(monkeypatch):
+def test_prompt_ab_disabled_uses_v2(monkeypatch):
     reviewer = _reviewer(monkeypatch)
     monkeypatch.setattr(config, "ICT_AI_PROMPT_AB", False)
-    assert reviewer.prompt_for({"idea_id": "x"}) is review_v1
+    assert reviewer.prompt_for({"idea_id": "x"}) is review_v2
 
 
 @pytest.fixture()

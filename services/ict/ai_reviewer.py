@@ -2,7 +2,7 @@
 
 Like the alert worker, this is a distinct process started by ``run_dashboard.bat``.
 It never touches MT5 and never executes anything: it reads candidate ideas from
-SQLite, builds the ``ict-review-input-v1`` payload, calls the model through
+SQLite, builds the ``ict-review-input-v2`` payload, calls the model through
 ``services.ai.vyce_client`` (one shared project credential), validates the reply
 field by field and stores it in ``ict_ai_reviews``.
 
@@ -35,7 +35,7 @@ from typing import Any, Optional
 import config
 from services.ai import settings, vyce_client
 from services.ict import calibration, review_payload
-from services.ict.prompts import review_v1, review_v1b
+from services.ict.prompts import review_v2
 from services.storage.sqlite_store import SQLiteStore, get_store
 
 logger = logging.getLogger("ict_ai_reviewer")
@@ -105,10 +105,8 @@ class AiReviewer:
             "enabled": bool(config.ICT_AI_ENABLED),
             "configured": bool(key),
             "provider": settings.provider_info(),
-            "prompt_version": review_v1.VERSION,
-            "prompt_ab": {"enabled": bool(config.ICT_AI_PROMPT_AB) and not self.research,
-                          "paused_for_model_race": self.research,
-                          "variants": [review_v1.VERSION, review_v1b.VERSION]},
+            "prompt_version": review_v2.VERSION,
+            "prompt_ab": {"enabled": False, "paused_for_model_race": self.research, "variants": [review_v2.VERSION]},
             "models": self.models(),
             "gate": bool(config.ICT_AI_GATE),
             "budget": {"daily_limit": config.ICT_AI_MAX_REVIEWS_PER_DAY,
@@ -220,7 +218,7 @@ class AiReviewer:
             prob = (idea.get("probability") or {}).get("p") if isinstance(idea.get("probability"), dict) else None
             if tier in ("filtered", "low") and not (prob and prob >= 0.5):
                 continue
-            digest = review_payload.input_hash(review_payload.build_payload(idea))
+            digest = review_payload.input_hash(review_payload.build_payload(idea, probability=idea.get("probability")))
             # Model race: an idea is only skipped when every arm has reviewed it —
             # the missing arms still owe their independent verdict.
             cached = [self.store.ai_review_by_input_hash(digest, arm) for arm in self.models()]
@@ -242,34 +240,15 @@ class AiReviewer:
         return len(self.models()) > 1
 
     def prompt_for(self, idea: dict[str, Any], *, model: Optional[str] = None) -> Any:
-        """A/B arm for this idea: deterministic hash split, same idea always same arm.
-
-        Paused during the model race (multi-model): all arms then use v1 so the
-        sample per model is not split across prompt variants.
-
-        R-3: when ``ICT_AI_PROMPT_PER_ARM`` is true (opt-in, post-race), each model
-        arm gets its own deterministic variant (hash of arm name) to de-correlate
-        failure modes. Off by default to preserve race purity.
-        """
-        if not config.ICT_AI_PROMPT_AB or self.research:
-            return review_v1
-        # R-3: per-arm prompt variant (opt-in, off during race)
-        if config.ICT_AI_PROMPT_PER_ARM and model:
-            import hashlib
-            arm_name = model
-            digest = hashlib.sha256(arm_name.encode("utf-8")).hexdigest()
-            return review_v1 if int(digest, 16) % 2 == 0 else review_v1b
-        # Standard A/B: split by idea_id
-        import hashlib
-        digest = hashlib.sha256(str(idea.get("idea_id") or "").encode("utf-8")).hexdigest()
-        return review_v1 if int(digest, 16) % 2 == 0 else review_v1b
+        """All arms use prompt v2 (v1/v1b kept only for historical reviews)."""
+        return review_v2
 
     def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None) -> dict[str, Any]:
         """One idea × one model arm -> one stored review (cache first per arm)."""
         idea_id = idea.get("idea_id") or "unknown"
         arm = model or self.models()[0]
         prompt = self.prompt_for(idea, model=arm)
-        payload = review_payload.build_payload(idea)
+        payload = review_payload.build_payload(idea, probability=idea.get("probability"))
         digest = review_payload.input_hash(payload)
         cached = self.store.ai_review_by_input_hash(digest, arm)
         if cached:
@@ -467,7 +446,7 @@ class AiReviewer:
         return written
 
     def run(self, once: bool = False) -> int:
-        logger.info("ICT AI reviewer started (pid %s) model=%s prompt=%s", os.getpid(), settings.model(), review_v1.VERSION)
+        logger.info("ICT AI reviewer started (pid %s) model=%s prompt=%s", os.getpid(), settings.model(), review_v2.VERSION)
         self.publish_status("running")
         while not self._stop.is_set():
             started = time.monotonic()
