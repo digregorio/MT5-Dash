@@ -223,3 +223,51 @@ def test_limited_drex_budget_counts_marks(monkeypatch, with_key):
     reviewer.hour_marks.append(time.time())
     first = reviewer.review_idea(make_idea(), model="drex-max-finance")
     assert first["status"] == "rate_limited"  # legacy behavior when opted out
+
+
+# ------------------------------------------- Task 8: single conviction scale
+def test_every_score_question_uses_string_criteria_matching_its_legend():
+    """Score questions must send the legend's label strings — the provider
+    rejected the old numeric criteria (HTTP 422)."""
+    from services.ai.drex_adapter import battery_questions, dst_battery_questions
+    for qs in (battery_questions(), dst_battery_questions()):
+        for name, q in qs.items():
+            if q["type"] == "score":
+                assert q["criteria"] == list(q["legend"].values()), name
+                assert all(isinstance(c, str) for c in q["criteria"]), name
+
+
+def test_conviction_label_and_policy_use_the_same_index():
+    """Label and policy decision both derive from ONE conviction index (0-2)."""
+    from services.ai import drex_policy
+    from services.ai.drex_adapter import _conviction_label, conviction_index
+    answer = {"type": "score", "score": 0.535}  # resposta real (forensic8)
+    assert conviction_index(answer) == 1
+    assert _conviction_label(answer) == "media"
+    assert drex_policy.evaluate_factors_only({}, conviction_index(answer)).action == "SETUP_A"
+
+
+def test_conviction_index_clamps_and_defaults():
+    from services.ai.drex_adapter import conviction_index
+    assert conviction_index({"type": "score", "score": 2.7}) == 2
+    assert conviction_index({"type": "score", "score": -1.2}) == 0
+    assert conviction_index({"type": "score", "score": "x"}) == 0
+    assert conviction_index({"type": "score"}) == 0
+    assert conviction_index({}) == 0
+    assert conviction_index(None) == 0
+    assert conviction_index({"type": "choice", "choice": "tendencia"}) == 0
+
+
+def test_scan_symbol_returns_error_when_stamping_fails(tmp_path, monkeypatch):
+    """A stamp_state failure must become a clean status: error row, no raw crash."""
+    import services.storage.sqlite_store as store_mod
+    from services.storage.sqlite_store import SQLiteStore
+    import services.ai.drex_adapter as adapter
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(adapter, "stamp_state", lambda s: (_ for _ in ()).throw(ValueError("x")))
+    result = adapter.scan_symbol("XAUUSD", {})
+    assert result["status"] == "error"
+    rows = store.list_drex_decisions(call_kind="scan")
+    assert len(rows) == 1 and rows[0]["error"] and rows[0]["answers"] is None

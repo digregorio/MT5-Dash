@@ -178,3 +178,23 @@ def test_review_idea_malformed_idea_returns_error_not_raise(tmp_path, monkeypatc
     assert result["status"].startswith("error:")
     rows = store.list_drex_decisions(call_kind="review")
     assert len(rows) == 1 and rows[0]["error"]
+
+
+def test_scan_symbol_error_row_has_error_filled(tmp_path, monkeypatch):
+    """Every scan failure path must leave an error row with `error` filled in."""
+    store = _with_real_store(tmp_path, monkeypatch)
+    import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
+    # path 1: the Drex call itself fails
+    monkeypatch.setattr(adapter, "_systemone", lambda s, q, k: (_ for _ in ()).throw(ValueError("boom")))
+    from services.ai.drex_adapter import scan_symbol
+    result = scan_symbol("XAUUSD", {})
+    assert result["status"] == "error"
+    rows = store.list_drex_decisions(call_kind="scan")
+    assert len(rows) == 1 and rows[0]["error"] and rows[0]["answers"] is None
+    # path 2: stamping the state fails (must not leak UnboundLocalError either)
+    monkeypatch.setattr(adapter, "stamp_state", lambda s: (_ for _ in ()).throw(ValueError("stamp down")))
+    result = scan_symbol("EURUSD", {})
+    assert result["status"] == "error" and "stamp" in result["reason"]
+    rows = store.list_drex_decisions(call_kind="scan")
+    assert len(rows) == 2 and all(r["error"] for r in rows)
