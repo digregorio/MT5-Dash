@@ -15,7 +15,7 @@ import pytest
 from services.ai import settings, vyce_client
 
 
-@pytest.mark.skipif(not settings.api_key(), reason=f"{settings.KEY_NAME} is not configured")
+@pytest.mark.live_provider
 def test_real_provider_answers_json():
     call = vyce_client.chat(
         [{"role": "user", "content": 'Responda apenas com o json {"ok": true}'}],

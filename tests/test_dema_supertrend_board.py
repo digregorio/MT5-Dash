@@ -160,11 +160,13 @@ def _armed_sig():
             "flipped_on_last_bar": True, "plan": {"side": "long", "stop": 1.23, "exit": "close below Supertrend"}}
 
 
-def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None):
+def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key="sk-test"):
     """Run one _dema_supertrend_alerts cycle with the gate; return (notified, gate_calls)."""
     import services.ict.alert_worker as aw
     import services.dema_supertrend_indicators as dst_ind
     import services.ai.drex_adapter as drex_adapter
+
+    monkeypatch.setattr(drex_adapter.settings, "api_key_4", lambda: api_key)
 
     monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
@@ -214,17 +216,13 @@ def test_drex_risk_gate_disabled_bypasses(monkeypatch):
 
 def test_risk_gate_skips_call_without_key(monkeypatch):
     """No provider key configured: gate must not call Drex at all (fail-open)."""
-    from services.ai import settings as ai_settings
-    monkeypatch.setattr(ai_settings, "api_key_4", lambda: "")
-    notified, gate_calls, _ = _run_gate(monkeypatch)
+    notified, gate_calls, _ = _run_gate(monkeypatch, api_key="")
     assert gate_calls == []
     assert len(notified) == 1
 
 
 def test_risk_gate_uses_provider4_key(monkeypatch):
-    from services.ai import settings as ai_settings
-    monkeypatch.setattr(ai_settings, "api_key_4", lambda: "sk-provider4")
-    _, gate_calls, _ = _run_gate(monkeypatch)
+    _, gate_calls, _ = _run_gate(monkeypatch, api_key="sk-provider4")
     assert gate_calls and gate_calls[0]["api_key"] == "sk-provider4"
 
 

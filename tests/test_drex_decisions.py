@@ -73,6 +73,7 @@ def _with_real_store(tmp_path, monkeypatch):
 
 def _fake_systemone(monkeypatch, answers):
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: answers)
 
 
@@ -147,6 +148,7 @@ def test_decision_without_probabilities_persists(tmp_path, monkeypatch):
 def test_failure_call_persists_error_row(tmp_path, monkeypatch):
     store = _with_real_store(tmp_path, monkeypatch)
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     def boom(state, questions, api_key):
         raise ValueError("boom")
     monkeypatch.setattr(adapter, "_systemone", boom)

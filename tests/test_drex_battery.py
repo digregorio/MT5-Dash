@@ -17,6 +17,7 @@ from tests.test_ict_ai_reviewer import FakeClient, FakeStore, VALID_REPLY, make_
 @pytest.fixture()
 def with_key(monkeypatch):
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
+    monkeypatch.setattr(settings, "api_key_4", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
     monkeypatch.setattr(settings, "base_url", lambda: "https://vyceai.test/v1")
     _vyce_reset()
@@ -110,7 +111,7 @@ def _battery_answers():
     }
 
 
-def test_review_idea_with_battery_returns_factors(tmp_path, monkeypatch):
+def test_review_idea_with_battery_returns_factors(tmp_path, monkeypatch, with_key):
     import services.storage.sqlite_store as store_mod
     store = SQLiteStore(tmp_path / "ops.sqlite")
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
@@ -126,7 +127,7 @@ def test_review_idea_with_battery_returns_factors(tmp_path, monkeypatch):
     assert "regime" in row["questions"] and "news_risk" in row["questions"]
 
 
-def test_battery_disabled_restores_legacy_questions(monkeypatch, tmp_path):
+def test_battery_disabled_restores_legacy_questions(monkeypatch, tmp_path, with_key):
     import services.storage.sqlite_store as store_mod
     store = SQLiteStore(tmp_path / "ops.sqlite")
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
@@ -147,7 +148,7 @@ def test_battery_disabled_restores_legacy_questions(monkeypatch, tmp_path):
     assert "factors" not in result
 
 
-def test_battery_missing_answer_is_tolerated(monkeypatch, tmp_path):
+def test_battery_missing_answer_is_tolerated(monkeypatch, tmp_path, with_key):
     import services.storage.sqlite_store as store_mod
     store = SQLiteStore(tmp_path / "ops.sqlite")
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)

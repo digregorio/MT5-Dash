@@ -59,6 +59,7 @@ def test_scan_item_carries_policy(monkeypatch, tmp_path):
     store = SQLiteStore(tmp_path / "ops.sqlite")
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     answers = {
         "request_id": "req-scan",
         "answers": {
@@ -147,6 +148,7 @@ def test_scan_policy_uses_battery_factors(monkeypatch, tmp_path):
     import services.storage.sqlite_store as store_mod
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     answers = _battery_answers()
     answers["news_risk"] = {"type": "score", "score": 0.9}  # veto
     answers["verdict_m15"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8, "vender": 0.1, "aguardar": 0.1}}
@@ -163,6 +165,7 @@ def test_review_idea_policy_field(monkeypatch, tmp_path):
     import services.storage.sqlite_store as store_mod
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     monkeypatch.setattr(adapter, "_systemone", lambda state, questions, api_key: {"answers": _battery_answers()})
     from services.ai.drex_adapter import review_idea
     result = review_idea({"symbol": "XAUUSD"}, idea_id="idea-pol")
@@ -205,6 +208,7 @@ def test_scan_battery_keeps_existing_keys(monkeypatch, tmp_path):
     import services.storage.sqlite_store as store_mod
     monkeypatch.setattr(store_mod, "get_store", lambda path=None: store)
     import services.ai.drex_adapter as adapter
+    monkeypatch.setattr(adapter.settings, "api_key_4", lambda: "sk-test")
     answers = _battery_answers()
     answers["verdict_m15"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.8}}
     answers["verdict_h1"] = {"type": "choice", "choice": "comprar", "probabilities": {"comprar": 0.7}}
