@@ -673,20 +673,26 @@ def test_cycle_pauses_when_primary_and_fallback_both_down(with_wusrouter, monkey
 
 # ------------------------------------------------- one arm down never stops the race (C1)
 def test_unavailable_arm_does_not_block_the_others(with_key, monkeypatch):
-    """C1: breaker open only on arm-a — arm-b must still review; the cycle is
-    not cancelled as a whole."""
+    """C1: breaker open on the FIRST arm in the rotation — the surviving arm
+    must still review. A regression back to ``break`` (instead of
+    ``continue``) would skip every later arm and write nothing."""
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1", "minimax/minimax-m3.1-flash"])
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 45)
-    monkeypatch.setattr(settings, "api_key_2", lambda: "")        # minimax provider unconfigured
-    monkeypatch.setattr(settings, "base_url_2", lambda: P2_BASE)  # and its breaker open
-    monkeypatch.setattr(settings, "api_key_5", lambda: "")        # → fallback not ready either
+    monkeypatch.setattr(settings, "api_key_2", lambda: "sk-p2-test")
+    monkeypatch.setattr(settings, "base_url_2", lambda: P2_BASE)
     store = FakeStore()
     store.list_ideas = lambda **kwargs: [make_idea(idea_id="id-1")]
-    client = FakeRaceClient({"deepseek-v4.1": [VALID_REPLY]}, open_bases=[P2_BASE])
+    # deepseek is served by provider 1 (no fallback mapping): its open breaker
+    # alone makes the arm unavailable. minimax (provider 2) stays healthy.
+    client = FakeRaceClient({"minimax/minimax-m3.1-flash": [VALID_REPLY]},
+                            open_bases=["https://vyceai.test/v1"])
     reviewer = AiReviewer(store=store, client=client)
+    reviewer.cycles = 1  # run_cycle increments to 2 → rotation offset 0 → deepseek first
     written = reviewer.run_cycle(limit=1)
     assert written == 1
-    assert store.reviews[0]["model"] == "deepseek-v4.1"
+    # The review came from the SURVIVING arm, not the unavailable one.
+    assert store.reviews[0]["model"] == "minimax/minimax-m3.1-flash"
+    assert [c["model"] for c in client.calls] == ["minimax/minimax-m3.1-flash"]
 
 
 # ------------------------------------------------- TTL per error class (C2)
@@ -725,6 +731,21 @@ def test_deterministic_error_stays_cached(with_key, monkeypatch):
     reviewer = AiReviewer(store=store, client=client)
     result = reviewer.review_idea(make_idea())
     assert result["cached"] is True and client.calls == []
+
+
+def test_http_5xx_is_treated_as_transient(with_key, monkeypatch):
+    """C2: the client emits concrete 5xx codes (http_503, http_502, ...) — the
+    whole class must get the short transient TTL via prefix match, not only
+    the literal 'error:http_5xx'."""
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
+    monkeypatch.setattr(config, "ICT_AI_PROMPT_AB", False)
+    store = FakeStore()
+    _seed_cached_error(store, "error:http_503", hours_ago=2)
+    client = FakeClient([VALID_REPLY])
+    reviewer = AiReviewer(store=store, client=client)
+    result = reviewer.review_idea(make_idea())
+    assert result.get("cached") is not True
+    assert result["status"] == "valid" and len(client.calls) == 1
 
 
 # ------------------------------------------------- Drex arm: real data, persisted failures

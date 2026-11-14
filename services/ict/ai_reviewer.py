@@ -282,8 +282,13 @@ class AiReviewer:
                 # short TTL — they are worth retrying sooner — while
                 # deterministic failures keep the long invalid TTL.
                 status = str(cached.get("status") or "")
+                # Concrete 5xx codes are stored as e.g. ``error:http_503``;
+                # the class is matched by prefix (no literal ``error:http_5xx``
+                # status is ever written).
+                is_transient = (status in config.ICT_AI_TRANSIENT_ERRORS
+                                or status.startswith("error:http_5"))
                 ttl = (config.ICT_AI_TRANSIENT_CACHE_TTL_HOURS
-                       if status in config.ICT_AI_TRANSIENT_ERRORS
+                       if is_transient
                        else config.ICT_AI_INVALID_CACHE_TTL_HOURS)
                 created = cached.get("created_at")
                 try:
