@@ -230,3 +230,21 @@ def test_risk_context_counts_flips_in_the_last_50_bars():
     sigs = signal_series(bars, dema_length=30, atr_period=10, atr_multiplier=2.0)
     ctx = dst_risk_context(bars, sigs)
     assert ctx["flips_last_50"] == sum(1 for s in sigs[-50:] if s.get("flipped_on_last_bar"))
+
+
+def test_risk_context_uses_the_same_dema_as_the_signal():
+    """Critical #1 (final review): dema_distance_atr must measure the distance to
+    the SAME DEMA the signal is built on (Task 5 standard is DEMA 200), never a
+    hardcoded shorter one. Passing the signal's dema_length must make the risk
+    context's distance match |close - dema(signal)| / ATR exactly."""
+    bars = _ctx_bars(400)
+    length = 30
+    closes = [float(b.get("close") or 0.0) for b in bars]
+    sigs = signal_series(bars, dema_length=length)
+    ctx = dst_risk_context(bars, sigs, dema_length=length)
+    dema_series = dema(closes, length)
+    atr_series = wilder_atr(bars, 12)
+    sig = sigs[-1]
+    expected = abs(sig["close"] - dema_series[-1]) / atr_series[-1]
+    assert ctx["dema_distance_atr"] is not None
+    assert abs(ctx["dema_distance_atr"] - expected) < 1e-9

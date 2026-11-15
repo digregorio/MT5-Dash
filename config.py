@@ -134,6 +134,9 @@ DST_ALERT_SYMBOLS = [s.strip().upper() for s in os.getenv(
 DST_ALERT_TIMEFRAME = os.getenv("DST_ALERT_TIMEFRAME", "M15").strip().upper()
 DST_BARS = int(os.getenv("DST_BARS", "1000"))
 DST_MIN_BARS = int(os.getenv("DST_MIN_BARS", "700"))
+# DEMA length of the DST signal standard (Task 5): risk context must measure
+# the distance to the SAME DEMA the strategy signals on, never a shorter one.
+DST_DEMA_LENGTH = int(os.getenv("DST_DEMA_LENGTH", "200"))
 
 # Drex policy engine (D3): limiares POR AÇÃO — errar SETUP_A custa mais que
 # errar SETUP_B. H4 rege direção; M15 dispara; H1 resolve conflito (no doc).

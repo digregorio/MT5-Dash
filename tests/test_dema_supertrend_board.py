@@ -362,6 +362,52 @@ def test_gate_failure_still_opens_trade_and_notifies(monkeypatch):
     assert len(notified) == 1
     trades = (store.get_value("dst_trades_state") or {}).get("trades", [])
     assert trades, "paper trade opens even when the gate fails"
+
+
+def test_catchup_open_on_unarmed_last_bar_is_still_gated_and_annotated(monkeypatch):
+    """Critical #2 (final review): when process_bars replays missed bars it can
+    OPEN a trade on an intermediate armed bar while the LAST signal is not
+    armed. The gate must still run for this cycle and annotate the opened
+    trade with gate={...}; the un-armed last bar fires no DST toast."""
+    import services.ict.alert_worker as aw
+    import services.dema_supertrend_indicators as dst_ind
+    import services.ai.drex_adapter as drex_adapter
+
+    monkeypatch.setattr(drex_adapter.settings, "api_key_4", lambda: "sk-test")
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE_MODE", "shadow")
+    monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
+    monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
+    monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", True)
+    # Cycle 1: only an un-armed bar (first sight -> tracker remembers it,
+    # opens nothing). Cycle 2 replays the missed bars: the intermediate armed
+    # bar OPENS the trade, the LAST bar is not armed (no flip, no wick data ->
+    # the trade keeps running).
+    sig0 = {**_armed_sig(), "time": "2026-11-06T09:45:00", "close": 1.22,
+            "entry_armed": False, "flipped_on_last_bar": False}
+    sig1 = {**_armed_sig(), "time": "2026-11-06T10:00:00", "close": 1.25}
+    sig2 = {**_armed_sig(), "time": "2026-11-06T10:15:00", "close": 1.24,
+            "entry_armed": False, "flipped_on_last_bar": False, "trend": 1}
+    signals = iter([[sig0], [sig0, sig1, sig2]])
+    monkeypatch.setattr(dst_ind, "signal_series", lambda bars, **kw: list(next(signals)))
+    gate_calls = []
+    monkeypatch.setattr(drex_adapter, "_systemone",
+                        lambda state, questions, api_key, timeout=None: (
+                            gate_calls.append({"state": state, "timeout": timeout}),
+                            {"answers": {"news_risk": {"type": "score", "score": 0.1}}})[1])
+    store = KvStore()
+    notified, alerted = [], []
+    w = _gate_worker(store, notified, alerted)
+    w._dema_supertrend_alerts()
+    w._last_dst_check = 0.0
+    w._dema_supertrend_alerts()
+
+    assert len(gate_calls) == 1, "gate must run on the catch-up cycle despite the un-armed last bar"
+    trades = (store.get_value("dst_trades_state") or {}).get("trades", [])
+    assert len(trades) == 1, "paper trade opens on the intermediate armed bar"
+    assert trades[0]["entry_time"] == "2026-11-06T10:00:00"
+    assert trades[0].get("gate"), "opened trade must be annotated with gate={...}"
+    assert trades[0]["gate"]["action"] == "GO" and trades[0]["gate"]["mode"] == "shadow"
+    assert alerted == [] and notified == [], "un-armed last bar fires no DST toast"
 def _m5_bars(n=260, start=100.0):
     from datetime import datetime, timedelta
     rows = []

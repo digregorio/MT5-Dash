@@ -308,6 +308,9 @@ def test_gate_sends_risk_state_and_logs_the_decision(tmp_path, monkeypatch):
     rows = store.list_drex_decisions(call_kind="dst_gate")
     assert rows and rows[0]["symbol"] == "XAUUSD"
     assert rows[0]["error"] is None
+    # conviction comes from the battery answer, never a hardcoded constant:
+    # this battery has no conviction question -> empty answer -> "baixa".
+    assert rows[0]["conviction"] == "baixa"
 
 
 def test_gate_error_is_go_and_logged(tmp_path, monkeypatch):

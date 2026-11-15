@@ -350,11 +350,17 @@ def _median(values: List[Optional[float]]) -> Optional[float]:
     return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2.0
 
 
-def dst_risk_context(bars: List[Dict[str, Any]], sigs: List[Dict[str, Any]]) -> dict:
+def dst_risk_context(bars: List[Dict[str, Any]], sigs: List[Dict[str, Any]],
+                     *, dema_length: int = 200) -> dict:
     """Real risk context for the DST risk gate.
 
     ``{"atr_ratio": ATR(12) at the last bar ÷ median ATR of the last 100 bars,
     "dema_distance_atr": |close − dema| ÷ ATR, "flips_last_50": int}``.
+
+    ``dema_distance_atr`` uses the SAME DEMA length as the strategy's signal
+    (Task 5 defines DEMA(200) convergence as the DST standard), so pass the
+    length the caller used for ``signal_series`` — the worker passes
+    ``config.DST_DEMA_LENGTH``.
 
     Returns ``None`` values (instead of crashing) when there isn't enough
     history to compute a measure; ``flips_last_50`` is still counted.
@@ -365,7 +371,7 @@ def dst_risk_context(bars: List[Dict[str, Any]], sigs: List[Dict[str, Any]]) -> 
 
     closes = [float(b.get("close") or 0.0) for b in bars]
     atr_series = wilder_atr(bars, 12)
-    dema_series = dema(closes, 30)
+    dema_series = dema(closes, dema_length)
 
     atr_now = atr_series[-1] if atr_series else None
     last = sigs[-1]

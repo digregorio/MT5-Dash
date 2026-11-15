@@ -675,7 +675,8 @@ def dst_risk_gate(symbol: str, timeframe: str, sig: dict[str, Any], *,
         gate_result = drex_policy.evaluate_risk_gate(factors)
         action = "GO" if gate_result.action == "SETUP_A" else "NO_GO"
         _log_decision(call_kind="dst_gate", symbol=symbol, timeframe=timeframe, state=state,
-                      questions=questions, resp=resp, verdict=action, conviction="media")
+                      questions=questions, resp=resp, verdict=action,
+                      conviction=_conviction_label(answers.get("conviction", {})))
         return {"status": "ok", "action": action, "reasons": gate_result.reasons, "factors": factors}
     except Exception as exc:  # noqa: BLE001
         # Fail-open: on any error the gate does not block the signal.

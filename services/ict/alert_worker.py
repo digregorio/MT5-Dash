@@ -725,7 +725,7 @@ class IctAlertWorker:
                         logger.warning("DST short history for %s %s: %s bars (need %s)", symbol, tf, len(bars), config.DST_MIN_BARS)
                         short_history.add(symbol)
                     continue
-                sigs = signal_series(bars)
+                sigs = signal_series(bars, dema_length=config.DST_DEMA_LENGTH)
                 sig = sigs[-1] if sigs else {"ready": False}
                 if sig.get("ready"):
                     board_records[symbol] = sig
@@ -746,28 +746,34 @@ class IctAlertWorker:
                             tag=f"dst-close-{trade['id']}",
                             url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
                         )
-                if not sig.get("ready") or not sig.get("entry_armed"):
-                    continue
-                key = f"{symbol}|{tf}|{sig.get('time')}"
-                if seen.get(key):
-                    continue
-                seen[key] = datetime.now(tz=UTC).isoformat(timespec="seconds")
-                seen = dict(list(seen.items())[-200:])
-                dirty = True
-
                 # ---- DEMA Supertrend risk gate (Task 10) ----
+                # Runs BEFORE the armed/ready guard: when process_bars replays
+                # missed bars it can OPEN a trade on an intermediate bar while
+                # the LAST signal is not armed — that opened trade must still be
+                # annotated with gate={...}. Missing risk keys are handled
+                # gracefully (the gate fails open: skipped + GO). Consulted only
+                # for something new (a freshly opened trade or a first-sighting
+                # armed signal), so one Drex call per bar, and a vetoed bar is
+                # never re-alerted (seen is marked below before the veto check).
                 gate_result = None
                 opened_trade = None
                 for kind, trade in events:
                     if kind == "opened":
                         opened_trade = trade
+                key = f"{symbol}|{tf}|{sig.get('time')}"
+                armed = bool(sig.get("ready") and sig.get("entry_armed"))
+                first_sighting = armed and not seen.get(key)
+                if first_sighting:
+                    seen[key] = datetime.now(tz=UTC).isoformat(timespec="seconds")
+                    seen = dict(list(seen.items())[-200:])
+                    dirty = True
 
-                if config.DST_DREX_RISK_GATE:
+                if config.DST_DREX_RISK_GATE and (opened_trade is not None or first_sighting):
                     try:
                         from services.dema_supertrend_indicators import dst_risk_context
                         from services.ai import drex_adapter
 
-                        risk = dst_risk_context(bars, sigs)
+                        risk = dst_risk_context(bars, sigs, dema_length=config.DST_DEMA_LENGTH)
                         minutes_to_event: Optional[int] = None
                         try:
                             canonical = self.symbols.get(symbol, canonical_symbol(symbol))
@@ -805,10 +811,14 @@ class IctAlertWorker:
                     except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
                         logger.warning("DST risk gate check failed for %s (fail-open): %s", symbol, exc)
 
+                if not armed:
+                    continue
+
                 side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
                 self._alert("DST_SIGNAL", symbol, canonical_symbol(symbol), tf,
                             zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
-                            message=f"DEMA Supertrend {side} {symbol} {tf}")
+                            message=f"DEMA Supertrend {side} {symbol} {tf}",
+                            explanation=[f"DEMA Supertrend {side} acionado"])
                 self.notifier.notify(
                     "dst_signal", f"📈 DEMA Supertrend {side} — {symbol} {tf}",
                     [f"Entrada {side} @ {sig.get('close')}", f"Stop: {sig['plan'].get('stop')}",
