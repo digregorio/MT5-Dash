@@ -124,7 +124,8 @@ def test_cycle_maps_universe_persists_zones_setups_and_ideas(tmp_path, monkeypat
     assert status["universe"]["mapped"] == 3
     assert status["server_utc_offset_hours"] == 2.0 and status["engine_version"]
     assert "ideas" in status and "notifications" in status
-    assert (tmp_path / "out" / "zones.v1.json").exists()
+    # Fase 0.1: o export periódico de zones.v1.json foi removido (~250MB/dia sem leitores).
+    assert not (tmp_path / "out" / "zones.v1.json").exists()
     assert all(action in {"GET_ASSETS", "GET_RATES", "GET_TICKS"} for action, _ in bridge.commands)
 
 

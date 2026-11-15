@@ -7,7 +7,7 @@ Dashboard operacional para MetaTrader 5, composto por:
 - **ICT Alert Worker** (`services.ict.alert_worker`): processo próprio, sem `MetaTrader5`, que identifica estruturas ICT/SMC (OB, breaker, FVG/CE, liquidez, sweeps, displacement, dealing range/OTE, killzones) no universo do EdgeFinder e emite alertas de proximidade. **Não executa ordens.**
 - **React + Vite**: interface oficial em `http://127.0.0.1:5173` com as páginas Dashboard operacional, Análise de trades, Alertas ICT/SMC, Contexto EdgeFinder e Calendário.
 - **SQLite WAL** (`data/ops.sqlite`): snapshots, histórico de trades, zonas, setups, alertas e auditoria. JSON permanece apenas para configuração.
-- **EdgeFinder clone** (`edgefinder-clone/`): sistema separado. A integração é feita por contratos JSON versionados em `shared-contracts/` (aliases, universo, contexto, zonas, histórico de trades) — nenhum import cruzado.
+- **EdgeFinder clone** (`edgefinder-clone/`): sistema separado. A integração é feita por contratos JSON versionados em `shared-contracts/` (aliases, universo, contexto, zonas, histórico de trades) — nenhum import cruzado. Um eventual arquivo residual `shared-contracts/zones.v1.json` é artefato histórico — o export periódico foi removido e a leitura de zonas é feita do SQLite.
 
 ## Estado atual da resiliência e telemetria
 

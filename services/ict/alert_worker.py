@@ -6,7 +6,6 @@ Data flow (§6.2):
     EdgeFinder contracts (shared-contracts/*.json)          --> context/universe
     this process --> SQLite (zones, setups, ideas, alerts, health) --> Dash API / UI
                  --> desktop notifications (Windows toast + sound)
-                 --> shared-contracts/zones.v1.json
 
 Guarantees:
 
@@ -242,7 +241,6 @@ class IctAlertWorker:
         )
         self.last_assets_at = 0.0
         self.last_tick_poll = 0.0
-        self.last_contract_export = 0.0
         self.last_train_at = 0.0
         self.errors: list[str] = []
         self.cycles = 0
@@ -934,30 +932,6 @@ class IctAlertWorker:
         except OSError:
             logger.debug("alerts.jsonl append failed", exc_info=True)
 
-    def export_zones_contract(self) -> None:
-        now = time.time()
-        if now - self.last_contract_export < 300:
-            return
-        self.last_contract_export = now
-        try:
-            # F7: exporta top-2000 por score mas declara total + truncamento.
-            all_open = self.store.list_zones(status="active", limit=5000)
-            total_open = len(all_open)
-            if total_open == 5000:
-                total_open = self.store.count_zones(status="active")
-            zones = all_open[:2000]
-            truncated = total_open > len(zones)
-            payload = {"schema_version": 1, "contract": "zones", "generated_at": datetime.now(tz=UTC).isoformat(timespec="seconds"), "source": "metatrader-dash/ict_alert_worker",
-                       "status": "live", "count": len(zones), "total_open": total_open, "truncated": truncated, "limit": 2000, "zones": zones,
-                       "note": "Derivado de SQLite (source of truth). A API /api/ict/zones lê do SQLite; este arquivo é export."}
-            path = Path(config.SHARED_CONTRACTS_DIR) / "zones.v1.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temp = path.with_suffix(".tmp")
-            temp.write_text(json.dumps(payload, ensure_ascii=False, default=str), encoding="utf-8")
-            os.replace(temp, path)
-        except OSError:
-            logger.debug("zones contract export failed", exc_info=True)
-
     def publish_status(self, state: str, error: Optional[str] = None) -> None:
         try:
             mode = self.worker_mode()
@@ -1029,7 +1003,6 @@ class IctAlertWorker:
             self.maybe_weekly_report()
         except Exception as exc:  # noqa: BLE001 - reports never break the cycle
             self.errors.append(f"reports: {exc}")
-        self.export_zones_contract()
         self.cycles += 1
         # F5: expurgo diario (1x/dia, nunca no hot loop de 20s).
         last_prune = float(getattr(self, "_last_prune_at", 0.0) or 0.0)
