@@ -430,7 +430,7 @@ class IctAlertWorker:
             for sw in sweeps:
                 if sw["time"] in seen["sweep_times"]:
                     continue
-                self._alert("SWEEP_DETECTED", symbol, canonical, tf, zone={"zone_id": f"sweep:{sw['time']}", "kind": sw["pool"], "bias": sw["direction"], "score": 0},
+                self._alert("SWEEP_DETECTED", symbol, canonical, tf, zone={"zone_id": f"sweep:{sw['time']}:{sw['pool']}", "kind": sw["pool"], "bias": sw["direction"], "score": 0},
                             message=f"Sweep of {sw['pool']} @ {sw['pool_price']:.5g} ({sw.get('raid_bars', 1)} bar(s))",
                             explanation=[f"{sw.get('pool_class') or engine.pool_class(sw['pool'])} liquidity, wick beyond and close back inside"])
         seen.update({"event_times": {e["time"] for e in events}, "sweep_times": {s["time"] for s in sweeps}, "initialized": True})
@@ -571,7 +571,7 @@ class IctAlertWorker:
             self.notifier.notify("summary", "ICT · resumo do dia", lines,
                                  tag="ict-daily-summary",
                                  url=f"{config.ICT_DASHBOARD_URL}/#ict")
-            self._alert("DAILY_SUMMARY", "*", "*", "*", zone={"zone_id": "daily", "kind": "report", "bias": None, "score": 0},
+            self._alert("DAILY_SUMMARY", "*", "*", "*", zone={"zone_id": f"daily:{day}", "kind": "report", "bias": None, "score": 0},
                         message=lines[0], explanation=lines[1:], extra={"summary": summary})
             logger.info("Daily summary published: %s", lines[0])
         except Exception as exc:  # noqa: BLE001 - a report never breaks the worker
@@ -878,6 +878,12 @@ class IctAlertWorker:
             self.store.set_value("ict_last_prices", {"updated_at": datetime.now().isoformat(timespec="seconds"), "prices": prices})
 
     # --------------------------------------------------------------- alerts
+    # Feed keys of event kinds that must never re-emit after a restart (C6):
+    # the sweep/MSS key already carries the bar time, so a repeated key means
+    # the same event was processed twice — e.g. by a restarted worker on the
+    # same store (the in-memory `seen` sets do not survive a restart).
+    DEDUP_KINDS = {"SWEEP_DETECTED", "MSS_CONFIRMED"}
+
     def _alert(self, kind: str, symbol: str, canonical: str, tf: str, *, zone: dict[str, Any], message: str, explanation: list[str], extra: Optional[dict[str, Any]] = None) -> None:
         """Feed record (SQLite + daily JSONL). Notifications are decided by the idea tracker only."""
         # Alert-feed protections: suppress per-symbol alerts for muted (canonical, tf).
@@ -886,6 +892,9 @@ class IctAlertWorker:
             logger.debug("protection muted alert for %s %s (%s)", canonical, tf, kind)
             return
         key = f"{symbol}|{tf}|{(extra or {}).get('idea_id') or zone.get('zone_id')}|{kind}|{(extra or {}).get('state') or ''}"
+        if kind in self.DEDUP_KINDS and self.store.last_alert_at(key):
+            logger.debug("feed key already recorded, skipping re-emission: %s", key)
+            return
         alert = {
             "schema_version": 1, "alert_key": key, "type": kind, "severity": SEVERITY.get(kind, "info"), "symbol": symbol, "canonical_symbol": canonical, "timeframe": tf,
             "zone_id": zone.get("zone_id"), "zone_kind": zone.get("kind"), "bias": zone.get("bias"), "score": int(zone.get("score") or 0), "message": message,
