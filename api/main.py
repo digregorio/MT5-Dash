@@ -6,6 +6,7 @@ idempotent commands through OperationalBridge.
 """
 from __future__ import annotations
 
+import hmac
 from contextlib import asynccontextmanager
 from typing import Any, Optional
 
@@ -90,7 +91,9 @@ async def _auth_gate(request, call_next):
         # GETs are read-only; mutations require the token
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
             presented = request.headers.get("x-api-token") or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            if presented != OPERATIONAL_API_TOKEN:
+            # Constant-time compare; UTF-8 encoding keeps non-ASCII input from
+            # raising TypeError (compare_digest only accepts ASCII str).
+            if not hmac.compare_digest(presented.encode("utf-8"), OPERATIONAL_API_TOKEN.encode("utf-8")):
                 from fastapi.responses import JSONResponse
                 return JSONResponse(status_code=401, content={"detail": "Missing or invalid API token"})
     return await call_next(request)
@@ -1760,6 +1763,11 @@ def _drex_context(symbol: str) -> dict[str, Any]:
         except Exception:
             bars = []
         closes = [float(b.get("close") or 0) for b in bars if b.get("close")]
+        if tf == "M15":
+            # Keep the raw M15 closes around so the on-demand query can compute
+            # the honest 10-interval return (`change_pct_last10`) separately from
+            # the 96-bar (24h) window that `scan_symbol` consumes.
+            ctx["_m15_closes_source"] = bars
         if len(closes) >= 5:
             last, first = closes[-1], closes[0]
             hi, lo = max(closes), min(closes)
@@ -1794,15 +1802,36 @@ def _drex_context(symbol: str) -> dict[str, Any]:
         ctx["sweeps_12h"] = 0
         ctx["mss_12h"] = 0
     # Killzone state computed locally (same source as /health).
+    # NOTE: no broken storage-module import here (the old line pointed at a
+    # non-existent path); that swallowed ModuleNotFoundError used to force
+    # killzone to "none" forever.
     try:
         from services.trade_enrichment import killzone_status, server_now
-        from services.storage.data_storage import DataStorage
         offset = _ict_offset()
         kz = killzone_status(server_now(offset), offset)
         ctx["killzone"] = (kz.get("current") or {}).get("name") if isinstance(kz.get("current"), dict) else (kz.get("current") or "none")
     except Exception:
         ctx["killzone"] = "none"
     return ctx
+
+
+def _drex_query_context(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Adapter-facing context for the on-demand Drex query (one symbol).
+
+    ``change_pct_last10`` is the return over the last 10 M15 intervals
+    (closes[-1] vs closes[-11]) — NOT the 96-bar (24h) window stored in
+    ``timeframes.m15.change_pct``, which ``scan_symbol`` consumes as-is.
+    """
+    working = {k: v for k, v in ctx.items() if k != "_m15_closes_source"}
+    closes = [float(b.get("close") or 0) for b in (ctx.get("_m15_closes_source") or []) if b.get("close")]
+    last10 = None
+    if len(closes) >= 11 and closes[-11]:
+        last10 = round((closes[-1] / closes[-11] - 1) * 100, 2)
+    m15 = (ctx.get("timeframes") or {}).get("m15") or {}
+    working.update({"last_close": m15.get("last_close"),
+                    "change_pct_last10": last10,
+                    "range_position_pct": m15.get("range_position_pct")})
+    return working
 
 
 @app.post("/api/ict/ai/drex-query")
@@ -1815,9 +1844,7 @@ def ict_ai_drex_query(req: DrexQueryRequest):
                                                        "reason": "METATRADER_DASH_AI4_API_KEY nao configurada"})
     symbol = req.symbol.strip().upper()
     ctx = _drex_context(symbol)
-    context = {**ctx, "last_close": (ctx.get("timeframes", {}).get("m15") or {}).get("last_close"),
-               "change_pct_last10": (ctx.get("timeframes", {}).get("m15") or {}).get("change_pct"),
-               "range_position_pct": (ctx.get("timeframes", {}).get("m15") or {}).get("range_position_pct")}
+    context = _drex_query_context(ctx)
     result = drex_adapter.query_asset(symbol, context)
     if result.get("status") != "ok":
         return JSONResponse(status_code=502, content=result)
