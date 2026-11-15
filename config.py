@@ -77,7 +77,6 @@ ICT_TIMEFRAMES = [part.strip().upper() for part in os.getenv("ICT_TIMEFRAMES", "
 ICT_HTF_TIMEFRAME = os.getenv("ICT_HTF_TIMEFRAME", "H4").strip().upper()
 ICT_BARS = int(os.getenv("ICT_BARS", "400"))
 ICT_PROXIMITY_ATR = float(os.getenv("ICT_PROXIMITY_ATR", "0.5"))
-ICT_MIN_SETUP_SCORE = int(os.getenv("ICT_MIN_SETUP_SCORE", "70"))
 ICT_ALERT_COOLDOWN_SECONDS = int(os.getenv("ICT_ALERT_COOLDOWN_SECONDS", "1800"))
 ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 # A scheduled killzone toast is useful only at its boundary.  This grace covers

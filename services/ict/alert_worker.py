@@ -945,7 +945,7 @@ class IctAlertWorker:
             "stats": self.stats, "ideas": self.tracker.summary(), "notifications": notifier_status,
             "protections": self.prot_mgr.status(),
             "error": error, "recent_errors": self.errors[-5:],
-            "config": {"min_setup_score": config.ICT_MIN_SETUP_SCORE, "idea_min_score": self.tracker.min_score, "notify_min_score": self.tracker.notify_score,
+            "config": {"idea_min_score": self.tracker.min_score, "notify_min_score": self.tracker.notify_score,
                        "notify_min_exp_r": self.tracker.notify_exp_r, "min_rr_confirmed": self.tracker.min_rr_confirmed, "push_per_day": config.ICT_PUSH_PER_DAY,
                        "ntfy": bool(config.ICT_NOTIFY_NTFY), "bars": config.ICT_BARS, "engine": self.engine_config},
         })

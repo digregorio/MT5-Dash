@@ -968,6 +968,17 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
                 score = min(score, 54)
             if not has_disp_fvg:
                 score = min(score, 59)
+            # B2 (Fase 0.2): the scale is honest about its ceiling — the max
+            # attainable confluence is 90 (25 bias + 20 best sweep + 20
+            # displacement/FVG + 15 OTE + 10 context), not the nominal 100.
+            # Published next to the score; the weights/caps themselves stay put.
+            score_max_attainable = (
+                weights["bias_aligned"]
+                + max(weights["sweep_htf_pool"], weights["sweep_session_pool"], weights["sweep_equal_pool"])
+                + weights["displacement_fvg"]
+                + max(weights["zone_ote"], weights["zone_discount"])
+                + weights["context_aligned"]
+            )
             tier = ("A+" if score >= 80 and has_disp_fvg and in_ote and not suppressed_by_news
                     else "A" if score >= 70 else "watch" if score >= 55 else "filtered")
             gates = {
@@ -1011,7 +1022,7 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
                 "schema_version": SCHEMA_VERSION, "engine_version": ENGINE_VERSION,
                 "setup_id": zone_id(symbol, timeframe, f"SETUP-{zone['kind']}", str(zone["time"]), zone["top"], zone["bottom"]),
                 "symbol": symbol, "timeframe": timeframe, "bias": bias, "direction": "long" if long_ else "short",
-                "score": score, "score_breakdown": breakdown, "multiplier": 1.0, "multiplier_notes": [],
+                "score": score, "score_max_attainable": score_max_attainable, "score_breakdown": breakdown, "multiplier": 1.0, "multiplier_notes": [],
                 "gates": gates, "tier": tier, "suppressed": bool(suppressed_by_news),
                 "suppressed_reason": f"alto impacto em {minutes_to_event} min" if suppressed_by_news else None,
                 "confluences": confluences,
