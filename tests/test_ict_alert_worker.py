@@ -331,7 +331,8 @@ def test_alert_worker_and_api_never_import_mt5_or_runtime():
     root = Path(__file__).resolve().parents[1]
     for rel in ("services/ict/alert_worker.py", "services/ict/engine.py", "services/ict/ideas.py", "services/ict/idea_tracker.py",
                 "services/ict/calibration.py", "services/ict/notifier.py", "services/ict/backfill.py", "api/main.py",
-                "services/storage/sqlite_store.py", "services/trade_analytics_service.py"):
+                "services/storage/sqlite_store.py", "services/trade_analytics_service.py",
+                "services/context/market_context.py"):
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
         names = set()
         for node in ast.walk(tree):
@@ -340,6 +341,7 @@ def test_alert_worker_and_api_never_import_mt5_or_runtime():
             elif isinstance(node, ast.ImportFrom) and node.module:
                 names.add(node.module)
         assert not any(n.startswith("MetaTrader5") for n in names), rel
+        assert not any(n.startswith("pandas") for n in names), rel
         assert "services.operational_runtime" not in names, rel
         assert not any("edgefinder" in n.lower() for n in names), rel
 
