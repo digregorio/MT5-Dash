@@ -121,6 +121,24 @@ def _t(bar: Bar) -> Optional[datetime]:
     return naive(parse_time(bar.get("time")))
 
 
+# Local copy of the timeframe->minutes map (ideas.py imports this module, so a
+# circular import would occur if engine pulled it from ideas). Mirrors ideas.TF_MINUTES.
+_TF_MINUTES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
+
+
+def _close_time(bar: Bar, timeframe: str) -> Optional[datetime]:
+    """Bar CLOSE time: MT5 ``bar['time']`` is the OPEN; add the TF duration.
+
+    Causal comparisons must use this, never ``_t`` (open), or a bar sees the
+    still-open HTF (E3). Unknown TFs fall back to the open.
+    """
+    open_t = _t(bar)
+    if open_t is None:
+        return None
+    minutes = _TF_MINUTES.get(timeframe)
+    return open_t + timedelta(minutes=minutes) if minutes is not None else open_t
+
+
 def _f(value: Any) -> float:
     try:
         return float(value)
@@ -1215,7 +1233,7 @@ def analyze_symbol(
         for end in range(min_bars, len(htf_bars) + 1):
             window = htf_bars[:end]
             res = analyze_timeframe(symbol, htf, window, config=cfg, now=now, context=context, self_bias=True)
-            close_t = _t(window[-1])
+            close_t = _close_time(window[-1], htf)
             if close_t is not None:
                 htf_bias_series.append((close_t, res.get("bias") if res.get("status") == "ok" else None))
 
@@ -1243,11 +1261,11 @@ def analyze_symbol(
             last_res: Optional[dict[str, Any]] = None
             for end in range(min_ltf, len(bars) + 1):
                 window = bars[:end]
-                ltf_close = _t(window[-1])
+                ltf_close = _close_time(window[-1], tf)
                 causal_bias = _htf_bias_at_time(htf_bars, ltf_close, htf_bias_series)
                 # Previous day/week from HTF bars closed by the LTF close, exactly as live does.
                 if htf_bars and ltf_close is not None:
-                    h_end = bisect.bisect_right([_t(b) for b in htf_bars], ltf_close)
+                    h_end = bisect.bisect_right([_close_time(b, htf) for b in htf_bars], ltf_close)
                     causal_ref = reference_levels(htf_bars[:h_end], offset) if h_end else None
                 else:
                     causal_ref = None
@@ -1258,7 +1276,7 @@ def analyze_symbol(
             if last_res is not None:
                 last_res = {**last_res, "htf_bias_series": [{"close_time": t.isoformat(timespec="seconds"), "bias": b} for t, b in ltf_series]}
                 # bars_ref for the final bar reflects the causal HTF close actually used.
-                final_close = _t(bars[-1]) if bars else None
+                final_close = _close_time(bars[-1], tf) if bars else None
                 causal_htf_close = None
                 for ct, _ in reversed(htf_bias_series):
                     if final_close is not None and ct <= final_close:
@@ -1268,7 +1286,12 @@ def analyze_symbol(
                     setup["bars_ref"] = {**setup.get("bars_ref", {}), "htf_time": causal_htf_close.isoformat(timespec="seconds") if causal_htf_close else None}
                 results[tf] = last_res
             else:
-                results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=ltf_context)
+                # Causal with too little history for a series: the full-window
+                # bias/ref would leak future bars (E3) — keep the LTF unknown.
+                if causal:
+                    results[tf] = analyze_timeframe(symbol, tf, bars, bias=None, config=cfg, now=now, context=ltf_context, ref_levels=None)
+                else:
+                    results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=ltf_context)
         else:
             results[tf] = analyze_timeframe(symbol, tf, bars, bias=bias, config=cfg, now=now, context=ltf_context, ref_levels=ref)
             # Live snapshot: populate htf_time for consumers that render bars_ref.
@@ -1307,18 +1330,19 @@ def replay_symbol(
     snapshots: list[dict[str, Any]] = []
     for end in range(min_bars, len(driver_bars) + 1):
         window_by_tf: dict[str, list[Bar]] = {}
-        driver_close = _t(driver_bars[end - 1])
+        driver_close = _close_time(driver_bars[end - 1], driver_tf)
         for tf, bars in bars_by_timeframe.items():
             if tf == driver_tf:
                 window_by_tf[tf] = bars[:end]
             else:
-                # Include only bars closed at or before driver_close.
+                # Include only bars CLOSED at or before the driver bar's close.
+                # (E3: comparing opens let a still-open HTF bar leak in.)
                 if driver_close is None:
                     window_by_tf[tf] = bars
                 else:
-                    window_by_tf[tf] = [b for b in bars if (_t(b) is not None and _t(b) <= driver_close)]
-                    if not window_by_tf[tf]:
-                        window_by_tf[tf] = bars[:1]
+                    window_by_tf[tf] = [b for b in bars if (_close_time(b, tf) is not None and _close_time(b, tf) <= driver_close)]
+                    # No closed bar yet → TF absent (bias unknown), never a
+                    # partial/open bar (the old bars[:1] fallback leaked).
         snapshots.append(analyze_symbol(symbol, window_by_tf, htf=htf, config=cfg, now=now, context=context, causal=True))
     return snapshots
 
