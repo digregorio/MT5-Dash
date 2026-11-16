@@ -158,7 +158,7 @@ def test_setups_become_ideas_and_m5_is_read_only_near_the_zone(tmp_path, monkeyp
                 "levels": {"entry_ref": entry, "stop": entry - 0.8, "target": entry + 3.3, "target_name": "EQH", "atr": 1.0},
                 "created_bar_time": t, "detected_bar_time": t, "features": {"rr": 4.1}}
 
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("far", last - 2.5)]), "bullish")
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("far", last - 2.5)]), "bullish", bars)
     idea = store.get_idea("far")
     assert idea["state"] == "armada" and idea["symbol"] == "GOLD" and idea["canonical_symbol"] == "XAUUSD"
     assert [a["type"] for a in store.list_alerts()] == ["IDEA_ARMED"]
@@ -167,7 +167,7 @@ def test_setups_become_ideas_and_m5_is_read_only_near_the_zone(tmp_path, monkeyp
     worker.track_ideas()
     assert [a for a, _ in bridge.commands] == []               # 2.5 ATR above the zone: the M15 bars are enough
 
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("near", last - 0.4)]), "bullish")
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [setup("near", last - 0.4)]), "bullish", bars)
     worker.next_m5_run.clear()
     worker.track_ideas()
     m5_calls = [p for a, p in bridge.commands if a == "GET_RATES"]
@@ -191,7 +191,7 @@ def test_m5_reads_pause_while_the_mt5_worker_is_behind_and_back_off_after_failur
         "setup_id": "s1", "zone_id": "z1", "zone_kind": "OB", "bias": "bullish", "direction": "long", "score": 75, "tier": "A",
         "zone_bottom": last - 0.6, "zone_top": last - 0.3, "symbol": "GOLD", "timeframe": "M15", "confluences": [],
         "levels": {"entry_ref": last - 0.3, "stop": last - 1.0, "target": last + 3.0, "target_name": "EQH", "atr": 1.0},
-        "created_bar_time": t, "detected_bar_time": t, "features": {"rr": 4.7}}]), "bullish")
+            "created_bar_time": t, "detected_bar_time": t, "features": {"rr": 4.7}}]), "bullish", bars)
     bridge.commands.clear()
     monkeypatch.setattr(worker, "ticks_fresh", lambda: False)
     worker.track_ideas()
@@ -212,9 +212,9 @@ def test_structural_events_feed_only_after_the_first_cycle_and_never_notify(tmp_
     ev1 = {"time": bars[-6]["time"], "type": "CHOCH", "direction": "bullish", "price": 100.0, "swing_time": bars[-8]["time"], "index": 1}
     ev2 = {"time": bars[-3]["time"], "type": "BOS", "direction": "bullish", "price": 101.0, "swing_time": bars[-5]["time"], "index": 2}
     sw = {"time": bars[-4]["time"], "pool": "EQL", "pool_price": 99.0, "direction": "bullish", "major": True, "raid_bars": 2}
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1]), "bullish")
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1]), "bullish", bars)
     assert store.list_alerts() == []                           # baseline cycle never replays history
-    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1, ev2], sweeps=[sw]), "bullish")
+    worker._persist_timeframe("GOLD", "XAUUSD", "M15", _minimal_result([], [], events=[ev1, ev2], sweeps=[sw]), "bullish", bars)
     types = [a["type"] for a in store.list_alerts()]
     assert types.count("MSS_CONFIRMED") == 1 and types.count("SWEEP_DETECTED") == 1
     assert notifier.sent == []

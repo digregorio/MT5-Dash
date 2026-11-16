@@ -34,7 +34,8 @@ from typing import Any, Optional
 import config
 from services.data_storage import DataStorage
 from services.ict import calibration, engine
-from services.context.market_context import market_context
+from services.context.market_context import market_context, state_code
+from services.context.reader import validated_context
 from copy import deepcopy
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
@@ -388,19 +389,129 @@ class IctAlertWorker:
         for tf, tf_result in sorted(result["timeframes"].items(), key=lambda item: -TIMEFRAME_SECONDS.get(item[0], 0)):
             if tf not in due:
                 continue
-            self._persist_timeframe(symbol, canonical, tf, tf_result, result["bias"])
+            self._persist_timeframe(symbol, canonical, tf, tf_result, result["bias"], bars_by_tf.get(tf, []))
+        # Materialize the latest market-context snapshot per broker symbol (bounded read,
+        # merged per-TF, idempotent on identical content). Never consumes extra GET_RATES:
+        # it reuses the bars already fetched for this cycle.
+        if config.ICT_CONTEXT_ENABLED:
+            self._materialize_context_kv(symbol, canonical, bars_by_tf, offset)
         self.store.set_ict_health(symbol, {"symbol": symbol, "canonical_symbol": canonical, "status": "mapped", "bias": result["bias"], "best_score": result["best_score"],
                                            "last_bar_time": {tf: r.get("last_bar_time") for tf, r in result["timeframes"].items()},
                                            "bars": {tf: r.get("bars_analyzed") for tf, r in result["timeframes"].items()}, "analyzed_at": datetime.now().isoformat(timespec="seconds"),
                                            "context": context.get("status"),
                                            "setup_rejections": {tf: r.get("setup_rejections") for tf, r in result["timeframes"].items() if r.get("setup_rejections")}})
 
-    def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str]) -> None:
+    def _context_snapshot(self, symbol: str, canonical: str, tf: str, bars: list[dict[str, Any]],
+                          tf_result: dict[str, Any], offset: float) -> Optional[dict[str, Any]]:
+        """Produce one ``market-context/v1`` snapshot for a (symbol, tf) close.
+
+        Pure over closed bars: no extra MT5 calls, no alert-table reads.
+        ``htf_bias`` is None when tf == self.htf (never echo local bias as
+        external confirmation). Levels default to null when no canonical
+        snapshot is available (honest unknown, never forged from bar extremes).
+        """
+        if not bars:
+            return None
+        try:
+            return market_context(
+                symbol=symbol,
+                timeframe=tf,
+                bars=bars,
+                htf=self.htf if tf != self.htf else None,
+                htf_bias=None if tf == self.htf else tf_result.get("bias"),
+                structure=tf_result.get("structure"),
+                levels=None,
+                candle_count=int(config.ICT_CONTEXT_CANDLES),
+                atr_lookback=int(config.ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK),
+            )
+        except Exception as exc:  # noqa: BLE001 - context never blocks detection
+            self.errors.append(f"market_context({symbol},{tf}): {exc}")
+            logger.warning("market_context(%s,%s) failed: %s", symbol, tf, exc)
+            return None
+
+    @staticmethod
+    def _bars_since(bars: list[dict[str, Any]], event_time: Optional[str]) -> Optional[int]:
+        """Bars between ``event_time`` (bar close time) and the last bar close."""
+        if event_time is None or not bars:
+            return None
+        try:
+            last_close = parse_time(bars[-1]["time"])
+            ev_close = parse_time(event_time)
+        except (TypeError, ValueError, AttributeError):
+            return None
+        if last_close is None or ev_close is None or ev_close > last_close:
+            return None
+        step = None
+        for i in range(len(bars) - 1):
+            t0 = parse_time(bars[i]["time"])
+            t1 = parse_time(bars[i + 1]["time"])
+            if t0 and t1:
+                step = (t1 - t0).total_seconds() / 60.0
+                break
+        if not step or step <= 0:
+            return None
+        return int((last_close - ev_close).total_seconds() / step / 60)
+
+    def _materialize_context_kv(self, symbol: str, canonical: str,
+                                bars_by_tf: dict[str, list[dict[str, Any]]],
+                                offset: float) -> None:
+        """Write ``ict_market_context_latest:<broker_symbol>`` in kv, merged per-TF.
+
+        Idempotent: identical content (same bar close) does not rewrite, even
+        across worker restarts because the stored value itself is the comparison
+        state. Per-TF updates preserve other timeframes.
+        """
+        key = f"ict_market_context_latest:{symbol}"
+        try:
+            existing = self.store.get_value(key) or {}
+        except Exception:
+            existing = {}
+        timeframes: dict[str, Any] = {}
+        for tf in sorted(bars_by_tf, key=lambda t: -TIMEFRAME_SECONDS.get(t, 0)):
+            ctx_tf = self._context_snapshot(symbol, canonical, tf, bars_by_tf.get(tf, []),
+                                            {}, offset)
+            if ctx_tf:
+                timeframes[tf] = ctx_tf
+        snapshot = {
+            "schema_version": 1,
+            "symbol": symbol,
+            "canonical_symbol": canonical,
+            "server_utc_offset_hours": offset,
+            "timeframes": timeframes,
+        }
+        if snapshot == existing:
+            return  # Idempotent: same close/content, no rewrite.
+        try:
+            self.store.set_value(key, snapshot)
+        except Exception as exc:  # noqa: BLE001 - never break the sweep
+            self.errors.append(f"kv_context({symbol}): {exc}")
+            logger.warning("kv_context(%s) failed: %s", symbol, exc)
+
+    def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str], bars: list[dict[str, Any]]) -> None:
         seen = self.seen.setdefault((symbol, tf), {"event_times": set(), "sweep_times": set(), "initialized": False})
         if result.get("status") != "ok":
             return
         zones = [{**z, "canonical_symbol": canonical, "broker_symbol": symbol, "atr_hint": result.get("atr")} for z in result["zones"]]
         setups = [{**s, "canonical_symbol": canonical, "broker_symbol": symbol} for s in result["setups"]]
+        # Freeze market context into each setup's features BEFORE upsert_setups so
+        # ideas inherit the snapshot; never overwrite an idea's existing context.
+        ctx = self._context_snapshot(symbol, canonical, tf, bars, result, self.offset()) if config.ICT_CONTEXT_ENABLED else None
+        for setup in setups:
+            features = setup.setdefault("features", {})
+            if ctx is not None and "context" not in features:
+                features["context"] = deepcopy(ctx)
+            # Bars since last sweep/MSS: canonical event indices, not alert-table
+            # queries or notification timestamps. None when no observable event.
+            last_ev = None
+            for ev in reversed(result.get("sweeps", [])):
+                if ev.get("type") == "SWEEP_DETECTED":
+                    last_ev = ev.get("time"); break
+            last_mss = None
+            for ev in reversed(result.get("events", [])):
+                if ev.get("type") == "MSS_CONFIRMED":
+                    last_mss = ev.get("time"); break
+            setup["bars_since_sweep"] = self._bars_since(bars, last_ev)
+            setup["bars_since_mss"] = self._bars_since(bars, last_mss)
         self.store.upsert_zones(zones)
         current_ids = {z["zone_id"] for z in zones}
         retired_ids = set(result.get("retired_zone_ids", []))
@@ -898,12 +1009,13 @@ class IctAlertWorker:
         """Feed record (SQLite + daily JSONL). Notifications are decided by the idea tracker only."""
         # Alert-feed protections: suppress per-symbol alerts for muted (canonical, tf).
         # Broadcast records (symbol == "*": killzones, daily/weekly reports) are exempt.
-        if canonical != "*" and self.prot_mgr.is_muted(canonical, tf):
+        if kind != "DST_TRADE_CLOSED" and canonical != "*" and self.prot_mgr.is_muted(canonical, tf):
             logger.debug("protection muted alert for %s %s (%s)", canonical, tf, kind)
             return
         key = f"{symbol}|{tf}|{(extra or {}).get('idea_id') or zone.get('zone_id')}|{kind}|{(extra or {}).get('state') or ''}"
         if kind in self.DEDUP_KINDS and self.store.last_alert_at(key):
-            logger.debug("feed key already recorded, skipping re-emission: %s", key)
+            self.stats["dedup_drops"] = self.stats.get("dedup_drops", 0) + 1
+            logger.info("feed dedup drop: kind=%s key=%s", kind, key)
             return
         alert = {
             "schema_version": 1, "alert_key": key, "type": kind, "severity": SEVERITY.get(kind, "info"), "symbol": symbol, "canonical_symbol": canonical, "timeframe": tf,
@@ -934,6 +1046,14 @@ class IctAlertWorker:
         except OSError:
             logger.debug("alerts.jsonl append failed", exc_info=True)
 
+    def context_status(self) -> dict[str, Any]:
+        """Health of the market-context producer (fail-open, never silent)."""
+        ctx_errors = [e for e in self.errors if e.startswith("market_context(") or e.startswith("kv_context(")]
+        return {"enabled": bool(config.ICT_CONTEXT_ENABLED),
+                "candles": int(config.ICT_CONTEXT_CANDLES),
+                "atr_lookback": int(config.ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK),
+                "last_error": (ctx_errors[-1].split(": ", 1)[-1] if ctx_errors else None)}
+
     def publish_status(self, state: str, error: Optional[str] = None) -> None:
         try:
             mode = self.worker_mode()
@@ -946,6 +1066,7 @@ class IctAlertWorker:
             "universe": {"mapped": len(self.symbols), "unmapped": sum(1 for i in self.mapping.values() if i["status"] == "unmapped"), "total": len(self.mapping)},
             "stats": self.stats, "ideas": self.tracker.summary(), "notifications": notifier_status,
             "protections": self.prot_mgr.status(),
+            "context": self.context_status(),
             "error": error, "recent_errors": self.errors[-5:],
             "config": {"idea_min_score": self.tracker.min_score, "notify_min_score": self.tracker.notify_score,
                        "notify_min_exp_r": self.tracker.notify_exp_r, "min_rr_confirmed": self.tracker.min_rr_confirmed, "push_per_day": config.ICT_PUSH_PER_DAY,
