@@ -573,21 +573,17 @@ def test_market_context_structure_snapshot_echoed_or_default():
     assert ctx2["structure"] == snap
 
 
-def test_market_context_levels_param_wins_and_fallback_day_grouping():
-    # 96 H1 bars spanning 4 UTC days; PDH/PDL via param
+def test_market_context_levels_param_echoed_or_null_when_absent():
+    # 96 H1 bars spanning 4 UTC days; PDH/PDL echoed exactly from the snapshot
     bars = _t5_ramp(96)
-    levels = {"PDH": {"price": 1234.5}, "PDL": {"price": 1200.1}}
+    levels = {"PDH": {"price": 2050.5}, "PDL": {"price": 2040.0}}
     ctx = mc.market_context("EURUSD", "H1", bars, levels=levels)
-    assert ctx["levels"] == {"prev_day_high": 1234.5, "prev_day_low": 1200.1}
-    # fallback: UTC calendar-day grouping — previous day = second-to-last day
+    assert ctx["levels"] == {"prev_day_high": 2050.5, "prev_day_low": 2040.0}
+    # no canonical snapshot -> honest nulls, never forged from bar extremes
+    # (even though these bars span multiple UTC days with real highs/lows)
     ctx2 = mc.market_context("EURUSD", "H1", bars)
-    days = sorted({b["time"][:10] for b in bars})
-    prev_day = days[-2]
-    day_prev = [b for b in bars if b["time"][:10] == prev_day]
-    assert len(days) >= 2 and day_prev
-    assert ctx2["levels"]["prev_day_high"] == max(b["high"] for b in day_prev)
-    assert ctx2["levels"]["prev_day_low"] == min(b["low"] for b in day_prev)
-    # a single UTC day -> nulls (no previous complete day)
+    assert ctx2["levels"] == {"prev_day_high": None, "prev_day_low": None}
+    # a single UTC day likewise yields nulls
     ctx3 = mc.market_context("EURUSD", "H1", _t5_ramp(10))
     assert ctx3["levels"] == {"prev_day_high": None, "prev_day_low": None}
 

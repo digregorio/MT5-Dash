@@ -420,31 +420,20 @@ def _volume_ratio(bars: list[dict]) -> float | None:
     return round(disp / (total / len(preceding)), 2)
 
 
-def _levels_block(levels: dict | None, bars: list[dict]) -> dict:
-    """PDH/PDL from the canonical engine snapshot when provided.
+def _levels_block(levels: dict | None) -> dict:
+    """PDH/PDL from the canonical engine snapshot when provided, else nulls.
 
     ``levels`` mirrors ``engine.reference_levels`` output (``{"PDH": {"price":
     ...}, "PDL": {"price": ...}}``); Tasks 7/8 pass it with the broker-calendar
-    values. Without it, a simple UTC-calendar-day grouping of the given bars
-    derives the previous day's extremes (approximation only — the canonical
-    broker calendar needs the HTF prefix snapshot).
+    values. Without the canonical snapshot the block is honest ``None`` pairs —
+    PDH/PDL are never forged from raw bar max/min (the brief forbids the
+    approximation; broker-calendar levels arrive via the ``levels`` param).
     """
     if levels:
         pdh = (levels.get("PDH") or {}).get("price")
         pdl = (levels.get("PDL") or {}).get("price")
         return {"prev_day_high": pdh, "prev_day_low": pdl}
-
-    by_day: dict[object, list[int]] = {}
-    for i, bar in enumerate(bars):
-        t = _parse_time(bar.get("time"))
-        by_day.setdefault(t.date(), []).append(i)
-    days = sorted(by_day)
-    if len(days) < 2:
-        return {"prev_day_high": None, "prev_day_low": None}
-    prev_idx = by_day[days[-2]]
-    hi = max(prev_idx, key=lambda k: float(bars[k].get("high") or 0.0))
-    lo = min(prev_idx, key=lambda k: float(bars[k].get("low") or 0.0))
-    return {"prev_day_high": float(bars[hi]["high"]), "prev_day_low": float(bars[lo]["low"])}
+    return {"prev_day_high": None, "prev_day_low": None}
 
 
 def _ohlc(bar: dict) -> tuple[float, float, float, float]:
@@ -465,8 +454,9 @@ def market_context(symbol: str, timeframe: str, bars: list[dict], *,
     no ``Z``. ``atr`` (optional) affects only the current candle's anatomy;
     the percentile always comes from the Wilder series. ``structure`` and
     ``levels`` are canonical snapshots passed by the caller (Tasks 7/8); with
-    ``None``, structure falls back to all-``None`` and levels to a UTC-day
-    grouping of the given bars. ``htf == timeframe`` → ``htf_bias=None`` with
+    ``None``, structure falls back to all-``None`` and levels to null PDH/PDL —
+    never derived from raw bar extremes (broker-calendar values arrive via
+    the ``levels`` param). ``htf == timeframe`` → ``htf_bias=None`` with
     ``htf_note="htf==tf"`` (never echo local bias as external confirmation).
     """
     tf = (timeframe or "").upper()
@@ -567,7 +557,7 @@ def market_context(symbol: str, timeframe: str, bars: list[dict], *,
                        "volatility_state": _volatility_state(atr_pct)},
         "volume": {"source": "tick_volume", "relative": vol_ratio},
         "structure": struct,
-        "levels": _levels_block(levels, bars),
+        "levels": _levels_block(levels),
     }
     return ctx
 
