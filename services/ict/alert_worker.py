@@ -35,7 +35,6 @@ import config
 from services.data_storage import DataStorage
 from services.ict import calibration, engine
 from services.context.market_context import market_context, state_code
-from services.context.reader import validated_context
 from copy import deepcopy
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
@@ -459,14 +458,16 @@ class IctAlertWorker:
 
         Idempotent: identical content (same bar close) does not rewrite, even
         across worker restarts because the stored value itself is the comparison
-        state. Per-TF updates preserve other timeframes.
+        state. Per-TF updates preserve other timeframes: TFs not due this cycle
+        keep their existing snapshots (read-merge-write, one bounded kv read).
         """
         key = f"ict_market_context_latest:{symbol}"
         try:
             existing = self.store.get_value(key) or {}
         except Exception:
             existing = {}
-        timeframes: dict[str, Any] = {}
+        existing_tfs = existing.get("timeframes") if isinstance(existing, dict) else None
+        timeframes: dict[str, Any] = dict(existing_tfs) if isinstance(existing_tfs, dict) else {}
         for tf in sorted(bars_by_tf, key=lambda t: -TIMEFRAME_SECONDS.get(t, 0)):
             ctx_tf = self._context_snapshot(symbol, canonical, tf, bars_by_tf.get(tf, []),
                                             {}, offset)
@@ -495,11 +496,45 @@ class IctAlertWorker:
         setups = [{**s, "canonical_symbol": canonical, "broker_symbol": symbol} for s in result["setups"]]
         # Freeze market context into each setup's features BEFORE upsert_setups so
         # ideas inherit the snapshot; never overwrite an idea's existing context.
-        ctx = self._context_snapshot(symbol, canonical, tf, bars, result, self.offset()) if config.ICT_CONTEXT_ENABLED else None
+        # A setup whose detected_bar_time precedes the current bar (bootstrap /
+        # replay of older setups) gets the context of ITS OWN detection close:
+        # a bars prefix up to that bar, never the latest snapshot (E3 discipline).
+        base_ctx = self._context_snapshot(symbol, canonical, tf, bars, result, self.offset()) if config.ICT_CONTEXT_ENABLED else None
+        last_close_t = None
+        if bars:
+            try:
+                last_close_t = parse_time(bars[-1]["time"])
+            except (TypeError, ValueError, AttributeError):
+                last_close_t = None
         for setup in setups:
             features = setup.setdefault("features", {})
-            if ctx is not None and "context" not in features:
-                features["context"] = deepcopy(ctx)
+            if base_ctx is not None and "context" not in features:
+                detected_t = None
+                try:
+                    detected_t = parse_time(setup.get("detected_bar_time"))
+                except (TypeError, ValueError, AttributeError):
+                    detected_t = None
+                detected_close = detected_t + timedelta(minutes=TIMEFRAME_SECONDS.get(tf, 0) / 60.0) if (detected_t is not None and tf in TIMEFRAME_SECONDS) else None
+                if last_close_t is not None and detected_close is not None and detected_close < last_close_t:
+                    prefix_end = 0
+                    for i, b in enumerate(bars):
+                        bt = None
+                        try:
+                            bt = parse_time(b["time"])
+                        except (TypeError, ValueError, AttributeError):
+                            bt = None
+                        if bt is None:
+                            continue
+                        close_t = bt + timedelta(minutes=TIMEFRAME_SECONDS.get(tf, 0) / 60.0)
+                        if close_t <= detected_close:
+                            prefix_end = i + 1
+                    prefix = bars[:prefix_end]
+                    setup_ctx = (self._context_snapshot(symbol, canonical, tf, prefix, result, self.offset())
+                                 if len(prefix) >= 2 else None)
+                    if setup_ctx is not None and setup_ctx["time"] <= detected_close.isoformat(timespec="seconds"):
+                        features["context"] = deepcopy(setup_ctx)
+                        continue
+                features["context"] = deepcopy(base_ctx)
             # Bars since last sweep/MSS: canonical event indices, not alert-table
             # queries or notification timestamps. None when no observable event.
             last_ev = None
