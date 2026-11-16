@@ -187,8 +187,63 @@ def test_time_without_z_suffix_and_known_timeframe(fixture_doc):
     doc["time"] = "not-a-timestamp"
     assert any("time" in e for e in validate_context(doc))
     doc = copy.deepcopy(fixture_doc)
+    doc["time"] = "2026-11-15T02:00:00+00:00"      # offset suffix: server clock, no UTC marker
+    errs = validate_context(doc)
+    assert any("time" in e for e in errs)
+    assert any("offset" in e for e in errs)
+    doc = copy.deepcopy(fixture_doc)
     doc["timeframe"] = "H2"
     assert any("timeframe" in e for e in validate_context(doc))
+
+
+# ------------------------------------------------- unhashable enum values
+def test_unhashable_enum_values_degrade_to_errors_and_none(fixture_doc):
+    # Regression: a list/dict/set in an enum slot reached the frozenset
+    # membership test and raised TypeError. Every enum member is a string,
+    # so a non-str must be rejected before any hashing happens.
+    doc = _mutate(fixture_doc, regime=[])
+    assert validate_context(doc), "expected regime: [] to be an error string"
+    assert validated_context(doc) is None          # never raises
+    doc = _mutate(fixture_doc, regime={})
+    assert isinstance(validate_context(doc), list) and validate_context(doc)
+    assert validated_context(doc) is None
+    doc = copy.deepcopy(fixture_doc)
+    doc["candles"][0]["pattern"] = ["DOJI"]        # nested enum slot, same guard
+    errs = validate_context(doc)
+    assert any("candles[0].pattern" in e for e in errs), errs
+    assert validated_context(doc) is None
+    doc = copy.deepcopy(fixture_doc)
+    doc["trend"]["stack"] = {"BULLISH"}
+    errs = validate_context(doc)
+    assert any("trend.stack" in e for e in errs), errs
+    assert validated_context(doc) is None
+
+
+def test_unhashable_enum_in_partial_doc_degrades_without_raise():
+    # Exact repro shape from the Critical finding: unhashable enum value must
+    # not reach the frozenset membership test and must not raise.
+    assert validated_context({"schema": "market-context/v1", "schema_version": 1, "regime": []}) is None
+    assert validated_context({"schema": "market-context/v1", "schema_version": 1, "regime": {}}) is None
+    errs = validate_context({"schema": "market-context/v1", "schema_version": 1, "regime": []})
+    assert isinstance(errs, list) and errs
+    assert any("regime" in e for e in errs)
+
+
+def test_levels_prices_are_typed_float_or_none(fixture_doc):
+    # Same treatment as structure.last_swing_*: float or None, never int/str.
+    doc = copy.deepcopy(fixture_doc)
+    doc["levels"]["prev_day_high"] = 2056          # producer emits float
+    doc["levels"]["prev_day_low"] = "2047.8"
+    errs = validate_context(doc)
+    assert any("levels.prev_day_high" in e for e in errs), errs
+    assert any("levels.prev_day_low" in e for e in errs), errs
+    doc = copy.deepcopy(fixture_doc)
+    doc["levels"]["prev_day_high"] = None          # warmup None is legal
+    doc["levels"]["prev_day_low"] = None
+    assert validate_context(doc) == []
+    doc = copy.deepcopy(fixture_doc)
+    doc["levels"]["prev_day_high"] = True          # bool is not a number
+    assert any("levels.prev_day_high" in e for e in validate_context(doc))
 
 
 # ------------------------------------------------------------ tolerant reader

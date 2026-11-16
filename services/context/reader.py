@@ -99,10 +99,15 @@ def _float(path: str, value) -> str | None:
 
 
 def _enum(path: str, value, allowed: frozenset[str]) -> str | None:
-    """Closed enum; ``None`` is the honest warmup/absent marker."""
-    if value is None or value in allowed:
+    """Closed enum; ``None`` is the honest warmup/absent marker. All members
+    are strings, so any non-string is rejected up front — an unhashable value
+    (list/dict/set) must never reach the frozenset membership test, which
+    would raise TypeError and break the never-raises contract."""
+    if value is None:
         return None
-    return f"{path}: invalid enum value {value!r}"
+    if not isinstance(value, str) or value not in allowed:
+        return f"{path}: invalid enum value {value!r}"
+    return None
 
 
 def _str(path: str, value) -> str | None:
@@ -202,7 +207,8 @@ def _field(name: str, value) -> str | None:
                 "candle.range_atr", "candle.gap_pct",
                 "trend.ema_fast", "trend.ema_mid", "trend.ema_slow",
                 "momentum.macd_hist", "volatility.atr", "volume.relative",
-                "structure.last_swing_high", "structure.last_swing_low"):
+                "structure.last_swing_high", "structure.last_swing_low",
+                "levels.prev_day_high", "levels.prev_day_low"):
         return _float(name, value)
     if name in ("candle.body_pct", "candle.upper_wick_pct",
                 "candle.lower_wick_pct", "candle.close_position_pct"):
