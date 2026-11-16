@@ -84,6 +84,12 @@ ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 # session that opened much earlier as if it were new.
 ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS = float(os.getenv("ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", "180"))
 ICT_UNIVERSE_LIMIT = int(os.getenv("ICT_UNIVERSE_LIMIT", "80"))
+# Market context (Fase 1.4): freeze a market-context/v1 snapshot into each idea's
+# features and materialize the latest per-timeframe snapshot in kv. Off -> no
+# context in features, no kv writes and no stale-cache consumption.
+ICT_CONTEXT_ENABLED = os.getenv("ICT_CONTEXT_ENABLED", "true").lower() == "true"
+ICT_CONTEXT_CANDLES = int(os.getenv("ICT_CONTEXT_CANDLES", "5"))
+ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK = int(os.getenv("ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK", "100"))
 
 # --- Alert feed protections (config-driven, freqtrade vocabulary) ---
 ICT_PROT_ENABLED = os.getenv("ICT_PROT_ENABLED", "1") not in ("0", "false", "False")

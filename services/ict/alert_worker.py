@@ -34,6 +34,8 @@ from typing import Any, Optional
 import config
 from services.data_storage import DataStorage
 from services.ict import calibration, engine
+from services.context.market_context import market_context
+from copy import deepcopy
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
 from services.ict import pairlist
@@ -809,7 +811,7 @@ class IctAlertWorker:
                     except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
                         logger.warning("DST risk gate check failed for %s (fail-open): %s", symbol, exc)
 
-                if not armed:
+                if not armed or not first_sighting:
                     continue
 
                 side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
@@ -890,7 +892,7 @@ class IctAlertWorker:
     # the sweep/MSS key already carries the bar time, so a repeated key means
     # the same event was processed twice — e.g. by a restarted worker on the
     # same store (the in-memory `seen` sets do not survive a restart).
-    DEDUP_KINDS = {"SWEEP_DETECTED", "MSS_CONFIRMED"}
+    DEDUP_KINDS = {"SWEEP_DETECTED", "MSS_CONFIRMED", "DST_SIGNAL", "DST_TRADE_CLOSED"}
 
     def _alert(self, kind: str, symbol: str, canonical: str, tf: str, *, zone: dict[str, Any], message: str, explanation: list[str], extra: Optional[dict[str, Any]] = None) -> None:
         """Feed record (SQLite + daily JSONL). Notifications are decided by the idea tracker only."""
