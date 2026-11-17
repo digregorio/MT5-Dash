@@ -975,6 +975,91 @@ def ict_zones(symbol: Optional[str] = None, timeframe: Optional[str] = None, sta
     return {"items": storage.sql.list_zones(symbol=symbol, timeframe=timeframe, status=status, limit=limit, min_score=min_score)}
 
 
+# ------------------------------------------------------------ market context
+_CONTEXT_TF_MINUTES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
+_CONTEXT_FRESH_GRACE_SECONDS = 120
+
+
+def _resolve_broker_symbol(symbol: str) -> Optional[str]:
+    """Map a canonical/broker symbol to the broker symbol that owns kv context.
+
+    One bounded health read; never matches by uppercase alone ΓÇö the canonical
+    mapping the worker published is the authority.
+    """
+    up = str(symbol or "").strip().upper()
+    if not up:
+        return None
+    if storage.sql.get_value(f"ict_market_context_latest:{up}") is not None:
+        return up
+    try:
+        for row in storage.sql.list_ict_health():
+            if str(row.get("canonical_symbol") or "").upper() == up and row.get("symbol"):
+                return str(row["symbol"])
+            if str(row.get("symbol") or "").upper() == up:
+                return str(row["symbol"])
+    except Exception:
+        pass
+    return None
+
+
+def _context_freshness(ctx: dict[str, Any], offset_hours: Any, tf: str) -> Optional[str]:
+    """'fresh' | 'stale' | None (invalid: future close or unknown offset)."""
+    from datetime import datetime, timedelta, timezone
+    minutes = _CONTEXT_TF_MINUTES.get(str(tf).upper())
+    if minutes is None or offset_hours is None:
+        return None
+    try:
+        close = datetime.fromisoformat(str(ctx.get("time") or "").replace("Z", ""))
+        offset = float(offset_hours)
+    except (TypeError, ValueError):
+        return None
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    server_now = utc_now - timedelta(hours=offset)
+    age_seconds = (server_now - close).total_seconds()
+    if age_seconds < -_CONTEXT_FRESH_GRACE_SECONDS:
+        return None  # future close: clock or data corruption
+    if age_seconds > minutes * 60 + _CONTEXT_FRESH_GRACE_SECONDS:
+        return "stale"
+    return "fresh"
+
+
+@app.get("/api/ict/context/{symbol}")
+def ict_context(symbol: str):
+    """O(1) latest market context per timeframe from the materialized kv view.
+
+    One kv read per resolved broker symbol; zero bar/zone/alert queries.
+    ``state_code`` is derived on the way out and never persisted. Invalid or
+    future-dated timeframes are dropped; stale ones are returned but marked.
+    """
+    from services.context.market_context import state_code
+    from services.context.reader import validated_context
+    broker = _resolve_broker_symbol(symbol)
+    if not broker:
+        return {"symbol": str(symbol or "").upper(), "timeframes": {}, "freshness": {}, "status": "unavailable"}
+    raw = storage.sql.get_value(f"ict_market_context_latest:{broker}")
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        return {"symbol": broker, "timeframes": {}, "freshness": {}, "status": "unavailable"}
+    offset_hours = raw.get("server_utc_offset_hours")
+    timeframes: dict[str, Any] = {}
+    freshness: dict[str, str] = {}
+    for tf, ctx in sorted((raw.get("timeframes") or {}).items()):
+        # Each timeframe is an independent market-context/v1 doc: validate it
+        # alone (the envelope is worker plumbing, not a context document).
+        good = validated_context(ctx)
+        if good is None:
+            continue
+        tf_up = str(tf).upper()
+        fresh = _context_freshness(good, offset_hours, tf_up)
+        if fresh is None:
+            continue
+        out = dict(good)
+        out["state_code"] = state_code(good)
+        timeframes[tf_up] = out
+        freshness[tf_up] = fresh
+    return {"symbol": broker, "timeframes": timeframes, "freshness": freshness,
+            "status": "ok" if timeframes else "unavailable"}
+
+
 @app.get("/api/ict/setups")
 def ict_setups(symbol: Optional[str] = None, min_score: int = Query(0, ge=0, le=100), status: str = "active", limit: int = Query(100, ge=1, le=1000)):
     raw = storage.sql.list_setups(limit=max(limit * 2, limit), min_score=min_score, status=status, symbol=symbol)
