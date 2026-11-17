@@ -435,6 +435,11 @@ def query_asset(symbol: str, context: Optional[dict[str, Any]] = None) -> dict[s
     for key in ("last_close", "change_pct_last10", "range_position_pct"):
         if context.get(key) is not None:
             state[key] = context[key]
+    # Measured market context (Task 10): facts from market-context/v1, forwarded
+    # as-is. RANGE stays RANGE (not reversao), HIGH_VOLATILITY is not caotico.
+    mc = context.get("market_context")
+    if isinstance(mc, dict) and mc.get("regime"):
+        state["market_context"] = mc
     questions = {
         "verdict": {
             "type": "choice",
@@ -543,6 +548,10 @@ def scan_symbol(symbol: str, context: dict[str, Any]) -> dict[str, Any]:
             "change_pct_window": data.get("change_pct"),
             "range_position_pct": data.get("range_position_pct"),
         }
+    # Measured market context (Task 10): per-TF facts forwarded as-is.
+    mc = context.get("market_context")
+    if isinstance(mc, dict) and mc.get("regime"):
+        state["market_context"] = mc
     questions = {
         "verdict_m15": _tf_verdict_question("m15"),
         "verdict_h1": _tf_verdict_question("h1"),

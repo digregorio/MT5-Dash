@@ -1825,12 +1825,65 @@ class DrexQueryRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=40)
 
 
+def _materialized_drex_summaries(up: str) -> Optional[dict[str, Any]]:
+    """Fresh per-TF Drex summaries from the worker's kv view (Task 10).
+
+    Freshness reuses the endpoint's rule: close within TF + 120s grace. Returns
+    only timeframes that are present, valid and fresh ΓÇö the caller falls back
+    to the bar sweep for the missing ones. Resolves the broker symbol first
+    (the kv key is the broker symbol, never the canonical one).
+    """
+    from datetime import datetime, timedelta, timezone
+    from services.context.reader import validated_context
+    broker = _resolve_broker_symbol(up)
+    if not broker:
+        return None
+    raw = storage.sql.get_value(f"ict_market_context_latest:{broker}")
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        return None
+    offset_hours = raw.get("server_utc_offset_hours")
+    if offset_hours is None:
+        return None
+    try:
+        offset = float(offset_hours)
+    except (TypeError, ValueError):
+        return None
+    summaries = raw.get("drex_summary")
+    if not isinstance(summaries, dict) or not summaries:
+        return None
+    now_server = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=offset)
+    out: dict[str, Any] = {}
+    for tf in ("M15", "H1", "H4"):
+        entry = summaries.get(tf)
+        if not isinstance(entry, dict):
+            continue
+        # Freshness comes from the timeframe's context doc when present.
+        ctx_doc = (raw.get("timeframes") or {}).get(tf) or {}
+        good = validated_context(ctx_doc) if ctx_doc else None
+        if good is None:
+            continue
+        try:
+            close = datetime.fromisoformat(str(good.get("time") or "").replace("Z", ""))
+        except (TypeError, ValueError):
+            continue
+        minutes = {"M15": 15, "H1": 60, "H4": 240}[tf]
+        age = (now_server - close).total_seconds()
+        if age < -120 or age > minutes * 60 + 120:
+            continue  # future or stale: not current
+        out[tf.lower()] = entry
+    return out or None
+
+
 def _drex_context(symbol: str) -> dict[str, Any]:
     """Rich, read-only context for one symbol from the ICT store.
 
     Grounded in the alert theory: H4 bias governs, zones carry the liquidity
     narrative, sweeps/MSS show recent raids, and per-timeframe closes give the
     momentum and range position the decision model needs.
+
+    Task 10: when the worker's materialized kv view has fresh per-TF summaries,
+    the bar sweep is skipped for those timeframes (zero ``list_bars`` calls);
+    missing timeframes fall back to the legacy sweep.
     """
     from datetime import datetime, timedelta, timezone
     sym = str(symbol or "").strip()
@@ -1841,8 +1894,15 @@ def _drex_context(symbol: str) -> dict[str, Any]:
         ctx["bias"] = match.get("bias")
         if match.get("best_score"):
             ctx["setup_score"] = int(match.get("best_score"))
-    # Per-timeframe structure from closed bars in cache.
+    # Per-timeframe structure: materialized summaries first, bar sweep fallback.
+    materialized = _materialized_drex_summaries(up) or {}
     for tf, window in (("M15", 96), ("H1", 48), ("H4", 42)):
+        if tf.lower() in materialized:
+            ctx["timeframes"][tf.lower()] = materialized[tf.lower()]
+            if tf == "M15":
+                ctx["_m15_closes_source"] = []  # summary already carries last10
+                ctx["_m15_summary_only"] = True
+            continue
         try:
             bars = storage.sql.list_bars(sym, tf, limit=window) or []
         except Exception:
@@ -1897,6 +1957,27 @@ def _drex_context(symbol: str) -> dict[str, Any]:
         ctx["killzone"] = (kz.get("current") or {}).get("name") if isinstance(kz.get("current"), dict) else (kz.get("current") or "none")
     except Exception:
         ctx["killzone"] = "none"
+    # Measured market context (Task 10): compact per-TF facts from the worker's
+    # materialized view, validated by the v1 reader (fresh ones only).
+    try:
+        broker_for_ctx = _resolve_broker_symbol(up) or up
+        raw = storage.sql.get_value(f"ict_market_context_latest:{broker_for_ctx}")
+        if isinstance(raw, dict) and raw.get("schema_version") == 1:
+            from services.context.reader import validated_context
+            measured: dict[str, Any] = {}
+            for tf, doc in (raw.get("timeframes") or {}).items():
+                good = validated_context(doc)
+                if good:
+                    measured[str(tf).upper()] = {
+                        "schema": good.get("schema"), "time": good.get("time"),
+                        "regime": good.get("regime"),
+                        "volatility_state": (good.get("volatility") or {}).get("volatility_state"),
+                        "atr_percentile": (good.get("volatility") or {}).get("atr_percentile"),
+                    }
+            if measured:
+                ctx["market_context"] = measured
+    except Exception:
+        pass
     return ctx
 
 
@@ -1916,6 +1997,9 @@ def _drex_query_context(ctx: dict[str, Any]) -> dict[str, Any]:
     working.update({"last_close": m15.get("last_close"),
                     "change_pct_last10": last10,
                     "range_position_pct": m15.get("range_position_pct")})
+    mc = ctx.get("market_context")
+    if isinstance(mc, dict) and mc:
+        working["market_context"] = mc
     return working
 
 

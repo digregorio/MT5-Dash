@@ -479,6 +479,7 @@ class IctAlertWorker:
             "canonical_symbol": canonical,
             "server_utc_offset_hours": offset,
             "timeframes": timeframes,
+            "drex_summary": self._drex_summaries(symbol, bars_by_tf),
         }
         if snapshot == existing:
             return  # Idempotent: same close/content, no rewrite.
@@ -487,6 +488,34 @@ class IctAlertWorker:
         except Exception as exc:  # noqa: BLE001 - never break the sweep
             self.errors.append(f"kv_context({symbol}): {exc}")
             logger.warning("kv_context(%s) failed: %s", symbol, exc)
+
+    @staticmethod
+    def _drex_summaries(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        """Legacy Drex per-TF closes summaries, materialized beside the context.
+
+        Same windows/semantics as the API fallback (M15 96, H1 48, H4 42) plus
+        the honest 10-interval M15 return, so ``_drex_context`` can skip the
+        bar sweep entirely when every timeframe is present and fresh.
+        """
+        out: dict[str, Any] = {}
+        for tf, window in (("M15", 96), ("H1", 48), ("H4", 42)):
+            bars = bars_by_tf.get(tf) or []
+            closes = [float(b.get("close") or 0) for b in bars if b.get("close")]
+            if not closes:
+                continue
+            entry: dict[str, Any] = {}
+            if len(closes) >= 5:
+                last, first = closes[-1], closes[0]
+                hi, lo = max(closes), min(closes)
+                entry = {"last_close": last,
+                         "change_pct": round((last - first) / first * 100, 2) if first else None,
+                         "range_position_pct": round((last - lo) / (hi - lo) * 100, 1) if hi > lo else 50.0,
+                         "window_bars": min(len(closes), window)}
+            if tf == "M15" and len(closes) >= 11 and closes[-11]:
+                entry["change_pct_last10"] = round((closes[-1] / closes[-11] - 1) * 100, 2)
+            if entry:
+                out[tf] = entry
+        return out
 
     def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str], bars: list[dict[str, Any]]) -> None:
         seen = self.seen.setdefault((symbol, tf), {"event_times": set(), "sweep_times": set(), "initialized": False})
@@ -836,8 +865,8 @@ class IctAlertWorker:
         """Measured market context for a DST signal (Task 9, Fase 2.1).
 
         Reuses the bars the DST cycle already loaded (zero extra GET_RATES) and
-        memoizes per (symbol, tf, last bar time). A compact block ΓÇö schema, time,
-        regime, volatility_state, atr_percentile ΓÇö goes into the Drex state;
+        memoizes per (symbol, tf, last bar time). A compact block — schema, time,
+        regime, volatility_state, atr_percentile — goes into the Drex state;
         the full context does not (state budget).
         """
         if not bars or not config.ICT_CONTEXT_ENABLED:

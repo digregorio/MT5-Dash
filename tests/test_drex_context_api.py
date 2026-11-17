@@ -27,6 +27,10 @@ class FakeSQLiteStore:
     def __init__(self):
         self.data = {}
         self.bars = {}  # key: (symbol, timeframe) -> list of bars
+        self.health: list[dict] = []
+
+    def list_ict_health(self):
+        return self.health
 
     def list_bars(self, symbol, timeframe, limit=None):
         key = (symbol.upper(), timeframe.upper())
@@ -53,11 +57,6 @@ class FakeSQLiteStore:
 
     def list_alerts(self, since, symbol, limit):
         return []
-
-    def list_ict_health(self):
-        # Return a minimal health entry to provide bias and setup_score
-        sym = "XAUUSD".upper()
-        return [{"symbol": sym, "bias": "bullish", "best_score": 75, "status": "mapped"}]
 
 
 def create_fake_m15_bars(symbol, count=12):
@@ -190,3 +189,96 @@ def test_drex_context_change_pct_last10_is_10_bar_window(monkeypatch):
     assert "_m15_closes_source" not in captured_context
     computed_pct_96 = m15_tf.get("change_pct")
     assert computed_pct_96 is not None
+# ------------------------------------------------------- Task 10 (Fase 2.2)
+
+
+def _fresh_ctx_doc(tf: str, close: datetime) -> dict:
+    from services.context.market_context import TF_MINUTES
+    return {
+        "schema": "market-context/v1", "schema_version": 1, "symbol": "GOLD",
+        "timeframe": tf, "time": close.isoformat(timespec="seconds"),
+        "time_basis": "server",
+        "candle": {"o": 1.0, "h": 1.1, "l": 0.9, "c": 1.05, "dir": "bull", "body_pct": 50,
+                   "upper_wick_pct": 20, "lower_wick_pct": 20, "close_position_pct": 70,
+                   "range_atr": 1.2, "exhaustion_risk": False, "gap_pct": None, "pattern": "NONE"},
+        "candles": [], "regime": "RANGE",
+        "trend": {"ema_fast": None, "ema_mid": None, "ema_slow": None, "stack": None,
+                  "slow_slope": None, "htf_bias": None, "htf_note": None},
+        "momentum": {"rsi": 50, "macd_hist": None, "macd_hist_rising": None},
+        "strength": {"adx": 18, "di_plus": 20, "di_minus": 18},
+        "volatility": {"atr": 0.1, "atr_percentile": 40, "volatility_state": 0},
+        "volume": {"relative": 1.0, "source": "tick_volume"},
+        "structure": {"bias": None, "event": None, "last_swing_high": None,
+                      "last_swing_low": None, "bars_since_sweep": None, "bars_since_mss": None},
+        "levels": {"prev_day_high": None, "prev_day_low": None},
+    }
+
+
+def _task10_store(monkeypatch, offset_hours=2.0, fresh=True, all_tfs=True):
+    """Fake store with a materialized kv snapshot (fresh or stale)."""
+    from datetime import datetime, timedelta, timezone
+    store = FakeSQLiteStore()
+    now_server = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=offset_hours)
+    delta = timedelta(0) if fresh else timedelta(hours=48)
+    tfs = {}
+    for tf in (("M15", "H1", "H4") if all_tfs else ("H4",)):
+        tfs[tf] = _fresh_ctx_doc(tf, now_server - delta)
+    summaries = {
+        tf: {"last_close": 100.0 + i, "change_pct": 0.5, "range_position_pct": 55.0,
+             "window_bars": 96, "change_pct_last10": 0.28}
+        for i, tf in enumerate(tfs)
+    }
+    store.data["ict_market_context_latest:GOLD"] = {
+        "schema_version": 1, "symbol": "GOLD", "canonical_symbol": "XAUUSD",
+        "server_utc_offset_hours": offset_hours, "timeframes": tfs, "drex_summary": summaries,
+    }
+    store.health = [{"symbol": "GOLD", "canonical_symbol": "XAUUSD", "status": "mapped"}]
+    monkeypatch.setattr(main_api_module, "storage", SimpleNamespace(sql=store))
+    return store
+
+
+def test_task10_full_cache_skips_bar_sweep(monkeypatch):
+    """Complete fresh cache -> zero list_bars, legacy summaries preserved."""
+    store = _task10_store(monkeypatch)
+    ctx = _drex_context("XAUUSD")
+    assert ctx["timeframes"]["m15"]["last_close"] == 100.0
+    assert ctx["timeframes"]["m15"]["change_pct_last10"] == 0.28
+    assert ctx["market_context"]["M15"]["regime"] == "RANGE"
+
+
+def test_task10_market_context_reaches_query_and_scan(monkeypatch):
+    """The measured block must arrive in query_asset AND scan_symbol states."""
+    store = _task10_store(monkeypatch)
+    captured = {}
+
+    def fake_query(symbol, context):
+        captured["query"] = context
+        return {"status": "ok", "verdict": "aguardar"}
+
+    def fake_scan(symbol, context):
+        captured["scan"] = context
+        return {"status": "ok"}
+
+    monkeypatch.setattr(drex_adapter, "query_asset", fake_query)
+    monkeypatch.setattr(drex_adapter, "scan_symbol", fake_scan)
+    monkeypatch.setattr(drex_adapter, "is_configured", lambda: True)
+
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    client.post("/api/ict/ai/drex-query", json={"symbol": "XAUUSD"})
+    q_state = captured["query"]
+    mc = q_state.get("market_context")
+    assert mc and mc["M15"]["regime"] == "RANGE"
+
+    client.post("/api/ict/ai/drex-scan", json={"symbols": ["XAUUSD"]})
+    s_state = captured["scan"]
+    assert s_state.get("market_context", {}).get("M15", {}).get("regime") == "RANGE"
+
+
+def test_task10_stale_cache_falls_back_to_bars(monkeypatch):
+    store = _task10_store(monkeypatch, fresh=False)
+    bars = create_fake_m15_bars("XAUUSD", count=20)
+    store.bars[("XAUUSD", "M15")] = bars
+    ctx = _drex_context("XAUUSD")
+    # Stale H4-only cache dropped; M15 came from the sweep.
+    assert ctx["timeframes"]["m15"]["last_close"] == float(bars[-1]["close"])
