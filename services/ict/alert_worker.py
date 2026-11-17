@@ -832,6 +832,42 @@ class IctAlertWorker:
                     self._killzone_events[key] = event
                     self.store.set_value("ict_killzone_schedule_events", self._killzone_events)
 
+    def _dst_market_context(self, symbol: str, tf: str, bars: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        """Measured market context for a DST signal (Task 9, Fase 2.1).
+
+        Reuses the bars the DST cycle already loaded (zero extra GET_RATES) and
+        memoizes per (symbol, tf, last bar time). A compact block ΓÇö schema, time,
+        regime, volatility_state, atr_percentile ΓÇö goes into the Drex state;
+        the full context does not (state budget).
+        """
+        if not bars or not config.ICT_CONTEXT_ENABLED:
+            return None
+        memo = getattr(self, "_dst_ctx_memo", None)
+        if memo is None:
+            memo = self._dst_ctx_memo = {}
+        memo_key = (symbol, tf, str(bars[-1].get("time")))
+        if memo_key in memo:
+            return memo[memo_key]
+        try:
+            from services.context.market_context import market_context as _mc
+            ctx = _mc(symbol=symbol, timeframe=tf, bars=list(bars),
+                      structure=None, levels=None,
+                      candle_count=1, atr_lookback=int(config.ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK))
+        except Exception as exc:  # noqa: BLE001 - context never blocks the gate
+            logger.debug("dst market_context(%s,%s) failed: %s", symbol, tf, exc)
+            ctx = None
+        result: Optional[dict[str, Any]] = None
+        if ctx:
+            result = {"schema": ctx.get("schema"), "time": ctx.get("time"),
+                      "regime": ctx.get("regime"),
+                      "volatility_state": (ctx.get("volatility") or {}).get("volatility_state"),
+                      "atr_percentile": (ctx.get("volatility") or {}).get("atr_percentile")}
+        memo[memo_key] = result
+        if len(memo) > 128:
+            for k in list(memo)[:64]:
+                memo.pop(k, None)
+        return result
+
     # ---------------------------------------------------- DEMA Supertrend
     def _dema_supertrend_alerts(self) -> None:
         """Desktop alert + live ledger for the DEMA Supertrend strategy.
@@ -932,7 +968,8 @@ class IctAlertWorker:
                             logger.debug("dst news context unavailable for %s: %s", symbol, exc)
 
                         gate_result = drex_adapter.dst_risk_gate(
-                            symbol, tf, sig, risk=risk, minutes_to_event=minutes_to_event, timeout=15.0
+                            symbol, tf, sig, risk=risk, minutes_to_event=minutes_to_event, timeout=15.0,
+                            market_context=self._dst_market_context(symbol, tf, bars),
                         )
 
                         mode = str(getattr(config, "DST_DREX_RISK_GATE_MODE", "shadow"))

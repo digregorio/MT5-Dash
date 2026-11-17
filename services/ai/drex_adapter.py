@@ -636,7 +636,8 @@ def status() -> dict[str, Any]:
 
 def dst_risk_gate(symbol: str, timeframe: str, sig: dict[str, Any], *,
                   risk: dict[str, Any], minutes_to_event: Optional[int] = None,
-                  timeout: float = 15.0) -> dict[str, Any]:
+                  timeout: float = 15.0,
+                  market_context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """DEMA Supertrend risk gate: asks Drex to vet the signal before alerting.
 
     Returns ``{"status": "ok"|"skipped"|"error", "action": "GO"|"NO_GO",
@@ -644,7 +645,10 @@ def dst_risk_gate(symbol: str, timeframe: str, sig: dict[str, Any], *,
 
     State sent to Drex: ``symbol, timeframe, side, close,
     minutes_to_high_impact_event`` plus the three ``risk`` keys
-    (``atr_ratio``, ``dema_distance_atr``, ``flips_last_50``).
+    (``atr_ratio``, ``dema_distance_atr``, ``flips_last_50``). When the worker
+    supplies a measured ``market_context`` block (schema/time/regime/
+    volatility_state/atr_percentile), it is forwarded as facts — the model
+    still decides, and no deterministic veto exists (operator decision L438).
 
     Always calls ``_log_decision(call_kind="dst_gate", ...)``.
     On error or missing key the gate fails open: ``action="GO"``.
@@ -666,6 +670,11 @@ def dst_risk_gate(symbol: str, timeframe: str, sig: dict[str, Any], *,
         "flips_last_50": risk.get("flips_last_50"),
         "minutes_to_high_impact_event": minutes_to_event,
     }
+    if isinstance(market_context, dict) and market_context.get("regime"):
+        # Facts measured by market-context/v1, NOT the battery's inferred enum
+        # values: RANGE is not reversao, HIGH_VOLATILITY is not caotico. The
+        # policy keeps consuming only the answers.
+        state["market_context"] = market_context
     questions = dst_battery_questions()
 
     try:
