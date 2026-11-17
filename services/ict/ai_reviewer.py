@@ -35,7 +35,7 @@ from typing import Any, Optional
 import config
 from services.ai import settings, vyce_client
 from services.ict import calibration, review_payload
-from services.ict.prompts import review_v2
+from services.ict.prompts import review_v2, review_v3
 from services.storage.sqlite_store import SQLiteStore, get_store
 
 logger = logging.getLogger("ict_ai_reviewer")
@@ -105,8 +105,8 @@ class AiReviewer:
             "enabled": bool(config.ICT_AI_ENABLED),
             "configured": bool(key),
             "provider": settings.provider_info(),
-            "prompt_version": review_v2.VERSION,
-            "prompt_ab": {"enabled": False, "paused_for_model_race": self.research, "variants": [review_v2.VERSION]},
+            "prompt_version": self.prompt_version(),
+            "prompt_ab": {"enabled": False, "paused_for_model_race": self.research, "variants": [self.prompt_version()]},
             "models": self.models(),
             "gate": bool(config.ICT_AI_GATE),
             "budget": {"daily_limit": config.ICT_AI_MAX_REVIEWS_PER_DAY,
@@ -239,16 +239,26 @@ class AiReviewer:
         """True when more than one model reviews the same payloads (prompt A/B paused)."""
         return len(self.models()) > 1
 
+    def prompt_version(self) -> str:
+        """VERSION of the prompt the reviewer would use right now."""
+        return self.prompt_for({}).VERSION
+
     def prompt_for(self, idea: dict[str, Any], *, model: Optional[str] = None) -> Any:
-        """All arms use prompt v2 (v1/v1b kept only for historical reviews)."""
-        return review_v2
+        """Prompt selection by config: v2 (default, live race) or v3 (context-aware).
+
+        v1/v1b remain history-only. The drex-* arms never come through here —
+        review_idea routes them to drex_adapter.review_idea (own battery).
+        """
+        version = str(getattr(config, "ICT_REVIEW_PROMPT_VERSION", "v2") or "v2").lower()
+        return review_v3 if version == "v3" else review_v2
 
     def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None) -> dict[str, Any]:
         """One idea × one model arm -> one stored review (cache first per arm)."""
         idea_id = idea.get("idea_id") or "unknown"
         arm = model or self.models()[0]
         prompt = self.prompt_for(idea, model=arm)
-        payload = review_payload.build_payload(idea, probability=idea.get("probability"))
+        payload = review_payload.build_payload(idea, probability=idea.get("probability"),
+                                               include_context=(prompt is review_v3))
         digest = review_payload.input_hash(payload)
         cached = self.store.ai_review_by_input_hash(digest, arm)
         if cached:

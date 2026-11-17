@@ -22,6 +22,7 @@ from services.ict.prompts.review_v1 import CONVICTIONS, VERDICTS
 
 SCHEMA_VERSION = 1
 CONTRACT = "ict-review-input-v2"
+INPUT_CONTRACT_V3 = "ict-review-input-v3"
 
 _WORD = re.compile(r"[\w.,%+\-]*\d[\w.,%+\-]*")
 
@@ -49,8 +50,16 @@ def _asset_class(canonical: str) -> str:
     return "outros"
 
 
-def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The §7.2 payload for one idea."""
+def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = None,
+                  include_context: bool = False) -> dict[str, Any]:
+    """The §7.2 payload for one idea.
+
+    Task 11 (H3/H7): with ``include_context=True`` the payload becomes the
+    ``ict-review-input-v3`` contract — it gains the discriminator
+    ``input_contract`` and the measured ``context`` block frozen at detection
+    (``features["context"]``, validated by the market-context reader). The v2
+    payload stays byte-identical by default (the shadow race keeps its label).
+    """
     prob = probability if isinstance(probability, dict) else None
     features = dict(idea.get("features") or {})
     levels = dict(idea.get("levels") or {})
@@ -139,6 +148,11 @@ def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = 
                                         "ci95": prob.get("group_ci95"), "exp_r": prob.get("exp_r")}) or None,
                   "symbol_30d": None},
     }
+    if include_context:
+        from services.context.reader import validated_context
+        raw_ctx = features.get("context")
+        payload["input_contract"] = INPUT_CONTRACT_V3
+        payload["context"] = validated_context(raw_ctx) if isinstance(raw_ctx, dict) else None
     return payload
 
 

@@ -201,6 +201,10 @@ if not isinstance(ICT_ENGINE_CONFIG, dict):
 # Fase 3 — AI reviewer (VyceAI / DeepSeek V4.1). The credential comes from the
 # project AI settings above; these are the ICT-specific runtime knobs.
 ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true").lower() == "true"
+# Task 11 (H3/H7): prompt version for the ICT AI reviewer. "v2" (default) keeps
+# the live shadow race untouched; "v3" switches to the context-aware prompt
+# (ict-review-input-v3 + review_v3) — a measured, reversible rollout switch.
+ICT_REVIEW_PROMPT_VERSION = os.getenv("ICT_REVIEW_PROMPT_VERSION", "v2").lower()
 # Budget sized for the full model race: worst case is 5 arms x 5 candidates x 2
 # calls (schema retry) = 50 calls per cycle, plus on-demand reviews. The old
 # default (45/hour) throttled every cycle mid-race; cost is explicitly accepted.
