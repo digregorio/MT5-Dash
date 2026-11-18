@@ -23,6 +23,7 @@ SOUND_CROSS_ZERO_UP = "profit_cross_zero_up"
 SOUND_CROSS_ZERO_DOWN = "profit_cross_zero_down"
 SOUND_ALL_POSITIONS_CLOSED_PROFIT = "all_positions_closed_profit"
 SOUND_ALL_POSITIONS_CLOSED_LOSS = "all_positions_closed_loss"
+SOUND_WITHDRAWAL_REMINDER = "withdrawal_reminder"
 
 # These sounds are complete melodic sequences: frequency/duration settings do
 # not apply to them. Keeping the set in one place prevents the API/UI from
@@ -36,6 +37,7 @@ PATTERN_SOUND_TYPES = frozenset({
     SOUND_CROSS_ZERO_DOWN,
     SOUND_ALL_POSITIONS_CLOSED_PROFIT,
     SOUND_ALL_POSITIONS_CLOSED_LOSS,
+    SOUND_WITHDRAWAL_REMINDER,
 })
 
 
@@ -185,6 +187,21 @@ class SoundNotificationProvider(NotificationProvider):
                 winsound.Beep(262, 260)   # C4
                 time.sleep(0.06)
                 winsound.Beep(196, 500)   # G3
+                return True
+
+            elif alert_type == SOUND_WITHDRAWAL_REMINDER:
+                # Cash register, twice, then a long high ring: "money is still
+                # here — go withdraw it". Deliberately distinct from the TP
+                # ka-ching (single, higher) so the two are never confused.
+                winsound.Beep(1568, 90)   # G6
+                time.sleep(0.04)
+                winsound.Beep(2093, 90)   # C7
+                time.sleep(0.18)
+                winsound.Beep(1568, 90)   # G6
+                time.sleep(0.04)
+                winsound.Beep(2093, 90)   # C7
+                time.sleep(0.05)
+                winsound.Beep(2637, 450)  # E7 — long ring
                 return True
 
             # Standard single beep with custom/default parameters

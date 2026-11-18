@@ -4,10 +4,10 @@ Dashboard operacional para MetaTrader 5, composto por:
 
 - **Operational Worker** (`services.operational_worker`): único processo autorizado a acessar o MT5; publica snapshots atômicos, executa comandos idempotentes, sincroniza histórico de deals e responde a comandos read-only de barras/ticks.
 - **FastAPI bridge-only** (`api.main`): não importa nem acessa o MT5; lê snapshots, enfileira comandos e lê o store SQLite.
-- **ICT Alert Worker** (`services.ict.alert_worker`): processo próprio, sem `MetaTrader5`, que identifica estruturas ICT/SMC (OB, breaker, FVG/CE, liquidez, sweeps, displacement, dealing range/OTE, killzones) no universo do EdgeFinder e emite alertas de proximidade. **Não executa ordens.**
-- **React + Vite**: interface oficial em `http://127.0.0.1:5173` com as páginas Dashboard operacional, Análise de trades, Alertas ICT/SMC, Contexto EdgeFinder e Calendário.
-- **SQLite WAL** (`data/ops.sqlite`): snapshots, histórico de trades, zonas, setups, alertas e auditoria. JSON permanece apenas para configuração.
-- **EdgeFinder clone** (`edgefinder-clone/`): sistema separado. A integração é feita por contratos JSON versionados em `shared-contracts/` (aliases, universo, contexto, zonas, histórico de trades) — nenhum import cruzado. Um eventual arquivo residual `shared-contracts/zones.v1.json` é artefato histórico — o export periódico foi removido e a leitura de zonas é feita do SQLite.
+- **ICT Alert Worker** (`services.ict.alert_worker`) + **AI Reviewer** (`services.ict.ai_reviewer`): processos próprios, sem `MetaTrader5`, que identificam estruturas ICT/SMC (OB, breaker, FVG/CE, liquidez, sweeps, displacement, dealing range/OTE, killzones, PO3) e sinais DEMA Supertrend, e avaliam ideias em modo sombra com corrida multi-modelo + adaptador Drex (`docs/IA.md`). **Não executam ordens.**
+- **React + Vite**: interface oficial em `http://127.0.0.1:5173` com as páginas Dashboard operacional, Análise de trades, Alertas ICT/SMC, Centro de Comando IA, Contexto EdgeFinder e Calendário.
+- **SQLite WAL** (`data/ops.sqlite`): snapshots, histórico de trades, zonas, barras ICT, setups, ideias, revisões IA, decisões Drex, alertas e auditoria. JSON permanece apenas para configuração.
+- **EdgeFinder clone** (`edgefinder-clone/`): sistema separado, sem import cruzado. Contratos em `shared-contracts/`: produzidos pelo EdgeFinder (`instrument_aliases.v1.json`, `universe.v1.json`, `context.v1.json` via `edgefinder-clone/jobs/export_contracts.py` — quando ausentes, o Dash opera em fallback interno e `GET /api/context` retorna `unavailable`) e exportados pelo Dash (`trades_history.v1.json` sob demanda em `POST /api/trade-history/export`). Um eventual arquivo residual `shared-contracts/zones.v1.json` é artefato histórico — o export periódico foi removido e a leitura de zonas é feita do SQLite.
 
 ## Estado atual da resiliência e telemetria
 
@@ -57,8 +57,15 @@ Configuração em `.env` (`ICT_*`). Universo = `shared-contracts/universe.v1.jso
 
 - `GET /health`, `GET /api/snapshot`, `GET /api/positions`, `POST /api/commands`
 - `GET /api/trade-journal`, `GET /api/trade-history`, `GET /api/trade-analytics`, `GET /api/trade-analytics/filters`, `POST /api/trade-history/sync`, `POST /api/trade-history/export`
-- `GET /api/ict/health`, `GET /api/ict/setups`, `GET /api/ict/zones`, `GET /api/ict/alerts`, `GET /api/ict/chart`, `GET /api/ict/hit-rate`
+- `GET /api/ict/health`, `GET /api/ict/setups`, `GET /api/ict/zones`, `GET /api/ict/alerts`, `GET /api/ict/ideas`, `GET /api/ict/chart`, `GET /api/ict/hit-rate`
+- `GET /api/ict/ai/status`, `GET /api/ict/ai/command`, `GET /api/ict/ai/reviews`, `POST /api/ict/ai/review/{idea_id}`, `POST /api/ict/ai/drex-query`, `POST /api/ict/ai/drex-scan`
 - `GET /api/context`, `GET /api/storage`
+
+## Documentação complementar
+
+- `docs/OFFICIAL_SOURCE_OF_TRUTH.md` — regras operacionais e fronteiras arquiteturais canônicas
+- `docs/IA.md` — camada de IA revisora (`ict-review-input-v2` / `review_v2.py`), corrida sombra multi-modelo e integração Drex
+- `docs/AI_AGENT_LENS_ANALISE_INTEGRACAO.md` — auditoria forense da arquitetura e plano de integração de contexto técnico determinístico (`market-context.v1` / `ict-review-input-v3`)
 
 ## Configuração
 

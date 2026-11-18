@@ -218,7 +218,7 @@ def _task10_store(monkeypatch, offset_hours=2.0, fresh=True, all_tfs=True):
     """Fake store with a materialized kv snapshot (fresh or stale)."""
     from datetime import datetime, timedelta, timezone
     store = FakeSQLiteStore()
-    now_server = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=offset_hours)
+    now_server = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=offset_hours)
     delta = timedelta(0) if fresh else timedelta(hours=48)
     tfs = {}
     for tf in (("M15", "H1", "H4") if all_tfs else ("H4",)):

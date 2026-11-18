@@ -112,6 +112,10 @@ class DemaSupertrendTracker:
     def __init__(self, store: Any):
         self.store = store
         state = store.get_value(STATE_KEY, {}) or {}
+        history = getattr(store, "dst_history", None)
+        if callable(history) and state.get("ledger_schema_version") == 2:
+            count = history(limit=1)["total"]
+            state["trades"] = history(limit=max(1, count))["items"]
         self.trades: List[Dict[str, Any]] = []
         trades_by_id: Dict[str, Dict[str, Any]] = {}
         for trade in state.get("trades") or []:
@@ -139,18 +143,27 @@ class DemaSupertrendTracker:
         retained = {id(trade) for trade in self.open.values()}
         closed = [trade for trade in self.trades if id(trade) not in retained]
         retained.update(id(trade) for trade in closed[-500:])
-        self.store.set_value(STATE_KEY, {
+        state = {
             "trades": [trade for trade in self.trades if id(trade) in retained],
             "open": self.open,
             "last_bar": self.last_bar,
             "seq": self._seq,
-        })
+        }
+        save = getattr(self.store, "save_dst_state", None)
+        if callable(save):
+            state.pop("trades", None)
+            state["ledger_schema_version"] = 2
+            save(self.trades, state)
+        else:
+            self.store.set_value(STATE_KEY, state)
 
     def snapshot(self) -> Dict[str, Any]:
         closed = [t for t in self.trades if t.get("exit_price") is not None]
+        history = getattr(self.store, "dst_history", None)
         return {
             "open": sorted(self.open.values(), key=lambda t: str(t.get("entry_time"))),
             "recent": sorted(closed, key=lambda t: str(t.get("exit_time") or ""), reverse=True)[:50],
+            "history": history(limit=50) if callable(history) else None,
             "stats": overall_stats(self.trades),
             "ranking": compute_ranking_full(self.trades),
         }

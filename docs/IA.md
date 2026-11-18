@@ -1,131 +1,93 @@
-# Fase 3 — IA/VyceAI (DeepSeek V4.1) como Revisor de Contexto
+# Fase 3 & Fase 5 — Camada de IA Revisora de Contexto (Corrida Multi-Modelo + Drex)
 
-> **Status:** Implementada e validada (24/10/2026). Modo sombra ativo.
+> **Status:** Implementada e em operação em **modo sombra** (`ICT_AI_GATE=false`). Atualizado em `2026-11-15` para refletir o contrato ativo `ict-review-input-v2`, o prompt `ict-review-v2`, a corrida multi-modelo (`ICT_AI_MODELS`) e o adaptador Drex (`drex-max-finance`).
 
-A Fase 3 adiciona uma revisora de contexto baseada em IA (DeepSeek V4.1 via VyceAI) ao pipeline ICT/SMC.
-Ela avalia setups já detectados pelo motor, citando apenas os campos que o motor mediu — nunca inventa preços
-nem sugere posição. Começa em **modo sombra**: a opinião aparece na UI, mas não filtra nem reordena nada até
-ativar o gate (§3.5).
+A camada de IA avalia setups já detectados pelo motor ICT/SMC (e atua como gate/consulta via Drex no DEMA Supertrend e nos endpoints on-demand), citando apenas campos medidos pelo motor — nunca inventa preços nem sugere tamanho de posição. No pipeline ICT ela opera em **modo sombra**: as revisões de cada braço aparecem na UI e no Centro de Comando (`/api/ict/ai/command`), mas não filtram nem reordenam sinais até que o gate atinja significância estatística (§Modo Sombra).
 
-## Credencial
+## Credenciais
 
 - **Arquivo:** `.env.ai` (na raiz do projeto, gitignored)
-- **Variáveis (scopo do projeto — nunca `VYCEAI_API_KEY`):**
-  - `METATRADER_DASH_AI_API_KEY` — a chave
-  - `METATRADER_DASH_AI_BASE_URL` — `https://vyceai.com/v1` (padrão)
-  - `METATRADER_DASH_AI_MODEL` — `deepseek-v4.1` (padrão)
-- **Aliases root:** `config.py` expõe `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`
-- A chave nunca aparece em payload, log ou mensagem de erro.
+- **Variáveis principais (escopo do projeto — nunca `VYCEAI_API_KEY`):**
+  - `METATRADER_DASH_AI_API_KEY` / `METATRADER_DASH_AI_BASE_URL` (`https://vyceai.com/v1`) / `METATRADER_DASH_AI_MODEL` — provedor primário dos braços LLM
+  - Provedores adicionais/fallback mapeados em `services/ai/settings.py` (incluindo takeover automático via NVIDIA NIM quando o provedor primário falha por transporte/breaker, preservando a identidade do braço)
+  - `METATRADER_DASH_AI4_API_KEY` — chave dedicada do modelo de decisão `drex-max-finance` (Nace.AI `/systemone`)
+- Chaves nunca aparecem em payload, log, SQLite ou mensagem de erro.
 
 ## Arquitetura
 
 ```
-Edgefinder ──▶ services/ai/vyce_client.py ──▶ VyceAI (https://vyceai.com/v1)
+EdgeFinder ──▶ services/ai/vyce_client.py ──▶ Provedor LLM primário / fallback NIM
                  ↑
-Root ICT worker ──┘
-(ambos usam a mesma credencial)
+Root ICT worker ─┴─▶ services/ict/ai_reviewer.py ─┬─▶ LLMs (prompts/review_v2.py)
+                                                  └─▶ services/ai/drex_adapter.py ──▶ Nace.AI (/systemone)
+                                                        ▲
+DST risk gate (alert_worker.py) & API (/drex-query, /drex-scan)
 ```
 
 ### Componentes
 
 | Componente | Arquivo | Função |
 |---|---|---|
-| Credencial + transporte | `services/ai/settings.py` | Lazy load de `.env.ai`, providers info |
-| Transporte HTTP | `services/ai/vyce_client.py` | POST JSON com curl UA, retries (429/5xx), circuit breaker, budget diário |
-| Prompt v1 | `services/ict/prompts/review_v1.py` | System prompt §7.1, contract v1, enums VERDICTS/CONVICTIONS |
-| Payload + validação | `services/ict/review_payload.py` | Builder §7.2, validação estrita §3.4, hash de input |
-| Reviewer processo | `services/ict/ai_reviewer.py` | Candidatos, cache, validação, shadow storage, status |
-| Storage | `services/storage/sqlite_store.py` | Migração 4, tabela `ict_ai_reviews` + accessors |
-| API | `api/main.py` | `/api/ict/ai/status`, `/api/ict/ai/reviews`, `POST /api/ict/ai/review/{idea_id}`; `_idea_view` embeda `ai_review` |
+| Credenciais + roteamento | `services/ai/settings.py` | Lazy load de `.env.ai`, mapeamento de provedor primário e fallback por braço |
+| Transporte LLM | `services/ai/vyce_client.py` | POST JSON com `curl/8.5.0` UA, retries (429/5xx), circuit breaker por provedor, budget diário |
+| Adaptador Drex + Policy | `services/ai/drex_adapter.py`, `drex_policy.py`, `drex_state.py` | Chamadas tipadas (`choice`/`score`) ao `/systemone` para revisão ICT (`review_idea`), gate DST (`dst_risk_gate`) e consultas/scan (`query_asset`, `scan_symbol`), carimbadas com `drex-state-v1` |
+| Prompts | `services/ict/prompts/review_v2.py` (ativo; `review_v1.py`/`review_v1b.py` mantidos como histórico) | `VERSION = "ict-review-v2"`, alinhado aos caminhos reais do payload v2 |
+| Payload + validação | `services/ict/review_payload.py` | Builder `CONTRACT = "ict-review-input-v2"`, validação estrita de caminhos e números decimais (`_validate_text_numbers`), `input_hash` SHA-256 |
+| Reviewer (corrida sombra) | `services/ict/ai_reviewer.py` | Seleção de candidatos `live`, corrida multi-braço (`ICT_AI_MODELS`), cache com TTL diferenciado para falhas transitórias vs inválidas, publicação de `ict_ai_reviewer_status` |
+| Storage | `services/storage/sqlite_store.py` | Tabelas `ict_ai_reviews` e `drex_decisions` |
+| API | `api/main.py` | `/api/ict/ai/status`, `/api/ict/ai/command`, `/api/ict/ai/reviews`, `POST /api/ict/ai/review/{idea_id}`, `POST /api/ict/ai/drex-query`, `POST /api/ict/ai/drex-scan` |
 
-## Transporte (`vyce_client.py`)
+## Transporte e Resiliência (`vyce_client.py` & `ai_reviewer.py`)
 
-- **User-Agent:** `curl/8.5.0` (a edge rejeita o UA padrão do Python — Cloudflare 1010)
-- **Retries:** 2 tentativas com backoff (2s, 6s) para 429/500/502/503/504/timeout/empty
-- **Circuit breaker:** após 5 falhas consecutativas, o client pára por 900s
-- **Budget diário:** 300 chamadas (compartilhado entre worker e on-demand)
-- **Budget horário:** 12 chamadas/hora
-- **Cache:** por `input_hash` (SHA-256 do payload) — o mesmo input nunca paga duas vezes
+- **User-Agent:** `curl/8.5.0` (evita bloqueio Cloudflare 1010 no UA padrão do `urllib`)
+- **Timeouts por perfil de modelo:** `120s` padrão (`ICT_AI_TIMEOUT`), `150s` médio (`glm-*`, `minimax/*`), `240s` lento (`stepfun-ai/*`, `ICT_AI_SLOW_TIMEOUT`), `ICT_AI_MAX_TOKENS = 4000` (acomoda tokens de raciocínio)
+- **Fallback transparente:** falha de transporte no provedor primário aciona o modelo equivalente no provedor de fallback quando configurado (`via_fallback` auditado)
+- **Circuit breaker:** abre após `5` falhas consecutivas por `900s` (`ICT_AI_CIRCUIT_THRESHOLD`, `ICT_AI_CIRCUIT_COOLDOWN`)
+- **Budget dimensionado para corrida multi-modelo (`config.py:202-203`):** `ICT_AI_MAX_REVIEWS_PER_DAY = 15000` e `ICT_AI_MAX_PER_HOUR = 1000`
+- **Cache inteligente por `(input_hash, model)`:** respostas válidas nunca pagam duas vezes; falhas determinísticas (`invalid`) expiram em `24h` (`ICT_AI_INVALID_CACHE_TTL_HOURS`) e falhas transitórias (`timeout`, `429`, `5xx`, `empty_content`) expiram em `1h` (`ICT_AI_TRANSIENT_CACHE_TTL_HOURS`)
 
-## Payload (`review_payload.py`)
+## Payload Ativo (`review_payload.py` — `ict-review-input-v2`)
 
-O payload `ict-review-input-v1` contém apenas o que o motor mediu:
+O payload `ict-review-input-v2` (`SCHEMA_VERSION = 1`) contém exclusivamente medições congeladas na detecção da ideia (23 chaves de topo, sem dados de conta):
 
-- `idea_id`, `symbol`, `asset_class` (fx/metais/indices/energia/cripto)
-- `levels` (entry, stop, zone_top/bottom, confirmation, targets)
-- `structure` (MSS type, displacement)
-- `sweep` (pool, class, wick ATR, raid bars)
-- `location` (leg_pct, side, in_ote)
-- `htf` (h4_bias, h4_leg_side)
-- `liquidity` (opposing, beyond_stop)
-- `stats.similar` (n, win_2r, ci95, exp_r) — usado só se n ≥ 30
-- Checklist binário (htf_aligned, htf_liquidity_swept, etc.)
+- Identificação e estado: `idea_id`, `symbol`, `asset_class`, `direction`, `timeframe`, `confluent_timeframes`, `detected_at_server`, `state`, `setup_score`
+- `levels`: `entry`, `stop`, `zone_top`, `zone_bottom`, `confirmation`, `targets[]` (`name`, `price`, `r`)
+- `structure`: `mss_type`, `bars_sweep_to_mss`, `displacement_atr`, `displacement_fvg`, `volume_ratio`
+- `sweep`: `pool`, `pool_class`, `wick_atr`, `raid_bars`
+- `location` (`leg_pct`, `in_ote`) e `zone` (`kind`, `height_atr`, `entered`)
+- `htf`: `h4_bias` (`bullish`/`bearish`/`None`), `h4_trend`
+- `liquidity`: `opposing[]`, `beyond_stop[]`
+- `session` (`killzone_at_mss`, `killzone_now` lido de `gates.killzone_active`, `killzone`), `news` (`minutes_to_event`, `event`), `edgefinder` (`direction`)
+- `po3`: `phase`, `sequence_ok`, `accumulation_bars`, `manipulation_wick_atr`, `distribution_disp_atr`, `killzone` (quando presente em `features.po3`)
+- `volatility`: `atr_ratio`
+- `checklist[]` (6 itens binários, citáveis como `checklist.<id>`) e `stats` (`similar` quando calibrado; `symbol_30d: None`)
 
-## Validação estrita (§3.4)
+> **Evolução planejada (`ict-review-input-v3`):** A adição de contexto técnico determinístico por candle fechado (`regime`, stack de EMAs, RSI/MACD/ADX, percentil de ATR e anatomia/sequência de candles) está especificada em `docs/AI_AGENT_LENS_ANALISE_INTEGRACAO.md` e deve entrar sob novo contrato **`ict-review-input-v3` + `review_v3.py`** para preservar a comparabilidade histórica das amostras `v2`.
+
+## Validação Estrita (`validate_review`)
 
 - Enums fechados: `verdict ∈ {operar, aguardar, descartar}`, `conviction ∈ {alta, media, baixa}`
-- 1–3 razões, até 3 riscos, cada uma citando paths que existem no payload
-- **Novo:** cada número escrito em `wait_for`, `invalidation`, `target` deve existir no payload (±1 tick)
-- Summary: 1–60 palavras
-- Reply inválido → retry uma vez com os erros descritos, depois `status=invalid`
+- 1–3 razões e até 3 riscos, cada qual citando caminhos existentes em `_paths(payload)` (incluindo atalhos `checklist.<id>` e listas sem índice)
+- **Validação numérica (`_validate_text_numbers`):** todo token com separador decimal (`[.,]\d`) em `reasons`, `risks`, `wait_for`, `invalidation`, `target` e `summary` deve existir em `_numbers(payload)` dentro de `max(tick, |valor| * 1e-4)`; inteiros puros (contagens, horários, percentuais inteiros) são isentos para evitar falsos `InvalidReview`
+- `summary`: 1–60 palavras
+- Resposta inválida dispara **1 retry** enviando a lista exata de violações (`retry_message`); persistindo erro, grava `status="invalid"`
 
-## Reviewer (`ai_reviewer.py`)
+## Corrida de Modelos e Modo Sombra (`ai_reviewer.py`)
 
-- **Ciclo:** `run_cycle(limit=5)` — revisa candidatos uma vez por minuto
-- **Candidatos:** ideias `source="live"`, estados `armada/na_zona`, tier ≥ watch ou prob > 0.5
-- **Cache:** por `input_hash` — hit retorna imediatamente sem chamar a API
-- **Retry:** reply inválido → retry com mensagens de erro (plan §3.4)
-- **Shadow:** reviews nunca filtram/reordenam (`ICT_AI_GATE=false`)
-- **Status:** publica `ict_ai_reviewer_status` no SQLite (state, provider, budget, breaker, stats)
+- **Braços ativos default (`config.py:219-220`):** `deepseek-4.1-flash-1017`, `claude-sonnet-4-6-pro`, `glm-5.3-flash`, `minimax/minimax-m3.1-flash`, `stepfun-ai/step-5-preview`, `drex-max-finance` (modelos históricos ficam isolados em `ICT_AI_RETIRED_MODELS`)
+- **A/B de prompt:** pausado automaticamente enquanto houver `> 1` modelo na corrida (`prompt_version = "ict-review-v2"` fixo para não diluir a amostra por braço)
+- **Modo sombra (`ICT_AI_GATE=false`):** nenhum braço bloqueia sinais hoje; a promoção a gate exige amostra rotulada suficiente (`≥ 100` ideias resolvidas em `{alvo, stop}`) e `exp_r(operar) > exp_r(aguardar/descartar)` com IC95 positivo
 
-## Modo Sombra (§3.5)
+## Testes e Execução
 
-```
-ICT_AI_GATE=false (padrão) → opinião visível, mas não filtra nada
-```
+```powershell
+# Suíte offline do revisor, API de IA e adaptador Drex (usar Python 3.14 neste host)
+py -3.14 -m pytest tests/test_ict_ai_reviewer.py tests/test_ict_ai_api.py -q
 
-O gate só ativa quando:
+# Smoke live (requer chaves reais em .env.ai)
+py -3.14 -m pytest tests/test_ict_ai_smoke.py -v
 
-1. ≥ 100 revisões rotuladas (ideas resolvidas: `outcome ∈ {alvo, stop}`)
-2. `exp_r(operar) > exp_r(aguardar/descartar)` com IC95 positivo
-
-Enquanto isso, o `gate_ready` no status é `false`.
-
-## Testes
-
-- **Offline (226 testes):** `tests/test_ict_ai_reviewer.py`, `tests/test_ict_ai_api.py`
-- **Smoke live:** `tests/test_ict_ai_smoke.py` (skipped offline, executa 1 chamada real quando a chave está configurada)
-- **Edgefinder unificado:** `edgefinder-clone/tests/test_ai_commentary.py` (19 testes)
-
-```bash
-# Offline
-py -m pytest tests/test_ict_ai_reviewer.py tests/test_ict_ai_api.py -v
-
-# Smoke (necessita .env.ai com chave real)
-py -m pytest tests/test_ict_ai_smoke.py -v
-```
-
-## Configuração do Sistema
-
-```python
-# config.py
-ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true")    # master switch
-ICT_AI_MAX_REVIEWS_PER_DAY = 300                         # daily budget
-ICT_AI_MAX_PER_HOUR = 12                                 # hourly cap
-ICT_AI_GATE = os.getenv("ICT_AI_GATE", "false")          # shadow mode
-ICT_AI_MIN_SCORE = 55                                    # tier >= watch
-ICT_AI_CANDIDATE_STATES = ["armada", "na_zona"]
-ICT_AI_CIRCUIT_THRESHOLD = 5                             # breaker failures
-ICT_AI_CIRCUIT_COOLDOWN = 900                           # breaker cooldown (s)
-ICT_AI_POLL_SECONDS = 60                                # cycle interval
-```
-
-## Execução
-
-```bash
-# Worker separado (auto-start no run_dashboard.bat)
-py -u -m services.ict.ai_reviewer     # log: logs/ict_ai.log
-
-# Single process mode (para debug)
-py -m services.ict.ai_reviewer --once
+# Execução do worker (iniciado automaticamente pelo run_dashboard.bat)
+py -3.14 -u -m services.ict.ai_reviewer
+py -3.14 -m services.ict.ai_reviewer --once
 ```

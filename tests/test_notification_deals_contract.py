@@ -42,6 +42,25 @@ def _window():
     return end - timedelta(minutes=5), end
 
 
+def test_account_timeout_does_not_crash_notification_cycle():
+    from unittest.mock import MagicMock
+    mt5 = MagicMock()
+    mt5.connected = True
+    mt5.get_account_info.return_value = None
+    service = NotificationService(mt5_service=mt5)
+    service._circuit_breaker = MagicMock()
+    for name in ("_check_price_alerts_safe", "_check_profit_cross_zero", "_check_tp_execution",
+                 "_run_signal_scan_safe", "_run_indicator_scan_safe", "_check_economic_calendar",
+                 "_check_session_transitions", "_check_market_close"):
+        setattr(service, name, MagicMock())
+    service._execute_cycle()
+    # A timeout (unknown profit) must NOT be evaluated as 0.0. Feeding 0.0
+    # here classified the phantom zero as negative and fired a false
+    # "Profit Turned Red" (03:15:32 timeout -> 03:15:35 red at $0.00).
+    service._check_profit_cross_zero.assert_not_called()
+    mt5.get_positions.assert_not_called()
+
+
 def test_get_deals_returns_the_dataframe_the_alerts_expect(monkeypatch):
     service = _history(monkeypatch, DEALS)
     date_from, date_to = _window()
@@ -351,3 +370,58 @@ def test_deal_time_utc_accepts_epoch_floats():
     stamp = NotificationService._deal_time_utc(deal)
     assert stamp is not None
     assert abs((datetime.now(timezone.utc) - stamp).total_seconds()) < 60
+
+
+def test_batch_close_uses_the_add_alert_signature(monkeypatch):
+    """Regression: the batch alert called ``add_alert`` with a single dict.
+
+    ``AlertService.add_alert(alert_type, message, data=None)`` takes positional
+    arguments, so passing the whole dict raised ``TypeError: add_alert() missing
+    1 required positional argument: 'message'`` on every basket close. The
+    exception aborted the rest of the notification cycle (background scanners)
+    and logged a traceback every time the equity seeker closed a basket.
+
+    The stub below uses the real signature, so the old call shape fails here.
+    """
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.calls = []
+            self.history = []
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            pass
+
+        def add_alert(self, alert_type, message, data=None):
+            self.calls.append((alert_type, message, data))
+
+        def _add_to_history(self, alert):
+            self.history.append(alert)
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._alert_service = alerts
+    notifications._mt5_service = None
+
+    notifications._check_tp_execution()  # silent startup baseline
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for i in range(2):
+        current.append(dict(DEALS[0], ticket=400 + i, entry=1, reason=0, profit=10.0,
+                            symbol="EURUSD", comment="tp", time=now_iso))
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert len(alerts.calls) == 1, "a 2-deal basket must produce exactly one combined alert"
+    alert_type, message, data = alerts.calls[0]
+    assert alert_type == "batch_closed"
+    assert "EURUSD" in message
+    assert data["total_closed"] == 2
+    assert data["profit"] == 20.0
+    # The custom title survives because ``data`` updates the entry after the defaults.
+    assert "lote" in data["title"]

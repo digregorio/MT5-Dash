@@ -45,6 +45,8 @@ def test_weekly_report_groups_and_ai_stats(tmp_path):
     assert report["ideas_resolved"] == 2 and report["ideas_detected"] == 3
     all_m5 = report["groups"]["all"]["m5"]
     assert all_m5["wins"] == 1 and all_m5["losses"] == 1 and all_m5["exp_r"] == 0.5
+    assert all_m5["median_r"] == 0.5
+    assert len(all_m5["exp_r_ci95"]) == 2
     assert report["groups"]["tf=H4"]["m5"]["losses"] == 1
     assert report["groups"]["tier=watch"]["m5"]["wins"] == 1
     ai = report["ai"]["by_version"]

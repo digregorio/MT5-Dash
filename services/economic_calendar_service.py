@@ -816,6 +816,44 @@ class EconomicCalendarService:
             items.sort(key=lambda e: e["minutes"])
             return items
 
+    def week_briefing(self) -> List[Dict[str, Any]]:
+        """Relevant releases of the trading week (Mon-Fri) for the calendar tab.
+
+        Uses the same relevance ranking as the banners/alerts: only tiered
+        events (``us_tier1``/``us_tier2``/``global_tier1``) from
+        :meth:`_ranked_day_events`, so routine or suppressed releases never
+        clutter the panel. On weekends the panel shows the next week. Items
+        are chronological (``minutes`` relative to now, NY) and carry the
+        ``date`` (dd/mm/yyyy) used by the UI to group them per day.
+        """
+        self.reload_cache_if_newer()
+        with self._lock:
+            if self._cache is None or self._cache.empty:
+                return []
+            now = self._now_ny()
+            monday = now.date() - timedelta(days=now.weekday())
+            if now.weekday() >= 5:
+                monday += timedelta(days=7)
+            items: List[Dict[str, Any]] = []
+            for offset in range(5):
+                day = (monday + timedelta(days=offset)).strftime("%d/%m/%Y")
+                for ranked in self._ranked_day_events(day):
+                    minutes = (ranked["event_dt"] - now).total_seconds() / 60
+                    items.append({
+                        "date": day,
+                        "tier": ranked["tier"],
+                        "event": ranked["event"].get("event"),
+                        "currency": ranked["event"].get("currency"),
+                        "time": ranked["event_dt"].strftime("%H:%M"),
+                        "minutes": int(minutes),
+                        "importance": ranked["event"].get("importance") or "high",
+                        "actual": ranked["event"].get("actual") or "",
+                        "forecast": ranked["event"].get("forecast") or "",
+                        "previous": ranked["event"].get("previous") or "",
+                    })
+            items.sort(key=lambda e: (e["minutes"], e["time"]))
+            return items
+
     def next_dashboard_event(self, max_minutes: float = 26 * 60) -> Optional[Dict[str, Any]]:
         """Next market-moving release for the console banner (US tier-1 first).
 

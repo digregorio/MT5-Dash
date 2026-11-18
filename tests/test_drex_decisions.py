@@ -24,8 +24,10 @@ def _decision(**overrides):
 
 def test_schema_version_matches_migrations(tmp_path):
     store = SQLiteStore(tmp_path / "ops.sqlite")
-    # Migration v6 (drex_decisions) is the latest applied version.
-    assert store.health()["schema_version"] == 6
+    import sqlite3
+    with sqlite3.connect(store.path) as connection:
+        applied = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    assert store.health()["schema_version"] == applied
 
 
 def test_insert_and_list_drex_decision(tmp_path):

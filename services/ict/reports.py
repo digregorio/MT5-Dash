@@ -69,12 +69,18 @@ def weekly_report(store: Any, *, now: Optional[datetime] = None, weeks_back: int
         groups.setdefault(f"tier={calibration.tier_of(idea.get('score'))}", []).append(idea)
         groups.setdefault(f"tf={idea['timeframe']}|tier={calibration.tier_of(idea.get('score'))}", []).append(idea)
 
+    def robust_stats(items, kind):
+        from services.strategy_performance import sample_stats
+        outcome, value = ("outcome", "result_r") if kind == "m5" else ("limit_outcome", "limit_r")
+        stats = sample_stats([i[value] for i in items if i.get(outcome) in ideas.TRADE_STATES and i.get(value) is not None])
+        return {**ideas.outcome_stats(items, kind), **{key: stats[key] for key in ("median_r", "exp_r_ci95", "trimmed_exp_r", "sample_sufficient", "edge")}}
+
     report = {
         "generated_at": now.isoformat(timespec="seconds"),
         "window": {"since": since, "days": 7 * weeks_back},
         "ideas_detected": len(store.list_ideas(source="live", since=since, limit=5000)),
         "ideas_resolved": len(all_resolved),
-        "groups": {key: {"m5": ideas.outcome_stats(items, "m5"), "limit": ideas.outcome_stats(items, "limit")}
+        "groups": {key: {"m5": robust_stats(items, "m5"), "limit": robust_stats(items, "limit")}
                    for key, items in sorted(groups.items())},
         "ai": _ai_stats(store, since),
     }

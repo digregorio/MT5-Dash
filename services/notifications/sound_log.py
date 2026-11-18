@@ -69,6 +69,11 @@ SOUND_CATALOG: Dict[str, Dict[str, str]] = {
         "sound": "Cadência triste descendente (G4-E4-C4-G3)",
         "file": "services/notifications/sound.py",
     },
+    "withdrawal_reminder": {
+        "label": "Saque não realizado (operação encerrada com lucro)",
+        "sound": "Caixa registradora duas vezes + sino longo (G6-C7, G6-C7, E7)",
+        "file": "services/notifications/sound.py",
+    },
     "default": {
         "label": "Beep genérico (evento sem tipo específico)",
         "sound": "Bipe único com frequência/duração configuráveis",
@@ -103,6 +108,11 @@ SOUND_CATALOG: Dict[str, Dict[str, str]] = {
         "label": "Margem recuperada",
         "sound": "Bipe curto médio-agudo (1200Hz/500ms)",
         "file": "services/notifications/sound.py",
+    },
+    "market_close_warning": {
+        "label": "Mercado do ativo fechando em breve (1h30/1h)",
+        "sound": "Bipe médio-agudo (1200Hz/300ms)",
+        "file": "services/notification_service.py",
     },
     # --- ICT ideas (services/ict/notifier.py) ---
     "ict_confirmed": {

@@ -110,11 +110,11 @@ class TestMultiAssetAggregateTP:
     def test_single_asset_multiple_positions_share_one_tp(self):
         """THE core contract: one asset (same symbol, same direction) must have
         a single TP value that reaches the defined target — never one TP per
-        position. Positions with different sensitivities (one in profit using
-        the observed MT5 ratio, one in loss using the tick fallback) must still
+        position. Positions with different observed sensitivities (one in
+        profit, one in loss) must still
         close at the same price."""
         positions = [
-            # In loss → tick_metadata_fallback sensitivity (6.7 per price unit).
+            # In loss → observed sensitivity (9.45 / 1.5 = 6.3).
             _pos("EURJPY", "Sell", 0.01, 162.000, 163.500, -9.45),
             # In profit → observed_mt5_move sensitivity (3.15 / 0.5 = 6.3).
             _pos("EURJPY", "Sell", 0.01, 164.000, 163.500, 3.15),

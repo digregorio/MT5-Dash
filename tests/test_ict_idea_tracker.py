@@ -66,15 +66,15 @@ def test_eligible_idea_notifies_each_step_up_to_the_outcome(tmp_path):
     assert tracker.active == {}
 
 
-def test_watch_ideas_are_tracked_but_never_reach_the_desktop(tmp_path):
+def test_uncalibrated_tier_does_not_suppress_watch_idea_notifications(tmp_path):
     notifier = FakeNotifier()
     tracker, store, alerts = _tracker(tmp_path, APPROACH + drift(101.2, 104.5, 24), notifier)
     tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60), _setup("S0", score=40, top=90.0, bottom=89.5)])
     tracker.evaluate_symbol("GOLD", START + timedelta(hours=3))
 
-    assert notifier.sent == []
+    assert [k for k, _, _ in notifier.sent] == ["armed", "in_zone", "confirmed", "target"]
     assert [k for k, _ in alerts] == ["IDEA_ARMED", "IDEA_IN_ZONE", "IDEA_CONFIRMED", "IDEA_TARGET"]
-    assert all(extra["pushed"] is None for _, extra in alerts)
+    assert all(extra["pushed"] for _, extra in alerts)
     assert store.get_idea("S0") is None                      # below the idea threshold
 
 
@@ -119,13 +119,24 @@ def test_ranking_model_gates_notifications_by_expected_r(tmp_path, monkeypatch):
     assert store.get_idea("S1")["probability"]["exp_r"] == -0.1
 
 
-def test_calibrated_model_that_cannot_rank_leaves_the_gate_to_the_tier(tmp_path, monkeypatch):
+def test_calibrated_model_that_cannot_rank_does_not_gate_by_tier(tmp_path, monkeypatch):
     notifier = FakeNotifier()
     tracker, _, _ = _tracker(tmp_path, APPROACH[:9], notifier)
     monkeypatch.setattr(calibration, "predict", lambda model, idea: {"source": "model", "gate_ready": False, "p": 0.18, "rr": 4.0, "exp_r": -0.1})
-    tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup()])
+    tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60)])
     tracker.evaluate_symbol("GOLD", START + timedelta(minutes=45))
     assert [k for k, _, _ in notifier.sent] == ["armed", "in_zone"]
+
+
+def test_reloaded_ideas_refresh_legacy_tier_eligibility(tmp_path):
+    tracker, store, _ = _tracker(tmp_path)
+    tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60)])
+    idea = store.get_idea("S1")
+    idea["eligible"] = False
+    store.upsert_ideas([idea])
+    tracker.reload()
+    assert tracker.active["S1"]["eligible"] is True
+    assert store.get_idea("S1")["eligible"] is True
 
 
 def test_texts_are_portuguese_and_carry_the_levels(tmp_path):

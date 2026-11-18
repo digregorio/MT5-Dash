@@ -13,6 +13,7 @@ export const EMPTY_PLAN = {
   seek_zero_trigger_positive_value: '',
   equity_seeker_enabled: false,
   equity_seeker_target: '',
+  recalculate_on_new_operation: true,
 };
 
 const PLAN_FIELDS = Object.keys(EMPTY_PLAN);
@@ -43,6 +44,9 @@ export function fromPlan(plan) {
     seek_zero_trigger_positive_value: protection ?? '',
     equity_seeker_enabled: flag('equity_seeker_enabled', equity),
     equity_seeker_target: equity ?? '',
+    // Recálculo automático TP/SL em nova operação do mesmo ativo: ativado
+    // por padrão; somente um `false` explícito do servidor desliga.
+    recalculate_on_new_operation: value.recalculate_on_new_operation !== false,
   };
 }
 

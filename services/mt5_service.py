@@ -7,6 +7,7 @@ import logging
 import time
 import threading
 import queue
+import math
 from concurrent.futures import Future, TimeoutError as FutureTimeoutError
 from typing import Optional, List, Dict, Any, Tuple, Callable
 from services.instrument_identity import broker_from_server
@@ -14,6 +15,77 @@ from services.instrument_identity import broker_from_server
 logger = logging.getLogger(__name__)
 
 MT5_TIMEOUT_SECONDS = 2.0  # Time to wait for MT5 calls before giving up
+
+
+def _account_currency_sensitivity(position, info, cache=None, account=None):
+    """Read-only MT5 projection; caller must be on the native owner thread.
+
+    Foreign-profit instruments cannot assume trade_tick_value is converted.
+    Probes a larger move/volume to avoid cent rounding returning zero, then
+    scales linearly back to the position volume. The projection is a property
+    of the SYMBOL, not of the position, so results are memoized per symbol
+    (and rounded price bucket) inside ``cache`` to avoid an N+1 MT5 call
+    storm on baskets of the same instrument. ``account`` is the caller's
+    already-read account sample, reused instead of another account_info().
+    """
+    profit_currency = getattr(info, 'currency_profit', None)
+    if not profit_currency:
+        return {}
+    if account is None:
+        account = mt5.account_info()
+    if account is not None and profit_currency == getattr(account, 'currency', None):
+        return {}
+    try:
+        tick_size = float(info.trade_tick_size)
+        price = float(position.price_current)
+        volume = float(position.volume)
+        digits = int(getattr(info, 'digits', 5))
+    except (TypeError, ValueError, OverflowError):
+        return {'account_sensitivity_required': True}
+    if not all(math.isfinite(v) and v > 0 for v in (tick_size, price, volume)):
+        return {'account_sensitivity_required': True}
+    # Bucket the price so a moving market does not spam fresh projections
+    # while still refreshing on real drift.
+    price_bucket = round(price, max(0, min(digits, 6)))
+    key = (position.symbol, price_bucket)
+    cached = cache.get(key) if cache is not None else None
+    if cached is None:
+        cached = _project_symbol_sensitivity(position, info, probe_price=price,
+                                             tick_size=tick_size, digits=digits)
+        if cache is not None and cached.get('account_sensitivity_profit'):
+            cache[key] = cached
+    if not cached:
+        return {'account_sensitivity_required': True}
+    # Stored per lot; scale linearly to this position's volume.
+    return {k: (v * volume if isinstance(v, float) and k.startswith('account_sensitivity_')
+                else v) for k, v in cached.items()}
+
+
+def _project_symbol_sensitivity(position, info, probe_price, tick_size, digits):
+    """Per-lot account-currency sensitivity for one symbol (read-only)."""
+    result = {'account_sensitivity_required': True}
+    try:
+        probe_volume = max(1.0, float(getattr(info, 'volume_min', 0.01) or 0.01))
+        volume_max = float(getattr(info, 'volume_max', 0) or 0)
+        if volume_max > 0:
+            probe_volume = min(probe_volume, volume_max)
+        distance = max(tick_size * 100, probe_price * .001)
+        distance = max(tick_size, round(distance / tick_size) * tick_size)
+        if distance >= probe_price:
+            return result
+        direction = 1 if position.type == mt5.ORDER_TYPE_BUY else -1
+        for name, sign in [('profit', 1), ('loss', -1)]:
+            close = round(probe_price + direction * sign * distance, digits)
+            projected = mt5.order_calc_profit(position.type, position.symbol,
+                                              probe_volume, probe_price, close)
+            if projected is None or not math.isfinite(projected) or projected * sign <= 0:
+                continue
+            sensitivity = abs(projected / (close - probe_price)) / probe_volume
+            if math.isfinite(sensitivity) and sensitivity > 0:
+                result['account_sensitivity_' + name] = sensitivity
+    except (TypeError, ValueError, AttributeError, ZeroDivisionError, OverflowError):
+        pass
+    return result
 
 
 
@@ -328,6 +400,10 @@ class MT5Service:
                 'margin_level': account_info.margin_level,
                 'profit': account_info.profit,
                 'credit': account_info.credit,
+                # Withdrawable equity excludes the non-withdrawable bonus:
+                # equity (MT5) = balance + profit + credit, so the ex-credit
+                # base is equity - credit (== balance + profit).
+                'withdrawable_equity': float(account_info.equity or 0.0) - float(getattr(account_info, 'credit', 0.0) or 0.0),
                 'currency': account_info.currency,
                 'server': account_info.server,
                 'broker': broker_from_server(account_info.server),
@@ -503,6 +579,8 @@ class MT5Service:
             
             # Convert to DataFrame
             positions_dict = []
+            cache: dict = {}
+            account = mt5.account_info()
             for pos in positions:
                 # Read symbol economics in the same MT5 owner thread as the
                 # position snapshot. The TP calculator must use the broker's
@@ -538,6 +616,7 @@ class MT5Service:
                     'tick_value_profit': tick_value_profit,
                     'tick_value_loss': tick_value_loss,
                     'digits': digits,
+                    **_account_currency_sensitivity(pos, symbol_info, cache=cache, account=account),
                     'comment': pos.comment,
                     'sl': getattr(pos, 'sl', None),
                     'tp': getattr(pos, 'tp', None),
@@ -825,9 +904,10 @@ class MT5Service:
         The account target is converted into one price per position by the
         same live-sensitivity calculator exposed by the dashboard.  The MT5
         server then owns the primary exit; the worker remains responsible for
-        reconciliation when positions or the target change. ``tickets`` (the
-        first-asset scope) restricts which positions are touched — later
-        assets never receive an automated TP.
+        reconciliation when positions or the target change. ``tickets`` is the
+        current ticket set of the scoped assets (recomputed on every install),
+        so positions opened later in a scoped asset are touched too — assets
+        that appeared after the arm never receive an automated TP.
         """
         def install():
             from services.tp_calculator import calculate_aggregate_take_profit
@@ -845,6 +925,8 @@ class MT5Service:
                     return {'success': True, 'installed': 0, 'confirmed': True, 'positions': []}
 
             rows = []
+            cache: dict = {}
+            account = mt5.account_info()
             for pos in positions:
                 info = mt5.symbol_info(pos.symbol)
                 if info is None:
@@ -861,7 +943,8 @@ class MT5Service:
                              'tick_value': getattr(info, 'trade_tick_value', None),
                              'tick_value_profit': getattr(info, 'trade_tick_value_profit', None),
                              'tick_value_loss': getattr(info, 'trade_tick_value_loss', None),
-                             'digits': getattr(info, 'digits', None)})
+                             'digits': getattr(info, 'digits', None),
+                             **_account_currency_sensitivity(pos, info, cache=cache, account=account)})
 
             calculation = calculate_aggregate_take_profit(rows, target_profit)
             if not calculation.get('valid'):
@@ -958,10 +1041,19 @@ class MT5Service:
                 return None
             if (first.login, first.server) != (last.login, last.server):
                 return None
+            equity = float(last.equity)
+            credit = float(getattr(last, 'credit', 0.0) or 0.0)
             return {'login': int(last.login), 'server': last.server,
-                    'profit': float(last.profit), 'equity': float(last.equity),
-                    'balance': float(getattr(last, 'balance', 0.0) or 0.0), 'credit': float(getattr(last, 'credit', 0.0) or 0.0),
+                    'profit': float(last.profit), 'equity': equity,
+                    'balance': float(getattr(last, 'balance', 0.0) or 0.0), 'credit': credit,
+                    # Withdrawable base (ex-credit) used by every percentage
+                    # and Equity Seeker calculation; gross equity is kept
+                    # only for audit/display.
+                    'withdrawable_equity': equity - credit,
                     'tickets': [int(p.ticket) for p in positions],
+                    # Symbol per ticket lets the TP scope follow the ASSET
+                    # instead of a ticket list frozen at arm time.
+                    'positions': [{'ticket': int(p.ticket), 'symbol': str(p.symbol)} for p in positions],
                     'positions_count': len(positions), 'observed_at': time.time()}
         return self.run_serialized(sample, timeout=2.0)
 
@@ -1047,10 +1139,15 @@ class MT5Service:
         verified = mt5.account_info()
         if account is None or positions is None or verified is None or (account.login, account.server) != (verified.login, verified.server):
             return None
+        equity = float(verified.equity)
+        credit = float(getattr(verified, 'credit', 0.0) or 0.0)
         return {'login': int(verified.login), 'server': verified.server,
-                'profit': float(verified.profit), 'equity': float(verified.equity),
-                'balance': float(getattr(verified, 'balance', 0.0) or 0.0), 'credit': float(getattr(verified, 'credit', 0.0) or 0.0),
-                'tickets': [int(p.ticket) for p in positions], 'positions_count': len(positions),
+                'profit': float(verified.profit), 'equity': equity,
+                'balance': float(getattr(verified, 'balance', 0.0) or 0.0), 'credit': credit,
+                'withdrawable_equity': equity - credit,
+                'tickets': [int(p.ticket) for p in positions],
+                'positions': [{'ticket': int(p.ticket), 'symbol': str(p.symbol)} for p in positions],
+                'positions_count': len(positions),
                 'observed_at': time.time()}
 
 

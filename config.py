@@ -29,6 +29,27 @@ ENABLE_SOUND_ALERTS = os.getenv("ENABLE_SOUND_ALERTS", "true").lower() == "true"
 # restart or a clock/query fault.
 DEAL_NOTIFICATION_MAX_AGE_SECONDS = float(os.getenv("DEAL_NOTIFICATION_MAX_AGE_SECONDS", "120"))
 
+# Lembrete de saque. O critério é o resultado da OPERAÇÃO encerrada, medido por
+# equity (equity já flat − equity gravada quando a operação abriu), e não o P/L
+# do dia-calendário: um dia negativo com uma operação lucrativa ainda tem
+# dinheiro a sacar. Abaixo deste valor nada é agendado; 0 = qualquer lucro.
+WITHDRAWAL_MIN_PROFIT = float(os.getenv("WITHDRAWAL_MIN_PROFIT", "25"))
+# Primeira checagem depois do open->flat e intervalo das repetições.
+WITHDRAWAL_FIRST_CHECK_MINUTES = float(os.getenv("WITHDRAWAL_FIRST_CHECK_MINUTES", "60"))
+WITHDRAWAL_REMINDER_INTERVAL_HOURS = float(os.getenv("WITHDRAWAL_REMINDER_INTERVAL_HOURS", "3"))
+# Quantas horas antes do fechamento da operação a busca por saque começa. Cobre
+# um saque feito logo antes do último fechamento sem arrastar saques antigos.
+WITHDRAWAL_LOOKBACK_GRACE_SECONDS = float(os.getenv("WITHDRAWAL_LOOKBACK_GRACE_SECONDS", "3600"))
+# Um saque é um deal de BALANCE cujo comentário contém um destes tokens
+# (case-insensitive). Ajuste conforme o texto que a sua corretora grava.
+WITHDRAWAL_COMMENT_TOKENS = tuple(
+    token.strip().lower()
+    for token in os.getenv(
+        "WITHDRAWAL_COMMENT_TOKENS", "wd,withdraw,withdrawal,saque,retirada"
+    ).split(",")
+    if token.strip()
+)
+
 # Email Configuration (optional)
 EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "false").lower() == "true"
 EMAIL_SMTP_SERVER = os.getenv("EMAIL_SMTP_SERVER", "smtp.gmail.com")

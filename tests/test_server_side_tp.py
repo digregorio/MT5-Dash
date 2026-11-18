@@ -65,3 +65,111 @@ def test_install_aggregate_tp_rejects_invalid_calculation(monkeypatch):
     finally:
         service._mt5_owner_stop.set()
         service._mt5_owner_thread.join(2)
+
+
+def test_install_aggregate_tp_converts_currency_once_per_symbol(monkeypatch):
+    """Conversão cambial é por símbolo: 28 posições do mesmo ativo custam
+    1 projeção, não 28 (N+1 de MT5)."""
+    import itertools
+
+    calls = {"account_info": 0, "order_calc_profit": 0, "symbol_info": 0}
+
+    def counted(name, fn):
+        def wrapper(*args, **kwargs):
+            calls[name] += 1
+            return fn(*args, **kwargs)
+        return wrapper
+
+    positions = [NS(ticket=i, symbol='HK50Cash', type=0, volume=.1,
+                    price_open=23500., price_current=23500., profit=0.,
+                    swap=0., sl=0., tp=0.) for i in range(1, 29)]
+    monkeypatch.setattr(module.mt5, 'positions_get', lambda: tuple(positions))
+    monkeypatch.setattr(module.mt5, 'account_info', counted('account_info',
+        lambda: NS(currency='USD')))
+    info = NS(trade_tick_size=1., trade_tick_value=1., trade_tick_value_profit=1.,
+              trade_tick_value_loss=1., digits=0, currency_profit='HKD',
+              trade_calc_mode=2, volume_min=.1, volume_max=100)
+    monkeypatch.setattr(module.mt5, 'symbol_info', counted('symbol_info',
+        lambda symbol: info))
+    monkeypatch.setattr(module.mt5, 'order_calc_profit', counted('order_calc_profit',
+        lambda side, symbol, volume, start, end: round((end - start) * volume * .1275, 2)))
+    monkeypatch.setattr(module.mt5, 'order_check', lambda request: NS(retcode=0))
+
+    def send(request):
+        for p in positions:
+            if p.ticket == request['position']:
+                p.tp = request['tp']
+        return NS(retcode=module.mt5.TRADE_RETCODE_DONE)
+
+    monkeypatch.setattr(module.mt5, 'order_send', send)
+    service = module.MT5Service()
+    try:
+        result = service.install_aggregate_take_profit(2.)
+        assert result['confirmed'] is True
+        assert calls['order_calc_profit'] <= 2, (
+            f"uma projeção por direção no máximo; obtido {calls['order_calc_profit']}")
+        assert calls['account_info'] <= 1, (
+            f"account_info uma vez por instalação; obtido {calls['account_info']}")
+    finally:
+        service._mt5_owner_stop.set()
+        service._mt5_owner_thread.join(2)
+
+
+@pytest.mark.parametrize('native_available', [True, False])
+@pytest.mark.parametrize('side,expected_tp', [(0, 23658.), (1, 23342.)])
+def test_foreign_cfd_at_entry_converts_currency_before_install(monkeypatch, native_available, side, expected_tp):
+    positions = [NS(ticket=10, symbol='HK50Cash', type=side, volume=.1,
+                    price_open=23500., price_current=23500., profit=0.,
+                    swap=0., sl=0., tp=0.)]
+    monkeypatch.setattr(module.mt5, 'positions_get', lambda: tuple(positions))
+    monkeypatch.setattr(module.mt5, 'account_info', lambda: NS(currency='USD'))
+    monkeypatch.setattr(module.mt5, 'symbol_info', lambda symbol: NS(
+        trade_tick_size=1., trade_tick_value=1., trade_tick_value_profit=1.,
+        trade_tick_value_loss=1., digits=0, currency_profit='HKD',
+        trade_calc_mode=2, volume_min=.1, volume_max=100))
+    # Native projection returns USD; metadata contains HKD.
+    monkeypatch.setattr(module.mt5, 'order_calc_profit',
+                        lambda side, symbol, volume, start, end:
+                        round((end-start)*(1 if side == 0 else -1)*volume*.1275, 2) if native_available else None)
+    monkeypatch.setattr(module.mt5, 'order_check', lambda request: NS(retcode=0))
+    sent = []
+
+    def send(request):
+        sent.append(request)
+        positions[0].tp = request['tp']
+        return NS(retcode=module.mt5.TRADE_RETCODE_DONE)
+
+    monkeypatch.setattr(module.mt5, 'order_send', send)
+    service = module.MT5Service()
+    try:
+        result = service.install_aggregate_take_profit(2.)
+        if native_available:
+            assert result['confirmed'] is True
+            assert positions[0].tp == expected_tp
+            assert abs(positions[0].tp - 23500.)*.1*.1275 == pytest.approx(2.0145)
+        else:
+            assert result['success'] is False
+            assert not sent
+    finally:
+        service._mt5_owner_stop.set()
+        service._mt5_owner_thread.join(2)
+
+
+def test_probe_volume_independent_of_position_size(monkeypatch):
+    """BAIXA-2: a 0.01-lot position must still get a valid native sensitivity —
+    the probe projects at a larger volume, so cent rounding can't return zero."""
+    info = NS(trade_tick_size=1., trade_tick_value=1., trade_tick_value_profit=1.,
+              trade_tick_value_loss=1., digits=0, currency_profit='HKD',
+              trade_calc_mode=2, volume_min=0.01, volume_max=100)
+    pos = NS(symbol='HK50Cash', type=0, volume=0.01, price_current=23500.)
+    monkeypatch.setattr(module.mt5, 'account_info', lambda: NS(currency='USD'))
+    monkeypatch.setattr(module.mt5, 'order_calc_profit',
+                        lambda side, symbol, volume, start, end: round((end - start) * volume * .1275, 2))
+
+    big = module._account_currency_sensitivity(NS(symbol='HK50Cash', type=0, volume=10., price_current=23500.),
+                                               info, account=NS(currency='USD'))
+    tiny = module._account_currency_sensitivity(pos, info, account=NS(currency='USD'))
+    # Both valid (not the required-only fail-closed marker).
+    assert tiny.get('account_sensitivity_profit'), f"tiny lot lost its sensitivity: {tiny}"
+    # Per-lot sensitivity is identical; the position value scales by volume.
+    assert tiny['account_sensitivity_profit'] == pytest.approx(big['account_sensitivity_profit'] * 0.01 / 10.0)

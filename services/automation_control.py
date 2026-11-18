@@ -7,10 +7,36 @@ import threading
 import time
 import uuid
 
-from services.automation_domain import AutomationPlan, decide, thresholds, validate_sample
+from services.automation_domain import AutomationPlan, account_credit, decide, thresholds, validate_sample, withdrawable_equity
 from services.automation_repository import AutomationRepository
 
 logger = logging.getLogger(__name__)
+
+
+def scope_symbols(account):
+    """Assets present in an arm-time snapshot — the frozen TP/SL scope.
+
+    Returns an empty tuple whenever the snapshot carries no trustworthy symbol
+    information, so callers fall back to the legacy ticket-only scope.
+    """
+    positions = account.get('positions') if isinstance(account, dict) else None
+    tickets = account.get('tickets') if isinstance(account, dict) else None
+    if not isinstance(positions, list) or not positions or not isinstance(tickets, list):
+        return ()
+    symbols, seen = [], set()
+    for item in positions:
+        if not isinstance(item, dict):
+            return ()
+        ticket, symbol = item.get('ticket'), item.get('symbol')
+        if type(ticket) is not int or not isinstance(symbol, str) or not symbol:
+            return ()
+        seen.add(ticket)
+        if symbol not in symbols:
+            symbols.append(symbol)
+    # Only trust the symbol map when it covers the whole snapshot.
+    if seen != {t for t in tickets if type(t) is int}:
+        return ()
+    return tuple(sorted(symbols))
 
 
 @dataclass
@@ -28,7 +54,8 @@ class AutomationRuntime:
     seek_zero_side: str | None = None
     account_key: str | None = None
     attempt_id: str | None = None
-    scope_tickets: tuple[int, ...] = ()   # first asset's tickets (TP/SL scope)
+    scope_tickets: tuple[int, ...] = ()   # tickets seen at arm time (audit/fallback)
+    scope_symbols: tuple[str, ...] = ()   # assets frozen at arm time (TP scope)
 
 
 class AutomationControl:
@@ -129,6 +156,37 @@ class AutomationControl:
             self._event('plan_saved', enabled_rules=self.plan.rules())
             return self.snapshot()
 
+    def tp_scope_tickets(self, sample=None):
+        """Tickets that must carry the automated TP on this cycle.
+
+        The ASSET scope is frozen at arm time (the operation's assets), but the
+        TICKET set is recomputed from the current snapshot so positions opened
+        later in a scoped asset also receive the TP. Assets that appeared after
+        the arm stay out, and a snapshot without symbol information falls back
+        to the tickets seen at arm time.
+        """
+        with self._lock:
+            r = self.runtime
+            frozen = tuple(t for t in r.scope_tickets if type(t) is int)
+            symbols = tuple(s for s in r.scope_symbols if isinstance(s, str) and s)
+            if not symbols or not isinstance(sample, dict):
+                return frozen
+            positions = sample.get('positions')
+            if not isinstance(positions, list):
+                return frozen
+            current = []
+            for item in positions:
+                if not isinstance(item, dict):
+                    return frozen
+                ticket, symbol = item.get('ticket'), item.get('symbol')
+                if type(ticket) is not int or ticket <= 0 or not isinstance(symbol, str):
+                    return frozen
+                if symbol in symbols:
+                    current.append(ticket)
+            # No scoped position open right now: keep the frozen set so the
+            # installer no-ops instead of widening to every open position.
+            return tuple(sorted(set(current))) or frozen
+
     def arm(self, value, account=None, revision=None):
         if type(value) is not bool:
             raise ValueError('armed must be boolean')
@@ -153,7 +211,13 @@ class AutomationControl:
             if not self.plan.enabled or not self.plan.rules():
                 raise ValueError('Habilite ao menos uma proteção')
             key = validate_sample(account)
-            limits = thresholds(self.plan, account['equity'])
+            # Percentage and Equity Seeker bases exclude the non-withdrawable
+            # bonus (credit). Arming on a bonus-only account would make the
+            # percentage base meaningless, so refuse it explicitly.
+            base_equity = withdrawable_equity(account)
+            if base_equity <= 0:
+                raise ValueError('Equity sacável (sem bônus) deve ser positivo; armamento recusado')
+            limits = thresholds(self.plan, base_equity)
             if self.plan.stop_loss_enabled and account['profit'] <= limits['stop_loss']:
                 raise ValueError('Stop Loss já atingido; armamento recusado')
             if self.plan.take_profit_enabled and account['profit'] >= limits['take_profit']:
@@ -164,13 +228,19 @@ class AutomationControl:
                 return self.snapshot(account)
             r.account_key = key
             r.saw_position = bool(account.get('positions_count'))
-            # First-asset scope: the tickets seen at arm time define which
-            # positions receive automated TP/SL. Later assets are ignored by
-            # automation and left for manual analysis.
+            # Asset scope: the assets open at arm time define which positions
+            # receive automated TP/SL. Later assets are ignored by automation
+            # and left for manual analysis. The ticket set is only the arm-time
+            # fallback — tp_scope_tickets() refreshes it from each snapshot so
+            # positions opened later in a scoped asset are protected too.
             r.scope_tickets = tuple(int(t) for t in account.get('tickets', []) if isinstance(t, int))
-            r.initial_equity = account['equity']
+            r.scope_symbols = scope_symbols(account)
+            # Withdrawable equity at arm time (ex-credit). Stored in
+            # ``initial_equity`` for backward compatibility; the bonus is
+            # never part of the Equity Seeker direction or target.
+            r.initial_equity = base_equity
             target = self.plan.equity_seeker_target
-            r.equity_side = ('up' if account['equity'] < target else 'down' if account['equity'] > target else None) if target else None
+            r.equity_side = ('up' if base_equity < target else 'down' if base_equity > target else None) if target else None
             r.seek_zero_side, r.last_error = None, None
             self._event('arm_authorized')  # audit must be durable before enabling
             r.armed = True
@@ -254,6 +324,7 @@ class AutomationControl:
                         r.last_error = None
                         r.account_key = None
                         r.scope_tickets = ()
+                        r.scope_symbols = ()
                         # Desativa completamente o que foi definido na operação
                         # anterior: um estado flat zera os switches do plano
                         # (enabled=False e cada regra desabilitada), impedindo
@@ -293,11 +364,15 @@ class AutomationControl:
             rule, r.equity_side, r.seek_zero_side = decide(self.plan, account, r.equity_side, r.seek_zero_side)
             if rule is None:
                 return {'triggered': False}
+            base_equity = withdrawable_equity(account)
             r.fired_rule, r.busy, r.armed = rule, True, False
             r.attempt_id = uuid.uuid4().hex
             intent = {'attempt_id': r.attempt_id, 'account_key': key, 'tickets': list(account['tickets']), 'revision': self.revision}
             try:
-                self._event(f'{rule}_triggered', **intent, profit=account['profit'], equity=account['equity'])
+                # ``equity`` is the withdrawable equity (ex-credit); the gross
+                # MT5 equity and the bonus are kept separately for audit.
+                self._event(f'{rule}_triggered', **intent, profit=account['profit'], equity=base_equity,
+                            gross_equity=account.get('equity'), credit=account_credit(account))
             except Exception as exc:
                 r.busy = False
                 r.last_error = f'audit_failed: {exc}'
@@ -332,7 +407,17 @@ class AutomationControl:
         with self._lock:
             r, p = self.runtime, self.plan
             account = account or {}
-            limits = thresholds(p, account.get('equity'))
+            # Display base is the withdrawable equity (ex-credit); a partial
+            # sample without equity keeps the legacy None (no thresholds).
+            try:
+                base_equity = withdrawable_equity(account) if account.get('equity') is not None else None
+            except ValueError:
+                base_equity = None
+            try:
+                credit = account_credit(account) if account else 0.0
+            except ValueError:
+                credit = 0.0
+            limits = thresholds(p, base_equity)
             count = account.get('positions_count', 0)
             def state(enabled):
                 if not enabled: return 'unconfigured'
@@ -350,7 +435,7 @@ class AutomationControl:
                 side = r.equity_side if name == 'equity_seeker' else r.seek_zero_side if name == 'seek_zero' else None
                 if name == 'seek_zero':
                     value = 0 if side else p.seek_zero_trigger_negative_value if p.seek_zero_trigger_negative_enabled else p.seek_zero_trigger_positive_value
-                current = account.get('equity' if name == 'equity_seeker' else 'profit')
+                current = base_equity if name == 'equity_seeker' else account.get('profit')
                 distance = abs(current - value) if current is not None and value is not None else None
                 enabled = bool(p.enabled and getattr(p, name + '_enabled'))
                 rule_state = state(enabled)
@@ -368,5 +453,6 @@ class AutomationControl:
                     'last_event': r.last_event, 'last_event_at': r.last_event_at, 'last_error': r.last_error,
                     'fired_rule': r.fired_rule, 'seek_zero_side': r.seek_zero_side,
                     'equity_seeker_side': r.equity_side, 'equity_seeker_initial': r.initial_equity,
+                    'withdrawable_equity': base_equity, 'credit': credit,
                     'attempt_id': r.attempt_id, 'circuit_state': circuit_state or ('open' if r.last_error else 'closed'),
                     'worker_alive': worker_alive, 'mt5_connected': mt5_connected}

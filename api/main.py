@@ -265,6 +265,80 @@ def position_stats() -> dict[str, Any]:
     }
 
 
+_market_close_cache: dict[str, Any] = {"data": None, "at": 0.0}
+
+
+@app.get("/api/positions/market-close-info")
+def positions_market_close_info() -> dict[str, Any]:
+    """Close schedule + projected carry (swap) for every symbol with an open position.
+
+    Backed by a 5-minute cache: the schedule changes slowly and the swap rates
+    never change intraday. The bridge call is skipped entirely when the account
+    is flat (nothing to warn about).
+    """
+    import time as _time
+    snap = _worker_snapshot_resilient()
+    positions = snap.get("positions_last_good") or snap.get("positions") or []
+    symbols = sorted({str(p.get("symbol")) for p in positions if p.get("symbol")})
+    if not symbols:
+        return {"items": {}, "server_utc_offset_hours": None, "flat": True,
+                "positions": [], "generated_at": None}
+    import config as _cfg
+    now = _time.time()
+    cached = _market_close_cache["data"]
+    if cached and now - _market_close_cache["at"] < 300 and set((cached.get("items") or {}).keys()) >= set(symbols):
+        cached = dict(cached)
+        cached["positions"] = _enrich_positions_with_close(positions, cached.get("items") or {})
+        return cached
+    result = _command("GET_MARKET_CLOSE_INFO", {"symbols": symbols}, wait=True)
+    data = result.get("result") if isinstance(result, dict) else None
+    if not isinstance(data, dict) or "items" not in (data or {}):
+        raise HTTPException(502, "GET_MARKET_CLOSE_INFO failed")
+    _market_close_cache["data"] = data
+    _market_close_cache["at"] = now
+    out = dict(data)
+    out["positions"] = _enrich_positions_with_close(positions, data.get("items") or {})
+    return out
+
+
+def _enrich_positions_with_close(positions: list[dict[str, Any]], items: dict[str, Any]) -> list[dict[str, Any]]:
+    """Join each open position with its symbol's close/swap brief (per position).
+
+    Crypto (24/7) also returns a brief: ``close_kind='rollover'`` marks the
+    nightly swap boundary (no market close), so the banner can show the carry
+    for every ICT watchlist asset.
+    """
+    out = []
+    for p in positions:
+        info = items.get(str(p.get("symbol")))
+        if not info:
+            out.append({**p, "market_close": None})
+            continue
+        side = "long" if str(p.get("type")) == "Buy" else "short"
+        try:
+            vol = float(p.get("volume") or 0.0)
+        except (TypeError, ValueError):
+            vol = 0.0
+        per_lot = (info.get("swap_per_lot") or {}).get(side)
+        amount = None if per_lot is None else round(per_lot * vol, 2)
+        out.append({
+            **p,
+            "market_close": {
+                "close_at": info.get("close_at"),
+                "close_in_minutes": info.get("close_in_minutes"),
+                "close_kind": info.get("close_kind"),
+                "trades_24_7": bool(info.get("trades_24_7", False)),
+                "reopen_minutes": info.get("reopen_minutes"),
+                "triple_swap_night": bool(info.get("triple_swap_night")),
+                "swap_mode": info.get("swap_mode"),
+                "swap_currency": info.get("swap_currency"),
+                "swap_amount": amount,
+                "swap_exact": bool(info.get("swap_exact", True)),
+            },
+        })
+    return out
+
+
 @app.get("/api/history")
 def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle")):
     """Operational curve. cycle=true starts at the current operation cycle
@@ -646,6 +720,10 @@ def sounds_test(event: str):
     from services.notifications import sound_log as sl
     if event not in sl.SOUND_CATALOG:
         raise HTTPException(404, f"Unknown sound event: {event}")
+    if alerts_service.enable_sound is False:
+        sl.log_sound(event, source="api-test", outcome="disabled",
+                     detail="alertas sonoros desligados pelo toggle global")
+        return {"played": False, "disabled": True, "event": event, "description": sl.describe(event)}
     if event.startswith("ict_"):
         from services.ict.notifier import SOUNDS
         pattern = SOUNDS.get(event[4:], [])
@@ -657,8 +735,8 @@ def sounds_test(event: str):
                 winsound.Beep(int(freq), int(ms))
         sl.log_sound(event, source="api-test", outcome="played")
         return {"played": True, "event": event, "description": sl.describe(event)}
-    alerts_service._sound.send("", "", alert_type=event)
-    return {"played": True, "event": event, "description": sl.describe(event)}
+    played = alerts_service._sound.send("", "", alert_type=event)
+    return {"played": bool(played), "event": event, "description": sl.describe(event)}
 
 
 @app.get("/api/alerts")
@@ -671,6 +749,8 @@ def alerts():
         "sound_enabled": service.enable_sound,
         "sound_settings": service.get_sound_settings(),
         "notification_status": service.check_notification_status(),
+        "withdrawal_reminder": service.withdrawal_settings(),
+        "withdrawal_state": service.withdrawal_state(),
     }
 
 
@@ -700,6 +780,24 @@ class SoundSettingsChange(BaseModel):
     enabled: Optional[bool] = None
     frequency: Optional[int] = Field(default=None, ge=50, le=20000)
     duration: Optional[int] = Field(default=None, ge=50, le=10000)
+
+
+class WithdrawalReminderChange(BaseModel):
+    enabled: Optional[bool] = None
+    min_profit: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+
+
+@app.put("/api/alerts/withdrawal")
+def update_withdrawal_reminder(change: WithdrawalReminderChange):
+    """Config do lembrete de saque (lucro mínimo da OPERAÇÃO encerrada)."""
+    config = storage.load_alerts_config()
+    section = config.setdefault("withdrawal_reminder", {})
+    if change.enabled is not None:
+        section["enabled"] = change.enabled
+    if change.min_profit is not None:
+        section["min_profit"] = float(change.min_profit)
+    storage.save_alerts_config(config)
+    return alerts()
 
 
 @app.put("/api/alerts/sound/{alert_type}")
@@ -761,6 +859,25 @@ def calendar_day_briefing():
     return {"items": service.day_briefing()}
 
 
+@app.get("/api/calendar/week-briefing")
+def calendar_week_briefing():
+    """Relevant releases of the trading week (Mon-Fri) for the calendar tab.
+
+    Same relevance ranking as the banners/alerts (tiered events only, US
+    window shadow applied), grouped by the UI per day. MT5-free and
+    self-refreshing like the other calendar endpoints.
+    """
+    service = get_calendar_service()
+    try:
+        service.ensure_fresh_async()
+    except Exception as exc:  # noqa: BLE001 - panel is best effort
+        logger.warning("Calendar ensure_fresh failed (serving cached): %s", exc)
+    info = service.get_cache_info()
+    return {"items": service.week_briefing(), "cache": info,
+            "provider": info.get("provider"), "fetched_at": info.get("last_updated"),
+            "stale": not info.get("has_cache")}
+
+
 # ------------------------------------------------------------ DEMA Supertrend
 DST_DEFAULTS = {"dema_length": 200, "atr_period": 12, "atr_multiplier": 3.0}
 
@@ -812,7 +929,19 @@ def dst_backtest(symbol: str, timeframe: str = "M15", bars: int = 1500,
     except Exception as exc:  # noqa: BLE001 - report the real error instead of a bare 500
         logger.error("dst backtest failed for %s %s: %s", symbol, timeframe, exc)
         raise HTTPException(502, f"Backtest falhou para {symbol} {timeframe}: {exc}") from exc
-    return _json_safe(result)
+    import hashlib
+    import json
+    import uuid
+    from datetime import datetime
+    run_id = uuid.uuid4().hex
+    safe = _json_safe(result)
+    storage.sql.set_value(f"backtest_run:{run_id}", {
+        "run_id": run_id, "strategy": "DST", "timeframe": timeframe,
+        "created_at": datetime.now().isoformat(),
+        "input_hash": hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest(),
+        "input_bars": rows, "result": safe,
+    })
+    return {**safe, "run_id": run_id}
 
 
 @app.get("/api/dema-supertrend/status")
@@ -828,11 +957,15 @@ def dst_status():
 
 
 @app.get("/api/dema-supertrend/ledger")
-def dst_ledger():
+def dst_ledger(limit: int = 50, offset: int = 0, symbol: str | None = None,
+               timeframe: str | None = None, direction: str | None = None):
     """Ledger ao vivo: trades em aberto, recentes, stats e ranking (R)."""
     from services.dema_supertrend_tracker import DemaSupertrendTracker
     tracker = DemaSupertrendTracker(storage.sql)
-    return tracker.snapshot()
+    snapshot = tracker.snapshot()
+    history = storage.sql.dst_history(limit=limit, offset=offset, symbol=symbol, timeframe=timeframe, direction=direction)
+    snapshot["history"] = history
+    return snapshot
 
 
 @app.get("/api/dema-supertrend/board")
@@ -983,7 +1116,7 @@ _CONTEXT_FRESH_GRACE_SECONDS = 120
 def _resolve_broker_symbol(symbol: str) -> Optional[str]:
     """Map a canonical/broker symbol to the broker symbol that owns kv context.
 
-    One bounded health read; never matches by uppercase alone ΓÇö the canonical
+    One bounded health read; never matches by uppercase alone — the canonical
     mapping the worker published is the authority.
     """
     up = str(symbol or "").strip().upper()
@@ -1080,6 +1213,80 @@ def ict_setups(symbol: Optional[str] = None, min_score: int = Query(0, ge=0, le=
 @app.get("/api/ict/alerts")
 def ict_alerts(since: Optional[str] = None, symbol: Optional[str] = None, type: Optional[str] = None, min_score: int = Query(0, ge=0, le=100), limit: int = Query(200, ge=1, le=2000)):  # noqa: A002 - 'type' is the public query param name
     return {"items": storage.sql.list_alerts(since=since, limit=limit, symbol=symbol, alert_type=type, min_score=min_score)}
+
+
+@app.get("/api/ict/context/{symbol}")
+def ict_context(symbol: str):
+    """O(1) market context for a single symbol from the materialized kv view.
+
+    Symbol resolution: the caller may pass the canonical (XAUUSD) or broker
+    (GOLD) form. The key ``ict_market_context_latest:<symbol>`` is tried first;
+    on a miss, ONE bounded scan of ``ict_health`` maps ``canonical_symbol`` to
+    the worker's published broker ``symbol`` (never an uppercase-only match)
+    and the key is retried with the broker form. Bars/zones/alerts stores are
+    never queried: cost is one kv read for the resolved symbol only.
+
+    Freshness: each per-TF close is a server-clock time; the envelope's
+    ``server_utc_offset_hours`` converts it against UTC now (age = server_now -
+    close). Future closes drop the TF; age beyond the TF duration + 120 s marks
+    it ``stale`` (still returned). Without a usable offset the TF is dropped —
+    unavailable for decisions. ``state_code`` is derived per response via
+    ``services.context.market_context.state_code`` and never persisted.
+    """
+    from datetime import datetime, timedelta, timezone
+    from services.context.market_context import TF_MINUTES, state_code
+    from services.context.reader import validated_context
+
+    if not getattr(config, "ICT_CONTEXT_ENABLED", True):
+        return {"symbol": symbol, "timeframes": {}, "freshness": {}, "status": "unavailable"}
+
+    sql = storage.sql
+    kv_key = f"ict_market_context_latest:{symbol}"
+    envelope = sql.get_value(kv_key)
+    if not isinstance(envelope, dict) or envelope.get("schema_version") != 1:
+        # One bounded scan of the published health mapping only.
+        up = symbol.upper()
+        broker = None
+        for row in sql.list_ict_health():
+            if str(row.get("canonical_symbol") or "").upper() == up:
+                broker = row.get("symbol")
+                break
+        if broker:
+            kv_key = f"ict_market_context_latest:{broker}"
+            envelope = sql.get_value(kv_key)
+        if not isinstance(envelope, dict) or envelope.get("schema_version") != 1:
+            return {"symbol": symbol, "timeframes": {}, "freshness": {}, "status": "unavailable"}
+
+    resolved_symbol = envelope.get("symbol") or symbol
+    try:
+        offset = float(envelope.get("server_utc_offset_hours"))
+    except (TypeError, ValueError):
+        return {"symbol": resolved_symbol, "timeframes": {}, "freshness": {}, "status": "unavailable"}
+
+    # Server clock = UTC now + broker offset; ages are measured in that clock.
+    server_now = datetime.now(tz=timezone.utc).replace(tzinfo=None) + timedelta(hours=offset)
+    timeframes: dict[str, Any] = {}
+    freshness: dict[str, str] = {}
+    for tf, ctx in (envelope.get("timeframes") or {}).items():
+        tf_up = str(tf).upper()
+        validated = validated_context(ctx)
+        if validated is None:
+            continue
+        try:
+            close = datetime.fromisoformat(str(validated.get("time")))
+            age = (server_now - close).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if age < 0:
+            continue  # future close: invalid for decisions
+        duration = TF_MINUTES.get(tf_up, 0) * 60.0
+        freshness[tf_up] = "stale" if age > duration + 120.0 else "fresh"
+        ctx_out = dict(validated)
+        ctx_out["state_code"] = state_code(validated)  # response-only, never persisted
+        timeframes[tf_up] = ctx_out
+
+    status = "ok" if timeframes else "unavailable"
+    return {"symbol": resolved_symbol, "timeframes": timeframes, "freshness": freshness, "status": status}
 
 
 # ---------------------------------------------------------------- ICT ideas (phases 1-2)
@@ -1240,13 +1447,17 @@ def ict_idea_detail(idea_id: str):
     return view
 
 
-def _stats_by(rows: list[dict[str, Any]], key, kind: str) -> list[dict[str, Any]]:
+def _stats_by(rows: list[dict[str, Any]], key, kind: str, result_order: bool = False) -> list[dict[str, Any]]:
     from services.ict.ideas import outcome_stats
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         groups.setdefault(str(key(row)), []).append(row)
     out = [{"group": name, **outcome_stats(items, kind)} for name, items in groups.items()]
-    return sorted((g for g in out if g["n"]), key=lambda g: -g["n"])
+    resolved = [g for g in out if g["n"]]
+    if result_order:
+        # DST parity: profit first (highest expectancy, then total R), losses last.
+        return sorted(resolved, key=lambda g: (-(g["exp_r"] if g["exp_r"] is not None else float("-inf")), -(g["total_r"] or 0.0), -g["n"]))
+    return sorted(resolved, key=lambda g: -g["n"])
 
 
 @app.get("/api/ict/track-record")
@@ -1264,6 +1475,8 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
         tier = lambda r: ict_calibration.tier_of(r.get("score"))  # noqa: E731
         sections[source] = {kind: {"all": outcome_stats(rows, kind),
                                    "by_timeframe": _stats_by(rows, lambda r: r.get("timeframe"), kind),
+                                   "by_symbol": _stats_by(rows, lambda r: r.get("canonical_symbol"), kind, result_order=True),
+                                   "by_symbol_timeframe": _stats_by(rows, lambda r: f"{r.get('canonical_symbol')} · {r.get('timeframe')}", kind, result_order=True),
                                    "by_tier": _stats_by(rows, tier, kind),
                                    "by_direction": _stats_by(rows, lambda r: r.get("direction"), kind),
                                    "by_zone": _stats_by(rows, lambda r: (r.get("features") or {}).get("zone_kind"), kind),
@@ -1279,7 +1492,23 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
     return {"days": days, "live": sections["live"], "replay": sections["replay"], "calibration": calibration,
             "backfill": storage.sql.get_value("ict_backfill_report", None), "recent_trades": recent,
             "notifications": status.get("notifications"), "config": status.get("config"),
-            "definition": "sucesso = alvo de liquidez antes do stop; M5 = entrada no fechamento que confirma; limite = ordem na borda da zona"}
+             "definition": "sucesso = alvo de liquidez antes do stop; M5 = entrada no fechamento que confirma; limite = ordem na borda da zona"}
+
+
+@app.get("/api/strategy-performance")
+def strategy_performance(days: int = 90):
+    from datetime import datetime, timedelta
+    from services.strategy_performance import performance_report
+    since = (datetime.now() - timedelta(days=max(1, min(int(days), 3650)))).isoformat()
+    rows = storage.sql.list_ideas(source="live", since=since, limit=1000000)
+    count = storage.sql.dst_history(limit=1)["total"]
+    trades = [r for r in storage.sql.dst_history(limit=max(count, 1))["items"] if str(r.get("entry_time") or "") >= since]
+    return performance_report(rows, trades)
+
+
+@app.get("/api/forensic-reconciliation")
+def forensic_reconciliation():
+    return storage.sql.get_value("forensic_reconciliation", {"status": "not_run"})
 
 
 # --------------------------------------------------------------------- protections
@@ -1829,7 +2058,7 @@ def _materialized_drex_summaries(up: str) -> Optional[dict[str, Any]]:
     """Fresh per-TF Drex summaries from the worker's kv view (Task 10).
 
     Freshness reuses the endpoint's rule: close within TF + 120s grace. Returns
-    only timeframes that are present, valid and fresh ΓÇö the caller falls back
+    only timeframes that are present, valid and fresh — the caller falls back
     to the bar sweep for the missing ones. Resolves the broker symbol first
     (the kv key is the broker symbol, never the canonical one).
     """
@@ -1851,7 +2080,9 @@ def _materialized_drex_summaries(up: str) -> Optional[dict[str, Any]]:
     summaries = raw.get("drex_summary")
     if not isinstance(summaries, dict) or not summaries:
         return None
-    now_server = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=offset)
+    # Server clock = UTC now + broker offset (same convention as
+    # ``ict_context``); subtracting it would age every close by 2x the offset.
+    now_server = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=offset)
     out: dict[str, Any] = {}
     for tf in ("M15", "H1", "H4"):
         entry = summaries.get(tf)

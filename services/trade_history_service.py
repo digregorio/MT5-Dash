@@ -15,6 +15,7 @@ from typing import Any, Optional
 import pandas as pd
 
 from services.instrument_identity import account_identity, canonical_symbol
+from services.trade_strategy_source import strategy_source
 from services.trade_enrichment import server_time_from_epoch, time_context
 
 logger = logging.getLogger(__name__)
@@ -99,6 +100,18 @@ class TradeHistoryService:
             return []
         return [self._deal_dict(deal) for deal in raw]
 
+    def _fetch_position_deals(self, position_id: int) -> list[dict[str, Any]]:
+        def fetch():
+            import MetaTrader5 as mt5
+            return mt5.history_deals_get(position=position_id)
+        try:
+            raw = self.mt5_service.run_serialized(fetch, timeout=10.0, priority="bulk")
+        except TypeError:
+            raw = self.mt5_service.run_serialized(fetch, timeout=10.0)
+        if raw is None:
+            raise RuntimeError(f"MT5 history unavailable for position {position_id}")
+        return [self._deal_dict(deal) for deal in raw]
+
     # ------------------------------------------------------------------ public
     #: Columns the DataFrame always carries, so an empty window still answers
     #: ``"position_id" in frame.columns`` for the consumers below.
@@ -157,7 +170,7 @@ class TradeHistoryService:
         for position_id, items in groups.items():
             items.sort(key=lambda item: str(item.get("time") or ""))
             entries = [item for item in items if item.get("entry") in (0, 2)]
-            exits = [item for item in items if item.get("entry") in (1, 2)]
+            exits = [item for item in items if item.get("entry") in (1, 2, 3)]
             if not entries or not exits:
                 continue
             entry = entries[0]
@@ -214,7 +227,7 @@ class TradeHistoryService:
                 "magic": entry.get("magic"),
                 "deal_count": len(items),
                 "partial_exits": max(0, len(exits) - 1),
-                "source": "mt5_history",
+                "source": strategy_source(entry, origin="mt5_history"),
                 "historical": True,
                 "updated_at": datetime.now().isoformat(timespec="seconds"),
             })
@@ -240,6 +253,12 @@ class TradeHistoryService:
         try:
             offset = self.server_offset_hours()
             deals = self._fetch_deals(date_from, date_to)
+            opened = {d.get("position_id") for d in deals if d.get("entry") in (0, 2)}
+            missing = {d.get("position_id") for d in deals if d.get("entry") in (1, 2, 3) and d.get("position_id") not in opened}
+            by_ticket = {d.get("ticket"): d for d in deals}
+            for position_id in sorted(p for p in missing if p):
+                by_ticket.update({d["ticket"]: d for d in self._fetch_position_deals(int(position_id))})
+            deals = list(by_ticket.values())
             trades = self._build_trades(deals, account, offset)
             self.data_storage.save_historical_trades(trades)
             times = sorted(t["exit_time"] for t in trades if t.get("exit_time"))

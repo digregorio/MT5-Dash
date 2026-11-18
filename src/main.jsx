@@ -9,6 +9,7 @@ import Analysis from './pages/Analysis.jsx';
 import IctAlerts from './pages/IctAlerts.jsx';
 import Strategies from './pages/Strategies.jsx';
 import Context from './pages/Context.jsx';
+import NewsCalendar from './pages/NewsCalendar.jsx';
 import SoundSettings from './pages/SoundSettings.jsx';
 import AiCommand from './pages/AiCommand.jsx';
 import './tokens.css';
@@ -44,6 +45,7 @@ const TABS = {
   strategies: { label: 'Estratégias', icon: '📈' },
   ai: { label: 'Centro de comando IA', icon: '🧠' },
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
+  calendar: { label: 'Calendário de notícias', icon: '🗓️' },
   sounds: { label: 'Sons e alertas', icon: '🔔' },
 };
 
@@ -61,6 +63,7 @@ function App() {
   const [watchlist, setWatchlist] = useState([]);
   const [history, setHistory] = useState([]);
   const [cycle, setCycle] = useState(null);
+  const [closeInfo, setCloseInfo] = useState(null);
   const currency = snapshot?.account?.currency || 'USD';
 
   const setTab = key => {
@@ -79,13 +82,15 @@ function App() {
   useEffect(() => {
     let active = true;
     const refresh = async () => {
-      const results = await Promise.allSettled([api('/health'), api('/api/snapshot'), api('/api/watchlist')]);
+      const results = await Promise.allSettled([api('/health'), api('/api/snapshot'), api('/api/watchlist'), api('/api/positions/market-close-info')]);
       if (!active) return;
-      const [healthResult, snapshotResult, watchlistResult] = results;
+      const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
       if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
       if (snapshotResult.status === 'fulfilled') setSnapshot(snapshotResult.value);
       if (watchlistResult.status === 'fulfilled') setWatchlist(watchlistResult.value?.items ?? watchlistResult.value?.symbols ?? []);
-      const failed = results.find(result => result.status === 'rejected');
+      if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
+      else if (closeResult.reason?.status === 502) setCloseInfo(null);
+      const failed = results.find(result => result.status === 'rejected' && result !== closeResult);
       if (failed) setError(failed.reason?.message || 'Falha ao atualizar a telemetria');
       else setError('');
     };
@@ -151,6 +156,7 @@ function App() {
       case 'strategies': return <Strategies health={health} />;
       case 'ai': return <AiCommand />;
       case 'context': return <Context watch={watchlist} />;
+      case 'calendar': return <NewsCalendar />;
       case 'sounds': return <SoundSettings />;
       default: return <>
         <KillzoneBanner kz={health?.killzone} />
@@ -188,6 +194,8 @@ function App() {
       </header>
       {error && <div className="error" role="alert">{error}</div>}
       {snapshot?.stale_data && <div className="warning" role="status">Última leitura válida preservada{snapshot.last_ok_age != null ? ` há ${Math.round(snapshot.last_ok_age)}s` : ''}. Nenhuma proteção foi armada por esta tela.</div>}
+      <MarketCloseBanner closeInfo={{ ...closeInfo, account_currency: currency }} />
+      <RolloverBanner health={health} />
       <AnimatePresence mode="wait">
         <motion.div
           key={tab}
@@ -217,6 +225,80 @@ function KillzoneBanner({ kz }) {
       <span className="kz-dot" aria-hidden="true" />
       <b>{current}</b>
       {next && <small className="muted"> · {next}</small>}
+    </div>
+  );
+}
+
+const closeCountdown = minutes => {
+  if (minutes == null) return '';
+  if (minutes <= 0) return 'fechando agora';
+  if (minutes < 60) return `fecha em ${minutes} min`;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return m ? `fecha em ${h}h${String(m).padStart(2, '0')}` : `fecha em ${h}h`;
+};
+
+const fmtMoney = (v, ccy) =>
+  v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)} ${ccy || ''}`.trim();
+
+/** Banner: open positions approaching a market close/rollover, with the projected swap.
+ *
+ * Shown only when there is something actionable: a position whose market
+ * closes (or, for 24/7 crypto, whose swap rollover happens) within 3 hours
+ * (the classic pre-midnight rollover window) or whose carry is triple tonight.
+ * Below the killzone banner on every tab. Crypto is 24h: no close, only the
+ * nightly rollover boundary.
+ */
+function MarketCloseBanner({ closeInfo }) {
+  const rows = (closeInfo?.positions || []).filter(p => {
+    const mc = p?.market_close;
+    return mc && mc.close_in_minutes != null && mc.close_in_minutes <= 180;
+  });
+  if (!rows.length) return null;
+  const ccy = closeInfo?.account_currency || 'USD';
+  return (
+    <div className="kz-banner market-close-banner" role="status" style={{ borderColor: '#f2c879' }}>
+      <span aria-hidden="true">⏰</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {rows.map(p => {
+          const mc = p.market_close;
+          const swap = mc.swap_amount;
+          const tone = swap == null ? 'muted' : swap > 0 ? 'positive' : 'negative';
+          const is24h = mc.trades_24_7 === true || mc.close_kind === 'rollover';
+          const timing = is24h
+            ? `rollover ${closeCountdown(mc.close_in_minutes).replace('fecha em', 'em').replace('fechando agora', 'agora')} · 24h sem fechamento`
+            : `${closeCountdown(mc.close_in_minutes)}${mc.close_kind === 'weekend' ? ' · fim de semana' : ''}${mc.reopen_minutes ? ` · reabre ~${mc.reopen_minutes} min depois` : ''}`;
+          return (
+            <span key={p.ticket} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <b>{p.symbol} {String(p.type).toUpperCase()}</b>
+              <small className="muted">{timing}</small>
+              <small className={tone}>
+                swap {swap == null ? 'desconhecido' : `${fmtMoney(swap, ccy)} / noite`}{mc.triple_swap_night ? ' · 3× hoje' : ''}
+              </small>
+              {!mc.swap_exact && <small className="muted">(estimativa)</small>}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Rollover hint: 3h before server-midnight swap time (independent of positions). */
+function RolloverBanner({ health }) {
+  const offset = Number(health?.worker?.server_utc_offset_hours ?? NaN);
+  if (!Number.isFinite(offset)) return null;
+  const nowUtcMinutes = (Date.now() / 60000) % 1440; // minutes since UTC midnight
+  const serverMinutes = (nowUtcMinutes + offset * 60 + 1440) % 1440;
+  const toMidnight = 1440 - serverMinutes;
+  if (toMidnight > 180) return null;
+  const weekday = new Date().getUTCDay();
+  // Wednesday night (3) is the classic 3x rollover for FX brokers.
+  const triple = weekday === 3;
+  return (
+    <div className="kz-banner rollover-banner" role="status" style={{ borderColor: '#76b7ff' }}>
+      <span aria-hidden="true">🌙</span>
+      <b>{triple ? 'Virada de swap 3× ' : 'Virada do dia '}em {Math.floor(toMidnight / 60)}h{String(Math.round(toMidnight % 60)).padStart(2, '0')}</b>
+      <small className="muted"> · horário da corretora para swap/rollover — posições carregadas pagam/Recebem o carry</small>
     </div>
   );
 }
@@ -306,7 +388,26 @@ function EconomicEventBanner({ alert }) {
 }
 
 function Metrics({ account }) {
-  return <div className="metrics">{[['Equity', account.equity], ['Saldo', account.balance], ['Profit', account.profit], ['Margem livre', account.free_margin]].map(([label, value]) => <div className="metric" key={label}><small>{label}</small><strong>{money(value, account.currency || 'USD')}</strong></div>)}</div>;
+  const margin = Number(account.margin || 0);
+  const freeMargin = Number(account.free_margin || 0);
+  // Margem usada como % do equity (equity = margem + margem livre).
+  const equity = margin + freeMargin;
+  const usedPct = equity > 0 ? (margin / equity) * 100 : 0;
+  const freePct = Math.max(0, 100 - usedPct);
+  const pct = v => (Number.isFinite(v) ? `${v.toFixed(1).replace('.', ',')}%` : '—');
+  return <div className="metrics">{[
+    ['Equity', account.equity],
+    ['Saldo', account.balance],
+    ['Profit', account.profit],
+    ['Margem livre', account.free_margin],
+  ].map(([label, value]) => (
+    <div className="metric" key={label}>
+      <small>{label}</small>
+      <strong>{money(value, account.currency || 'USD')}</strong>
+      {label === 'Margem livre' && Number.isFinite(freeMargin) && equity > 0
+        ? <small className="muted">{pct(freePct)} do equity · {pct(usedPct)} em uso</small> : null}
+    </div>
+  ))}</div>;
 }
 
 function Extremes({ data, onReset, resetBusy, resetNotice }) {

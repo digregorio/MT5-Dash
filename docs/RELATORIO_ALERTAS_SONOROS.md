@@ -29,6 +29,7 @@ As seções 1–10 preservam a auditoria original. Esta seção descreve o estad
 | Stop Loss atingido | `sl_hit` | Padrão fixo |
 | Todas as posições fechadas — lucro | `all_positions_closed_profit` | Fanfarra ascendente de vitória |
 | Todas as posições fechadas — perda | `all_positions_closed_loss` | Cadência descendente de perda |
+| Saque não realizado (operação encerrada com lucro) | `withdrawal_reminder` | Caixa registradora duas vezes + sino longo |
 
 ### 0.2 Sons removidos do código ativo
 

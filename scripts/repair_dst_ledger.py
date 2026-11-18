@@ -86,6 +86,10 @@ def repair(store: Any, *, mode: str = "quarantine", apply: bool = False) -> dict
     original = store.get_value(STATE_KEY, {}) or {}
     state = copy.deepcopy(original)
     trades = state.get("trades") or []
+    durable = state.get("ledger_schema_version") == 2
+    if durable:
+        count = store.dst_history(limit=1)["total"]
+        trades = store.dst_history(limit=max(1, count))["items"]
     open_ids = {
         trade.get("id") for trade in (state.get("open") or {}).values()
         if isinstance(trade, dict)
@@ -107,7 +111,10 @@ def repair(store: Any, *, mode: str = "quarantine", apply: bool = False) -> dict
     if apply:
         backup_key = f"dst_trades_state_backup_{datetime.now():%Y%m%d-%H%M%S}"
         store.set_value(backup_key, original)
-        store.set_value(STATE_KEY, state)
+        if durable:
+            store.save_dst_state(trades, state)
+        else:
+            store.set_value(STATE_KEY, state)
     return {
         "orphans": len(orphans),
         "replayed": replayed,

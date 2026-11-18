@@ -242,7 +242,8 @@ def signal_series(bars: List[Dict[str, Any]], *, dema_length: int = 200,
 
 
 def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 200,
-                 atr_period: int = 12, atr_multiplier: float = 3.0) -> Dict[str, Any]:
+                 atr_period: int = 12, atr_multiplier: float = 3.0,
+                 exit_mode: str = "flip", min_hold_bars: int = 0) -> Dict[str, Any]:
     """Replay the strategy over closed bars and return trades + stats.
 
     Rules (operator spec):
@@ -256,11 +257,14 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
       tracker and the Pine script): after a flip-exit, the same bar can open
       the opposite trade.
     """
+    if exit_mode not in {"flip", "stop_only"} or min_hold_bars < 0:
+        raise ValueError("Invalid replay exit policy")
     closes = [float(b.get("close") or 0.0) for b in bars]
     dema_series = dema(closes, dema_length)
     st = supertrend(bars, atr_period, atr_multiplier)
     trades: List[BtTrade] = []
     open_trade: Optional[BtTrade] = None
+    entry_index = 0
 
     for i, b in enumerate(bars):
         close = closes[i]
@@ -274,6 +278,8 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
             exit_res = exit_for(open_trade.direction, open_trade.stop_loss,
                                 low=float(b.get("low") or 0.0), high=float(b.get("high") or 0.0),
                                 close=close, trend=point.trend)
+            if exit_res and exit_res[0] == "supertrend_exit" and (exit_mode == "stop_only" or i - entry_index < min_hold_bars):
+                exit_res = None
             if exit_res is not None:
                 reason, price = exit_res
                 open_trade.exit_time, open_trade.exit_price, open_trade.exit_reason = t_iso, price, reason
@@ -286,6 +292,7 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
             # No continue: the flip bar may open the opposite trade below.
 
         if open_trade is None and point.flipped:
+            entry_index = i
             if point.trend == 1 and close > d:      # buy signal above DEMA
                 open_trade = BtTrade(symbol=symbol, direction="long", entry_time=t_iso,
                                      entry_price=close, stop_loss=point.up or close)
@@ -309,7 +316,7 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
         elif t.outcome == "LOSS":
             stats.losses += 1
             gross_loss += abs(t.profit_r)
-        else:
+        elif t.outcome == "OPEN":
             stats.open_trades += 1
         stats.total_r += t.profit_r
         equity += t.profit_r
@@ -320,14 +327,16 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
         bucket["trades"] += 1
         bucket["wins"] += 1 if t.outcome == "WIN" else 0
         bucket["total_r"] = round(bucket["total_r"] + t.profit_r, 2)
-    stats.win_rate = stats.wins / stats.trades if stats.trades else 0.0
-    stats.expectancy_r = stats.total_r / stats.trades if stats.trades else 0.0
+    closed_count = stats.trades - stats.open_trades
+    stats.win_rate = stats.wins / closed_count if closed_count else 0.0
+    stats.expectancy_r = stats.total_r / closed_count if closed_count else 0.0
     stats.profit_factor = gross_win / gross_loss if gross_loss else (float("inf") if gross_win else 0.0)
     return {
         "symbol": symbol, "bars": len(bars),
-        "config": {"dema_length": dema_length, "atr_period": atr_period, "atr_multiplier": atr_multiplier},
+        "config": {"dema_length": dema_length, "atr_period": atr_period, "atr_multiplier": atr_multiplier,
+                   "exit_mode": exit_mode, "min_hold_bars": min_hold_bars},
         "stats": stats.as_dict(),
-        "trades": [t.__dict__ for t in trades[-200:]],
+        "trades": [t.__dict__ for t in trades],
     }
 
 

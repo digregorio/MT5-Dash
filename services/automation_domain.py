@@ -19,6 +19,53 @@ def number(value, name, optional=False):
     return result
 
 
+def account_credit(account):
+    """Non-withdrawable bonus (MT5 ``credit``).
+
+    A sample without credit information (legacy payloads, test fakes) is
+    treated as bonus-free for backward compatibility. A present but
+    non-finite value is rejected rather than silently treated as zero,
+    otherwise a bonus could leak into the withdrawable base. The live
+    MT5 sample always carries ``credit`` (see ``MT5Service``), so this
+    default only covers offline/legacy samples.
+    """
+    if not isinstance(account, dict):
+        raise ValueError('account_unavailable')
+    raw = account.get('credit', 0.0)
+    if raw is None or raw == '':
+        return 0.0
+    return number(raw, 'credit')
+
+
+def withdrawable_equity(account):
+    """Equity excluding the non-withdrawable bonus: ``equity - credit``.
+
+    MT5 reports ``equity = balance + profit + credit`` and ``credit`` is
+    bonus that cannot be withdrawn. All percentage SL/TP bases and the
+    Equity Seeker target must therefore be evaluated against this
+    withdrawable equity (equivalently ``balance + profit``), never the
+    gross MT5 equity.
+    """
+    if not isinstance(account, dict):
+        raise ValueError('account_unavailable')
+    equity = number(account.get('equity'), 'equity')
+    credit = account_credit(account)
+    if credit < 0:
+        raise ValueError('credit_must_not_be_negative')
+    return equity - credit
+
+
+def equity_seeker_profit_target(target, balance):
+    """Floating profit needed for Equity Seeker to cross its target.
+
+    The target is a *withdrawable* equity target (ex-credit) and
+    ``balance`` is already ex-credit, so ``profit = target - balance``.
+    Subtracting ``credit`` here as well would double-count the bonus and
+    install the server-side TP too early.
+    """
+    return float(target) - float(balance)
+
+
 @dataclass(frozen=True)
 class AutomationPlan:
     enabled: bool = False
@@ -41,6 +88,11 @@ class AutomationPlan:
     # a worker restart can tell "pre-configured while flat" (keep) apart from
     # "left armed by a finished operation" (clear).
     operation_started: bool = False
+    # Recalcular automaticamente TP/SL quando uma nova operação é aberta no
+    # mesmo ativo já sob escopo. Ativado por padrão (comportamento histórico).
+    # Desligado: o TP instalado no armamento é mantido e posições novas no
+    # mesmo ativo não entram no cálculo agregado.
+    recalculate_on_new_operation: bool = True
 
     @classmethod
     def parse(cls, payload):
@@ -76,8 +128,10 @@ class AutomationPlan:
             values['armed_at'] = None
         if 'operation_started' not in values:
             values['operation_started'] = False
+        if 'recalculate_on_new_operation' not in values:
+            values['recalculate_on_new_operation'] = True
         boolean_fields = {field.name for field in fields(cls) if field.name.endswith('enabled')}
-        boolean_fields.update({'has_been_armed', 'operation_started'})
+        boolean_fields.update({'has_been_armed', 'operation_started', 'recalculate_on_new_operation'})
         parsed = {}
         for field in fields(cls):
             if field.name in boolean_fields:
@@ -136,6 +190,11 @@ def validate_sample(account, now=None):
     number(account.get('profit'), 'profit')
     if number(account.get('equity'), 'equity') <= 0:
         raise ValueError('equity_must_be_positive')
+    # The bonus must be a sane, finite amount; it is excluded from every
+    # calculation via withdrawable_equity(), but a corrupt/negative value
+    # must not silently inflate the withdrawable base.
+    if account_credit(account) < 0:
+        raise ValueError('credit_must_not_be_negative')
     tickets = account.get('tickets')
     count = account.get('positions_count')
     if not isinstance(tickets, list) or type(count) is not int or count != len(tickets) or len(set(tickets)) != len(tickets) or any(type(t) is not int or t <= 0 for t in tickets):
@@ -144,6 +203,9 @@ def validate_sample(account, now=None):
 
 
 def thresholds(plan, equity):
+    # ``equity`` is the withdrawable base (equity minus credit). Callers with
+    # an account sample must pass withdrawable_equity(sample), never the
+    # gross MT5 equity, so percentages are never computed over the bonus.
     # Decimal avoids binary rounding moving an exact monetary boundary.
     result = {}
     for name, sign in [('stop_loss', -1), ('take_profit', 1)]:
@@ -156,9 +218,24 @@ def thresholds(plan, equity):
     return result
 
 
+def thresholds_for_account(plan, account):
+    """Thresholds over the withdrawable equity of an account sample."""
+    if not isinstance(account, dict) or account.get('equity') is None:
+        return thresholds(plan, None)
+    return thresholds(plan, withdrawable_equity(account))
+
+
 def decide(plan, account, equity_side, zero_side):
-    """First trigger wins; zero direction latches until reset/flat, never flips."""
-    profit, equity = account['profit'], account['equity']
+    """First trigger wins; zero direction latches until reset/flat, never flips.
+
+    Profit-based rules (value SL/TP, Seek Zero) use the floating ``profit``
+    directly and are unaffected by the bonus. Percentage SL/TP and the
+    Equity Seeker are evaluated on the withdrawable equity (ex-credit),
+    so the bonus can neither enlarge the risk base nor fake a target
+    crossing. The Equity Seeker target is therefore an ex-credit target.
+    """
+    profit = account['profit']
+    equity = withdrawable_equity(account)
     limits = thresholds(plan, equity)
     if plan.stop_loss_enabled and profit <= limits['stop_loss']:
         return 'stop_loss', equity_side, zero_side

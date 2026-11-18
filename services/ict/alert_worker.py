@@ -247,6 +247,7 @@ class IctAlertWorker:
         self.errors: list[str] = []
         self.cycles = 0
         self.stats = {"alerts": 0, "zones": 0, "setups": 0}
+        self.context_states: dict[str, dict[str, str]] = {}   # symbol -> {tf: state_code}
         self.server_offset_hours: Optional[float] = None   # tick-derived broker offset (single source)
         self.prot_mgr = ProtectionManager(self.store)
         self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert, protections=self.prot_mgr)
@@ -468,11 +469,18 @@ class IctAlertWorker:
             existing = {}
         existing_tfs = existing.get("timeframes") if isinstance(existing, dict) else None
         timeframes: dict[str, Any] = dict(existing_tfs) if isinstance(existing_tfs, dict) else {}
+        context_states: dict[str, str] = {}
         for tf in sorted(bars_by_tf, key=lambda t: -TIMEFRAME_SECONDS.get(t, 0)):
             ctx_tf = self._context_snapshot(symbol, canonical, tf, bars_by_tf.get(tf, []),
                                             {}, offset)
             if ctx_tf:
                 timeframes[tf] = ctx_tf
+                # state_code is derived at serialization time, never stored in
+                # the frozen context dict (market_context contract).
+                try:
+                    context_states[tf] = state_code(ctx_tf)
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    pass
         snapshot = {
             "schema_version": 1,
             "symbol": symbol,
@@ -488,6 +496,7 @@ class IctAlertWorker:
         except Exception as exc:  # noqa: BLE001 - never break the sweep
             self.errors.append(f"kv_context({symbol}): {exc}")
             logger.warning("kv_context(%s) failed: %s", symbol, exc)
+        self.context_states[symbol] = context_states
 
     @staticmethod
     def _drex_summaries(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
@@ -1153,7 +1162,8 @@ class IctAlertWorker:
         return {"enabled": bool(config.ICT_CONTEXT_ENABLED),
                 "candles": int(config.ICT_CONTEXT_CANDLES),
                 "atr_lookback": int(config.ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK),
-                "last_error": (ctx_errors[-1].split(": ", 1)[-1] if ctx_errors else None)}
+                "last_error": (ctx_errors[-1].split(": ", 1)[-1] if ctx_errors else None),
+                "states": dict(self.context_states)}
 
     def publish_status(self, state: str, error: Optional[str] = None) -> None:
         try:

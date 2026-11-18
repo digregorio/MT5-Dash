@@ -175,15 +175,32 @@ function BacktestView({ bt }) {
 
 function LiveLedger() {
   const [ledger, setLedger] = useState(null);
+  const [offset, setOffset] = useState(0);
+  const [symbol, setSymbol] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const limit = 25;
   useEffect(() => {
     let alive = true;
-    const load = () => api('/api/dema-supertrend/ledger').then(d => { if (alive) setLedger(d); }).catch(() => {});
+    setLedger(null);
+    const load = async () => {
+      if (alive) setLoading(true);
+      try {
+        const query = new URLSearchParams({ limit, offset, ...(symbol ? { symbol } : {}) });
+        const result = await api(`/api/dema-supertrend/ledger?${query}`);
+        if (alive) { setLedger(result); setError(''); }
+      } catch {
+        if (alive) setError('Não foi possível carregar o histórico. Nova tentativa em 30 segundos.');
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
     load();
     const t = setInterval(load, 30000);
     return () => { alive = false; clearInterval(t); };
-  }, []);
-  if (!ledger) return null;
-  const s = ledger.stats || {};
+  }, [offset, symbol]);
+  const s = ledger?.stats || {};
+  const history = ledger?.history || { items: [], total: 0 };
   return (
     <Panel title="Ranking ao vivo (ledger da estratégia)"
       action={<span className="muted">{s.closed_trades || 0} fechadas · {s.open_trades || 0} em aberto · total {s.total_r ?? 0}R</span>}>
@@ -196,22 +213,32 @@ function LiveLedger() {
       <div className="dashboard-grid">
         <Panel title="Ranking por ativo · timeframe · direção">
           <Table h={['Chave', 'Trades', 'Win rate', 'Expect. (R)', 'Total (R)', 'PF']} empty="Nenhum trade fechado ainda — o ledger acumula a partir do próximo sinal."
-            r={(ledger.ranking || []).map(r => [
+            r={(ledger?.ranking || []).map(r => [
               <b>{r.key}</b>, r.trades, pct(r.win_rate),
-              <b className={r.expectancy_r >= 0 ? 'positive' : 'negative'}>{num(r.expectancy_r)}</b>,
+              <span className={r.trades < 20 ? 'muted' : r.expectancy_r >= 0 ? 'positive' : 'negative'}>{num(r.expectancy_r)}{r.trades < 20 && ' · amostra insuficiente'}</span>,
               <b className={r.total_r >= 0 ? 'positive' : 'negative'}>{num(r.total_r)}</b>,
               r.profit_factor != null ? num(r.profit_factor) : '∞',
             ])} />
         </Panel>
-        <Panel title="Trades recentes">
+        <Panel title="Histórico completo por ativo">
+          <label>Ativo (símbolo do broker){' '}
+            <input value={symbol} onChange={e => { setSymbol(e.target.value.trim().toUpperCase()); setOffset(0); }} placeholder="Todos" />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <p role="status">{loading ? 'Carregando histórico…' : `${history.total} trades encontrados`}</p>
           <Table h={['Ativo', 'Dir.', 'Entrada', 'Stop', 'Saída', 'R']} empty="Sem trades."
-            r={(ledger.recent || []).slice(0, 12).map(t => [
+            r={history.items.map(t => [
               `${t.symbol} ${t.timeframe}`,
               <Badge tone={t.direction === 'long' ? 'ok' : 'bad'}>{t.direction}</Badge>,
               num(t.entry_price, 5), num(t.stop, 5),
               t.exit_price != null ? num(t.exit_price, 5) : <Badge tone="warn">aberto</Badge>,
-              <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r)}</b>,
+              t.excluded ? <Badge tone="warn">excluído</Badge> : t.exit_price == null ? '—' : <b className={t.profit_r > 0 ? 'positive' : t.profit_r < 0 ? 'negative' : 'muted'}>{num(t.profit_r)}</b>,
             ])} />
+          <nav aria-label="Páginas do histórico DST">
+            <button type="button" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>Anterior</button>{' '}
+            <span>Página {Math.floor(offset / limit) + 1} de {Math.max(1, Math.ceil(history.total / limit))}</span>{' '}
+            <button type="button" disabled={loading || offset + limit >= history.total} onClick={() => setOffset(offset + limit)}>Próxima</button>
+          </nav>
         </Panel>
       </div>
       <p className="helper">Ledger persistido no SQLite do worker (reinício não perde trades nem repete barras). Sinais ao vivo abrem trades no ledger automaticamente quando o alert worker está rodando; resultados em R (risco = entrada → stop no sinal).</p>

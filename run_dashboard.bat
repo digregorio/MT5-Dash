@@ -55,12 +55,14 @@ pause
 exit /b 1
 
 :api_ready
-rem ICT/SMC alert worker: separate process, read-only against the MT5 worker (GET_RATES/GET_TICKS).
+rem ICT/SMC alert worker: supervisor keeps it alive across transient failures
+rem (bridge timeout, SQLite lock, network hiccup). Restart loop with back-off.
 if not exist "logs" mkdir logs
-start "ICT Alert Worker" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ict.alert_worker 1>logs\ict_alerts.log 2>&1"
+start "ICT Alert Supervisor" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ict.alert_worker_supervisor 1>logs\ict_alerts.log 2>&1"
 rem ICT AI reviewer (Fase 3): separate process, reads ideas from SQLite, calls VyceAI, never touches MT5.
 start "ICT AI Reviewer" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m services.ict.ai_reviewer 1>logs\ict_ai.log 2>&1"
 rem Economic calendar: dedicated MT5-free job (weekly TTL + backoff). Never in the 60s hot loop.
+start "Forensic Reconciliation" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m jobs.forensic_reconcile --loop 1>logs\forensic.log 2>&1"
 start "Calendar Refresh" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m jobs.calendar_refresh --loop 1>logs\calendar.log 2>&1"
 rem React/Vite dashboard - single source of truth (operacional, ICT/SMC, analise, contexto).
 start "MT5 Dashboard Web" /min cmd /c "cd /d "%~dp0" && npx vite preview --host 127.0.0.1 --port 5173 --strictPort 1>web.log 2>&1"

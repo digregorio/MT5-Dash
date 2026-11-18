@@ -79,7 +79,7 @@ class IctNotifier:
     def __init__(self, *, desktop: Optional[bool] = None, sound: Optional[bool] = None, per_day: Optional[int] = None,
                  ntfy: Optional[bool] = None) -> None:
         self.desktop = config.ENABLE_DESKTOP_NOTIFICATIONS if desktop is None else desktop
-        self.sound = getattr(config, "ENABLE_SOUND_ALERTS", True) if sound is None else sound
+        self.sound = self._sound_from_settings() if sound is None else sound
         self.per_day = int(getattr(config, "ICT_PUSH_PER_DAY", 20) if per_day is None else per_day)
         self.windows = sys.platform == "win32"
         self.dry_run = os.getenv("ICT_NOTIFY_DRY_RUN", "false").lower() == "true"
@@ -100,6 +100,23 @@ class IctNotifier:
             except Exception:  # noqa: BLE001
                 logger.debug("ntfy provider unavailable", exc_info=True)
 
+    @staticmethod
+    def _sound_from_settings() -> bool:
+        """Toggle global de sons (alerts_config) com fallback para o env.
+
+        O arquivo é lido na construção para que o toggle da aba Sons e alertas
+        também silencie os tons ICT sem reiniciar o alert worker.
+        """
+        base = getattr(config, "ENABLE_SOUND_ALERTS", True)
+        try:
+            from services.data_storage import DataStorage
+            settings = (DataStorage().load_alerts_config().get("alert_settings", {}) or {})
+            if settings.get("sound_enabled") is not None:
+                return bool(settings["sound_enabled"])
+        except Exception:  # noqa: BLE001 - sons nunca derrubam o worker
+            logger.debug("sound toggle fallback to env", exc_info=True)
+        return base
+
     def _roll_day(self) -> None:
         day = datetime.now().date().isoformat()
         if day != self._day:
@@ -109,7 +126,7 @@ class IctNotifier:
     def status(self) -> dict[str, Any]:
         self._roll_day()
         return {"day": self._day, "sent": self.count, "budget": self.per_day, "dropped": self.dropped, "desktop": bool(self.desktop),
-                "sound": bool(self.sound), "ntfy": self.ntfy is not None, "last": self.last}
+                "sound": self._live_sound(), "ntfy": self.ntfy is not None, "last": self.last}
 
     def notify(self, kind: str, title: str, lines: list[str], *, tag: Optional[str] = None, url: Optional[str] = None) -> dict[str, Any]:
         self._roll_day()
@@ -126,14 +143,18 @@ class IctNotifier:
         if not (self.desktop or self.sound or self.ntfy):
             return {"sent": False, "reason": "disabled"}
         self.last = {"kind": kind, "title": title, "at": datetime.now().isoformat(timespec="seconds")}
+        # Toggle global relido aqui: o toggle da aba Sons e alertas silencia os
+        # tons ICT sem reiniciar o alert worker. O `sound=False` explícito da
+        # construção também é respeitado (nunca é reativado pelo arquivo).
+        sound_now = self._live_sound()
         if self.dry_run:
             logger.info("[dry-run] %s | %s", title, " | ".join(lines))
             self._spend(kind)
-            return {"sent": True, "reason": "dry_run", "channels": {"toast": None, "sound": bool(self.sound), "ntfy": self.ntfy is not None}}
+            return {"sent": True, "reason": "dry_run", "channels": {"toast": None, "sound": sound_now, "ntfy": self.ntfy is not None}}
         toast_ok: Optional[bool] = None
         if self.desktop:
             toast_ok = self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
-        if self.sound:
+        if sound_now:
             self._play(kind)
         ntfy_ok: Optional[bool] = None
         if self.ntfy is not None:
@@ -145,13 +166,27 @@ class IctNotifier:
                 ntfy_ok = False
         sent = toast_ok is True or ntfy_ok is True
         # Sound alone only counts as delivery when both desktop and ntfy are off.
-        if not sent and toast_ok is None and ntfy_ok is None and self.sound:
+        if not sent and toast_ok is None and ntfy_ok is None and sound_now:
             sent = True
         if not sent:
             # Nothing went out, so the daily budget is not consumed.
-            return {"sent": False, "reason": "toast_failed", "channels": {"toast": False, "sound": bool(self.sound), "ntfy": ntfy_ok}}
+            return {"sent": False, "reason": "toast_failed", "channels": {"toast": False, "sound": sound_now, "ntfy": ntfy_ok}}
         self._spend(kind)
-        return {"sent": True, "reason": None, "channels": {"toast": toast_ok, "sound": bool(self.sound), "ntfy": ntfy_ok}}
+        return {"sent": True, "reason": None, "channels": {"toast": toast_ok, "sound": sound_now, "ntfy": ntfy_ok}}
+
+    def _live_sound(self) -> bool:
+        """Estado efetivo do som: construção `sound=False` nunca reativa; o
+        toggle persistido (alerts_config) pode silenciar em tempo real."""
+        if self.sound is False:
+            return False
+        try:
+            from services.data_storage import DataStorage
+            settings = (DataStorage().load_alerts_config().get("alert_settings", {}) or {})
+            if settings.get("sound_enabled") is False:
+                return False
+        except Exception:  # noqa: BLE001 - sons nunca derrubam o worker
+            logger.debug("live sound toggle fallback", exc_info=True)
+        return True
 
     def _spend(self, kind: str) -> None:
         """Consume the daily budget of the counter the kind belongs to."""

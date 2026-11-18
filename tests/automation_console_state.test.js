@@ -77,4 +77,14 @@ test('automation console draft isolation', async t => {
     assert.equal(plan.seek_zero_trigger_negative_enabled, true);
     assert.equal(plan.equity_seeker_enabled, true);
   });
+
+  await t.test('recalc on new operation defaults on and mirrors explicit false', () => {
+    const legacy = fromPlan({ enabled: true, take_profit_enabled: true, take_profit_value: 100 });
+    assert.equal(legacy.recalculate_on_new_operation, true);
+    const off = fromPlan({ enabled: true, take_profit_enabled: true, take_profit_value: 100, recalculate_on_new_operation: false });
+    assert.equal(off.recalculate_on_new_operation, false);
+    const draft = { ...off, recalculate_on_new_operation: false };
+    assert.equal(samePlan(draft, off), true);
+    assert.equal(samePlan(draft, legacy), false);
+  });
 });

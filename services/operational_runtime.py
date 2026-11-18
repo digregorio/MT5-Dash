@@ -11,6 +11,7 @@ from services.data_storage import DataStorage
 from services.mt5_service import MT5Service
 from services.trade_journal_service import TradeJournalService
 from services.automation_control import AutomationControl
+from services.automation_domain import equity_seeker_profit_target
 from services.automation_watch import AutomationWatch
 from services.position_manager import PositionManager
 from services.operation_cycle import OperationCycleTracker
@@ -250,6 +251,11 @@ class OperationalRuntime:
                 self.state = "MT5_UNAVAILABLE"
                 self.last_error = message
                 self._publish_status()
+                # The notification monitor must not depend on MT5 being reachable at
+                # boot. It is the only writer of the operational curve snapshots and
+                # of the session min/max alerts, and its loop already no-ops while the
+                # terminal is down; poll_once() restarts it if the thread ever dies.
+                self._start_notification_monitor()
                 self._start_poll_thread()
                 return True, f"Worker alive, MT5 unavailable: {message}"
             # L6: Reconciliacao no boot - clear stale armed plans
@@ -260,14 +266,23 @@ class OperationalRuntime:
                     logger.warning("Automation watch could not start; continuing DEGRADED")
             except Exception:
                 logger.exception("Safety start failed; continuing DEGRADED")
-            try:
-                if self.notifications and not self.notifications.start():
-                    logger.warning("Notification monitor could not start; continuing DEGRADED")
-            except Exception:
-                logger.exception("Notification start failed; continuing DEGRADED")
+            self._start_notification_monitor()
             self.state = "MONITORING"
             self._start_poll_thread()
             return True, "Runtime started"
+
+    def _start_notification_monitor(self) -> None:
+        """Best-effort start of the notification monitor.
+
+        Never raises: an unavailable monitor degrades the worker instead of
+        killing it. Safe to call repeatedly — ``is_running`` short-circuits when
+        the thread is already alive, so the recovery path can call it every poll.
+        """
+        try:
+            if self.notifications and not self.notifications.is_running and not self.notifications.start():
+                logger.warning("Notification monitor could not start; continuing DEGRADED")
+        except Exception:
+            logger.exception("Notification start failed; continuing DEGRADED")
 
     def stop(self) -> None:
         with self._lock:
@@ -359,6 +374,11 @@ class OperationalRuntime:
                 self.automation_watch.start()
         except Exception:
             logger.exception("Automation watch could not recover after MT5 reconnect")
+        # Same recovery for the notification monitor. Without it, a boot with MT5
+        # unavailable (or a silently dead thread) silences the operational curve
+        # snapshots and the session min/max alerts for the process's whole life.
+        if self.notifications and not self.notifications.is_running:
+            self._start_notification_monitor()
         self._last_good_account = dict(account) if isinstance(account, dict) else account
         try:
             records = positions.to_dict(orient="records") if positions is not None and not positions.empty else []
@@ -366,10 +386,9 @@ class OperationalRuntime:
             records = []
         self._last_good_positions = list(records)
         self._last_ok_time = _time.time()
-        try:
-            self.journal.observe(account, records, snapshot_valid=True)
-        except Exception:
-            logger.debug("Journal observe failed", exc_info=True)
+        # NotificationService owns journal observations and closure deal lookup.
+        # Independent snapshots from this poll can arrive out of order and
+        # falsely close/reopen positions already observed by that service.
         # Session metrics: the tracker decides from the position tickets whether
         # this reading is the same operation, a new one or a finished one, and
         # only then updates the extremes. Failures are logged loudly: a silent
@@ -561,6 +580,90 @@ class OperationalRuntime:
         tickets = [int(v) for v in positions.loc[mask, "ticket"].tolist()]
         return self.mt5.close_selected_positions(tickets)
 
+    def _market_close_info(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Per-symbol close schedule + projected carry (swap) for the UI banner.
+
+        Everything the dashboard needs to answer "can I hold this position
+        through the close, and what will it cost me?" — mined from the broker
+        (symbol_info): swap mode/rates, tick values, contract size, 3-day
+        rollover weekday. Read-only; safe to call on every poll.
+
+        Swap amounts are PER LOT in the account currency; the caller multiplies
+        by the real position volume (and the UI shows long/short separately).
+        """
+        import MetaTrader5 as mt5
+        from datetime import datetime
+        from services.market_close_service import position_close_brief, swap_one_night
+
+        symbols = payload.get("symbols") or []
+        if not isinstance(symbols, list) or not symbols or len(symbols) > 50:
+            raise ValueError("symbols must be a non-empty list (max 50)")
+        first = str(symbols[0]).strip().upper()
+        offset = self.mt5.get_server_utc_offset_hours(first)
+        from services.trade_enrichment import server_now as server_now_from_offset
+        server_now = server_now_from_offset(float(offset) if offset is not None else 0.0)
+        account_currency = (self._last_good_account or {}).get("currency")
+
+        items: dict[str, Any] = {}
+        for raw_name in symbols[:50]:
+            name = str(raw_name).strip().upper()
+            if not name or name in items:
+                continue
+
+            def _info():
+                info = mt5.symbol_info(name)
+                if info is None:
+                    return None
+                if not info.visible:
+                    mt5.symbol_select(name, True)
+                tick = mt5.symbol_info_tick(name)
+                return info, tick
+
+            try:
+                packed = self.mt5.run_serialized(_info, timeout=4.0, priority="bulk")
+            except TypeError:
+                packed = self.mt5.run_serialized(_info, timeout=4.0)
+            if packed is None:
+                continue
+            info, tick = packed
+            price = None
+            if tick is not None:
+                price = float(getattr(tick, "bid", 0.0) or 0.0) or float(getattr(tick, "last", 0.0) or 0.0) or None
+            payload_info = {
+                "point": getattr(info, "point", None),
+                "trade_tick_size": getattr(info, "trade_tick_size", None),
+                "trade_tick_value": getattr(info, "trade_tick_value", None),
+                "trade_contract_size": getattr(info, "trade_contract_size", None),
+                "currency_base": getattr(info, "currency_base", None),
+                "currency_profit": getattr(info, "currency_profit", None),
+                "swap_mode": int(getattr(info, "swap_mode", 0) or 0),
+                "swap_long": getattr(info, "swap_long", None),
+                "swap_short": getattr(info, "swap_short", None),
+                "swap_rollover3days": getattr(info, "swap_rollover3days", None),
+                "price": price,
+                "account_currency": account_currency,
+            }
+            # Neutral brief (side/volume irrelevant for the schedule part).
+            brief = position_close_brief(name, "long", 1.0, payload_info, server_now)
+            long_swap = swap_one_night(payload_info, "long", 1.0)
+            short_swap = swap_one_night(payload_info, "short", 1.0)
+            items[name] = {
+                "symbol": name,
+                "class": brief.get("class"),
+                "trades_24_7": brief.get("trades_24_7", False),
+                "close_at": brief.get("close_at"),
+                "close_in_minutes": brief.get("close_in_minutes"),
+                "close_kind": brief.get("close_kind"),
+                "reopen_minutes": brief.get("reopen_minutes"),
+                "triple_swap_night": brief.get("triple_swap_night"),
+                "swap_mode": long_swap.get("mode"),
+                "swap_currency": long_swap.get("currency"),
+                "swap_per_lot": {"long": long_swap.get("amount"), "short": short_swap.get("amount")},
+                "swap_exact": bool(long_swap.get("exact", True) and short_swap.get("exact", True)),
+            }
+        return {"items": items, "server_utc_offset_hours": offset,
+                "generated_at": datetime.now().isoformat(timespec="seconds")}
+
     def _automation_snapshot(self) -> dict[str, Any]:
         account = self._last_good_account or {}
         positions = self._last_good_positions or []
@@ -602,6 +705,8 @@ class OperationalRuntime:
             if info is None:
                 raise KeyError("Asset not found")
             return {"symbol": symbol, "digits": getattr(info, "digits", None), "point": getattr(info, "point", None), "trade_tick_size": getattr(info, "trade_tick_size", None), "trade_tick_value": getattr(info, "trade_tick_value", None)}
+        if action == "GET_MARKET_CLOSE_INFO":
+            return self._market_close_info(payload)
         if action.startswith("CLOSE"):
             if not bool(getattr(self.mt5, "connected", False)):
                 raise RuntimeError("MT5_UNAVAILABLE: close command rejected")
@@ -636,7 +741,13 @@ class OperationalRuntime:
                     if self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
                         tp_target = self.automation.plan.take_profit_value
                     elif self.automation.plan.equity_seeker_enabled and self.automation.plan.equity_seeker_target is not None:
-                        tp_target = self.automation.plan.equity_seeker_target - sample.get('balance', 0.0) - sample.get('credit', 0.0)
+                        # Equity Seeker target is withdrawable equity (ex-credit)
+                        # and balance is already ex-credit: profit needed is
+                        # target - balance. The bonus is excluded by
+                        # construction; subtracting credit again would start
+                        # the TP too early.
+                        tp_target = equity_seeker_profit_target(
+                            self.automation.plan.equity_seeker_target, sample.get('balance', 0.0) or 0.0)
                     if tp_target is not None:
                         installed = self.mt5.install_aggregate_take_profit(tp_target)
                         if installed.get('success') is not True or installed.get('confirmed') is not True:

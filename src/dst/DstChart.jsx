@@ -91,7 +91,6 @@ export default function DstChart({ symbol, timeframe, count = 500, trades, heigh
             onClick={() => setResetSignal(n => n + 1)}>↺</button>
         </div>
       </div>
-      {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
       <DstChartCanvas key={`dst-chart-${symbol}-${timeframe}-${resetSignal}`}
         symbol={symbol} timeframe={timeframe} count={count} trades={trades} height={height} />
     </div>
@@ -261,6 +260,7 @@ function DstChartCanvas({ symbol, timeframe, count = 500, trades, height = 420 }
 
   return (
     <div className="ict-chart-wrap">
+      {staleNote && <div className="muted small" style={{ padding: '4px 8px' }}>{staleNote}</div>}
       <div ref={hostRef} className="ict-lwc" style={{ height }} role="img" aria-label={`Gráfico DEMA Supertrend ${symbol} ${timeframe}`} />
       {loading && <div className="empty small">Carregando barras…</div>}
       {!loading && error && <div className="error" role="alert">{error}</div>}

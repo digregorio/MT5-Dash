@@ -89,7 +89,12 @@ function AutomationConsole({ commandsEnabled }) {
   const account = telemetry?.account || {};
   const currency = account.currency || 'USD';
   const profit = n(account.profit);
-  const equity = n(account.equity);
+  // Equity usado nas automações: o bônus (credit) não é sacável, então a
+  // base de percentuais e a comparação do Equity Seeker usam equity sem
+  // bônus (equity − crédito). O backend já expõe withdrawable_equity;
+  // o fallback mantém a tela consistente com amostras legadas.
+  const credit = n(account.credit) ?? 0;
+  const equity = n(account.withdrawable_equity) ?? (n(account.equity) == null ? null : n(account.equity) - credit);
   const positions = telemetry?.positions || [];
   const hasPositions = positions.length > 0;
   const workerAlive = telemetry?.worker_alive !== false;
@@ -333,7 +338,8 @@ function AutomationConsole({ commandsEnabled }) {
       </div>
       <div className="ac-account-strip" aria-label="Valores atuais da conta" aria-busy={!telemetry}>
         <div><span>Profit flutuante</span><strong className={profit == null ? '' : profit >= 0 ? 'positive' : 'negative'}>{profit == null ? 'Indisponível' : money(profit, currency)}</strong></div>
-        <div><span>Equity</span><strong>{equity == null ? 'Indisponível' : money(equity, currency)}</strong></div>
+        <div><span>Equity (sem bônus)</span><strong>{equity == null ? 'Indisponível' : money(equity, currency)}</strong></div>
+        {credit > 0 && <div><span>Bônus (não sacável)</span><strong>{money(credit, currency)}</strong></div>}
         <div><span>Posições</span><strong>{hasPositions ? positions.length : 'Nenhuma'}</strong></div>
       </div>
     </header>
@@ -352,17 +358,17 @@ function AutomationConsole({ commandsEnabled }) {
     <div className={`ac-dirty-row ${dirty ? '' : 'is-empty'}`} aria-hidden={!dirty}>{dirty && <><span><b>Rascunho editado.</b></span><button type="button" className="ac-button ac-button-quiet" onClick={revert}>Descartar edições</button></>}</div>
     {message && <div className={`ac-message ${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</div>}
 
-    <div className="ac-section-heading"><div><h3>Regras de saída</h3><p>Valores absolutos usam a moeda da conta. Percentuais são calculados sobre o equity atual.</p></div><span className="ac-last-check">Última verificação <b>{remote?.last_check_at ? dateTime(remote.last_check_at * 1000) : planLoaded ? 'Sem leitura' : 'Carregando…'}</b></span></div>
+    <div className="ac-section-heading"><div><h3>Regras de saída</h3><p>Valores absolutos usam a moeda da conta. Percentuais e a meta do Equity Seeker são calculados sobre o equity sem bônus (equity − crédito), pois o bônus não é sacável.</p></div><span className="ac-last-check">Última verificação <b>{remote?.last_check_at ? dateTime(remote.last_check_at * 1000) : planLoaded ? 'Sem leitura' : 'Carregando…'}</b></span></div>
 
     <div className="ac-protection-grid">
       <ProtectionCard className="risk" title="Stop Loss" description="Fecha as posições quando o profit atinge o limite de perda." enabled={draft.stop_loss_enabled} onEnabled={onRuleChange('stop_loss_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'stop_loss', draft.stop_loss_enabled, n(draft.stop_loss_value) != null || n(draft.stop_loss_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.stop_loss?.state} active={protectionActive && persisted.stop_loss_enabled}>
-        <div className="ac-input-label"><label htmlFor="stop-loss-mode">Base do limite</label><select id="stop-loss-mode" value={stopMode} onChange={event => setMoneyMode('stop_loss', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity</option></select></div>
+        <div className="ac-input-label"><label htmlFor="stop-loss-mode">Base do limite</label><select id="stop-loss-mode" value={stopMode} onChange={event => setMoneyMode('stop_loss', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity (sem bônus)</option></select></div>
         <NumberField disabled={!planLoaded} id="stop-loss-value" label={stopMode === 'percent' ? 'Perda máxima' : 'Limite de profit'} suffix={stopMode === 'percent' ? '%' : currency} value={stopMode === 'percent' ? draft.stop_loss_percentage : draft.stop_loss_value} onChange={onFieldChange(stopMode === 'percent' ? 'stop_loss_percentage' : 'stop_loss_value')} error={showValidation && errors.some(error => error.includes('Stop Loss')) ? errors.find(error => error.includes('Stop Loss')) : null} />
         <Proximity remote={remote?.protections?.stop_loss} current={profit} threshold={stopMode === 'percent' && equity != null ? -Math.abs(equity * Number(draft.stop_loss_percentage || 0) / 100) : n(draft.stop_loss_value)} mode="lower" currency={currency} />
       </ProtectionCard>
 
       <ProtectionCard className="reward" title="Take Profit" description="Fecha as posições quando o resultado alcança o objetivo configurado." enabled={draft.take_profit_enabled} onEnabled={onRuleChange('take_profit_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'take_profit', draft.take_profit_enabled, n(draft.take_profit_value) != null || n(draft.take_profit_percentage) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.take_profit?.state} active={protectionActive && persisted.take_profit_enabled}>
-        <div className="ac-input-label"><label htmlFor="take-profit-mode">Base do objetivo</label><select id="take-profit-mode" value={takeMode} onChange={event => setMoneyMode('take_profit', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity</option></select></div>
+        <div className="ac-input-label"><label htmlFor="take-profit-mode">Base do objetivo</label><select id="take-profit-mode" value={takeMode} onChange={event => setMoneyMode('take_profit', event.target.value)} disabled={!planLoaded}><option value="value">Valor da conta</option><option value="percent">Percentual do equity (sem bônus)</option></select></div>
         <NumberField disabled={!planLoaded} id="take-profit-value" label={takeMode === 'percent' ? 'Ganho desejado' : 'Meta de profit'} suffix={takeMode === 'percent' ? '%' : currency} value={takeMode === 'percent' ? draft.take_profit_percentage : draft.take_profit_value} onChange={onFieldChange(takeMode === 'percent' ? 'take_profit_percentage' : 'take_profit_value')} error={showValidation ? errors.find(error => error.includes('Take Profit')) || null : null} />
         <Proximity remote={remote?.protections?.take_profit} current={profit} threshold={takeMode === 'percent' && equity != null ? Math.abs(equity * Number(draft.take_profit_percentage || 0) / 100) : n(draft.take_profit_value)} mode="higher" currency={currency} />
       </ProtectionCard>
@@ -375,11 +381,19 @@ function AutomationConsole({ commandsEnabled }) {
         <Proximity remote={remote?.protections?.seek_zero} current={profit} threshold={profit != null && profit < 0 ? n(draft.seek_zero_trigger_negative_value) : n(draft.seek_zero_trigger_positive_value)} mode="nearest" currency={currency} />
       </ProtectionCard>
 
-      <ProtectionCard className="equity" title="Equity Seeker" description="Encerra as posições quando o equity cruza a meta, acompanhando a direção identificada ao ativar." enabled={draft.equity_seeker_enabled} onEnabled={onRuleChange('equity_seeker_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'equity_seeker', draft.equity_seeker_enabled, n(draft.equity_seeker_target) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.equity_seeker?.state} active={protectionActive && persisted.equity_seeker_enabled}>
-        <NumberField disabled={!planLoaded} id="equity-target" label="Meta de equity" suffix={currency} value={draft.equity_seeker_target} onChange={onFieldChange('equity_seeker_target')} error={showValidation ? errors.find(error => error.includes('equity')) || null : null} />
+      <ProtectionCard className="equity" title="Equity Seeker" description="Encerra as posições quando o equity sem bônus cruza a meta, acompanhando a direção identificada ao ativar." enabled={draft.equity_seeker_enabled} onEnabled={onRuleChange('equity_seeker_enabled')} disabled={!planLoaded} masterEnabled={backendPlanEnabled} state={statusFor(remote, 'equity_seeker', draft.equity_seeker_enabled, n(draft.equity_seeker_target) != null, armed, hasPositions, connected)} stateCode={remote?.protections?.equity_seeker?.state} active={protectionActive && persisted.equity_seeker_enabled}>
+        <NumberField disabled={!planLoaded} id="equity-target" label="Meta de equity (sem bônus)" suffix={currency} value={draft.equity_seeker_target} onChange={onFieldChange('equity_seeker_target')} error={showValidation ? errors.find(error => error.includes('equity')) || null : null} />
         <div className="ac-equity-reading"><span>Direção observada</span><b>{remote?.equity_seeker_side === 'up' ? 'Subida até a meta' : remote?.equity_seeker_side === 'down' ? 'Queda até a meta' : protectionActive && persisted.equity_seeker_enabled ? 'Aguardando movimento para inferir' : 'Definida ao ativar'}</b></div>
         <Proximity remote={remote?.protections?.equity_seeker} current={equity} threshold={n(draft.equity_seeker_target)} mode="nearest" currency={currency} />
       </ProtectionCard>
+    </div>
+
+    <div className="ac-recalc-row">
+      <label className="ac-rule-toggle ac-switch">
+        <input type="checkbox" checked={draft.recalculate_on_new_operation !== false} onChange={event => update('recalculate_on_new_operation', event.target.checked)} disabled={!planLoaded} />
+        <span className="ac-switch-track" aria-hidden="true"><i /></span>
+        <span><b>Recalcular TP/SL em nova operação do mesmo ativo</b><small>{draft.recalculate_on_new_operation !== false ? 'Ativado: posições novas no ativo sob escopo entram no cálculo agregado do TP.' : 'Desativado: o TP instalado no armamento é mantido e posições novas no mesmo ativo não recebem o TP automático.'}</small></span>
+      </label>
     </div>
 
     <div className="ac-save-row">

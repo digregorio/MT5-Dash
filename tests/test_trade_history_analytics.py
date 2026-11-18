@@ -157,6 +157,17 @@ def test_sync_refuses_without_account_identity():
     assert storage.metadata["status"] == "error"
 
 
+def test_sync_fetches_complete_position_when_opening_is_outside_window(monkeypatch):
+    deals, account, _, _ = _history_fixture()
+    storage = _FakeStorage()
+    service = TradeHistoryService(_FakeMT5(deals[:2], account), storage)
+    monkeypatch.setattr(service, "_fetch_deals", lambda *args: [service._deal_dict(deals[1])])
+    result = service.sync(days=16)
+    assert result["trades_imported"] == 1
+    assert storage.trades[0]["net_profit"] == 99
+    assert storage.metadata["status"] == "ok"
+
+
 def test_sync_ok_records_coverage():
     deals_a, acc_a, *_ = _history_fixture()
     storage = _FakeStorage()

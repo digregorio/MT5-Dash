@@ -135,9 +135,13 @@ class NotificationService:
         # Session transition tracking
         self._last_session_check_time = 0.0
         self._session_check_interval = 60.0  # Check every minute
-        self._alerted_session_transitions: set = set() 
+        self._alerted_session_transitions: set = set()
         
-        atexit.register(self._cleanup)
+        # Market-close / swap (carry) warnings for open positions.
+        # Dedupe keys: f"{ticket}|{close_iso}|{marker}" -> persisted daily.
+        self._market_close_check_interval = 30.0
+        self._last_market_close_check_time = 0.0
+        self._alerted_market_close: set = set()
         logger.info("NotificationService initialized")
 
     @property
@@ -203,7 +207,13 @@ class NotificationService:
             # PERF: Get account_info first and extract profit from it
             # This avoids calling get_global_profit() which internally calls get_account_info() again
             account_info = self._mt5_service.get_account_info()
-            current_profit = account_info.get('profit', 0.0) if account_info else 0.0
+            # Unknown reading (timeout/None from MT5) must stay None — never
+            # 0.0. Defaulting to 0.0 made a 2s account_info timeout look like
+            # a genuine drop to zero and fired a false "Profit Turned Red"
+            # (observed: 03:15:32 timeout -> 03:15:35 red at $0.00 ->
+            # 03:15:40 new max profit). See _check_profit_cross_zero.
+            current_profit = account_info.get('profit') if account_info else None
+            positions = None
             
             if account_info:
                 # Fetch one valid position snapshot for this cycle.
@@ -287,6 +297,9 @@ class NotificationService:
                         closed_count=closed_count or None,
                         day_profit=self._day_realized_profit,
                         day_trades=self._day_realized_trades or None,
+                        # Equity da leitura atual: é a base do resultado da
+                        # operação (flat == balance) que decide o lembrete de saque.
+                        equity=account_info.get('equity'),
                     )
                 except (AttributeError, KeyError, TypeError, ValueError) as exc:
                     logger.debug("New-position check skipped: %s", exc)
@@ -294,8 +307,11 @@ class NotificationService:
                 self._check_withdrawal_reminder_safe()
             self._check_price_alerts_safe()
             
-            # 4. Check Special Profit Alerts (Cross 0)
-            self._check_profit_cross_zero(current_profit, positions=positions)
+            # 4. Check Special Profit Alerts (Cross 0). Only a known reading
+            # may move the latch: a timeout (current_profit is None) skips
+            # the check entirely instead of feeding it a phantom zero.
+            if current_profit is not None:
+                self._check_profit_cross_zero(current_profit, positions=positions)
             
             # 5. Check History for Filled TPs (Throttled 5s)
             self._check_tp_execution()
@@ -309,6 +325,9 @@ class NotificationService:
             
             # 8. Check Session Transitions
             self._check_session_transitions()
+
+            # 9. Market close / swap warnings for open positions
+            self._check_market_close(positions if account_info else None)
             
         except (AttributeError, KeyError, TypeError) as e:
             logger.error(f"Notification Cycle Error: {e}", exc_info=True)
@@ -324,8 +343,11 @@ class NotificationService:
             if not snapshot_valid:
                 return None
             position_records = positions.to_dict(orient="records") if not positions.empty else []
-            open_ids = self._trade_journal.open_trade_ids()
-            current_ids = {f"position:{int(item.get('ticket'))}" for item in position_records if item.get('ticket') is not None}
+            open_ids = self._trade_journal.open_trade_ids(account_info)
+            current_ids = {
+                self._trade_journal.position_trade_id(account_info, item)
+                for item in position_records if item.get('ticket') is not None
+            }
             closed_ids = open_ids - current_ids
             close_deals = self._load_trade_close_deals(closed_ids)
             result = self._trade_journal.observe(
@@ -520,9 +542,23 @@ class NotificationService:
             logger.debug("Price alert check skipped: %s", exc)
 
     def _check_profit_cross_zero(self, current_profit: float, positions: Any = None):
+        # Unknown reading (MT5 timeout -> None account_info): ignore WITHOUT
+        # touching the latched state or the cooldown. Same rule the margin
+        # checks already follow — treating missing data as 0.0 fired phantom
+        # red/green transitions.
+        if current_profit is None:
+            return
+        # Zero is neutral, not red. ``profit > 0`` classified exactly 0.0 as
+        # negative, so any transient/flat zero emitted "Profit Turned Red!
+        # dropped below zero! Current: $0.00" (12 of 24 down alerts in
+        # alert_history.json were at $0.00, each immediately followed by a
+        # new-max-profit alert proving the zero was phantom). Keep the latch
+        # as-is on zero; a later strictly-negative reading still crosses.
+        if current_profit == 0:
+            return
         now = time.time()
         if now - self._last_profit_cross_0_time < self._profit_cross_cooldown: return
-        
+
         is_pos = current_profit > 0
         # Establish the baseline silently. A newly started worker must never
         # announce a transition merely because its initial profit is positive
@@ -561,25 +597,43 @@ class NotificationService:
         self._day_realized_profit += profit
         self._day_realized_trades += count
 
-    def _has_withdrawal_today(self) -> Optional[bool]:
-        """WD no histórico de deals de balance de hoje (tri-state; None = MT5 falhou).
+    def _has_withdrawal_since(self, since: Optional[float]) -> Optional[bool]:
+        """WD no histórico de deals de balance desde ``since`` (tri-state; None = MT5 falhou).
 
         ``history_deals_get`` roda no worker (dono do MT5) via fila serializada.
+        A janela começa no fechamento da operação (com uma folga para um saque
+        feito logo antes do último fechamento), não na meia-noite: um lembrete
+        que sobreviveu ao restart precisa enxergar o saque feito no dia anterior.
         """
         if not self._mt5_service:
             return None
         try:
             from datetime import datetime as _dt, timedelta as _td
 
+            tokens = tuple(getattr(config, 'WITHDRAWAL_COMMENT_TOKENS', ()) or ()) or (
+                "wd", "withdraw", "withdrawal", "saque", "retirada",
+            )
+            grace = float(getattr(config, 'WITHDRAWAL_LOOKBACK_GRACE_SECONDS', 3600.0) or 0.0)
+            start = _dt.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            if since:
+                try:
+                    # A janela começa no fechamento da operação (com folga), não
+                    # na meia-noite: um saque feito de manhã não pode cancelar o
+                    # lembrete de um lucro realizado à tarde, e um lembrete que
+                    # sobreviveu ao restart ainda enxerga o saque de ontem.
+                    start = _dt.fromtimestamp(float(since) - grace)
+                except (OverflowError, OSError, ValueError):
+                    pass
+
             def fetch():
                 import MetaTrader5 as mt5
-                start = _dt.now().replace(hour=0, minute=0, second=0, microsecond=0)
                 deals = mt5.history_deals_get(start, _dt.now() + _td(days=1)) or ()
                 for d in deals:
-                    if getattr(d, "type", None) == 2:  # DEAL_TYPE_BALANCE
-                        comment = str(getattr(d, "comment", "") or "").lower()
-                        if "wd" in comment or "withdraw" in comment or "saque" in comment:
-                            return True
+                    if getattr(d, "type", None) != 2:  # DEAL_TYPE_BALANCE
+                        continue
+                    comment = str(getattr(d, "comment", "") or "").lower()
+                    if any(token in comment for token in tokens):
+                        return True
                 return False
 
             try:
@@ -590,12 +644,19 @@ class NotificationService:
             logger.debug("withdrawal lookup failed", exc_info=True)
             return None
 
+    def _has_withdrawal_today(self) -> Optional[bool]:
+        """Compatibilidade: janela a partir da meia-noite local."""
+        return self._has_withdrawal_since(None)
+
     def _check_withdrawal_reminder_safe(self) -> None:
         """Dispara o lembrete de saque apenas quando vencido; MT5 só nesses instantes."""
         if not self._alert_service or not self._alert_service.withdrawal_check_due():
             return
         try:
-            self._alert_service.check_withdrawal_reminder(self._has_withdrawal_today())
+            state = self._alert_service.withdrawal_state()
+            self._alert_service.check_withdrawal_reminder(
+                self._has_withdrawal_since(state.get('scheduled_at'))
+            )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             logger.debug("withdrawal reminder skipped: %s", exc)
 
@@ -679,11 +740,14 @@ class NotificationService:
                 symbols = ", ".join(sorted({str(d.get('symbol')) for _, d in new_deals}))
                 title = f"📦 {len(new_deals)} posições encerradas em lote"
                 message = f"{symbols} · resultado somado: {total:+.2f}"
-                self._alert_service.add_alert({
-                    'type': 'batch_closed', 'title': title, 'message': message,
-                    'total_closed': len(new_deals), 'profit': total, 'symbol': symbols,
-                    'timestamp': self._alert_service._get_timestamp(),
-                }) if hasattr(self._alert_service, 'add_alert') else None
+                if hasattr(self._alert_service, 'add_alert'):
+                    # ``add_alert(alert_type, message, data)`` — the extra fields
+                    # (including the custom title) go in ``data``, which updates
+                    # the history entry after the defaults are built.
+                    self._alert_service.add_alert(
+                        'batch_closed', message,
+                        {'title': title, 'total_closed': len(new_deals), 'profit': total, 'symbol': symbols},
+                    )
                 logger.info("batch close: %s deals (%s) total %+.2f — individual sounds suppressed",
                             len(new_deals), symbols, total)
                 for kind, deal in new_deals:
@@ -906,4 +970,143 @@ class NotificationService:
             
         except (AttributeError, KeyError, ValueError) as e:
             logger.error(f"Error checking session transitions: {e}", exc_info=True)
+
+    # =========================================================================
+    # Market close / swap (carry) warnings for open positions
+    # =========================================================================
+
+    def _check_market_close(self, positions) -> None:
+        """Warn per position when its market close/rollover is soon + carry cost.
+
+        Milestones at 90 min and 60 min before the boundary (fail-safe windows so a
+        30s poll never misses them). Each (ticket, close, milestone) fires once;
+        a position held across days re-arms on the next boundary. Crypto is 24/7:
+        the boundary is the nightly swap rollover (no market close). All assets
+        — every symbol in the ICT watchlist — get a swap projection. Symbol info
+        (swap mode/rates, 3-day rollover) comes from the broker via symbol_info.
+        """
+        import MetaTrader5 as mt5
+        from datetime import datetime
+        from services.market_close_service import position_close_brief
+        from services.trade_enrichment import server_now as server_now_from_offset
+
+        if positions is None or getattr(positions, "empty", True):
+            self._alerted_market_close.clear()
+            return
+        if time.time() - self._last_market_close_check_time < self._market_close_check_interval:
+            return
+        self._last_market_close_check_time = time.time()
+
+        try:
+            records = positions.to_dict(orient="records")
+        except Exception:
+            return
+        if not records:
+            self._alerted_market_close.clear()
+            return
+
+        today = datetime.now().strftime("%Y-%m-%d")
+        # Keys are stored as f"{today}|{ticket}|{close_at}|{milestone}"; prune
+        # anything whose day prefix is older than today.
+        self._alerted_market_close = {k for k in self._alerted_market_close if str(k).split("|", 1)[0] == today}
+
+        # One offset probe (cached in mt5_service) per pass; the schedule uses
+        # the server clock, not the local one.
+        offset = getattr(self._mt5_service, "get_server_utc_offset_hours", lambda _s: None)(None)
+        server_now = server_now_from_offset(float(offset) if offset is not None else 0.0)
+
+        for p in records:
+            symbol = str(p.get("symbol") or "").upper()
+            ticket = p.get("ticket")
+            if not symbol or ticket is None:
+                continue
+            try:
+                vol = float(p.get("volume") or 0.0)
+            except (TypeError, ValueError):
+                vol = 0.0
+            side = "long" if str(p.get("type")) == "Buy" else "short"
+
+            def _info():
+                info = mt5.symbol_info(symbol)
+                if info is None:
+                    return None
+                if not info.visible:
+                    mt5.symbol_select(symbol, True)
+                tick = mt5.symbol_info_tick(symbol)
+                return info, tick
+
+            try:
+                packed = self._mt5_service.run_serialized(_info, timeout=4.0, priority="bulk")
+            except TypeError:
+                packed = self._mt5_service.run_serialized(_info, timeout=4.0)
+            except Exception:  # noqa: BLE001 - alerts must never break the loop
+                continue
+            if packed is None:
+                continue
+            info, tick = packed
+            price = None
+            if tick is not None:
+                price = float(getattr(tick, "bid", 0.0) or 0.0) or float(getattr(tick, "last", 0.0) or 0.0) or None
+            payload_info = {
+                "point": getattr(info, "point", None),
+                "trade_tick_size": getattr(info, "trade_tick_size", None),
+                "trade_tick_value": getattr(info, "trade_tick_value", None),
+                "trade_contract_size": getattr(info, "trade_contract_size", None),
+                "currency_base": getattr(info, "currency_base", None),
+                "currency_profit": getattr(info, "currency_profit", None),
+                "swap_mode": int(getattr(info, "swap_mode", 0) or 0),
+                "swap_long": getattr(info, "swap_long", None),
+                "swap_short": getattr(info, "swap_short", None),
+                "swap_rollover3days": getattr(info, "swap_rollover3days", None),
+                "price": price,
+                "account_currency": (getattr(self._state_store, "account_data", lambda: {})() or {}).get("currency"),
+            }
+            brief = position_close_brief(symbol, side, vol, payload_info, server_now)
+            is_24h = bool(brief.get("trades_24_7"))
+            minutes = brief.get("close_in_minutes")
+            close_at = brief.get("close_at")
+            swap = brief.get("swap_one_night") or {}
+            amount = swap.get("amount")
+            currency = swap.get("currency") or ""
+            triple = bool(brief.get("triple_swap_night"))
+            exact = bool(swap.get("exact", True))
+
+            for milestone, label in ((90, "1h30"), (60, "1h")):
+                key = f"{ticket}|{close_at}|{milestone}"
+                if key in self._alerted_market_close:
+                    continue
+                if minutes is None or not (milestone - 5 <= minutes <= milestone + 10):
+                    continue
+                self._alerted_market_close.add(f"{today}|{key}")
+                swap_txt = (
+                    "?" if not exact or amount is None else
+                    f"swap {'+' if amount > 0 else ''}{amount:.2f} {currency}{' (3x hoje!)' if triple else ''}"
+                )
+                reopen = brief.get("reopen_minutes")
+                reopen_txt = "" if is_24h else (f", reabre em ~{reopen} min" if reopen else "")
+                if is_24h:
+                    title = f"🌙 {symbol} rollover em {label} (24h)"
+                    message = (
+                        f"{side.upper()} {vol} {symbol}: rollover em {label} ({close_at} server, sem fechamento — mercado 24h). "
+                        f"{swap_txt}.{reopen_txt}"
+                    )
+                else:
+                    title = f"⏰ {symbol} fecha em {label}"
+                    message = (
+                        f"{side.upper()} {vol} {symbol}: mercado fecha em {label} ({close_at} server). "
+                        f"{swap_txt}.{reopen_txt}"
+                    )
+                if self._alert_service:
+                    try:
+                        self._alert_service.send_desktop_notification(title, message)
+                        self._alert_service.send_sound_alert(alert_type="market_close_warning", frequency=1200, duration=300)
+                        self._alert_service.send_ntfy_notification(title, message, priority="high", tags=["hourglass", "chart"])
+                        self._alert_service.add_alert("market_close_warning", message, data={
+                            "symbol": symbol, "ticket": ticket, "close_at": close_at,
+                            "swap_amount": amount, "triple_swap": triple, "milestone": milestone,
+                            "trades_24_7": is_24h, "close_kind": brief.get("close_kind"),
+                        })
+                    except Exception:  # noqa: BLE001 - delivery failures never kill the loop
+                        logger.debug("market-close notification delivery failed", exc_info=True)
+                    logger.info("Market close warning: %s", message)
 

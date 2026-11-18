@@ -33,6 +33,17 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _required_flag(value: Any) -> bool:
+    """Normalize the ``account_sensitivity_required`` marker.
+
+    The producer sends a real ``bool``; an integer ``1`` (JSON/serialization)
+    is also honored. NaN (pandas filling a missing optional column) and any
+    other value are ``False`` — a missing marker must never silently force the
+    conversion path, and a non-bool must never silently force raw ticks.
+    """
+    return value is True or value == 1
+
+
 def _direction(position_type: Any) -> int:
     return 1 if str(position_type or "").strip().lower() in {"buy", "long", "0"} else -1
 
@@ -44,7 +55,9 @@ def _digits(value: Any, default: int = 5) -> int:
     return max(0, min(10, int(parsed)))
 
 
-def _round_to_tick(price: float, tick_size: float, digits: int) -> float:
+def _round_to_tick(price: float, tick_size: float | None, digits: int) -> float:
+    if tick_size is None or tick_size <= 0:
+        return round(price, digits)
     return round(round(price / tick_size) * tick_size, digits)
 
 
@@ -69,10 +82,12 @@ def calculate_aggregate_take_profit(
     """Calculate TP prices using each position's observed MT5 P/L-to-price ratio.
 
     The primary ratio is derived from the live snapshot itself: the current
-    floating result is compared with the entry price and current price. This
+    price-only profit is compared with the entry price and current price. This
     follows the same movement already reported by MT5 instead of assuming a
     universal tick value across assets. Tick metadata is used only as a fallback
-    when the observed movement is too small or unavailable.
+    when the observed movement is too small or unavailable. For live foreign-
+    currency instruments, an MT5 account-currency projection takes priority;
+    missing conversion prevents installation instead of trusting raw ticks.
     """
     target = _finite(target_profit)
     if target is None:
@@ -158,6 +173,9 @@ def calculate_aggregate_take_profit(
             "tick_value_loss": tick_value_loss,
             "digits": _digits(item.get("digits")),
             "direction": _direction(item.get("type")),
+            "account_sensitivity_required": _required_flag(item.get("account_sensitivity_required")),
+            "account_sensitivity_profit": _finite(item.get("account_sensitivity_profit")),
+            "account_sensitivity_loss": _finite(item.get("account_sensitivity_loss")),
         })
 
     # This is the real P/L represented by the open positions, including swap.
@@ -170,6 +188,23 @@ def calculate_aggregate_take_profit(
     for row in prepared:
         if "floating_profit" not in row:
             continue
+        direction = row["direction"]
+        observed_move = direction * (row["current_price"] - row["entry_price"]) if row.get("entry_price") is not None else 0.0
+        observed_profit = row["profit"]
+        native_sensitivity = row['account_sensitivity_profit' if favorable_move else 'account_sensitivity_loss']
+        if native_sensitivity is not None and native_sensitivity > 0:
+            row['profit_per_price'] = native_sensitivity
+            row['ratio_source'] = 'mt5_account_currency'
+            row["sensitivity"] = row["profit_per_price"]
+            total_sensitivity += row["sensitivity"]
+            continue
+        if row['account_sensitivity_required']:
+            # A known foreign-currency instrument must not silently fall back
+            # to unconverted ticks (or a cent-rounded near-entry observation).
+            row.update(valid=False, recommended_tp=None, projected_profit=None,
+                       error='Conversão MT5 para a moeda da conta indisponível')
+            warnings.append(f"{row['symbol']}: {row['error']}")
+            continue
         tick_value = row["tick_value_profit"] if favorable_move else row["tick_value_loss"]
         if row["tick_size"] is None or tick_value is None or row["tick_size"] <= 0 or tick_value <= 0 or row["volume"] <= 0:
             warnings.append(f"{row['symbol']}: tick size/value real ausente ou inválido")
@@ -177,12 +212,12 @@ def calculate_aggregate_take_profit(
             row["error"] = "MT5 não forneceu tick size/value válido para este ativo"
             continue
         row["tick_value_used"] = tick_value
-        direction = row["direction"]
-        observed_move = direction * (row["current_price"] - row["entry_price"]) if row.get("entry_price") is not None else 0.0
-        observed_profit = row["floating_profit"]
-        if observed_move > 0 and observed_profit > 0:
-            # This is the exact realized MT5 relationship for the open trade:
-            # money earned per price unit, including volume and broker pricing.
+        if (observed_move > 0 and observed_profit > 0) or (observed_move < 0 and observed_profit < 0):
+            # Both gains and losses reveal the account-currency sensitivity.
+            # Some CFDs report tick values in the instrument's profit currency;
+            # falling back merely because a trade is losing misprices its TP.
+            # Swap is a cash offset, already in floating_profit, not a price
+            # sensitivity. Including it here counts financing as price movement.
             row["profit_per_price"] = observed_profit / observed_move
             row["ratio_source"] = "observed_mt5_move"
         else:
@@ -318,6 +353,6 @@ def calculate_aggregate_take_profit(
         "target_error": target_error,
         "positions": prepared,
         "warnings": warnings,
-        "valid": valid_count > 0 and valid_count == len(valid_candidates),
+        "valid": valid_count > 0 and valid_count == len(prepared),
         "method": "TP único por ativo (símbolo+direção): alocação igual em dólares por grupo, deslocamento pela sensibilidade agregada do grupo",
     }

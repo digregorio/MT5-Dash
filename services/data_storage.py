@@ -27,6 +27,7 @@ TRADE_JOURNAL_FILE = DATA_DIR / "trade_journal.json"
 TRADE_HISTORY_FILE = DATA_DIR / "trade_history.json"
 TRADE_HISTORY_SYNC_FILE = DATA_DIR / "trade_history_sync.json"
 OPERATION_CYCLE_FILE = DATA_DIR / "operation_cycle.json"
+WITHDRAWAL_REMINDER_FILE = DATA_DIR / "withdrawal_reminder.json"
 
 class FileLock:
     """Cross-platform File Locking using atomic file creation
@@ -386,6 +387,9 @@ class DataStorage:
         default = {
             'financial_alerts': [],
             'alert_settings': {'margin_threshold': 200.0},
+            # Lembrete de saque: o critério é o lucro da OPERAÇÃO encerrada
+            # (equity flat − equity no início da operação), nunca o P/L do dia.
+            'withdrawal_reminder': {'enabled': True, 'min_profit': 25.0},
             'sound_settings': {
                 'profit_threshold': {'enabled': True, 'frequency': 1000, 'duration': 500},
                 'loss_threshold': {'enabled': True, 'frequency': 500, 'duration': 1000},
@@ -401,6 +405,7 @@ class DataStorage:
                 'sl_hit': {'enabled': True},
                 'all_positions_closed_profit': {'enabled': True},
                 'all_positions_closed_loss': {'enabled': True},
+                'withdrawal_reminder': {'enabled': True},
             },
         }
         config = self._load_json(ALERTS_FILE, default)
@@ -411,6 +416,14 @@ class DataStorage:
         config.setdefault("schema_version", 1)
         config.setdefault("financial_alerts", [])
         config.setdefault("alert_settings", {})
+        # Lembrete de saque: merge dos defaults para que um arquivo legado
+        # ganhe as chaves novas sem perder o que o operador já configurou.
+        reminder = config.get("withdrawal_reminder")
+        if not isinstance(reminder, dict):
+            reminder = {}
+            config["withdrawal_reminder"] = reminder
+        for key, value in default["withdrawal_reminder"].items():
+            reminder.setdefault(key, value)
         sound_settings = config.get("sound_settings")
         if not isinstance(sound_settings, dict):
             sound_settings = {}
@@ -457,6 +470,35 @@ class DataStorage:
         config = dict(config)
         config.setdefault("schema_version", 1)
         self._save_json(ALERTS_FILE, config)
+
+    # Withdrawal reminder runtime state. Persisted separately from the config
+    # so a worker restart inside the 1h window does not lose a pending reminder
+    # (and does not lose the equity anchor of an operation still open).
+    @staticmethod
+    def _withdrawal_state_default() -> Dict:
+        return {
+            "operation_start_equity": None,
+            "due_at": None,
+            "next_reminder_at": None,
+            "operation_profit": 0.0,
+            "scheduled_at": None,
+            "start_equity": None,
+            "last_alert_at": None,
+        }
+
+    def load_withdrawal_state(self) -> Dict:
+        default = self._withdrawal_state_default()
+        state = self._load_json(WITHDRAWAL_REMINDER_FILE, default)
+        if not isinstance(state, dict):
+            return dict(default)
+        merged = dict(default)
+        merged.update({key: state[key] for key in default if key in state})
+        return merged
+
+    def save_withdrawal_state(self, state: Dict):
+        if not isinstance(state, dict):
+            raise ValueError("withdrawal state must be an object")
+        self._save_json(WITHDRAWAL_REMINDER_FILE, dict(state))
     
     def add_financial_alert(self, alert_type: str, value: float, sound_config: Dict):
         alert_id = f"{alert_type}_{datetime.now().timestamp()}"

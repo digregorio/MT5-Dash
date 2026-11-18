@@ -14,8 +14,8 @@ What reaches the desktop (``IctNotifier``):
 * alvo / stop / tempo - only for ideas whose confirmation was notified;
 * cancellations - only when the zone arrival or the confirmation was notified.
 
-Eligible = expected R from the calibration model >= ``ICT_NOTIFY_MIN_EXP_R`` once the model
-ships, otherwise tier A/A+ (score >= ``ICT_NOTIFY_MIN_SCORE``) on the idea or a confluence.
+Eligible = expected R from a ranking-validated calibration model >= ``ICT_NOTIFY_MIN_EXP_R``.
+Until validated, tier is descriptive; notification budgets and other protections still apply.
 """
 from __future__ import annotations
 
@@ -89,6 +89,15 @@ class IdeaTracker:
     def set_models(self, models: dict[str, Any]) -> None:
         self.models = models or {}
         self.model = calibration.best_model(self.models)
+        changed = []
+        for idea in self.active.values():
+            idea["probability"] = calibration.predict(self.model, idea)
+            eligible = self.eligible(idea)
+            if eligible != idea.get("eligible"):
+                idea["eligible"] = eligible
+                changed.append(idea)
+        if changed:
+            self.store.upsert_ideas(changed)
 
     def symbols_to_watch(self) -> set[str]:
         return {i["symbol"] for i in self.active.values()}
@@ -103,12 +112,11 @@ class IdeaTracker:
                           "n": model.get("n"), "skill": (model.get("validation") or {}).get("skill"), "reason": model.get("reason")}}
 
     def eligible(self, idea: dict[str, Any]) -> bool:
-        """Expected R from the model once it has shown it can rank ideas; the tier until then."""
+        """Use validated expected R; uncalibrated tiers never gate notifications."""
         prob = idea.get("probability") or {}
         if prob.get("source") == "model" and prob.get("gate_ready") and prob.get("exp_r") is not None:
             return float(prob["exp_r"]) >= self.notify_exp_r
-        scores = [int(idea.get("score") or 0)] + [int(c.get("score") or 0) for c in idea.get("confluent") or []]
-        return max(scores) >= self.notify_score
+        return True
 
     # ----------------------------------------------------------- creation
     def on_setups(self, symbol: str, canonical: str, timeframe: str, setups: list[dict[str, Any]]) -> dict[str, int]:

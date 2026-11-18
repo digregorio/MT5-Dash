@@ -18,22 +18,45 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
   const rafRef = useRef(0);
   const tipAnim = useRef(null);
 
-  const points = useMemo(() => {
-    const src = (!showFull && cycle?.started_at)
-      ? history.filter(x => {
-          const ts = x.timestamp || x.at || '';
-          const a = Date.parse(ts), b = Date.parse(cycle.started_at);
-          if (Number.isFinite(a) && Number.isFinite(b)) return a >= b;
-          return String(ts) >= String(cycle.started_at);
-        })
-      : history;
-    // /api/history returns newest-first; the curve must read oldest→newest, left→right.
-    return src.map(x => ({ value: Number(x[mode] || x.profit || 0), time: x.timestamp || x.at }))
-      .filter(x => Number.isFinite(x.value) && Number.isFinite(Date.parse(x.time)))
-      .reverse();
-  }, [history, mode, cycle, showFull]);
+  // Readings that belong to the current operation cycle (or the whole history
+  // when the operator asks for it).
+  const cycleReadings = useMemo(() => {
+    if (showFull || !cycle?.started_at) return history;
+    return history.filter(x => {
+      const ts = x.timestamp || x.at || '';
+      const a = Date.parse(ts), b = Date.parse(cycle.started_at);
+      if (Number.isFinite(a) && Number.isFinite(b)) return a >= b;
+      return String(ts) >= String(cycle.started_at);
+    });
+  }, [history, cycle, showFull]);
 
-  if (!points.length) return null;
+  // A cycle that just started has no readings yet. Blanking the panel made the
+  // chart look deleted; fall back to the full history and say so instead.
+  const fellBack = !showFull && cycleReadings.length === 0 && history.length > 0;
+
+  const points = useMemo(() => (fellBack ? history : cycleReadings)
+    // /api/history returns newest-first; the curve must read oldest→newest, left→right.
+    .map(x => ({ value: Number(x[mode] || x.profit || 0), time: x.timestamp || x.at }))
+    .filter(x => Number.isFinite(x.value) && Number.isFinite(Date.parse(x.time)))
+    .reverse(), [fellBack, cycleReadings, history, mode]);
+
+  if (!points.length) {
+    return (
+      <Panel title="Curva operacional">
+        <div className="chart-empty" role="status">
+          <strong>Sem leituras para desenhar a curva</strong>
+          <span>
+            {cycle?.started_at
+              ? `A operação atual começou em ${dateTime(cycle.started_at)} e ainda não gerou nenhuma leitura.`
+              : 'O worker ainda não publicou leituras de profit e equity.'}
+          </span>
+          <span className="muted">
+            A curva é gravada pelo monitor de notificações do worker a cada mudança de posição ou de profit.
+          </span>
+        </div>
+      </Panel>
+    );
+  }
 
   const max = Math.max(1, ...points.map(x => Math.abs(x.value)));
   const w = 1600, h = 470, p = { l: 78, r: 28, t: 24, b: 42 };
@@ -75,6 +98,7 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
         {cycle?.started_at && !showFull && (
           <span className="stale-badge">Operação desde {dateTime(cycle.started_at)}{cycle.status === 'closed' ? ' · encerrada' : ''}</span>
         )}
+        {fellBack && <span className="stale-badge">Operação ainda sem leituras · exibindo histórico completo</span>}
         <span>{points.length} leituras · escala ±{money(max, currency)}</span>
       </div>
       <div className="profit-chart">

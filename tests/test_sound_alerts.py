@@ -114,6 +114,25 @@ def test_disabled_max_profit_key_is_respected():
     assert sent == []
 
 
+def test_global_sound_toggle_suppresses_all_sounds():
+    """Toggle global desligado (alert_settings.sound_enabled=False) silencia
+    qualquer tipo de som, mesmo com o som individual habilitado."""
+    service = object.__new__(AlertService)
+    service.data_storage = type(
+        "Storage",
+        (),
+        {"load_alerts_config": lambda self: {
+            "alert_settings": {"sound_enabled": False},
+            "sound_settings": {SOUND_MAX_PROFIT: {"enabled": True}},
+        }},
+    )()
+    sent = []
+    service._sound = type("Sound", (), {"send": lambda self, *args, **kwargs: sent.append(kwargs) or True})()
+
+    assert service.send_sound_alert(alert_type=SOUND_MAX_PROFIT) is False
+    assert sent == []
+
+
 def test_legacy_sound_aliases_are_migrated_and_retired_keys_pruned(tmp_path, monkeypatch):
     import services.data_storage as storage_module
 
@@ -150,7 +169,7 @@ def test_cross_zero_uses_persisted_profit_cross_zero_key():
 
 def test_trade_journal_returns_realized_profit_for_flat_transition():
     class Journal:
-        def open_trade_ids(self):
+        def open_trade_ids(self, account=None):
             return {"position:7"}
 
         def observe(self, *args, **kwargs):
@@ -186,6 +205,70 @@ def test_first_profit_sample_is_silent_baseline():
     service._alert_service = None
     service._check_profit_cross_zero(100.0)
     assert service._is_profit_positive is True
+
+
+def _cross_zero_service(is_positive=True):
+    service = object.__new__(NotificationService)
+    service._is_profit_positive = is_positive
+    service._last_profit_cross_0_time = 0.0
+    service._profit_cross_cooldown = 60.0
+
+    class Alerts:
+        def __init__(self):
+            self.calls = []
+
+        def alert_profit_cross_zero(self, profit, direction):
+            self.calls.append((profit, direction))
+
+    service._alert_service = Alerts()
+    return service
+
+
+def test_unknown_profit_never_fires_red_and_preserves_latch():
+    """MT5 timeout (None) after a green reading must not turn red.
+
+    Regression for the recurrent false alert: 03:15:32 account_info timeout
+    -> 03:15:35 "Profit Turned Red" at $0.00 -> 03:15:40 new max profit.
+    The timeout reading is unknown, not zero, and must leave the latch on
+    the last known (positive) side so the recovery does not ping-pong.
+    """
+    service = _cross_zero_service(is_positive=True)
+    service._check_profit_cross_zero(None, positions=None)
+    assert service._alert_service.calls == []
+    assert service._is_profit_positive is True
+
+
+def test_zero_profit_is_neutral_not_red():
+    """Exactly $0.00 must not announce "dropped below zero".
+
+    12 of the 24 profit_cross_zero_down alerts in alert_history.json were
+    at $0.00. Zero keeps the previous latch; a later strictly negative
+    reading still crosses to red.
+    """
+    service = _cross_zero_service(is_positive=True)
+    service._check_profit_cross_zero(0.0, positions=pd.DataFrame())
+    assert service._alert_service.calls == []
+    assert service._is_profit_positive is True
+    service._last_profit_cross_0_time = 0.0
+    service._check_profit_cross_zero(-5.0, positions=pd.DataFrame([{"ticket": 1}]))
+    assert service._alert_service.calls == [(-5.0, "down")]
+    assert service._is_profit_positive is False
+
+
+def test_zero_profit_is_neutral_not_green():
+    service = _cross_zero_service(is_positive=False)
+    service._check_profit_cross_zero(0.0, positions=pd.DataFrame())
+    assert service._alert_service.calls == []
+    assert service._is_profit_positive is False
+
+
+def test_alert_service_never_announces_red_at_zero():
+    service = _bare_alert_service()
+    sounds = []
+    service.send_sound_alert = lambda **kwargs: sounds.append(kwargs["alert_type"])
+    service.alert_profit_cross_zero(0.0, "down")
+    service.alert_profit_cross_zero(0.0, "up")
+    assert sounds == []
 
 
 def test_cross_zero_is_not_emitted_during_cooldown(monkeypatch):

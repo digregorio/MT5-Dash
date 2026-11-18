@@ -82,6 +82,19 @@ def test_plan_round_trip_keeps_lifecycle_booleans_typed():
     assert restored.take_profit_value == 100
 
 
+def test_recalculate_on_new_operation_defaults_on_and_round_trips():
+    # Planos antigos (sem o campo) nascem com o recálculo ativado.
+    assert AutomationPlan.parse({'take_profit_enabled': True, 'take_profit_value': 100}).recalculate_on_new_operation is True
+    assert AutomationPlan().recalculate_on_new_operation is True
+    off = AutomationPlan.parse({'take_profit_enabled': True, 'take_profit_value': 100,
+                                'recalculate_on_new_operation': False})
+    assert off.recalculate_on_new_operation is False
+    assert AutomationPlan.parse({**off.__dict__}).recalculate_on_new_operation is False
+    with pytest.raises(ValueError):
+        AutomationPlan.parse({'take_profit_enabled': True, 'take_profit_value': 100,
+                             'recalculate_on_new_operation': 'yes'})
+
+
 def test_saved_plan_is_armed_by_the_watch_without_a_second_operator_step(control):
     from services.automation_watch import AutomationWatch
 

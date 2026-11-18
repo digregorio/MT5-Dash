@@ -11,8 +11,40 @@ def test_migrations_are_idempotent(tmp_path):
     SQLiteStore(path)
     store = SQLiteStore(path)  # reopen -> no error, single migration row
     health = store.health()
-    assert health["schema_version"] == 6
-    assert set(health["counts"]) >= {"snapshots", "trades", "zones", "ict_bars", "alerts", "ict_ideas", "ict_ai_reviews"}
+    assert health["schema_version"] == 7
+    assert set(health["counts"]) >= {"snapshots", "trades", "zones", "ict_bars", "alerts", "ict_ideas", "ict_ai_reviews", "dst_trades"}
+
+
+def test_reopening_store_migrates_legacy_dst_blob_into_append_only_history(tmp_path):
+    path = tmp_path / "ops.sqlite"
+    store = SQLiteStore(path)
+    legacy = {
+        "trades": [{
+            "id": "dst-1", "symbol": "XAUUSD", "timeframe": "M15", "direction": "long",
+            "entry_time": "2026-11-01T00:00:00", "exit_time": "2026-11-01T01:00:00",
+            "entry_price": 100, "exit_price": 102, "stop": 98, "profit_r": 1,
+        }],
+        "open": {}, "last_bar": {"XAUUSD|M15": "2026-11-01T01:00:00"}, "seq": 1,
+    }
+    store.set_value("dst_trades_state", legacy)
+
+    reopened = SQLiteStore(path)
+    state = reopened.get_value("dst_trades_state")
+    history = reopened.dst_history()
+
+    assert history["total"] == 1
+    assert history["items"][0]["id"] == "dst-1"
+    assert state["ledger_schema_version"] == 2
+    assert "trades" not in state
+    assert state["last_bar"] == legacy["last_bar"]
+
+
+def test_dst_migration_retains_open_trade_missing_from_legacy_list(tmp_path):
+    path = tmp_path / "ops.sqlite"
+    store = SQLiteStore(path)
+    trade = {"id": "dst-8", "symbol": "X", "timeframe": "M15", "direction": "long"}
+    store.set_value("dst_trades_state", {"trades": [], "open": {"X|M15": trade}, "seq": 8})
+    assert SQLiteStore(path).dst_history()["items"] == [trade]
 
 
 def test_ideas_round_trip_filter_and_keep_created_at(tmp_path):

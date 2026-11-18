@@ -56,11 +56,47 @@ def _close(bar: dict[str, Any], minutes: int) -> Optional[datetime]:
     return t + timedelta(minutes=minutes) if t else None
 
 
+def _freeze_causal_context(setup: dict[str, Any], symbol: str, tf: str,
+                           win: list[dict[str, Any]], close_dt: datetime,
+                           res: dict[str, Any]) -> None:
+    """Attach a causal market-context snapshot to a replay setup (Task 12).
+
+    The context is computed from ``win`` — the bar prefix whose last bar closes
+    at ``close_dt`` — so its ``time`` equals the detection close and never sees
+    a future bar. Fail-open: any error leaves the setup without context.
+    """
+    try:
+        from services.context.market_context import market_context
+        ctx = market_context(symbol=symbol, timeframe=tf, bars=list(win),
+                             htf=None, htf_bias=None,
+                             structure=res.get("structure"),
+                             levels=None)
+    except Exception:  # noqa: BLE001 - replay must never break on context
+        return
+    if not ctx:
+        return
+    try:
+        if ctx.get("time") and close_dt is not None:
+            if str(ctx["time"]) > close_dt.isoformat(timespec="seconds"):
+                return  # never a future snapshot
+    except (TypeError, ValueError):
+        pass
+    features = setup.setdefault("features", {})
+    features.setdefault("context", ctx)
+
+
 def replay_symbol(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]], m5_bars: Optional[list[dict[str, Any]]] = None, *,
                   canonical: Optional[str] = None, timeframes: Optional[list[str]] = None, htf: str = "H4", window: int = 400,
                   engine_config: Optional[dict[str, Any]] = None, min_score: int = 55, min_rr_confirmed: float = 1.0,
-                  offset_for: Optional[Callable[[datetime], float]] = None) -> dict[str, Any]:
-    """Replay one instrument. Returns the replay ideas and counters; pure (no I/O)."""
+                  offset_for: Optional[Callable[[datetime], float]] = None,
+                  include_context: bool = False) -> dict[str, Any]:
+    """Replay one instrument. Returns the replay ideas and counters; pure (no I/O).
+
+    Task 12 (Fase 3): with ``include_context=True`` each replay idea freezes a
+    causal ``market_context`` snapshot computed from the bar prefix closed by
+    the setup's detection close — never the latest bar (E3 discipline). The
+    default keeps the baseline result byte-identical.
+    """
     started = time.perf_counter()
     cfg = engine._cfg(engine_config)
     canonical = canonical or canonical_symbol(symbol)
@@ -107,6 +143,8 @@ def replay_symbol(symbol: str, bars_by_tf: dict[str, list[dict[str, Any]]], m5_b
                 if sid in seen or int(setup.get("score") or 0) < min_score or setup.get("suppressed"):
                     continue
                 seen.add(sid)
+                if include_context:
+                    _freeze_causal_context(setup, symbol, tf, win, close_dt, res)
                 candidates.append((close_dt, -minutes, {**setup, "broker_symbol": symbol, "canonical_symbol": canonical}))
 
     candidates.sort(key=lambda c: (c[0], c[1]))

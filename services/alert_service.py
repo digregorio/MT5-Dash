@@ -14,6 +14,9 @@ from config import (
     NTFY_SERVER,
     NTFY_TOPIC,
     NTFY_PRIORITY,
+    WITHDRAWAL_FIRST_CHECK_MINUTES,
+    WITHDRAWAL_MIN_PROFIT,
+    WITHDRAWAL_REMINDER_INTERVAL_HOURS,
 )
 from services.data_storage import DataStorage
 from services.notifications import (
@@ -32,6 +35,7 @@ from services.notifications.sound import (
     SOUND_MIN_PROFIT,
     SOUND_SL_HIT,
     SOUND_TP_HIT,
+    SOUND_WITHDRAWAL_REMINDER,
 )
 from utils.formatters import format_currency
 
@@ -47,9 +51,20 @@ __all__ = [
     'SOUND_CROSS_ZERO_DOWN',
     'SOUND_ALL_POSITIONS_CLOSED_PROFIT',
     'SOUND_ALL_POSITIONS_CLOSED_LOSS',
+    'SOUND_WITHDRAWAL_REMINDER',
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def _as_float(value: Any) -> Optional[float]:
+    """Coerce a persisted number, keeping ``None`` for missing/garbage values."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 class AlertService:
@@ -117,11 +132,17 @@ class AlertService:
         self._day_consecutive_losses: int = 0
         self._last_day_profit_at_flat: Optional[float] = None
         
-        # 4) lembrete de saque não realizado (agendado no open->flat)
+        # 4) lembrete de saque não realizado (agendado no open->flat).
+        # O critério é o resultado da OPERAÇÃO: equity já flat − equity gravada
+        # quando a operação abriu. O P/L do dia-calendário não decide nada aqui.
+        self._operation_start_equity: Optional[float] = None
         self._withdrawal_due_at: Optional[float] = None           # primeira verificação (flat + 1h)
         self._withdrawal_next_reminder_at: Optional[float] = None # repete a cada 3h
-        self._withdrawal_target_profit: float = 0.0               # lucro do dia no fechamento
+        self._withdrawal_target_profit: float = 0.0               # lucro da operação encerrada
+        self._withdrawal_scheduled_at: Optional[float] = None     # instante do open->flat
+        self._withdrawal_start_equity: Optional[float] = None     # base do cálculo (exibição)
         self._withdrawal_last_alert_at: Optional[float] = None
+        self._load_withdrawal_state()
         
     # =========================================================================
     # Provider Access Properties (for backward compatibility)
@@ -173,6 +194,15 @@ class AlertService:
 
         # Load custom sound settings
         config = self.data_storage.load_alerts_config()
+        # Toggle global (aba Sons e alertas / PUT /api/alerts/sound): o arquivo
+        # é relido a cada alerta para que a alteração da API valha também no
+        # processo worker, sem reinício.
+        if config.get('alert_settings', {}).get('sound_enabled') is False:
+            from services.notifications import sound_log
+            sound_log.log_sound(alert_type, source="dashboard", outcome="disabled",
+                                detail="alertas sonoros desligados pelo toggle global")
+            logger.debug(f"Sound alerts disabled globally: {alert_type}")
+            return False
         sound_settings = config.get('sound_settings', {})
 
         if alert_type in sound_settings:
@@ -232,8 +262,13 @@ class AlertService:
         message = f"Position {ticket} ({symbol}) closed. Profit: {profit}"
         self.send_desktop_notification(title, message)
     
-    def alert_all_positions_closed(self, total_closed: int, total_profit: float, day_profit: Optional[float] = None, day_trades: Optional[int] = None):
-        """Alert when the operation is flat, with the consolidated day P/L."""
+    def alert_all_positions_closed(self, total_closed: int, total_profit: float, day_profit: Optional[float] = None, day_trades: Optional[int] = None, operation_profit: Optional[float] = None):
+        """Alert when the operation is flat, with the consolidated day P/L.
+
+        ``operation_profit`` is the operation result measured by equity
+        (flat equity − equity at the operation start). It is the criterion for
+        the withdrawal reminder; ``day_profit`` only feeds the message.
+        """
         current_time = time.time()
         
         if (self.last_all_positions_closed_alert is not None and
@@ -291,8 +326,11 @@ class AlertService:
         )
         
         self.last_all_positions_closed_alert = current_time
-        # 4) flat com lucro do dia relevante -> agendar lembrete de saque (1h, repetir 3h)
-        self.schedule_withdrawal_check(day_profit if day_profit is not None else 0.0)
+        # 4) operação encerrada com lucro -> agenda o lembrete de saque.
+        # Critério = resultado da OPERAÇÃO (equity antes/depois); o P/L do dia
+        # não entra: um dia negativo com operação lucrativa ainda tem saque.
+        basis = operation_profit if operation_profit is not None else total_profit
+        self.schedule_withdrawal_check(basis)
 
     # ------------------------------------------------------------ loss streak
     def alert_consecutive_losses(self, streak: int, day_profit: float):
@@ -313,28 +351,100 @@ class AlertService:
         })
 
     # ------------------------------------------------------- withdrawal reminder
-    WITHDRAWAL_MIN_DAY_PROFIT = 25.0
-    WITHDRAWAL_FIRST_CHECK_SECONDS = 3600.0
-    WITHDRAWAL_REMINDER_INTERVAL_SECONDS = 3 * 3600.0
+    # O critério é o lucro da OPERAÇÃO encerrada (equity flat − equity no início
+    # da operação), não o P/L do dia-calendário: um dia negativo com uma operação
+    # lucrativa ainda tem dinheiro a sacar.
+    WITHDRAWAL_MIN_PROFIT_DEFAULT = WITHDRAWAL_MIN_PROFIT
+    WITHDRAWAL_FIRST_CHECK_SECONDS = WITHDRAWAL_FIRST_CHECK_MINUTES * 60.0
+    WITHDRAWAL_REMINDER_INTERVAL_SECONDS = WITHDRAWAL_REMINDER_INTERVAL_HOURS * 3600.0
 
-    def schedule_withdrawal_check(self, day_profit: float):
-        """Open->flat: agenda a verificação de saque quando o dia fecha >= alvo."""
+    def withdrawal_settings(self) -> Dict[str, Any]:
+        """Config efetiva do lembrete: alerts_config > env > default.
+
+        Lida a cada decisão (como o toggle global de som) para que uma mudança
+        feita na API/UI valha também no processo worker, sem reinício.
+        """
+        section: Dict[str, Any] = {}
+        loader = getattr(getattr(self, 'data_storage', None), 'load_alerts_config', None)
+        if callable(loader):
+            try:
+                config = loader() or {}
+                candidate = config.get('withdrawal_reminder')
+                if isinstance(candidate, dict):
+                    section = candidate
+            except Exception:  # noqa: BLE001 - config ilegível não pode matar o alerta
+                logger.debug("withdrawal settings unreadable", exc_info=True)
+        min_profit = _as_float(section.get('min_profit'))
+        if min_profit is None:
+            min_profit = self.WITHDRAWAL_MIN_PROFIT_DEFAULT
+        return {
+            'enabled': bool(section.get('enabled', True)),
+            'min_profit': min_profit,
+            'first_check_seconds': self.WITHDRAWAL_FIRST_CHECK_SECONDS,
+            'reminder_interval_seconds': self.WITHDRAWAL_REMINDER_INTERVAL_SECONDS,
+        }
+
+    def withdrawal_state(self) -> Dict[str, Any]:
+        """Estado observável do lembrete (para a API/UI)."""
         self._ensure_position_alert_state()
-        if day_profit is not None and day_profit >= self.WITHDRAWAL_MIN_DAY_PROFIT:
+        settings = self.withdrawal_settings()
+        return {
+            'scheduled': self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None,
+            'due_at': self._withdrawal_due_at,
+            'next_reminder_at': self._withdrawal_next_reminder_at,
+            'scheduled_at': self._withdrawal_scheduled_at,
+            'last_alert_at': self._withdrawal_last_alert_at,
+            'operation_profit': self._withdrawal_target_profit,
+            'operation_start_equity': self._withdrawal_start_equity,
+            'min_profit': settings['min_profit'],
+            'enabled': settings['enabled'],
+        }
+
+    def schedule_withdrawal_check(self, operation_profit: float):
+        """Open->flat: agenda o lembrete quando a OPERAÇÃO encerrada lucrou >= alvo.
+
+        ``operation_profit`` é o resultado da operação (equity já flat − equity
+        gravada na abertura). Um dia negativo com operação lucrativa ainda agenda.
+        """
+        self._ensure_position_alert_state()
+        settings = self.withdrawal_settings()
+        profit = _as_float(operation_profit)
+        if settings['enabled'] and profit is not None and profit >= settings['min_profit']:
             now = time.time()
-            self._withdrawal_due_at = now + self.WITHDRAWAL_FIRST_CHECK_SECONDS
+            self._withdrawal_due_at = now + settings['first_check_seconds']
             self._withdrawal_next_reminder_at = self._withdrawal_due_at
-            self._withdrawal_target_profit = float(day_profit)
-            logger.info("withdrawal reminder scheduled in 1h (day profit %.2f)", day_profit)
+            self._withdrawal_target_profit = profit
+            self._withdrawal_scheduled_at = now
+            # Base usada no cálculo, guardada para o painel explicar o número
+            # mesmo depois de a âncora viva da operação ser liberada.
+            self._withdrawal_start_equity = _as_float(getattr(self, '_operation_start_equity', None))
+            logger.info(
+                "withdrawal reminder scheduled in %.0f min (operation profit %.2f, min %.2f)",
+                settings['first_check_seconds'] / 60.0, profit, settings['min_profit'],
+            )
         else:
+            if profit is not None and profit > 0 and not settings['enabled']:
+                logger.info("withdrawal reminder disabled in settings; not scheduled")
+            elif profit is not None and profit > 0:
+                logger.info(
+                    "withdrawal reminder not scheduled: operation profit %.2f < %.2f",
+                    profit, settings['min_profit'],
+                )
             self._withdrawal_due_at = None
             self._withdrawal_next_reminder_at = None
+            self._withdrawal_scheduled_at = None
+            self._withdrawal_start_equity = None
+        self._persist_withdrawal_state()
 
     def cancel_withdrawal_reminder(self, reason: str):
+        self._ensure_position_alert_state()
         if self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None:
             logger.info("withdrawal reminder cancelled: %s", reason)
         self._withdrawal_due_at = None
         self._withdrawal_next_reminder_at = None
+        self._withdrawal_scheduled_at = None
+        self._withdrawal_start_equity = None
+        self._persist_withdrawal_state()
 
     def withdrawal_check_due(self, now: Optional[float] = None) -> bool:
         """True quando o lembrete está agendado e vencido (sem tocar o MT5)."""
@@ -362,27 +472,107 @@ class AlertService:
             return False  # leitura desconhecida: mantém pendente, sem disparo
         if now < max(self._withdrawal_due_at or 0.0, self._withdrawal_next_reminder_at or 0.0):
             return False
-        day_profit = self._withdrawal_target_profit
+        operation_profit = self._withdrawal_target_profit
         title = "💸 Saque não realizado"
-        message = (f"Flat com lucro diário de {day_profit:+.2f} e nenhum saque registrado "
-                   f"(WD) na corretora. Considere retirar o lucro.")
+        message = (f"Operação encerrada com lucro de {operation_profit:+.2f} e nenhum saque "
+                   f"registrado (WD) na corretora. Considere retirar o lucro.")
         self.send_desktop_notification(title, message)
+        self.send_sound_alert(alert_type=SOUND_WITHDRAWAL_REMINDER)
         self.send_ntfy_notification(
             "💸 Saque nao realizado",
-            f"Lucro do dia: {day_profit:+.2f} USD\nNenhum WD encontrado na corretora.",
+            f"Operacao encerrada: {operation_profit:+.2f} USD\nNenhum WD encontrado na corretora.",
             priority="high",
             tags=["moneybag", "bell"],
         )
         self._add_to_history({
-            'type': 'withdrawal_reminder', 'day_profit': day_profit,
+            'type': 'withdrawal_reminder', 'operation_profit': operation_profit,
+            'day_profit': operation_profit,
             'title': title, 'message': message, 'timestamp': self._get_timestamp(),
         })
-        logger.info("withdrawal reminder sent (day profit %.2f)", day_profit)
+        logger.info("withdrawal reminder sent (operation profit %.2f)", operation_profit)
         self._withdrawal_due_at = None
         # repete a cada 3h até haver um saque
         self._withdrawal_next_reminder_at = now + self.WITHDRAWAL_REMINDER_INTERVAL_SECONDS
         self._withdrawal_last_alert_at = now
+        self._persist_withdrawal_state()
         return True
+
+    # ------------------------------------------- operation result (equity anchor)
+    def _anchor_operation_equity(self, equity: Optional[float]) -> None:
+        """Grava a equity de referência da operação (na abertura ou no 1º avistamento).
+
+        Quando o worker sobe com posições já abertas não existe transição
+        flat->open: a primeira equity vista vira a âncora, e o resultado medido
+        passa a ser o que aconteceu dali em diante.
+        """
+        self._ensure_position_alert_state()
+        value = _as_float(equity)
+        if value is None:
+            return
+        self._operation_start_equity = value
+        self._persist_withdrawal_state()
+
+    def _release_operation_equity(self) -> None:
+        """Fecha o ciclo da âncora depois de medir o resultado da operação."""
+        self._operation_start_equity = None
+        self._persist_withdrawal_state()
+
+    def _operation_result(self, equity: Optional[float],
+                          operation_profit: Optional[float] = None) -> Optional[float]:
+        """Resultado da operação por equity; ``None`` quando não há base de equity.
+
+        ``None`` é deliberado: sem âncora/leitura o chamador mantém o resultado
+        já apurado pelo journal (``closed_profit``) em vez de inventar um número.
+        """
+        explicit = _as_float(operation_profit)
+        if explicit is not None:
+            return explicit
+        current = _as_float(equity)
+        anchor = _as_float(getattr(self, '_operation_start_equity', None))
+        if current is None or anchor is None:
+            return None
+        return current - anchor
+
+    # ------------------------------------------------- withdrawal state storage
+    def _persist_withdrawal_state(self) -> None:
+        saver = getattr(getattr(self, 'data_storage', None), 'save_withdrawal_state', None)
+        if not callable(saver):
+            return
+        try:
+            saver({
+                'operation_start_equity': self._operation_start_equity,
+                'due_at': self._withdrawal_due_at,
+                'next_reminder_at': self._withdrawal_next_reminder_at,
+                'operation_profit': self._withdrawal_target_profit,
+                'scheduled_at': self._withdrawal_scheduled_at,
+                'start_equity': self._withdrawal_start_equity,
+                'last_alert_at': self._withdrawal_last_alert_at,
+            })
+        except Exception:  # noqa: BLE001 - persistência é best effort
+            logger.debug("withdrawal state persist failed", exc_info=True)
+
+    def _load_withdrawal_state(self) -> None:
+        """Restaura o lembrete pendente e a âncora de equity após um restart."""
+        loader = getattr(getattr(self, 'data_storage', None), 'load_withdrawal_state', None)
+        if not callable(loader):
+            return
+        try:
+            state = loader() or {}
+        except Exception:  # noqa: BLE001
+            logger.debug("withdrawal state load failed", exc_info=True)
+            return
+        self._operation_start_equity = _as_float(state.get('operation_start_equity'))
+        self._withdrawal_due_at = _as_float(state.get('due_at'))
+        self._withdrawal_next_reminder_at = _as_float(state.get('next_reminder_at'))
+        self._withdrawal_target_profit = _as_float(state.get('operation_profit')) or 0.0
+        self._withdrawal_scheduled_at = _as_float(state.get('scheduled_at'))
+        self._withdrawal_start_equity = _as_float(state.get('start_equity'))
+        self._withdrawal_last_alert_at = _as_float(state.get('last_alert_at'))
+        if self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None:
+            logger.info(
+                "withdrawal reminder restored from disk (operation profit %.2f)",
+                self._withdrawal_target_profit,
+            )
     
     def alert_margin_warning(self, margin_level: float):
         """Alert when margin level is low."""
@@ -575,6 +765,12 @@ class AlertService:
     
     def alert_profit_cross_zero(self, current_profit: float, direction: str = "up") -> None:
         """Alert when profit crosses from negative to positive or vice versa."""
+        # Truthfulness guard: never announce a crossing that the number does
+        # not support. Zero is neither "turned red" nor "turned green".
+        if direction == "up" and not current_profit > 0:
+            return
+        if direction == "down" and not current_profit < 0:
+            return
         if direction == "up":
             title = "🚀 Profit Turned Green!"
             message = f"Global profit crossed 0.00! Current: {format_currency(current_profit)}"
@@ -712,9 +908,12 @@ class AlertService:
             ("_new_position_alert_until", 0.0),
             ("_day_consecutive_losses", 0),
             ("_last_day_profit_at_flat", None),
+            ("_operation_start_equity", None),
             ("_withdrawal_due_at", None),
             ("_withdrawal_next_reminder_at", None),
             ("_withdrawal_target_profit", 0.0),
+            ("_withdrawal_scheduled_at", None),
+            ("_withdrawal_start_equity", None),
             ("_withdrawal_last_alert_at", None),
         ):
             if not hasattr(self, attr):
@@ -729,6 +928,8 @@ class AlertService:
         closed_count: Optional[int] = None,
         day_profit: Optional[float] = None,
         day_trades: Optional[int] = None,
+        equity: Optional[float] = None,
+        operation_profit: Optional[float] = None,
     ):
         """Detect new positions and the transition from open to flat.
 
@@ -738,16 +939,29 @@ class AlertService:
             Lucro total realizado do dia corrente (já encerradas posições).
         day_trades : int | None
             Número de trades encerrados no mesmo período day_profit.
+        equity : float | None
+            Equity da leitura atual. É a base do resultado da operação: a equity
+            vista na abertura é gravada e comparada com a equity já flat.
+        operation_profit : float | None
+            Resultado da operação já apurado pelo chamador; sobrepõe o cálculo
+            por equity quando informado.
         """
         self._ensure_position_alert_state()
         previous_count = self.last_position_count
         if previous_count is None:
             self.last_position_count = current_position_count
+            # Worker subiu com posições abertas: não haverá transição flat->open,
+            # então a primeira equity vista vira a âncora da operação.
+            if current_position_count > 0:
+                self._anchor_operation_equity(equity)
             return
         
         # 1) throttle: nova operação aberta apenas uma vez a cada 60s
         now = time.time()
         if current_position_count > previous_count:
+            if previous_count == 0:
+                # flat -> open: grava a equity de referência da operação.
+                self._anchor_operation_equity(equity)
             if now >= self._new_position_alert_until and positions_df is not None and not positions_df.empty:
                 self._new_position_alert_until = now + 60.0
                 row = positions_df.tail(1).iloc[0]
@@ -757,6 +971,10 @@ class AlertService:
                     row['type'],
                     row['volume'],
                 )
+        elif current_position_count > 0 and self._operation_start_equity is None:
+            # Operação já aberta sem âncora (ex.: restart no meio): adota a
+            # primeira leitura como referência em vez de ficar sem base.
+            self._anchor_operation_equity(equity)
         
         # 2) perda seguida no dia: APENAS na transição open→flat (não em toda
         # poll enquanto flat — o loop roda a cada 1s e incrementaria o contador
@@ -780,10 +998,18 @@ class AlertService:
         if previous_count > 0 and current_position_count == 0:
             total = int(closed_count) if closed_count else previous_count
             profit = float(closed_profit or 0.0)
-            if day_profit is None and day_trades is None:
+            # Resultado da operação por equity (equity flat − equity na abertura).
+            # None quando não há base: aí o lembrete usa o resultado do journal.
+            result = self._operation_result(equity, operation_profit)
+            if day_profit is None and day_trades is None and result is None:
                 self.alert_all_positions_closed(total, profit)
             else:
-                self.alert_all_positions_closed(total, profit, day_profit=day_profit, day_trades=day_trades)
+                self.alert_all_positions_closed(
+                    total, profit,
+                    day_profit=day_profit, day_trades=day_trades,
+                    operation_profit=result,
+                )
+            self._release_operation_equity()
         
         self.last_position_count = current_position_count
     

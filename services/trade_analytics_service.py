@@ -7,7 +7,7 @@ test with synthetic data.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Optional
 
 from services.trade_enrichment import killzone_label, parse_time, naive, session_label
@@ -22,6 +22,20 @@ class TradeAnalyticsService:
     """Keep analytical calculations deterministic and independent of MT5."""
 
     SCHEMA_VERSION = 2
+
+    @staticmethod
+    def sync_health(metadata: Optional[dict[str, Any]], now: Optional[datetime] = None) -> dict[str, Any]:
+        metadata = metadata or {}
+        if metadata.get("status") != "ok":
+            return {"stale": True, "reason": "sync_failed_or_missing", "age_hours": None}
+        end = parse_time(metadata.get("completed_at") or metadata.get("date_to"))
+        if end is None:
+            return {"stale": True, "reason": "coverage_missing", "age_hours": None}
+        # Legacy sync metadata is local wall clock; aware values carry their offset.
+        end = end.astimezone(timezone.utc)
+        current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        age = max(0.0, (current - end).total_seconds() / 3600)
+        return {"stale": age > 24, "reason": "older_than_24h" if age > 24 else None, "age_hours": round(age, 3)}
 
     # ----------------------------------------------------------------- basics
     @staticmethod
@@ -276,6 +290,7 @@ class TradeAnalyticsService:
                 "last_exit": equity_curve[-1]["time"] if equity_curve else None,
                 "small_sample": len(closed) < SMALL_SAMPLE_WARNING,
                 "sync": sync_metadata or {},
+                "sync_health": cls.sync_health(sync_metadata),
             },
             "by_asset": by_asset,
             "by_broker_symbol": by_broker_symbol,

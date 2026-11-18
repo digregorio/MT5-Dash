@@ -41,3 +41,17 @@ def test_failed_poll_keeps_last_published_journal_and_alerts():
     assert payload["journal"]["items"] == [{"trade_id": "one"}]
     assert payload["alerts"]["history"] == [{"id": "alert"}]
     assert payload["stale_data"] is True
+
+
+def test_runtime_poll_does_not_race_notification_journal_observer():
+    from services.operational_runtime import OperationalRuntime
+    mt5 = MagicMock()
+    mt5.get_account_info.return_value = {"login": 1, "balance": 100}
+    mt5.get_positions.return_value = pd.DataFrame()
+    mt5.last_positions_snapshot_valid = True
+    journal = MagicMock()
+    runtime = OperationalRuntime(storage=MagicMock(), mt5=mt5, positions=MagicMock(),
+                                 alerts=MagicMock(), automation=MagicMock(), journal=journal)
+    runtime.snapshot = MagicMock(return_value={})
+    runtime.poll_once()
+    journal.observe.assert_not_called()

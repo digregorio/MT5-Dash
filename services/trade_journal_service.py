@@ -9,14 +9,24 @@ final deals so the operator can review what happened, not only the outcome.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import logging
 import math
 import threading
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from services.data_storage import DataStorage
 from services.instrument_identity import account_identity, canonical_symbol
 from services.trade_enrichment import killzone_label, session_label
+from services.trade_strategy_source import strategy_source
+
+logger = logging.getLogger(__name__)
+
+UTC = timezone.utc
+
+#: Fallback broker clock offset when nothing better is available (matches
+#: ``config.MT5_SERVER_UTC_OFFSET_HOURS`` and ``TradeHistoryService``).
+DEFAULT_SERVER_UTC_OFFSET_HOURS = 2.0
 
 
 class TradeJournalService:
@@ -36,18 +46,53 @@ class TradeJournalService:
     # of the whole journal happens at most every 30s. Closures flush now.
     SAVE_INTERVAL_SECONDS = 30.0
 
-    def __init__(self, data_storage: DataStorage):
+    def __init__(
+        self,
+        data_storage: DataStorage,
+        *,
+        server_offset_hours: Optional[float] = None,
+        host_utc_offset_hours: Optional[float] = None,
+        offset_provider: Optional[Callable[[], Optional[float]]] = None,
+    ):
         self.data_storage = data_storage
+        # Clock resolution order for the broker offset:
+        # ``offset_provider`` (live MT5 tick) -> ``server_offset_hours`` (explicit)
+        # -> ``config.MT5_SERVER_UTC_OFFSET_HOURS`` -> DEFAULT.
+        self._offset_provider = offset_provider
+        self._static_server_offset = server_offset_hours
+        # ``None`` means "read the host clock"; a number pins it for tests.
+        self._static_host_offset = host_utc_offset_hours
         self._lock = threading.RLock()
         payload = data_storage.load_trade_journal()
         loaded = payload.get("trades", []) if isinstance(payload, dict) else []
         self._trades: List[Dict[str, Any]] = [
-            item for item in loaded if isinstance(item, dict) and item.get("trade_id")
+            deepcopy(item) for item in loaded if isinstance(item, dict) and item.get("trade_id")
         ]
-        self._by_trade_id = {str(item["trade_id"]): item for item in self._trades}
+        rekeyed = False
+        for item in self._trades:
+            identity = item.get("account_identity") or {}
+            key = identity.get("account_key") if isinstance(identity, dict) else identity
+            position_id = self._ticket(item.get("position_id")) or self._ticket(item.get("ticket"))
+            if key and position_id and str(item["trade_id"]).startswith("position:"):
+                item["legacy_trade_id"] = item["trade_id"]
+                item["trade_id"] = f"{key}:position:{position_id}"
+                rekeyed = True
+        unique = {}
+        for item in self._trades:
+            key = str(item["trade_id"])
+            previous = unique.get(key)
+            if previous is not None:
+                # Append order is the writer's lifecycle order. Retain the old
+                # record as evidence, outside active counts and realized P/L.
+                item.setdefault("superseded_records", []).append(previous)
+                item["reconciliation_reason"] = "duplicate_identity_consolidated"
+                rekeyed = True
+            unique[key] = item
+        self._trades = list(unique.values())
+        self._by_trade_id = unique
         self._baselined: set[str] = set()
         self._last_save_at = 0.0
-        self._dirty = False
+        self._dirty = rekeyed
         # Compact a legacy oversized journal once at startup (68MB files made
         # every checkpoint a multi-second stop-the-world dump).
         try:
@@ -105,39 +150,209 @@ class TradeJournalService:
         return cls._float(position.get("profit")) + cls._float(position.get("swap"))
 
     @classmethod
-    def _new_record(cls, position: Dict[str, Any], account: Dict[str, Any], observed_at: datetime) -> Dict[str, Any]:
-        ticket = cls._position_ticket(position)
+    def position_trade_id(cls, account: Dict[str, Any], position: Dict[str, Any]) -> str:
+        position_id = cls._ticket(position.get("position_id")) or cls._position_ticket(position)
+        return f"{account_identity(account)['account_key']}:position:{position_id}"
+
+    # ------------------------------------------------------------------ clock
+    # MT5 hands the journal four renderings of the same instant:
+    #
+    # * a raw epoch (``pos.time`` / ``deal.time``, surfaced here as
+    #   ``time_epoch``): the broker *server* wall clock written as if it were UTC;
+    # * ``MT5Service.get_positions`` -> ``datetime.fromtimestamp(pos.time)``:
+    #   that epoch read back through the *host* clock, so the value is the server
+    #   wall clock shifted by the machine's own UTC offset;
+    # * ``TradeHistoryService._deal_dict`` -> ``server_time_from_epoch``: the
+    #   server wall clock with no host shift;
+    # * ``datetime.now()``: the host wall clock, which is what ``observed_at``
+    #   carries.
+    #
+    # The journal stores the **server clock** in ``*.time`` (what the operator
+    # reads in the terminal) and the true instant in ``*.time_utc``. Durations
+    # come from the UTC pair only, never from two different clocks.
+    def server_offset_hours(self) -> float:
+        """Broker clock offset from UTC: provider -> explicit -> config -> 2h."""
+        if self._offset_provider is not None:
+            try:
+                live = self._offset_provider()
+            except Exception:  # noqa: BLE001 - offset discovery is best effort
+                logger.debug("server offset provider failed", exc_info=True)
+                live = None
+            if live is not None:
+                return float(live)
+        if self._static_server_offset is not None:
+            return float(self._static_server_offset)
+        try:
+            from config import MT5_SERVER_UTC_OFFSET_HOURS
+
+            return float(MT5_SERVER_UTC_OFFSET_HOURS)
+        except Exception:  # noqa: BLE001 - configuration is optional here
+            return DEFAULT_SERVER_UTC_OFFSET_HOURS
+
+    def host_offset_hours(self) -> float:
+        """This machine's wall-clock offset from UTC (pinned in tests)."""
+        if self._static_host_offset is not None:
+            return float(self._static_host_offset)
+        offset = datetime.now().astimezone().utcoffset()
+        return offset.total_seconds() / 3600 if offset is not None else 0.0
+
+    @staticmethod
+    def _server_from_epoch(epoch: Any) -> Optional[datetime]:
+        """Raw MT5 epoch (server wall clock written as UTC) -> server clock."""
+        try:
+            value = float(epoch)
+        except (TypeError, ValueError):
+            return None
+        if value <= 0:
+            return None
+        return datetime.fromtimestamp(value, tz=UTC).replace(tzinfo=None)
+
+    @staticmethod
+    def _as_datetime(value: Any) -> Optional[datetime]:
+        """Parse ``datetime`` / ISO string / epoch without assuming a clock."""
+        if isinstance(value, datetime):
+            return value
+        if value is None or value == "":
+            return None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return TradeJournalService._server_from_epoch(value)
+        try:
+            return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+
+    def _local_to_utc(self, value: Any) -> Optional[datetime]:
+        """Host wall clock (``datetime.now``/``fromtimestamp``) -> naive UTC."""
+        moment = self._as_datetime(value)
+        if moment is None:
+            return None
+        if moment.tzinfo is not None:
+            return moment.astimezone(UTC).replace(tzinfo=None)
+        return (moment - timedelta(hours=self.host_offset_hours())).replace(tzinfo=None)
+
+    def _server_to_utc(self, server_dt: Optional[datetime]) -> Optional[datetime]:
+        """Naive server clock -> naive UTC."""
+        if server_dt is None:
+            return None
+        return (server_dt - timedelta(hours=self.server_offset_hours())).replace(tzinfo=None)
+
+    @staticmethod
+    def _utc_iso(utc_dt: Optional[datetime]) -> Optional[str]:
+        """Naive UTC -> ISO string carrying an explicit ``+00:00``.
+
+        The ``trades`` store already renders ``*_time_utc`` this way; the
+        journal keeps the same shape so the two stores can be compared as
+        strings without guessing which one is offset-aware.
+        """
+        if utc_dt is None:
+            return None
+        if utc_dt.tzinfo is None:
+            utc_dt = utc_dt.replace(tzinfo=UTC)
+        return utc_dt.astimezone(UTC).isoformat(timespec="seconds")
+
+    def _utc_to_server(self, utc_dt: Optional[datetime]) -> Optional[datetime]:
+        """Naive UTC -> naive server clock."""
+        if utc_dt is None:
+            return None
+        return (utc_dt + timedelta(hours=self.server_offset_hours())).replace(tzinfo=None)
+
+    def _local_to_server(self, value: Any) -> Optional[datetime]:
+        """Host wall clock (``datetime.now()``) -> naive server clock."""
+        return self._utc_to_server(self._local_to_utc(value))
+
+    def _rendered_to_server(self, value: Any) -> Optional[datetime]:
+        """``datetime.fromtimestamp(pos.time)`` output -> naive server clock.
+
+        ``pos.time`` is the server wall clock written as a UTC epoch, so
+        ``fromtimestamp`` already returned ``server clock + host offset``.
+        Undoing the host shift alone recovers the terminal reading — the broker
+        offset is *not* involved, which is why this differs from
+        :meth:`_local_to_server`.
+        """
+        moment = self._as_datetime(value)
+        if moment is None:
+            return None
+        if moment.tzinfo is not None:
+            moment = moment.replace(tzinfo=None)
+        return (moment - timedelta(hours=self.host_offset_hours())).replace(tzinfo=None)
+
+    def _entry_clock(self, position: Dict[str, Any], at: datetime) -> tuple[datetime, str]:
+        """Server-clock entry instant plus how it was resolved.
+
+        The raw epoch wins. Without it, ``time`` came from
+        ``datetime.fromtimestamp``, so undoing the host shift recovers the
+        server clock exactly. Last resort is the observation itself.
+        """
+        # ``observe`` keeps ``at`` on the host clock, so a missing stamp has to
+        # go through the host shift before it can be read as the server clock.
+        server = self._server_from_epoch(position.get("time_epoch"))
+        if server is not None:
+            return server, "epoch"
+        rendered = self._rendered_to_server(position.get("time"))
+        if rendered is not None:
+            return rendered, "rendered"
+        fallback = self._local_to_server(at)
+        return (fallback if fallback is not None else at), "observation"
+
+    def _deal_clock(self, deal: Optional[Dict[str, Any]], at: datetime) -> tuple[datetime, str]:
+        """Server-clock exit instant plus how it was resolved.
+
+        Deal epochs are raw MT5 epochs; a rendered deal string is *already* on
+        the server clock because ``_deal_dict`` never applies the host shift.
+        """
+        if isinstance(deal, dict):
+            server = self._server_from_epoch(deal.get("time_epoch"))
+            if server is not None:
+                return server, "deals"
+            moment = self._as_datetime(deal.get("time"))
+            if moment is not None:
+                if moment.tzinfo is not None:
+                    moment = moment.astimezone(UTC).replace(tzinfo=None)
+                return moment, "deals"
+        fallback = self._local_to_server(at)
+        return (fallback if fallback is not None else at), "observation"
+
+    def _new_record(self, position: Dict[str, Any], account: Dict[str, Any], observed_at: datetime) -> Dict[str, Any]:
+        """Build the diary entry for a newly seen position.
+
+        ``observed_at`` is the host wall clock. The entry instant comes from
+        the raw MT5 epoch when present,
+        otherwise from the host rendering with the host shift undone.
+        """
+        ticket = self._position_ticket(position)
         if ticket is None:
             raise ValueError("A journal entry requires a positive MT5 position ticket")
-        floating = cls._floating_profit(position)
-        entry_time = cls._iso(position.get("time"), observed_at)
-        entry_price = cls._float(position.get("price_open"))
+        floating = self._floating_profit(position)
+        offset = self.server_offset_hours()
+        entry_server, entry_source = self._entry_clock(position, observed_at)
+        entry_utc = self._server_to_utc(entry_server)
+        entry_price = self._float(position.get("price_open"))
         direction = str(position.get("type") or position.get("direction") or "Unknown")
         return {
-            "schema_version": cls.SCHEMA_VERSION,
-            "trade_id": f"position:{ticket}",
-            "position_id": cls._ticket(position.get("position_id")) or ticket,
+            "schema_version": self.SCHEMA_VERSION,
+            "trade_id": self.position_trade_id(account, position),
+            "position_id": self._ticket(position.get("position_id")) or ticket,
             "ticket": ticket,
             "status": "open",
             "symbol": str(position.get("symbol") or "UNKNOWN"),
             "broker_symbol": str(position.get("symbol") or "UNKNOWN"),
             "canonical_symbol": canonical_symbol(position.get("symbol")),
             "direction": direction,
-            "entry_session": session_label(cls._time(position.get("time"), observed_at)),
-            "entry_killzone": killzone_label(cls._time(position.get("time"), observed_at)),
-            "source": {
-                "magic": position.get("magic"),
-                "comment": position.get("comment"),
-                "strategy": position.get("strategy") or position.get("strategy_name"),
-            },
+            "entry_session": session_label(entry_server),
+            "entry_killzone": killzone_label(entry_server),
+            "source": strategy_source(position),
             "entry": {
-                "time": entry_time,
+                "time": entry_server.isoformat(timespec="seconds"),
+                "time_utc": self._utc_iso(entry_utc),
+                "time_source": entry_source,
+                "server_utc_offset_hours": offset,
                 "price": entry_price,
-                "volume": cls._float(position.get("volume")),
+                "volume": self._float(position.get("volume")),
                 "stop_loss": position.get("sl", position.get("stop_loss")),
                 "take_profit": position.get("tp", position.get("take_profit")),
                 "reason": position.get("reason"),
             },
+            "entry_time_utc": self._utc_iso(entry_utc),
             "exit": None,
             "account_identity": account_identity(account),
             "account": {
@@ -161,8 +376,8 @@ class TradeJournalService:
                 "max_floating_profit_at": observed_at.isoformat(timespec="seconds"),
                 "min_floating_profit": floating,
                 "min_floating_profit_at": observed_at.isoformat(timespec="seconds"),
-                "max_price": cls._float(position.get("price_current"), entry_price),
-                "min_price": cls._float(position.get("price_current"), entry_price),
+                "max_price": self._float(position.get("price_current"), entry_price),
+                "min_price": self._float(position.get("price_current"), entry_price),
             },
             "time_in_state": {
                 "profit_seconds": 0.0,
@@ -174,7 +389,7 @@ class TradeJournalService:
                 "flat_percentage": 0.0,
                 "last_profit_at": observed_at.isoformat(timespec="seconds") if floating > 0 else None,
                 "last_loss_at": observed_at.isoformat(timespec="seconds") if floating < 0 else None,
-                "last_state": cls._state(floating),
+                "last_state": self._state(floating),
                 "last_observation_at": observed_at.isoformat(timespec="seconds"),
             },
             "observations": [],
@@ -182,37 +397,57 @@ class TradeJournalService:
                 "type": "opened",
                 "at": observed_at.isoformat(timespec="seconds"),
                 "price": entry_price,
-                "volume": cls._float(position.get("volume")),
+                "volume": self._float(position.get("volume")),
             }],
             "analysis": {},
             "created_at": observed_at.isoformat(timespec="seconds"),
             "updated_at": observed_at.isoformat(timespec="seconds"),
         }
 
+    @staticmethod
+    def _deal_native(deal: Dict[str, Any]) -> Optional[datetime]:
+        """Ordering key for a deal: the raw epoch wins over the string."""
+        server = TradeJournalService._server_from_epoch(deal.get("time_epoch"))
+        if server is not None:
+            return server
+        moment = TradeJournalService._as_datetime(deal.get("time"))
+        return moment.replace(tzinfo=None) if moment is not None and moment.tzinfo is not None else moment
+
     @classmethod
-    def _deal_summary(cls, deals: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    def _deal_sort_key(cls, deal: Dict[str, Any]) -> str:
+        moment = cls._deal_native(deal)
+        return moment.isoformat() if moment is not None else ""
+
+    @classmethod
+    def _deal_server_iso(cls, deal: Dict[str, Any]) -> Optional[str]:
+        """Deal instant rendered on the server clock (``time`` is one already)."""
+        moment = cls._deal_native(deal)
+        return moment.isoformat(timespec="seconds") if moment is not None else None
+
+    def _deal_summary(self, deals: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         items = [item for item in deals if isinstance(item, dict)]
-        if not items:
+        if not any(item.get("entry") in (1, 2, 3) for item in items):
             return {}
-        ordered = sorted(items, key=lambda item: cls._time(item.get("time")))
+        ordered = sorted(items, key=self._deal_sort_key)
         safe_items = []
         for item in items:
             safe = dict(item)
+            # ``time_epoch`` is the raw MT5 stamp; the sanitized ``time`` string
+            # is what every reader consumes, so drop the raw one.
+            safe.pop("time_epoch", None)
             if safe.get("time") is not None:
-                safe["time"] = cls._iso(safe.get("time"))
-            if safe.get("time_msc") is not None:
-                safe["time_msc"] = cls._iso(safe.get("time_msc"))
+                safe["time"] = self._deal_server_iso(safe)
             safe_items.append(safe)
         first = ordered[0]
         last = ordered[-1]
-        gross = sum(cls._float(item.get("profit")) for item in items)
-        swap = sum(cls._float(item.get("swap")) for item in items)
-        commission = sum(cls._float(item.get("commission")) for item in items)
-        fee = sum(cls._float(item.get("fee")) for item in items)
+        gross = sum(self._float(item.get("profit")) for item in items)
+        swap = sum(self._float(item.get("swap")) for item in items)
+        commission = sum(self._float(item.get("commission")) for item in items)
+        fee = sum(self._float(item.get("fee")) for item in items)
         return {
-            "time": cls._iso(last.get("time")),
-            "price": cls._float(last.get("price")),
-            "volume": sum(cls._float(item.get("volume")) for item in items if item.get("entry") == 1),
+            "time": self._deal_server_iso(last),
+            "price": self._float(last.get("price")),
+            "volume": sum(self._float(item.get("volume")) for item in items if item.get("entry") == 1),
             "ticket": last.get("ticket"),
             "order": last.get("order"),
             "reason": last.get("reason"),
@@ -223,7 +458,7 @@ class TradeJournalService:
             "commission": commission,
             "fee": fee,
             "net_profit": gross + swap + commission + fee,
-            "first_deal_time": cls._iso(first.get("time")),
+            "first_deal_time": self._deal_server_iso(first),
             "deals": safe_items,
         }
 
@@ -300,25 +535,61 @@ class TradeJournalService:
         }
         record["updated_at"] = at.isoformat(timespec="seconds")
 
-    @classmethod
-    def _finalize(cls, record: Dict[str, Any], account: Dict[str, Any], at: datetime, close_data: Optional[Dict[str, Any]]) -> None:
+    def _close_clock(self, deals: Iterable[Dict[str, Any]], at: datetime) -> tuple[datetime, str]:
+        """Latest deal instant on the server clock, or the observation."""
+        latest: Optional[datetime] = None
+        source = "observation"
+        for deal in deals:
+            if not isinstance(deal, dict) or deal.get("entry") not in (1, 2, 3):
+                continue
+            moment, moment_source = self._deal_clock(deal, at)
+            if latest is None or moment > latest:
+                latest, source = moment, moment_source
+        if latest is None:
+            fallback = self._local_to_server(at)
+            return (fallback if fallback is not None else at), "observation"
+        return latest, source
+
+    def _finalize(self, record: Dict[str, Any], account: Dict[str, Any], at: datetime, close_data: Optional[Dict[str, Any]]) -> None:
         stats = record["time_in_state"]
-        last_at = cls._time(stats.get("last_observation_at"), at)
+        last_at = self._time(stats.get("last_observation_at"), at)
         previous_state = stats.get("last_state")
         if previous_state in {"profit", "loss", "flat"}:
             elapsed = max(0.0, (at - last_at).total_seconds())
-            stats[f"{previous_state}_seconds"] = cls._float(stats.get(f"{previous_state}_seconds")) + elapsed
-        cls._recalculate_percentages(stats)
+            stats[f"{previous_state}_seconds"] = self._float(stats.get(f"{previous_state}_seconds")) + elapsed
+        self._recalculate_percentages(stats)
 
         close = close_data or {}
         deals = close.get("deals") if isinstance(close.get("deals"), list) else []
-        summary = cls._deal_summary(deals)
+        summary = self._deal_summary(deals)
         final_profit = summary.get("net_profit")
         if final_profit is None:
-            final_profit = cls._float(record.get("current", {}).get("floating_profit"))
-        close_time = cls._time(summary.get("time"), at)
+            final_profit = self._float(record.get("current", {}).get("floating_profit"))
+
+        offset = self.server_offset_hours()
+        close_server, close_source = self._close_clock(deals, at)
+        close_utc = self._server_to_utc(close_server)
+        entry_server = self._time(record.get("entry", {}).get("time"), at)
+        entry_utc = self._as_datetime(record.get("entry", {}).get("time_utc"))
+        if entry_utc is None:
+            if not record.get("entry", {}).get("time_source"):
+                entry_server -= timedelta(hours=self.host_offset_hours())
+                record["entry"]["time"] = entry_server.isoformat(timespec="seconds")
+                record["entry"]["time_source"] = "legacy_host_normalized"
+            entry_utc = self._server_to_utc(entry_server)
+            record["entry"]["time_utc"] = self._utc_iso(entry_utc)
+        if entry_utc is not None and entry_utc.tzinfo is not None:
+            entry_utc = entry_utc.astimezone(UTC).replace(tzinfo=None)
+        if entry_utc is not None and close_utc is not None:
+            duration = max(0.0, (close_utc - entry_utc).total_seconds())
+        else:
+            duration = max(0.0, (close_server - entry_server).total_seconds())
+
         record["exit"] = {
-            "time": close_time.isoformat(timespec="seconds"),
+            "time": close_server.isoformat(timespec="seconds"),
+            "time_utc": self._utc_iso(close_utc),
+            "time_source": close_source,
+            "server_utc_offset_hours": offset,
             "price": summary.get("price", record.get("current", {}).get("price")),
             "volume": summary.get("volume", record.get("current", {}).get("volume")),
             "reason": summary.get("reason"),
@@ -340,39 +611,43 @@ class TradeJournalService:
             "data_source": "mt5_deals" if summary else "position_snapshot",
         })
         record["status"] = "closed"
-        record["exit_session"] = session_label(close_time)
+        record["exit_session"] = session_label(close_server)
+        record["exit_killzone"] = killzone_label(close_server)
         record["outcome"] = result["outcome"]
         record["net_profit"] = final_profit
-        record["exit_time"] = close_time.isoformat(timespec="seconds")
+        record["exit_time"] = close_server.isoformat(timespec="seconds")
+        record["exit_time_utc"] = self._utc_iso(close_utc)
         record["entry_time"] = record["entry"].get("time")
-        entry_time = cls._time(record["entry"].get("time"), at)
-        record["duration_seconds"] = max(0.0, (close_time - entry_time).total_seconds())
+        record["entry_time_utc"] = self._utc_iso(entry_utc)
+        record["duration_seconds"] = duration
+        record["duration_source"] = "deals" if close_source == "deals" else "estimated"
         record["events"].append({
             "type": "closed",
-            "at": close_time.isoformat(timespec="seconds"),
+            "at": close_server.isoformat(timespec="seconds"),
             "outcome": result["outcome"],
             "net_profit": final_profit,
             "data_source": result["data_source"],
         })
         record["analysis"] = {
             "holding_time_seconds": record["duration_seconds"],
-            "max_favorable_excursion": max(0.0, cls._float(record["extremes"].get("max_floating_profit"))),
-            "max_adverse_excursion": min(0.0, cls._float(record["extremes"].get("min_floating_profit"))),
+            "max_favorable_excursion": max(0.0, self._float(record["extremes"].get("max_floating_profit"))),
+            "max_adverse_excursion": min(0.0, self._float(record["extremes"].get("min_floating_profit"))),
             "peak_profit_at": record["extremes"].get("max_floating_profit_at"),
             "deepest_loss_at": record["extremes"].get("min_floating_profit_at"),
-            "entry_to_exit_price_change": cls._float(record["exit"].get("price")) - cls._float(record["entry"].get("price")),
+            "entry_to_exit_price_change": self._float(record["exit"].get("price")) - self._float(record["entry"].get("price")),
             "close_data_warning": None if summary else "MT5 não retornou os deals; resultado baseado no último snapshot da posição.",
         }
         if summary:
             record["exit"]["deals"] = summary["deals"]
         record["updated_at"] = at.isoformat(timespec="seconds")
 
-    def open_trade_ids(self) -> set[str]:
+    def open_trade_ids(self, account: Optional[Dict[str, Any]] = None) -> set[str]:
         with self._lock:
             return {
                 str(record["trade_id"])
                 for record in self._trades
                 if record.get("status") == "open"
+                and (account is None or str(record["trade_id"]).startswith(account_identity(account)["account_key"] + ":position:"))
             }
 
     def entry_times_for(self, trade_ids: Iterable[str]) -> List[datetime]:
@@ -424,13 +699,20 @@ class TradeJournalService:
                 str(record.get("trade_id")): record
                 for record in self._trades
                 if record.get("status") == "open"
+                and str(record.get("trade_id")).startswith(account_identity(account)["account_key"] + ":position:")
             }
             for ticket, position in normalized.items():
-                trade_id = f"position:{ticket}"
+                trade_id = self.position_trade_id(account, position)
                 record = self._by_trade_id.get(trade_id)
                 if record is None or record.get("status") != "open":
+                    previous = record
                     record = self._new_record(position, account, at)
-                    self._trades.append(record)
+                    if previous is None:
+                        self._trades.append(record)
+                    else:
+                        record["superseded_records"] = [previous]
+                        record["reconciliation_reason"] = "position_reobserved"
+                        self._trades[self._trades.index(previous)] = record
                     self._by_trade_id[trade_id] = record
                     self._baselined.add(trade_id)
                     opened.append(trade_id)
@@ -561,6 +843,10 @@ class TradeJournalService:
     def get_trade(self, trade_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             record = self._by_trade_id.get(str(trade_id))
+            if record is None and str(trade_id).startswith("position:"):
+                ticket = self._ticket(str(trade_id).split(":")[-1])
+                matches = [item for item in self._trades if ticket and self._ticket(item.get("ticket")) == ticket]
+                record = matches[0] if len(matches) == 1 else None
             return deepcopy(record) if record else None
 
     def statistics(self) -> Dict[str, Any]:

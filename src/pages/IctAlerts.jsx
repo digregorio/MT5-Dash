@@ -146,8 +146,19 @@ function IdeaDetail({ idea, chart, chartTf, setChartTf, layers, setLayers, chart
 function StatRow({ label, s }) {
   if (!s || !s.n) return [label, '—', '—', '—', '—', '—'];
   const ci = s.ci95 ? `${pct(s.ci95[0])}–${pct(s.ci95[1])}` : '—';
-  return [label, s.n, `${pct(s.win_rate)} (${ci})`, <b className={s.exp_r > 0 ? 'positive' : 'negative'}>{r(s.exp_r)}</b>,
+  return [label, s.n, `${pct(s.win_rate)} (${ci})`, <span className={s.n < 20 ? 'muted' : s.exp_r > 0 ? 'positive' : 'negative'}>{r(s.exp_r)}{s.n < 20 && ' · amostra insuficiente'}</span>,
     s.avg_rr != null ? `${String(s.avg_rr).replace('.', ',')}R` : '—', r(s.total_r)];
+}
+
+// DST-parity row for the per-asset tables: how many trades happened (n + W/L)
+// and what they returned, instead of a bare win-rate.
+function SymbolStatRow({ label, s }) {
+  if (!s || !s.n) return [label, '—', '—', '—', '—', '—'];
+  const ci = s.ci95 ? `${pct(s.ci95[0])}–${pct(s.ci95[1])}` : '—';
+  const wl = `${s.wins}W / ${s.losses}L${s.timeouts ? ` / ${s.timeouts}T` : ''}`;
+  return [label, s.n, wl, `${pct(s.win_rate)} (${ci})`,
+    <span className={s.n < 20 ? 'muted' : s.exp_r > 0 ? 'positive' : 'negative'}>{r(s.exp_r)}{s.n < 20 && ' · amostra insuficiente'}</span>,
+    <b className={s.total_r > 0 ? 'positive' : s.total_r < 0 ? 'negative' : ''}>{r(s.total_r)}</b>];
 }
 
 function TrackRecord({ record }) {
@@ -156,6 +167,8 @@ function TrackRecord({ record }) {
   const models = record.calibration || {};
   const model = models.m5?.ship ? models.m5 : models.limit;
   const head = ['', 'n', 'Acerto (IC 95%)', 'E[R] por trade', 'RR médio', 'R total'];
+  const symbolHead = ['Ativo · TF', 'Trades', 'W / L', 'Acerto (IC 95%)', 'E[R] por trade', 'R total'];
+  const assetHead = ['Ativo', 'Trades', 'W / L', 'Acerto (IC 95%)', 'E[R] por trade', 'R total'];
   return (
     <Panel title="Resultado medido" action={<span className="muted">sucesso = alvo de liquidez antes do stop</span>}>
       <div className="ict-record-grid">
@@ -168,6 +181,40 @@ function TrackRecord({ record }) {
           <Table h={head} r={[StatRow({ label: 'Ordem na borda', s: replay.limit?.all }), StatRow({ label: 'Entrada M5', s: replay.m5?.all })]} />
         </div>
       </div>
+      {record.comparison && <>
+        <h3 className="ict-h3">Comparação pareada M5 × borda · {record.comparison.paired.n} mesmas ideias</h3>
+        <Table h={['Entrada', 'n', 'E[R]', 'IC 95% de E[R]', 'Mediana', 'Média podada']} r={[
+          ['M5', record.comparison.paired.m5], ['Borda', record.comparison.paired.limit],
+          ['Diferença M5 − borda', record.comparison.paired.delta_m5_minus_limit],
+        ].map(([label, s]) => [label, s.n, r(s.exp_r), s.exp_r_ci95 ? s.exp_r_ci95.map(r).join(' a ') : '—', r(s.median_r), r(s.trimmed_exp_r)])} />
+        <p className="helper">IC por bootstrap de trades (95%, 1.000 reamostragens); pressupõe independência. Média podada remove 10% de cada cauda. Vantagem exige n ≥ 30, limite inferior do IC acima de zero e PF &gt; 1,2.</p>
+        <p>Funil: {record.comparison.funnel.detected} detectadas → {record.comparison.funnel.zone} na zona → {record.comparison.funnel.confirmed} confirmadas → {record.comparison.funnel.resolved} resolvidas.</p>
+        <Table h={['População', 'Em aberto', 'Maior idade (h)', 'Resultados', 'E[R]', 'Mediana']} r={Object.entries(record.comparison.strategies).map(([name, s]) => [
+          name, s.open_count, s.oldest_open_hours?.toFixed(1) ?? '—', s.summary.n, r(s.summary.exp_r), r(s.summary.median_r),
+        ])} />
+      </>}
+      {record.performance && <details className="details">
+        <summary>Desempenho M5 por ativo e sequência recente</summary>
+        <Table h={['Ativo', 'n', 'E[R]', 'Último resultado', 'Alvos consecutivos']} r={(record.performance.by_symbol || []).map(s => [s.label, s.n, r(s.exp_r), s.last_outcome || '—', s.win_streak])} />
+      </details>}
+      <h3 className="ict-h3">Por ativo × timeframe (ao vivo, {record.days} dias)</h3>
+      <div className="ict-record-grid">
+        <div>
+          <h3 className="ict-h3">Entrada M5</h3>
+          <Table h={symbolHead} empty="Nenhuma ideia M5 resolvida no período." r={(live.m5?.by_symbol_timeframe || []).map(g => SymbolStatRow({ label: g.group, s: g }))} />
+        </div>
+        <div>
+          <h3 className="ict-h3">Ordem na borda</h3>
+          <Table h={symbolHead} empty="Nenhuma ideia na borda resolvida no período." r={(live.limit?.by_symbol_timeframe || []).map(g => SymbolStatRow({ label: g.group, s: g }))} />
+        </div>
+      </div>
+      <details className="details">
+        <summary>Por ativo — totais (ao vivo, {record.days} dias)</summary>
+        <div className="ict-record-grid">
+          <Table h={assetHead} empty="Sem ideia M5 resolvida." r={(live.m5?.by_symbol || []).map(g => SymbolStatRow({ label: g.group, s: g }))} />
+          <Table h={assetHead} empty="Sem ideia na borda resolvida." r={(live.limit?.by_symbol || []).map(g => SymbolStatRow({ label: g.group, s: g }))} />
+        </div>
+      </details>
       <details className="details">
         <summary>Por timeframe e tier (replay, ordem na borda)</summary>
         <div className="ict-record-grid">
@@ -185,14 +232,14 @@ function TrackRecord({ record }) {
           ? <span>probabilidade validada fora da amostra ({model.kind === 'm5' ? 'entrada M5' : 'entrada na borda'}, n={model.n}): Brier {pct(model.validation?.skill, 1)} melhor que a taxa única
             {model.validation?.skill_prior_only != null ? ` (só a distância até o alvo já explica ${pct(model.validation.skill_prior_only, 1)})` : ''}.
             {' '}{model.gate_ready ? <span className="positive">Também separa ganhadores: decide as notificações.</span>
-              : <span className="muted">O melhor quinto por E[R] ainda perde {r(model.validation?.top_fifth_r)} fora da amostra; as notificações seguem o tier.</span>}</span>
+              : <span className="muted">O melhor quinto por E[R] ainda perde {r(model.validation?.top_fifth_r)} fora da amostra; o tier permanece descritivo, sem bloquear notificações.</span>}</span>
           : <span className="muted">usando taxas por grupo. {model.reason}</span>) : <span className="muted">ainda não treinada.</span>}
         {model?.validation?.reliability?.length > 0 && <div className="ict-reliability" aria-label="Previsto versus observado">
           {model.validation.reliability.map(b => <div key={b.lo} title={`previsto ${pct(b.predicted)} · observado ${pct(b.observed)} · n=${b.n}`}>
             <i style={{ height: `${Math.round(b.observed * 100)}%` }} /><span>{Math.round(b.lo * 100)}</span></div>)}
         </div>}
       </div>
-      <p className="helper">Os níveis e o score ficam congelados no momento da detecção. A ordem na borda é medida em todas as ideias que chegaram na zona; a entrada M5 só onde havia barras M5 (o histórico M5 começa a ser gravado agora). Tempo esgotado conta no E[R] pelo fechamento, não no acerto.</p>
+      <p className="helper">Os níveis e o score ficam congelados na detecção. E[R] inclui alvo, stop e tempo esgotado quando há resultado registrado; o acerto usa apenas alvo e stop. Trades abertos e ideias sem entrada ficam fora do E[R]. A ordem na borda usa todas as ideias que chegaram à zona; a entrada M5 exige confirmação, por isso os totais têm populações diferentes. Uma ideia encerrada pode continuar em acompanhamento enquanto seu trade na borda estiver aberto. As janelas contam minutos cobertos por barras; pausas de mercado não consomem esse tempo. Células com menos de 20 resultados têm amostra insuficiente para comparação.</p>
     </Panel>
   );
 }
@@ -210,7 +257,7 @@ function StatusBar({ health, board, record }) {
       <span>atualizado <b>{w.updated_at ? new Date(w.updated_at).toLocaleTimeString('pt-BR') : '—'}</b></span>
       <span><b>{inProgress}</b> ideias em andamento</span>
       <span>notificações hoje <b>{n.sent ?? 0}/{n.budget ?? '—'}</b>{n.dropped ? ` (${n.dropped} seguradas pelo limite)` : ''}</span>
-      <span>{model?.ship ? 'probabilidade calibrada' : 'probabilidade: taxa do grupo'} · notifica {model?.gate_ready ? 'por E[R]' : `tier A/A+ (score ≥${w.config?.notify_min_score ?? 70})`}</span>
+      <span>{model?.ship ? 'probabilidade calibrada' : 'probabilidade: taxa do grupo'} · {model?.gate_ready ? 'notifica por E[R]' : 'tier sem gate até validar calibração'}</span>
       <span className="muted">{w.engine_version ? `motor ${w.engine_version}` : ''}</span>
       {(w.recent_errors || []).length > 0 && <details className="details"><summary>{w.recent_errors.length} erro(s) recente(s)</summary><ul>{w.recent_errors.map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
     </div>
@@ -454,10 +501,13 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   }, []);
   useEffect(() => { loadBoard(); const t = setInterval(loadBoard, 15000); return () => clearInterval(t); }, [loadBoard]);
   useEffect(() => {
-    const load = () => api('/api/ict/track-record?days=90').then(setRecord).catch(() => {});
+    let alive = true;
+    const load = () => Promise.all([
+      api('/api/ict/track-record?days=90'), api('/api/strategy-performance?days=90'), api('/api/ict/performance?days=90&kind=m5'),
+    ]).then(([record, comparison, performance]) => { if (alive) setRecord({ ...record, comparison, performance }); }).catch(() => {});
     load();
     const t = setInterval(load, 120000);
-    return () => clearInterval(t);
+    return () => { alive = false; clearInterval(t); };
   }, []);
   useEffect(() => {
     const onHash = () => { const id = ideaFromHash(); if (id) setSelectedId(id); };

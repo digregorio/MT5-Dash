@@ -119,6 +119,47 @@ def test_payroll_fires_the_full_ladder_once_each(tmp_path):
     assert sorted(ladder_seen) == ["economic_event_1h", "economic_event_30m", "economic_event_d1"]
 
 
+def test_week_briefing_returns_only_relevant_weekday_events(tmp_path):
+    # Friday 2026-11-06 08:00 NY. Week = Mon 02/11 .. Fri 06/11.
+    now = NY_TZ.localize(datetime(2026, 11, 6, 8, 0))
+    events = [
+        _event("Nonfarm Payrolls", "USD", "09:30", day="06/11/2026"),        # us_tier1 Fri
+        _event("CPI y/y", "AUD", "20:30", day="03/11/2026"),                # global_tier1 Tue
+        _event("Retail Sales m/m", "USD", "09:30", day="04/11/2026"),        # us_tier2 Wed
+        _event("Employment Change", "CAD", "09:00", day="05/11/2026"),       # not relevant (CAD)
+        _event("Building Permits", "USD", "09:30", importance="medium", day="05/11/2026"),
+        _event("CPI y/y", "AUD", "20:30", day="07/11/2026"),                # Saturday: outside Mon-Fri
+    ]
+    items = _service(tmp_path, events, now).week_briefing()
+    names = [e["event"] for e in items]
+    assert "Nonfarm Payrolls" in names
+    assert "CPI y/y" in names and "Retail Sales m/m" in names
+    assert "Employment Change" not in names
+    assert "Building Permits" not in names
+    # Chronological by minutes, and every item belongs to Mon-Fri.
+    assert items == sorted(items, key=lambda e: (e["minutes"], e["time"]))
+    assert all(e["date"] in {"02/11/2026", "03/11/2026", "04/11/2026", "05/11/2026", "06/11/2026"} for e in items)
+    payroll = next(e for e in items if e["event"] == "Nonfarm Payrolls")
+    assert payroll["tier"] == "us_tier1" and payroll["minutes"] == 90
+
+
+def test_week_briefing_on_weekend_shows_next_week(tmp_path):
+    saturday = NY_TZ.localize(datetime(2026, 11, 7, 10, 0))   # Sat 07/11
+    events = [
+        _event("Nonfarm Payrolls", "USD", "09:30", day="06/11/2026"),  # previous Friday
+        _event("Nonfarm Payrolls", "USD", "09:30", day="13/11/2026"),  # next Friday
+    ]
+    items = _service(tmp_path, events, saturday).week_briefing()
+    assert [e["date"] for e in items] == ["13/11/2026"]
+
+
+def test_week_briefing_empty_cache(tmp_path):
+    import pandas as pd
+    service = _service(tmp_path, [], NY_TZ.localize(datetime(2026, 11, 6, 8, 0)))
+    service._cache = pd.DataFrame(columns=CALENDAR_COLUMNS)
+    assert service.week_briefing() == []
+
+
 def test_alert_state_persists_across_restart(tmp_path):
     import threading
     now = NY_TZ.localize(datetime(2026, 11, 6, 8, 0))

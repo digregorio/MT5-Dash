@@ -2,14 +2,19 @@ import os
 import urllib.request
 
 import pytest
+import config
 
 import services.storage.sqlite_store as sqlite_store
 
 
 @pytest.fixture(autouse=True)
 def _isolated_ops_store(tmp_path, monkeypatch):
+    # Keep the SQLite test database separate from the data directory used by
+    # JSONL and journal fixtures; the isolation contract checks this boundary.
     monkeypatch.setenv("OPS_SQLITE_PATH", str(tmp_path / "ops.sqlite"))
     monkeypatch.setattr(sqlite_store, "_DEFAULT", None)
+    # Alert workers write JSONL through config independently of their SQLite store.
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path / "data"))
 
 
 @pytest.fixture(autouse=True)

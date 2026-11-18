@@ -166,3 +166,20 @@ def test_state_code_not_persisted(client):
     api.get("/api/ict/context/GOLD")
     stored = store.kv["ict_market_context_latest:GOLD"]
     assert "state_code" not in (stored["timeframes"]["H4"])
+
+
+# ------------------------------------------------------------ Task 12 (F2.4)
+
+
+def test_state_code_derived_per_tf_and_not_persisted(client):
+    """Each TF's state_code is derived in the response; kv stays clean (Task 5 contract)."""
+    api, store = client
+    close = _offset_now() - timedelta(minutes=10)
+    _snapshot(store, "GOLD", {"M15": _ctx("M15", close)})
+    body = api.get("/api/ict/context/GOLD").json()
+    sc = body["timeframes"]["M15"]["state_code"]
+    assert sc.startswith("CTX|GOLD|M15|")
+    # Derived, never persisted: the stored snapshot has no state_code anywhere.
+    stored = store.kv["ict_market_context_latest:GOLD"]
+    assert "state_code" not in stored
+    assert all("state_code" not in tf for tf in stored["timeframes"].values())

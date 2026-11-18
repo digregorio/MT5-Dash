@@ -15,6 +15,7 @@ Design rules:
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 import re
@@ -28,7 +29,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -175,6 +176,18 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_drex_decisions_symbol ON drex_decisions(symbol, created_at);
     CREATE INDEX IF NOT EXISTS idx_drex_decisions_kind ON drex_decisions(call_kind, created_at);
     """,
+    7: """
+    CREATE TABLE IF NOT EXISTS dst_trades (
+        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        trade_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        symbol TEXT, timeframe TEXT, direction TEXT,
+        entry_time TEXT, exit_time TEXT,
+        payload TEXT NOT NULL,
+        recorded_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dst_trade_events ON dst_trades(trade_id, event_id);
+    """,
 }
 
 
@@ -246,6 +259,46 @@ class SQLiteStore:
                 conn.executescript(_MIGRATIONS[version])
                 conn.execute("INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES (?, ?)", (version, _now()))
                 logger.info("SQLite migration %s applied (%s)", version, self.path)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._migrate_legacy_dst_blob(conn)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def _migrate_legacy_dst_blob(self, conn: sqlite3.Connection) -> None:
+        """Move the pre-v7 DST snapshot into the append-only archive once.
+
+        The operational cursor remains in ``kv`` while completed and open trade
+        payloads are archived in ``dst_trades``.  A marker makes reopening the
+        store idempotent and keeps the migration safe when the worker restarts.
+        """
+        state_row = conn.execute("SELECT value FROM kv WHERE key=?", ("dst_trades_state",)).fetchone()
+        if state_row is None:
+            return
+        state = _loads(state_row["value"])
+        if not isinstance(state, dict) or state.get("ledger_schema_version") == 2:
+            return
+        candidates = [*(state.get("trades") or []), *(state.get("open") or {}).values()]
+        trades = {str(item["id"]): item for item in candidates if isinstance(item, dict) and item.get("id")}
+        now = _now()
+        for trade in trades.values():
+            payload = _dumps(trade)
+            fingerprint = hashlib.sha256(json.dumps(trade, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+            previous = conn.execute(
+                "SELECT 1 FROM dst_trades WHERE trade_id=? LIMIT 1", (str(trade["id"]),)
+            ).fetchone()
+            if previous is None:
+                conn.execute(
+                    "INSERT INTO dst_trades(trade_id,fingerprint,symbol,timeframe,direction,entry_time,exit_time,payload,recorded_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (str(trade["id"]), fingerprint, trade.get("symbol"), trade.get("timeframe"), trade.get("direction"),
+                     trade.get("entry_time"), trade.get("exit_time"), payload, now),
+                )
+        migrated = dict(state)
+        migrated.pop("trades", None)
+        migrated["ledger_schema_version"] = 2
+        conn.execute("UPDATE kv SET value=?, updated_at=? WHERE key=?", (_dumps(migrated), now, "dst_trades_state"))
 
     def _write(self, sql: str, params: Iterable[Any] = ()) -> None:
         for attempt in range(5):
@@ -298,7 +351,7 @@ class SQLiteStore:
 
     def health(self) -> dict[str, Any]:
         counts = {}
-        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews"):
+        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0}
@@ -346,7 +399,7 @@ class SQLiteStore:
             account = item.get("account") or {}
             rows.append((trade_id, account.get("account_key"), account.get("broker"), item.get("canonical_symbol"), item.get("broker_symbol") or item.get("symbol"),
                          item.get("direction"), item.get("entry_time"), item.get("exit_time"), item.get("net_profit"), item.get("outcome"),
-                         item.get("source"), _now(), _dumps(item)))
+                          (item.get("source") or {}).get("origin") if isinstance(item.get("source"), dict) else item.get("source"), _now(), _dumps(item)))
         self._write_many(
             "INSERT INTO trades(trade_id, account_key, broker, canonical_symbol, broker_symbol, direction, entry_time, exit_time, net_profit, outcome, source, updated_at, payload) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(trade_id) DO UPDATE SET account_key=excluded.account_key, broker=excluded.broker, "
@@ -956,6 +1009,51 @@ class SQLiteStore:
         return out
 
     # -------------------------------------------------------------------- kv
+    def save_dst_state(self, trades: list[dict[str, Any]], state: dict[str, Any]) -> None:
+        """Append changed trade versions and checkpoint the cursor atomically."""
+        import hashlib
+
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for trade in trades:
+                    payload = json.dumps(trade, sort_keys=True, ensure_ascii=False, default=str)
+                    fingerprint = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+                    previous = conn.execute(
+                        "SELECT fingerprint FROM dst_trades WHERE trade_id=? ORDER BY event_id DESC LIMIT 1",
+                        (str(trade["id"]),),
+                    ).fetchone()
+                    if previous is None or previous["fingerprint"] != fingerprint:
+                        conn.execute(
+                            "INSERT INTO dst_trades(trade_id,fingerprint,symbol,timeframe,direction,entry_time,exit_time,payload,recorded_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                            (str(trade["id"]), fingerprint, trade.get("symbol"), trade.get("timeframe"), trade.get("direction"),
+                             trade.get("entry_time"), trade.get("exit_time"), payload, _now()),
+                        )
+                conn.execute("INSERT OR REPLACE INTO kv(key,value,updated_at) VALUES (?,?,?)",
+                             ("dst_trades_state", _dumps(state), _now()))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def dst_history(self, *, limit: int = 50, offset: int = 0, symbol: Optional[str] = None,
+                    timeframe: Optional[str] = None, direction: Optional[str] = None) -> dict[str, Any]:
+        """Latest trade versions, with stable pagination across the full archive."""
+        conditions, params = [], []
+        for column, value in (("symbol", symbol), ("timeframe", timeframe), ("direction", direction)):
+            if value:
+                conditions.append(f"{column}=?")
+                params.append(value)
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        latest = "WITH latest AS (SELECT * FROM dst_trades WHERE event_id IN (SELECT MAX(event_id) FROM dst_trades GROUP BY trade_id)) "
+        with closing(self._connect()) as conn:
+            total = conn.execute(latest + "SELECT COUNT(*) FROM latest" + where, params).fetchone()[0]
+            rows = conn.execute(latest + "SELECT payload FROM latest" + where +
+                                " ORDER BY COALESCE(exit_time,entry_time) DESC, trade_id DESC LIMIT ? OFFSET ?",
+                                [*params, max(1, int(limit)), max(0, int(offset))]).fetchall()
+        return {"items": [_loads(row["payload"]) for row in rows], "total": total,
+                "limit": max(1, int(limit)), "offset": max(0, int(offset))}
+
     def set_value(self, key: str, value: Any) -> None:
         self._write("INSERT INTO kv(key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                     (key, _dumps(value), _now()))

@@ -264,7 +264,7 @@ def attach(idea: dict[str, Any], setup: dict[str, Any], detected_at: Optional[st
 
 # --------------------------------------------------------------------- lifecycle
 def _run_trade(bars: list[Bar], start: int, entry: float, stop: float, target: float, hold_minutes: int, long_: bool,
-               target_on_first_bar: bool) -> dict[str, Any]:
+               target_on_first_bar: bool, *, breakeven_r: Optional[float] = None) -> dict[str, Any]:
     """First barrier touched from ``bars[start]``. A bar touching stop and target counts as stop."""
     risk = abs(entry - stop)
     reward = abs(target - entry) / risk if risk else 0.0
@@ -273,6 +273,7 @@ def _run_trade(bars: list[Bar], start: int, entry: float, stop: float, target: f
     mfe = mae = 0.0
     last_close = entry
     used = 0
+    breakeven_armed = False
     for j in range(start, len(bars)):
         t, hi, lo, close, minutes = bars[j]
         if used >= hold_minutes:
@@ -282,16 +283,22 @@ def _run_trade(bars: list[Bar], start: int, entry: float, stop: float, target: f
         used += minutes
         favorable = (hi - entry) / risk if long_ else (entry - lo) / risk
         adverse = (entry - lo) / risk if long_ else (hi - entry) / risk
-        stop_hit = lo <= stop if long_ else hi >= stop
+        active_stop = entry if breakeven_armed else stop
+        stop_hit = lo <= active_stop if long_ else hi >= active_stop
         target_hit = (hi >= target if long_ else lo <= target) and (target_on_first_bar or j > start)
         mae = max(mae, min(1.0, adverse))
         if stop_hit:
+            if breakeven_armed:
+                return {"status": "breakeven", "entry": entry, "rr": round(reward, 2), "r": 0.0,
+                        "at": _iso(t + timedelta(minutes=minutes)), "mfe_r": round(mfe, 3), "mae_r": round(mae, 3)}
             return {"status": "stop", "entry": entry, "rr": round(reward, 2), "r": -1.0, "at": _iso(t + timedelta(minutes=minutes)),
                     "mfe_r": round(mfe, 3), "mae_r": 1.0}
         if target_hit:
             return {"status": "alvo", "entry": entry, "rr": round(reward, 2), "r": round(reward, 3),
                     "at": _iso(t + timedelta(minutes=minutes)), "mfe_r": round(max(mfe, reward), 3), "mae_r": round(mae, 3)}
         mfe = max(mfe, favorable)
+        if breakeven_r is not None and favorable >= breakeven_r and (target_on_first_bar or j > start):
+            breakeven_armed = True
         last_close = close
         if used >= hold_minutes:
             t_end = t + timedelta(minutes=minutes)

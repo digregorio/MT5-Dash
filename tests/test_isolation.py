@@ -5,9 +5,12 @@ import pytest
 
 import config
 
+PRODUCTION_DATABASE = (Path(config.DATA_DIR) / "ops.sqlite").resolve()
+
 
 def test_default_store_is_not_the_production_database():
     from services.storage.sqlite_store import get_store
+    assert Path(get_store().path).resolve() != PRODUCTION_DATABASE
     assert Path(get_store().path).resolve() != (Path(config.DATA_DIR) / "ops.sqlite").resolve()
 
 
