@@ -264,10 +264,21 @@ class OperationalBridge:
                     source.unlink(missing_ok=True)
 
     def claim_pending(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Atomically move pending commands to processing and return them."""
+        """Atomically move pending commands to processing and return them.
+
+        Commands execute oldest-first (by ``submitted_at``). Sorting by the
+        random UUID filename would run a later enable/disable save before an
+        earlier one whenever the worker queues more than one command.
+        """
         claimed: list[dict[str, Any]] = []
         with FileLock(self._command_file_lock, timeout=2.0):
-            for source in sorted(self.pending_dir.glob("*.json"))[:limit]:
+            def _submitted(path: Path) -> float:
+                cmd = self._read_json(path)
+                ts = cmd.get("submitted_at") if cmd else 0
+                return float(ts) if isinstance(ts, (int, float)) else 0.0
+
+            sources = sorted(self.pending_dir.glob("*.json"), key=lambda p: (_submitted(p), p.name))[:limit]
+            for source in sources:
                 target = self.processing_dir / source.name
                 try:
                     os.replace(source, target)

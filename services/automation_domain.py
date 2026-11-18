@@ -158,8 +158,16 @@ class AutomationPlan:
             value, percent = getattr(self, name + '_value'), getattr(self, name + '_percentage')
             if (value is None) == (percent is None):
                 errors.append(f'{label}: configure valor ou percentual, não ambos')
-            if value == 0 or percent is not None and not 0 < percent <= 100:
-                errors.append(f'{label}: valor não pode ser zero; percentual deve ser > 0 e <= 100')
+            # Sign matters financially: the SL threshold is a floating-profit
+            # ceiling (must be negative) and the TP threshold a floor (must be
+            # positive). A positive SL would trigger while still in profit
+            # (profit <= 50) and a negative TP could never be reached.
+            if value is not None and name == 'stop_loss' and value >= 0:
+                errors.append('Stop Loss: valor deve ser negativo')
+            if value is not None and name == 'take_profit' and value <= 0:
+                errors.append('Take Profit: valor deve ser positivo')
+            if percent is not None and not 0 < percent <= 100:
+                errors.append(f'{label}: percentual deve ser > 0 e <= 100')
         if self.stop_loss_enabled and self.take_profit_enabled and self.stop_loss_value is not None and self.take_profit_value is not None and self.stop_loss_value >= self.take_profit_value:
             errors.append('Stop Loss deve ser inferior ao Take Profit')
         if self.seek_zero_enabled:

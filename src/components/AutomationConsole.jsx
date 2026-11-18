@@ -2,7 +2,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { api, money, dateTime } from '../lib.jsx';
 import { springSnappy } from '../motion.js';
 import './automation-console.css';
-import { EMPTY_PLAN, fromPlan, inputModesFromPlan, reconcileEditorState, sameJson, samePlan, setInputMode } from './automationConsoleState.js';
+import { EMPTY_PLAN, fromPlan, inputModesFromPlan, planWithAllRulesDisabled, reconcileEditorState, sameJson, samePlan, setInputMode } from './automationConsoleState.js';
 
 function pulseCommit() {
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -20,13 +20,13 @@ function localValidation(plan) {
   const errors = [];
   if (plan.stop_loss_enabled) {
     if (n(plan.stop_loss_value) == null && n(plan.stop_loss_percentage) == null) errors.push('Informe limite ou percentual para Stop Loss.');
-    if (n(plan.stop_loss_value) === 0) errors.push('Stop Loss não pode ser zero.');
+    if (n(plan.stop_loss_value) != null && n(plan.stop_loss_value) >= 0) errors.push('Stop Loss: valor deve ser negativo.');
     if (n(plan.stop_loss_percentage) != null && n(plan.stop_loss_percentage) <= 0) errors.push('Percentual de Stop Loss deve ser positivo.');
     if (n(plan.stop_loss_value) != null && n(plan.stop_loss_percentage) != null) errors.push('Stop Loss aceita valor ou percentual, não ambos.');
   }
   if (plan.take_profit_enabled) {
     if (n(plan.take_profit_value) == null && n(plan.take_profit_percentage) == null) errors.push('Informe limite ou percentual para Take Profit.');
-    if (n(plan.take_profit_value) === 0) errors.push('Take Profit não pode ser zero.');
+    if (n(plan.take_profit_value) != null && n(plan.take_profit_value) <= 0) errors.push('Take Profit: valor deve ser positivo.');
     if (n(plan.take_profit_percentage) != null && n(plan.take_profit_percentage) <= 0) errors.push('Percentual de Take Profit deve ser positivo.');
     if (n(plan.take_profit_value) != null && n(plan.take_profit_percentage) != null) errors.push('Take Profit aceita valor ou percentual, não ambos.');
   }
@@ -206,6 +206,9 @@ function AutomationConsole({ commandsEnabled }) {
     draftTouched.current = true;
     setEditor(current => {
       const draft = { ...current.draft, [key]: value };
+      // `enabled` is derived (server semantics). Recompute it here so a stale
+      // value never disagrees with the toggles and keeps `dirty` honest.
+      draft.enabled = Boolean(draft.stop_loss_enabled || draft.take_profit_enabled || draft.seek_zero_enabled || draft.equity_seeker_enabled);
       // Take Profit and Equity Seeker are alternative targets for the same
       // server-side TP. Enabling one turns the other off in the editor so the
       // invalid combination never reaches the API.
@@ -286,7 +289,10 @@ function AutomationConsole({ commandsEnabled }) {
     if (!actionable || !backendPlanEnabled) return;
     setActiveAction('disarm'); setMessage(null);
     try {
-      const payload = { ...persisted, enabled: false };
+      // The backend DERIVES `enabled` from the rule flags, so sending only
+      // `enabled: false` re-arms the still-enabled rules. Deactivate must
+      // switch every rule off (and clear their values, like the toggles do).
+      const payload = planWithAllRulesDisabled(persisted);
       const response = await post('/api/automation/plan', 'PUT', payload);
       if (response.status === 'pending' || response.status === 'queued') {
         setMessage({ kind: 'warning', text: 'Desativação pendente de confirmação do worker.' });

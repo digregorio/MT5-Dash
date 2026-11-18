@@ -38,6 +38,15 @@ def test_bridge_claim_and_complete_command(tmp_path):
     assert bridge.read_result(submitted["id"])["result"] == {"reset": True}
 
 
+def test_bridge_claims_pending_oldest_first_not_by_uuid(tmp_path):
+    bridge = OperationalBridge(tmp_path / "bridge")
+    first = bridge.submit_command("AUTOMATION_PLAN_REPLACE", {"n": 1}, request_id="zzzzzzzz")
+    time.sleep(0.02)
+    second = bridge.submit_command("AUTOMATION_PLAN_REPLACE", {"n": 2}, request_id="aaaaaaaa")
+    claimed = bridge.claim_pending()
+    assert [c["id"] for c in claimed] == [first["id"], second["id"]]
+
+
 def test_bridge_allows_only_one_worker_owner(tmp_path):
     bridge = OperationalBridge(tmp_path / "bridge")
     bridge.acquire_worker()

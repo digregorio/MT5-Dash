@@ -4,6 +4,7 @@ import {
   EMPTY_PLAN,
   fromPlan,
   inputModesFromPlan,
+  planWithAllRulesDisabled,
   reconcileEditorState,
   samePlan,
   setInputMode,
@@ -76,6 +77,31 @@ test('automation console draft isolation', async t => {
     assert.equal(plan.seek_zero_enabled, true);
     assert.equal(plan.seek_zero_trigger_negative_enabled, true);
     assert.equal(plan.equity_seeker_enabled, true);
+  });
+
+  await t.test('derives enabled from the rule flags, never from a stale value', () => {
+    // A stale enabled=false must not hide configured rules, and a stale
+    // enabled=true must not claim an empty plan is on (dirty-loop fix).
+    assert.equal(fromPlan({ enabled: false, stop_loss_enabled: true, stop_loss_value: -50 }).enabled, true);
+    assert.equal(fromPlan({ enabled: true, stop_loss_enabled: false }).enabled, false);
+    assert.equal(fromPlan({ enabled: true, equity_seeker_enabled: true, equity_seeker_target: 125 }).enabled, true);
+  });
+
+  await t.test('deactivate clears every rule flag and value', () => {
+    const persisted = fromPlan({ enabled: true, stop_loss_enabled: true, stop_loss_value: -50, equity_seeker_enabled: true, equity_seeker_target: 125 });
+    const payload = planWithAllRulesDisabled(persisted);
+    assert.equal(payload.enabled, false);
+    assert.equal(payload.stop_loss_enabled, false);
+    assert.equal(payload.stop_loss_value, '');
+    assert.equal(payload.equity_seeker_enabled, false);
+    assert.equal(payload.equity_seeker_target, '');
+    const roundTripped = fromPlan(payload);
+    assert.equal(roundTripped.enabled, false);
+    assert.equal(roundTripped.stop_loss_enabled, false);
+    assert.equal(roundTripped.equity_seeker_enabled, false);
+    // Only `enabled:false` with flags still on would re-arm server-side; the
+    // flags themselves must be off.
+    assert.equal(payload.stop_loss_enabled || payload.take_profit_enabled || payload.seek_zero_enabled || payload.equity_seeker_enabled, false);
   });
 
   await t.test('recalc on new operation defaults on and mirrors explicit false', () => {

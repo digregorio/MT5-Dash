@@ -71,9 +71,23 @@ class AutomationControl:
         self.plan = self.repository.load()
         self.runtime.last_error = self.repository.load_error
 
+    # Volatile lifecycle markers change on every arm; they are not operator
+    # configuration. Including them in the revision would make a concurrent
+    # auto-arm (watch) change the revision underneath an in-flight plan save
+    # and turn a valid save into a spurious plan_revision_changed + revert.
+    _REVISION_EXCLUDED = frozenset({'has_been_armed', 'armed_at', 'operation_started'})
+
     @property
     def revision(self):
-        return hashlib.sha256(json.dumps(asdict(self.plan), sort_keys=True).encode()).hexdigest()
+        data = {k: v for k, v in asdict(self.plan).items() if k not in self._REVISION_EXCLUDED}
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+    def _notify_disarm(self):
+        if self.on_disarm is not None:
+            try:
+                self.on_disarm()
+            except Exception:
+                logger.exception('disarm cleanup failed')
 
     def validate(self, payload=None):
         try:
@@ -129,10 +143,18 @@ class AutomationControl:
                 raise RuntimeError('execution_in_progress')
             if self.runtime.fired_rule and self.runtime.last_error:
                 raise RuntimeError('manual_reset_required')
+            was_armed = self.runtime.armed
             self.runtime.armed = False
             self.plan = self.repository.save(AutomationPlan.parse(payload))
             self.runtime = AutomationRuntime()
             self._event('plan_saved', enabled_rules=self.plan.rules())
+            # A broker-side TP installed for the previous plan survives a
+            # plan save unless it is explicitly removed. When the new plan
+            # carries no TP-producing rule there is nothing to reinstall, so
+            # the old TP must be cleared — otherwise a disabled plan still
+            # exits positions on the broker.
+            if was_armed and not (self.plan.take_profit_enabled or self.plan.equity_seeker_enabled):
+                self._notify_disarm()
             return self.snapshot()
 
     def revert_to_disabled(self):
@@ -143,6 +165,8 @@ class AutomationControl:
         operator can retry from the draft; nothing stays operational.
         """
         with self._lock:
+            was_armed = self.runtime.armed
+            had_tp_rule = bool(self.plan.take_profit_enabled or self.plan.equity_seeker_enabled)
             data = asdict(self.plan)
             for key in data:
                 if key == 'enabled' or key.endswith('_enabled'):
@@ -154,6 +178,10 @@ class AutomationControl:
             self.plan = self.repository.save(AutomationPlan.parse(data))
             self.runtime = AutomationRuntime()
             self._event('plan_saved', enabled_rules=self.plan.rules())
+            # An install that already touched the broker must not leave its
+            # TP behind when the revert disables the plan.
+            if was_armed or had_tp_rule:
+                self._notify_disarm()
             return self.snapshot()
 
     def tp_scope_tickets(self, sample=None):
@@ -195,11 +223,7 @@ class AutomationControl:
             if not value:
                 r.armed = False
                 self._event('disarmed')
-                if self.on_disarm is not None:
-                    try:
-                        self.on_disarm()
-                    except Exception:
-                        logger.exception('disarm cleanup failed')
+                self._notify_disarm()
                 return self.snapshot(account)
             if r.busy or r.fired_rule:
                 raise RuntimeError('manual_reset_required')
