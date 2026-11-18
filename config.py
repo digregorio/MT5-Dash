@@ -34,9 +34,12 @@ DEAL_NOTIFICATION_MAX_AGE_SECONDS = float(os.getenv("DEAL_NOTIFICATION_MAX_AGE_S
 # do dia-calendário: um dia negativo com uma operação lucrativa ainda tem
 # dinheiro a sacar. Abaixo deste valor nada é agendado; 0 = qualquer lucro.
 WITHDRAWAL_MIN_PROFIT = float(os.getenv("WITHDRAWAL_MIN_PROFIT", "25"))
-# Primeira checagem depois do open->flat e intervalo das repetições.
-WITHDRAWAL_FIRST_CHECK_MINUTES = float(os.getenv("WITHDRAWAL_FIRST_CHECK_MINUTES", "60"))
-WITHDRAWAL_REMINDER_INTERVAL_HOURS = float(os.getenv("WITHDRAWAL_REMINDER_INTERVAL_HOURS", "3"))
+# Cadência dos avisos, em fases: "intervalo_em_minutos x quantas_vezes",
+# separadas por vírgula e contadas do fechamento da operação. As fases são
+# cumulativas — a segunda começa onde a primeira termina.
+# Padrão: 6 avisos de 10 em 10 min (primeira hora) + 6 avisos de 30 em 30 min,
+# ou seja, avisos em 10/20/30/40/50/60 e depois 90/120/150/180/210/240 min.
+WITHDRAWAL_REMINDER_PHASES = os.getenv("WITHDRAWAL_REMINDER_PHASES", "10x6,30x6")
 # Quantas horas antes do fechamento da operação a busca por saque começa. Cobre
 # um saque feito logo antes do último fechamento sem arrastar saques antigos.
 WITHDRAWAL_LOOKBACK_GRACE_SECONDS = float(os.getenv("WITHDRAWAL_LOOKBACK_GRACE_SECONDS", "3600"))

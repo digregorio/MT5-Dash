@@ -21,10 +21,10 @@ def _service() -> AlertService:
     svc._day_consecutive_losses = 0
     svc._last_day_profit_at_flat = None
     svc._operation_start_equity = None
-    svc._withdrawal_due_at = None
-    svc._withdrawal_next_reminder_at = None
-    svc._withdrawal_target_profit = 0.0
     svc._withdrawal_scheduled_at = None
+    svc._withdrawal_fired_count = 0
+    svc._withdrawal_target_profit = 0.0
+    svc._withdrawal_start_equity = None
     svc._withdrawal_last_alert_at = None
     svc.alert_history = []
     svc._history_lock = __import__("threading").RLock()
@@ -127,52 +127,98 @@ def test_consecutive_losses_fires_ONCE_per_flat_transition_not_on_every_poll():
 
 
 def test_withdrawal_reminder_does_not_refire_while_flat():
-    """The withdrawal reminder must not re-schedule while the account stays flat."""
+    """Ficar flat não reagenda nem reinicia a cadência do lembrete."""
     svc = _service()
     # Flat transition with profit -> schedules withdrawal check
     svc.check_new_positions(1, _positions())
     svc.check_new_positions(0, _positions(0), closed_profit=50.0, day_profit=60.0)
-    assert svc._withdrawal_due_at is not None
-    scheduled_at = svc._withdrawal_due_at
+    assert svc._withdrawal_scheduled_at is not None
+    scheduled_at = svc._withdrawal_scheduled_at
     # Stay flat for many polls — the withdrawal should NOT re-schedule
     for _ in range(10):
         svc.check_new_positions(0, _positions(0), closed_profit=0.0, day_profit=60.0)
-    assert svc._withdrawal_due_at == scheduled_at  # unchanged
+    assert svc._withdrawal_scheduled_at == scheduled_at  # unchanged
+    assert svc._withdrawal_fired_count == 0
 
 
 # ------------------------------------------------------- withdrawal reminder
+# Cadência padrão: 6 avisos de 10 em 10 min (1ª hora) + 6 de 30 em 30 min.
+SCHEDULE_MINUTES = [10, 20, 30, 40, 50, 60, 90, 120, 150, 180, 210, 240]
+
+
+def test_reminder_phases_parser_and_fallback():
+    from services.alert_service import _parse_reminder_phases
+    assert _parse_reminder_phases("10x6,30x6") == ((10.0, 6), (30.0, 6))
+    assert _parse_reminder_phases("5x2, 15x3") == ((5.0, 2), (15.0, 3))
+    # Entrada inválida cai no padrão em vez de deixar o lembrete sem cadência.
+    assert _parse_reminder_phases("lixo") == ((10.0, 6), (30.0, 6))
+    assert _parse_reminder_phases("") == ((10.0, 6), (30.0, 6))
+    assert _parse_reminder_phases("0x5,-3x2") == ((10.0, 6), (30.0, 6))
+
+
 def test_withdrawal_reminder_scheduled_only_above_threshold():
     svc = _service()
     svc.schedule_withdrawal_check(20.0)
-    assert svc._withdrawal_due_at is None           # below $25 -> nothing scheduled
+    assert svc._withdrawal_scheduled_at is None      # below $25 -> nothing scheduled
     svc.schedule_withdrawal_check(60.0)
-    assert svc._withdrawal_due_at is not None
-    assert not svc.withdrawal_check_due(now=time.time())          # not due yet (1h)
-    assert svc.withdrawal_check_due(now=time.time() + 3601)
+    assert svc._withdrawal_scheduled_at is not None
+    t0 = svc._withdrawal_scheduled_at
+    assert not svc.withdrawal_check_due(now=t0 + 599)   # 1º aviso só aos 10 min
+    assert svc.withdrawal_check_due(now=t0 + 600)
 
 
-def test_withdrawal_reminder_fires_and_repeats_every_3h():
+def test_withdrawal_reminder_schedule_is_10min_then_30min():
+    """6 avisos de 10 em 10 min na 1ª hora, depois 6 de 30 em 30 min, e para."""
     svc = _service()
     svc.schedule_withdrawal_check(60.0)
-    t0 = time.time()
-    due = t0 + 3601
-    # WD found -> cancelled without alert
-    assert svc.check_withdrawal_reminder(has_withdrawal=True, now=due) is False
-    assert svc._withdrawal_due_at is None
-    # reschedule: no WD -> fires once, then only after 3h
+    t0 = svc._withdrawal_scheduled_at
+    assert svc.withdrawal_settings()['schedule_minutes'] == SCHEDULE_MINUTES
+
+    for minute in SCHEDULE_MINUTES:
+        assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + minute * 60) is True, minute
+
+    assert len(svc.sent["desktop"]) == 12
+    assert svc._withdrawal_fired_count == 12
+    # Cadência esgotada: não há mais aviso, nem um dia depois.
+    assert svc.withdrawal_check_due(now=t0 + 24 * 3600) is False
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 24 * 3600) is False
+    assert len(svc.sent["desktop"]) == 12
+    state = svc.withdrawal_state()
+    assert state['scheduled'] is False and state['exhausted'] is True
+
+
+def test_withdrawal_reminder_catches_up_without_a_burst():
+    """Worker fora do ar: dispara UM aviso e pula os vencidos, sem despejar a fila."""
+    svc = _service()
     svc.schedule_withdrawal_check(60.0)
-    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due) is True
-    assert any("Saque não realizado" in t for t, _ in svc.sent["desktop"])
-    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due + 60) is False
-    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due + 3 * 3600 + 1) is True
+    t0 = svc._withdrawal_scheduled_at
+    now = t0 + 200 * 60          # 3h20 depois: vencidos até o aviso de 180 min
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=now) is True
+    assert len(svc.sent["desktop"]) == 1
+    assert svc._withdrawal_fired_count == 10        # pulou até o de 180 min
+    assert svc.withdrawal_state()['next_due_at'] == pytest.approx(t0 + 210 * 60)
+
+
+def test_withdrawal_reminder_fires_once_per_due_slot_not_every_poll():
+    """O loop roda a cada 1s: entre dois avisos, nada é reenviado."""
+    svc = _service()
+    svc.schedule_withdrawal_check(60.0)
+    t0 = svc._withdrawal_scheduled_at
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 600) is True
+    for second in range(601, 1200):
+        assert svc.withdrawal_check_due(now=t0 + second) is False
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 1199) is False
+    assert len(svc.sent["desktop"]) == 1
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 1200) is True
 
 
 def test_withdrawal_unknown_mt5_read_keeps_pending_without_firing():
     svc = _service()
     svc.schedule_withdrawal_check(60.0)
-    due = time.time() + 3601
-    assert svc.check_withdrawal_reminder(has_withdrawal=None, now=due) is False
-    assert svc._withdrawal_due_at is not None                      # still pending
+    t0 = svc._withdrawal_scheduled_at
+    assert svc.check_withdrawal_reminder(has_withdrawal=None, now=t0 + 600) is False
+    assert svc._withdrawal_fired_count == 0            # still pending
+    assert svc.withdrawal_check_due(now=t0 + 600) is True
 
 
 # ------------------------------------- withdrawal reminder: operation by equity
@@ -186,7 +232,7 @@ def test_withdrawal_reminder_uses_operation_equity_not_day_profit():
     svc.check_new_positions(1, _positions(), equity=1000.0)          # flat -> open
     svc.check_new_positions(0, _positions(0), closed_profit=133.06,
                             day_profit=-7.68, day_trades=138, equity=1133.06)
-    assert svc._withdrawal_due_at is not None
+    assert svc._withdrawal_scheduled_at is not None
     assert svc._withdrawal_target_profit == pytest.approx(133.06)
     # A base do cálculo sobrevive ao fechamento da operação (o painel mostra ela).
     assert svc.withdrawal_state()['operation_start_equity'] == pytest.approx(1000.0)
@@ -199,7 +245,7 @@ def test_withdrawal_reminder_not_scheduled_for_losing_operation():
     svc.check_new_positions(1, _positions(), equity=1000.0)
     svc.check_new_positions(0, _positions(0), closed_profit=-10.0,
                             day_profit=500.0, equity=990.0)
-    assert svc._withdrawal_due_at is None
+    assert svc._withdrawal_scheduled_at is None
 
 
 def test_withdrawal_reminder_equity_below_threshold_is_not_scheduled():
@@ -207,7 +253,7 @@ def test_withdrawal_reminder_equity_below_threshold_is_not_scheduled():
     svc.check_new_positions(1, _positions(), equity=1000.0)
     svc.check_new_positions(0, _positions(0), closed_profit=24.0,
                             day_profit=24.0, equity=1024.0)
-    assert svc._withdrawal_due_at is None
+    assert svc._withdrawal_scheduled_at is None
 
 
 def test_withdrawal_reminder_threshold_is_configurable():
@@ -215,11 +261,11 @@ def test_withdrawal_reminder_threshold_is_configurable():
     svc.data_storage.load_alerts_config = lambda: {
         'withdrawal_reminder': {'enabled': True, 'min_profit': 200.0}}
     svc.schedule_withdrawal_check(150.0)
-    assert svc._withdrawal_due_at is None
+    assert svc._withdrawal_scheduled_at is None
     svc.data_storage.load_alerts_config = lambda: {
         'withdrawal_reminder': {'enabled': True, 'min_profit': 100.0}}
     svc.schedule_withdrawal_check(150.0)
-    assert svc._withdrawal_due_at is not None
+    assert svc._withdrawal_scheduled_at is not None
 
 
 def test_withdrawal_reminder_disabled_in_settings():
@@ -227,16 +273,18 @@ def test_withdrawal_reminder_disabled_in_settings():
     svc.data_storage.load_alerts_config = lambda: {
         'withdrawal_reminder': {'enabled': False, 'min_profit': 1.0}}
     svc.schedule_withdrawal_check(500.0)
-    assert svc._withdrawal_due_at is None
+    assert svc._withdrawal_scheduled_at is None
 
 
 def test_withdrawal_reminder_fires_with_its_own_sound():
     svc = _service()
     svc.schedule_withdrawal_check(60.0)
-    due = time.time() + 3601
-    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=due) is True
+    t0 = svc._withdrawal_scheduled_at
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 600) is True
     assert SOUND_WITHDRAWAL_REMINDER in svc.sounds
     assert any("Operação encerrada com lucro" in msg for _, msg in svc.sent["desktop"])
+    # O aviso diz em que ponto da cadência está.
+    assert any("aviso 1 de 12" in msg for _, msg in svc.sent["desktop"])
 
 
 def test_operation_equity_anchor_survives_restart():
@@ -253,7 +301,7 @@ def test_operation_equity_anchor_survives_restart():
     revived.last_position_count = 1
     revived.check_new_positions(0, _positions(0), closed_profit=0.0,
                                 day_profit=-50.0, equity=1133.0)
-    assert revived._withdrawal_due_at is not None
+    assert revived._withdrawal_scheduled_at is not None
     assert revived._withdrawal_target_profit == pytest.approx(133.0)
 
 
@@ -262,12 +310,28 @@ def test_pending_withdrawal_reminder_survives_restart():
     svc = _service()
     svc.data_storage.save_withdrawal_state = lambda state: saved.update(state)
     svc.schedule_withdrawal_check(80.0)
-    assert saved['due_at'] is not None
+    assert saved['scheduled_at'] is not None
+    assert saved['fired_count'] == 0
 
     revived = _service()
     revived.data_storage.load_withdrawal_state = lambda: dict(saved)
     revived._load_withdrawal_state()
     assert revived._withdrawal_target_profit == pytest.approx(80.0)
-    assert revived.withdrawal_check_due(now=saved['due_at'] + 1) is True
-    assert revived.check_withdrawal_reminder(has_withdrawal=False,
-                                             now=saved['due_at'] + 1) is True
+    due = saved['scheduled_at'] + 600
+    assert revived.withdrawal_check_due(now=due) is True
+    assert revived.check_withdrawal_reminder(has_withdrawal=False, now=due) is True
+    assert revived._withdrawal_fired_count == 1
+    # A cadência continua de onde parou, não do começo.
+    assert revived.withdrawal_state()['next_due_at'] == pytest.approx(saved['scheduled_at'] + 1200)
+
+
+def test_withdrawal_found_cancels_the_whole_schedule():
+    svc = _service()
+    svc.schedule_withdrawal_check(60.0)
+    t0 = svc._withdrawal_scheduled_at
+    assert svc.check_withdrawal_reminder(has_withdrawal=False, now=t0 + 600) is True
+    assert svc.check_withdrawal_reminder(has_withdrawal=True, now=t0 + 1200) is False
+    assert svc._withdrawal_scheduled_at is None
+    assert svc._withdrawal_fired_count == 0
+    assert svc.withdrawal_check_due(now=t0 + 24 * 3600) is False
+

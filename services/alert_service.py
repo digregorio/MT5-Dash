@@ -5,7 +5,7 @@ and manages account monitoring logic.
 """
 import logging
 import time
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 
 from config import (
     ENABLE_DESKTOP_NOTIFICATIONS,
@@ -14,9 +14,8 @@ from config import (
     NTFY_SERVER,
     NTFY_TOPIC,
     NTFY_PRIORITY,
-    WITHDRAWAL_FIRST_CHECK_MINUTES,
     WITHDRAWAL_MIN_PROFIT,
-    WITHDRAWAL_REMINDER_INTERVAL_HOURS,
+    WITHDRAWAL_REMINDER_PHASES,
 )
 from services.data_storage import DataStorage
 from services.notifications import (
@@ -65,6 +64,54 @@ def _as_float(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+# Fallback quando a configuração de fases está ausente ou ilegível: 6 avisos de
+# 10 em 10 min (primeira hora) + 6 de 30 em 30 min.
+_DEFAULT_REMINDER_PHASES: Tuple[Tuple[float, int], ...] = ((10.0, 6), (30.0, 6))
+_REMINDER_OFFSETS: Optional[Tuple[float, ...]] = None
+
+
+def _parse_reminder_phases(raw: Any) -> Tuple[Tuple[float, int], ...]:
+    """``"10x6,30x6"`` -> ``((10.0, 6), (30.0, 6))``: minutos por repetições.
+
+    Cada fase é cumulativa sobre a anterior. Entradas inválidas são descartadas
+    com aviso; sem nenhuma fase válida, vale o padrão.
+    """
+    phases: list = []
+    for part in str(raw or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        interval, _, count = part.lower().partition("x")
+        try:
+            minutes = float(interval)
+            repeats = int(count)
+        except (TypeError, ValueError):
+            logger.warning("withdrawal reminder phase ignored (unparseable): %r", part)
+            continue
+        if minutes > 0 and repeats > 0:
+            phases.append((minutes, repeats))
+        else:
+            logger.warning("withdrawal reminder phase ignored (non-positive): %r", part)
+    return tuple(phases) or _DEFAULT_REMINDER_PHASES
+
+
+def _reminder_offsets() -> Tuple[float, ...]:
+    """Instantes de cada aviso, em segundos desde o fechamento da operação.
+
+    Ex.: ``10x6,30x6`` -> 10, 20, 30, 40, 50, 60, 90, 120, 150, 180, 210, 240 min.
+    """
+    global _REMINDER_OFFSETS
+    if _REMINDER_OFFSETS is None:
+        offsets: list = []
+        elapsed = 0.0
+        for minutes, repeats in _parse_reminder_phases(WITHDRAWAL_REMINDER_PHASES):
+            for _ in range(repeats):
+                elapsed += minutes * 60.0
+                offsets.append(elapsed)
+        _REMINDER_OFFSETS = tuple(offsets)
+    return _REMINDER_OFFSETS
 
 
 class AlertService:
@@ -136,10 +183,9 @@ class AlertService:
         # O critério é o resultado da OPERAÇÃO: equity já flat − equity gravada
         # quando a operação abriu. O P/L do dia-calendário não decide nada aqui.
         self._operation_start_equity: Optional[float] = None
-        self._withdrawal_due_at: Optional[float] = None           # primeira verificação (flat + 1h)
-        self._withdrawal_next_reminder_at: Optional[float] = None # repete a cada 3h
-        self._withdrawal_target_profit: float = 0.0               # lucro da operação encerrada
         self._withdrawal_scheduled_at: Optional[float] = None     # instante do open->flat
+        self._withdrawal_fired_count: int = 0                     # avisos já enviados
+        self._withdrawal_target_profit: float = 0.0               # lucro da operação encerrada
         self._withdrawal_start_equity: Optional[float] = None     # base do cálculo (exibição)
         self._withdrawal_last_alert_at: Optional[float] = None
         self._load_withdrawal_state()
@@ -355,8 +401,6 @@ class AlertService:
     # da operação), não o P/L do dia-calendário: um dia negativo com uma operação
     # lucrativa ainda tem dinheiro a sacar.
     WITHDRAWAL_MIN_PROFIT_DEFAULT = WITHDRAWAL_MIN_PROFIT
-    WITHDRAWAL_FIRST_CHECK_SECONDS = WITHDRAWAL_FIRST_CHECK_MINUTES * 60.0
-    WITHDRAWAL_REMINDER_INTERVAL_SECONDS = WITHDRAWAL_REMINDER_INTERVAL_HOURS * 3600.0
 
     def withdrawal_settings(self) -> Dict[str, Any]:
         """Config efetiva do lembrete: alerts_config > env > default.
@@ -380,19 +424,26 @@ class AlertService:
         return {
             'enabled': bool(section.get('enabled', True)),
             'min_profit': min_profit,
-            'first_check_seconds': self.WITHDRAWAL_FIRST_CHECK_SECONDS,
-            'reminder_interval_seconds': self.WITHDRAWAL_REMINDER_INTERVAL_SECONDS,
+            # Cadência efetiva, em minutos desde o fechamento da operação.
+            'schedule_minutes': [round(offset / 60.0, 3) for offset in _reminder_offsets()],
         }
 
     def withdrawal_state(self) -> Dict[str, Any]:
         """Estado observável do lembrete (para a API/UI)."""
         self._ensure_position_alert_state()
         settings = self.withdrawal_settings()
+        offsets = _reminder_offsets()
+        total = len(offsets)
+        fired = max(0, int(self._withdrawal_fired_count or 0))
+        active = self._withdrawal_scheduled_at is not None
+        pending = active and fired < total
         return {
-            'scheduled': self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None,
-            'due_at': self._withdrawal_due_at,
-            'next_reminder_at': self._withdrawal_next_reminder_at,
+            'scheduled': pending,
+            'exhausted': active and fired >= total,
             'scheduled_at': self._withdrawal_scheduled_at,
+            'next_due_at': (self._withdrawal_scheduled_at + offsets[fired]) if pending else None,
+            'fired_count': fired,
+            'total_alerts': total,
             'last_alert_at': self._withdrawal_last_alert_at,
             'operation_profit': self._withdrawal_target_profit,
             'operation_start_equity': self._withdrawal_start_equity,
@@ -411,16 +462,17 @@ class AlertService:
         profit = _as_float(operation_profit)
         if settings['enabled'] and profit is not None and profit >= settings['min_profit']:
             now = time.time()
-            self._withdrawal_due_at = now + settings['first_check_seconds']
-            self._withdrawal_next_reminder_at = self._withdrawal_due_at
-            self._withdrawal_target_profit = profit
             self._withdrawal_scheduled_at = now
+            self._withdrawal_fired_count = 0
+            self._withdrawal_target_profit = profit
             # Base usada no cálculo, guardada para o painel explicar o número
             # mesmo depois de a âncora viva da operação ser liberada.
             self._withdrawal_start_equity = _as_float(getattr(self, '_operation_start_equity', None))
+            offsets = _reminder_offsets()
             logger.info(
-                "withdrawal reminder scheduled in %.0f min (operation profit %.2f, min %.2f)",
-                settings['first_check_seconds'] / 60.0, profit, settings['min_profit'],
+                "withdrawal reminder scheduled: %d alert(s), last at %.0f min "
+                "(operation profit %.2f, min %.2f)",
+                len(offsets), offsets[-1] / 60.0, profit, settings['min_profit'],
             )
         else:
             if profit is not None and profit > 0 and not settings['enabled']:
@@ -430,29 +482,31 @@ class AlertService:
                     "withdrawal reminder not scheduled: operation profit %.2f < %.2f",
                     profit, settings['min_profit'],
                 )
-            self._withdrawal_due_at = None
-            self._withdrawal_next_reminder_at = None
             self._withdrawal_scheduled_at = None
+            self._withdrawal_fired_count = 0
             self._withdrawal_start_equity = None
         self._persist_withdrawal_state()
 
     def cancel_withdrawal_reminder(self, reason: str):
         self._ensure_position_alert_state()
-        if self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None:
+        if self._withdrawal_scheduled_at is not None:
             logger.info("withdrawal reminder cancelled: %s", reason)
-        self._withdrawal_due_at = None
-        self._withdrawal_next_reminder_at = None
         self._withdrawal_scheduled_at = None
+        self._withdrawal_fired_count = 0
         self._withdrawal_start_equity = None
         self._persist_withdrawal_state()
 
     def withdrawal_check_due(self, now: Optional[float] = None) -> bool:
-        """True quando o lembrete está agendado e vencido (sem tocar o MT5)."""
+        """True quando há um aviso pendente e vencido (sem tocar o MT5)."""
         self._ensure_position_alert_state()
-        if self._withdrawal_due_at is None and self._withdrawal_next_reminder_at is None:
+        if self._withdrawal_scheduled_at is None:
             return False
+        offsets = _reminder_offsets()
+        fired = max(0, int(self._withdrawal_fired_count or 0))
+        if fired >= len(offsets):
+            return False  # cadência esgotada
         now = time.time() if now is None else float(now)
-        return now >= max(self._withdrawal_due_at or 0.0, self._withdrawal_next_reminder_at or 0.0)
+        return now >= self._withdrawal_scheduled_at + offsets[fired]
 
     def check_withdrawal_reminder(self, has_withdrawal: Optional[bool], now: Optional[float] = None) -> bool:
         """Fire the pending withdrawal reminder. ``has_withdrawal`` is tri-state:
@@ -462,37 +516,52 @@ class AlertService:
         Returns True when an alert fired.
         """
         self._ensure_position_alert_state()
-        if self._withdrawal_due_at is None and self._withdrawal_next_reminder_at is None:
+        if self._withdrawal_scheduled_at is None:
             return False
+        offsets = _reminder_offsets()
+        total = len(offsets)
+        fired = max(0, int(self._withdrawal_fired_count or 0))
+        if fired >= total:
+            return False  # cadência esgotada: não há mais aviso a enviar
         now = time.time() if now is None else float(now)
         if has_withdrawal is True:
             self.cancel_withdrawal_reminder("withdrawal found in broker history")
             return False
         if has_withdrawal is None:
             return False  # leitura desconhecida: mantém pendente, sem disparo
-        if now < max(self._withdrawal_due_at or 0.0, self._withdrawal_next_reminder_at or 0.0):
+        if now < self._withdrawal_scheduled_at + offsets[fired]:
             return False
+        # Um restart não pode despejar a fila inteira de uma vez: dispara UM
+        # aviso e pula os que venceram enquanto o worker estava fora.
+        index = fired
+        while index + 1 < total and now >= self._withdrawal_scheduled_at + offsets[index + 1]:
+            index += 1
+        self._withdrawal_fired_count = index + 1
+        position = index + 1
         operation_profit = self._withdrawal_target_profit
         title = "💸 Saque não realizado"
         message = (f"Operação encerrada com lucro de {operation_profit:+.2f} e nenhum saque "
-                   f"registrado (WD) na corretora. Considere retirar o lucro.")
+                   f"registrado (WD) na corretora. Considere retirar o lucro. "
+                   f"(aviso {position} de {total})")
         self.send_desktop_notification(title, message)
         self.send_sound_alert(alert_type=SOUND_WITHDRAWAL_REMINDER)
         self.send_ntfy_notification(
             "💸 Saque nao realizado",
-            f"Operacao encerrada: {operation_profit:+.2f} USD\nNenhum WD encontrado na corretora.",
+            f"Operacao encerrada: {operation_profit:+.2f} USD\nNenhum WD encontrado na corretora."
+            f"\nAviso {position}/{total}",
             priority="high",
             tags=["moneybag", "bell"],
         )
         self._add_to_history({
             'type': 'withdrawal_reminder', 'operation_profit': operation_profit,
             'day_profit': operation_profit,
+            'alert_index': position, 'total_alerts': total,
             'title': title, 'message': message, 'timestamp': self._get_timestamp(),
         })
-        logger.info("withdrawal reminder sent (operation profit %.2f)", operation_profit)
-        self._withdrawal_due_at = None
-        # repete a cada 3h até haver um saque
-        self._withdrawal_next_reminder_at = now + self.WITHDRAWAL_REMINDER_INTERVAL_SECONDS
+        logger.info(
+            "withdrawal reminder sent (%d/%d, operation profit %.2f)",
+            position, total, operation_profit,
+        )
         self._withdrawal_last_alert_at = now
         self._persist_withdrawal_state()
         return True
@@ -541,10 +610,9 @@ class AlertService:
         try:
             saver({
                 'operation_start_equity': self._operation_start_equity,
-                'due_at': self._withdrawal_due_at,
-                'next_reminder_at': self._withdrawal_next_reminder_at,
-                'operation_profit': self._withdrawal_target_profit,
                 'scheduled_at': self._withdrawal_scheduled_at,
+                'fired_count': self._withdrawal_fired_count,
+                'operation_profit': self._withdrawal_target_profit,
                 'start_equity': self._withdrawal_start_equity,
                 'last_alert_at': self._withdrawal_last_alert_at,
             })
@@ -562,16 +630,17 @@ class AlertService:
             logger.debug("withdrawal state load failed", exc_info=True)
             return
         self._operation_start_equity = _as_float(state.get('operation_start_equity'))
-        self._withdrawal_due_at = _as_float(state.get('due_at'))
-        self._withdrawal_next_reminder_at = _as_float(state.get('next_reminder_at'))
-        self._withdrawal_target_profit = _as_float(state.get('operation_profit')) or 0.0
         self._withdrawal_scheduled_at = _as_float(state.get('scheduled_at'))
+        self._withdrawal_fired_count = max(0, int(_as_float(state.get('fired_count')) or 0))
+        self._withdrawal_target_profit = _as_float(state.get('operation_profit')) or 0.0
         self._withdrawal_start_equity = _as_float(state.get('start_equity'))
         self._withdrawal_last_alert_at = _as_float(state.get('last_alert_at'))
-        if self._withdrawal_due_at is not None or self._withdrawal_next_reminder_at is not None:
+        if self._withdrawal_scheduled_at is not None:
             logger.info(
-                "withdrawal reminder restored from disk (operation profit %.2f)",
+                "withdrawal reminder restored from disk (operation profit %.2f, %d/%d alerts sent)",
                 self._withdrawal_target_profit,
+                self._withdrawal_fired_count,
+                len(_reminder_offsets()),
             )
     
     def alert_margin_warning(self, margin_level: float):
@@ -909,10 +978,9 @@ class AlertService:
             ("_day_consecutive_losses", 0),
             ("_last_day_profit_at_flat", None),
             ("_operation_start_equity", None),
-            ("_withdrawal_due_at", None),
-            ("_withdrawal_next_reminder_at", None),
-            ("_withdrawal_target_profit", 0.0),
             ("_withdrawal_scheduled_at", None),
+            ("_withdrawal_fired_count", 0),
+            ("_withdrawal_target_profit", 0.0),
             ("_withdrawal_start_equity", None),
             ("_withdrawal_last_alert_at", None),
         ):

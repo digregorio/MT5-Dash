@@ -108,7 +108,10 @@ export default function SoundSettings() {
 
   const reminderEnabled = reminder?.enabled !== false;
   const scheduled = reminderState?.scheduled === true;
-  const dueAt = reminderState?.next_reminder_at || reminderState?.due_at;
+  const exhausted = reminderState?.exhausted === true;
+  const dueAt = reminderState?.next_due_at;
+  const firedCount = reminderState?.fired_count ?? 0;
+  const totalAlerts = reminderState?.total_alerts ?? 0;
 
   return (
     <div className="sounds-page">
@@ -135,7 +138,7 @@ export default function SoundSettings() {
 
       <Panel title="Lembrete de saque" className="full"
         action={<Badge tone={!reminderEnabled ? 'muted' : scheduled ? 'warn' : 'ok'}>
-          {!reminderEnabled ? 'Desativado' : scheduled ? 'Saque pendente' : 'Sem pendência'}
+          {!reminderEnabled ? 'Desativado' : scheduled ? 'Saque pendente' : exhausted ? 'Avisos esgotados' : 'Sem pendência'}
         </Badge>}>
         <label className={`toggle ${reminderEnabled ? 'toggle-on' : ''}`}>
           <span>
@@ -154,6 +157,13 @@ export default function SoundSettings() {
           O critério é o lucro da <strong>operação encerrada</strong>, medido por equity: a equity é gravada quando a
           operação abre (flat → open) e comparada com a equity já flat. O P/L do dia-calendário não decide nada —
           um dia negativo com uma operação lucrativa ainda tem dinheiro a sacar.
+        </p>
+        <p className="helper">
+          Cadência dos avisos (definida no <code>.env</code>, em <code>WITHDRAWAL_REMINDER_PHASES</code>):{' '}
+          {Array.isArray(reminder?.schedule_minutes) && reminder.schedule_minutes.length
+            ? `${reminder.schedule_minutes.join(', ')} min após o fechamento — ${reminder.schedule_minutes.length} avisos no total`
+            : '—'}
+          . Para de avisar quando encontra um saque ou quando a cadência termina.
         </p>
         <div className="row" style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <label>
@@ -176,12 +186,17 @@ export default function SoundSettings() {
           </button>
         </div>
         <Table
-          h={['Situação', 'Resultado da operação', 'Equity na abertura', 'Próximo aviso', 'Último aviso']}
+          h={['Situação', 'Resultado da operação', 'Equity na abertura', 'Avisos enviados', 'Próximo aviso', 'Último aviso']}
           r={[[
-            scheduled ? <Badge tone="warn">Aguardando saque</Badge> : <Badge tone="muted">Nada agendado</Badge>,
+            scheduled
+              ? <Badge tone="warn">Aguardando saque</Badge>
+              : exhausted
+                ? <Badge tone="muted">Cadência esgotada</Badge>
+                : <Badge tone="muted">Nada agendado</Badge>,
             reminderState?.operation_profit == null ? '—' : money(reminderState.operation_profit),
             reminderState?.operation_start_equity == null ? '—' : money(reminderState.operation_start_equity),
-            scheduled ? dateTime(new Date(dueAt * 1000).toISOString()) : '—',
+            totalAlerts ? `${firedCount} de ${totalAlerts}` : '—',
+            scheduled && dueAt ? dateTime(new Date(dueAt * 1000).toISOString()) : '—',
             reminderState?.last_alert_at ? dateTime(new Date(reminderState.last_alert_at * 1000).toISOString()) : '—',
           ]]}
         />

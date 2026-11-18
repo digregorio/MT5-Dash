@@ -478,10 +478,9 @@ class DataStorage:
     def _withdrawal_state_default() -> Dict:
         return {
             "operation_start_equity": None,
-            "due_at": None,
-            "next_reminder_at": None,
-            "operation_profit": 0.0,
             "scheduled_at": None,
+            "fired_count": 0,
+            "operation_profit": 0.0,
             "start_equity": None,
             "last_alert_at": None,
         }
