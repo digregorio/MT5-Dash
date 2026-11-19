@@ -4,6 +4,9 @@ import { api, money, num, pct, shortDate, Panel, Table, Badge, DivergentBars, Ca
 const SESSION_LABEL = { asia: 'Ásia', london: 'Londres', overlap: 'Overlap L/NY', new_york: 'Nova York', off_hours: 'Fora de sessão', unknown: 'Desconhecida' };
 const DIMENSION_LABEL = { asset: 'Ativo', entry_hour: 'Hora de entrada', exit_hour: 'Hora de saída', session: 'Sessão', killzone: 'Killzone', weekday: 'Dia da semana', direction: 'Direção', duration: 'Duração' };
 const PERIOD_LABEL = { today: 'Hoje', week: 'Semana atual', month: 'Mês atual', year: 'Ano atual' };
+const moneyIn = (value, currency) => /^[A-Z]{3}$/.test(currency || '')
+  ? money(value, currency)
+  : `${num(value)} ${currency || 'moeda não informada'}`;
 
 /* ------------------------------------------------------------- P&L strip */
 function PeriodStrip({ periods, currency, onOpenAi, busy }) {
@@ -18,8 +21,9 @@ function PeriodStrip({ periods, currency, onOpenAi, busy }) {
           return (
             <div key={key} className={`period-card ${net > 0 ? 'is-win' : net < 0 ? 'is-loss' : ''}`}>
               <small>{label}</small>
-              <strong className={net > 0 ? 'positive' : net < 0 ? 'negative' : ''}>{money(net, currency)}</strong>
+              <strong className={net > 0 ? 'positive' : net < 0 ? 'negative' : ''}>{p.mixed_currencies ? 'Várias moedas' : money(net, currency)}</strong>
               <span className="muted">{p.trades ?? 0} trade(s) · win rate {p.win_rate != null ? pct(p.win_rate) : '—'}</span>
+              {(p.by_currency || []).map(row => <small key={row.currency} className="muted">{row.currency}: <b className={Number(row.net_profit) > 0 ? 'positive' : Number(row.net_profit) < 0 ? 'negative' : ''}>{moneyIn(row.net_profit, row.currency)}</b> · {row.trades} trade(s)</small>)}
             </div>
           );
         })}
@@ -172,12 +176,12 @@ export default function Analysis({ health, busy }) {
   };
 
   const set = (k, v) => setFilters(x => ({ ...x, [k]: v }));
-  const currency = options?.accounts?.find(a => a.account_key === filters.account_key)?.currency || options?.accounts?.[0]?.currency || 'USD';
+  const currency = options?.accounts?.find(a => a.account_key === filters.account_key)?.currency || report?.coverage?.currency || options?.accounts?.[0]?.currency || 'USD';
   const s = report?.summary || {};
   const sync_ = report?.coverage?.sync || options?.sync || {};
 
   return <>
-    <Panel title="Fonte de dados" action={<div className="actions"><button type="button" onClick={sync} disabled={syncing || busy || !health?.commands_enabled} title={health?.commands_enabled ? 'Comando de leitura executado pelo worker MT5' : 'Comandos desativados no servidor'}>Sincronizar histórico MT5</button><button type="button" onClick={exportContract} disabled={busy}>Exportar trade_history.v1.json</button><button type="button" onClick={load} disabled={loading}>Atualizar</button></div>}>
+    <Panel title="Fonte de dados" action={<div className="actions"><button type="button" onClick={sync} disabled={syncing || busy || !health?.commands_enabled} title={health?.commands_enabled ? 'Comando de leitura executado pelo worker MT5' : 'Comandos desativados no servidor'}>Sincronizar histórico MT5</button><button type="button" onClick={exportContract} disabled={busy}>Exportar trade_history.v1.json</button><button type="button" onClick={() => load(undefined)} disabled={loading}>Atualizar</button></div>}>
       <div className="facts">
         <span>Sync <Badge tone={sync_.status === 'ok' ? 'ok' : sync_.status === 'error' ? 'bad' : 'muted'}>{sync_.status || 'nunca'}</Badge></span>
         <span>Cobertura <b>{sync_.coverage?.first_exit ? `${shortDate(sync_.coverage.first_exit)} → ${shortDate(sync_.coverage.last_exit)}` : '—'}</b></span>
@@ -201,6 +205,12 @@ export default function Analysis({ health, busy }) {
     <AiInsightModal open={aiOpen} onClose={() => setAiOpen(false)} currency={currency} />
 
     {report?.status === 'empty' && <div className="empty">Nenhum trade fechado no recorte. Sincronize o histórico do MT5 ou ajuste os filtros.</div>}
+
+    {report?.status === 'mixed_currency' && <Panel title="Resultado separado por moeda">
+      <div className="warning">O recorte contém {report.coverage.currencies.join(', ')}. Valores em moedas diferentes não são somados sem conversão cambial. Selecione uma conta/corretora para habilitar os demais indicadores.</div>
+      <div className="facts"><span>Trades <b>{s.trades}</b></span><span>Win rate <b>{pct(s.win_rate)}</b></span><span>Duplicidades removidas <b>{report.coverage.duplicates_removed}</b></span></div>
+      <Table h={['Moeda', 'Trades', 'Resultado líquido', 'Win rate', 'Profit factor']} r={(report.by_currency || []).map(row => [row.currency, row.trades, moneyIn(row.net_profit, row.currency), pct(row.win_rate), row.profit_factor === null ? '∞' : num(row.profit_factor)])} />
+    </Panel>}
 
     {report?.status === 'ready' && <>
       {report.coverage?.small_sample && <div className="warning">Amostra pequena ({s.trades} trades): estatísticas abaixo não são evidência de edge. Mínimo sugerido: 20 por recorte.</div>}

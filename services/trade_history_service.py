@@ -97,7 +97,7 @@ class TradeHistoryService:
         except TypeError:
             raw = self.mt5_service.run_serialized(fetch, timeout=10.0)
         if raw is None:
-            return []
+            raise RuntimeError("MT5 history unavailable: history_deals_get returned None")
         return [self._deal_dict(deal) for deal in raw]
 
     def _fetch_position_deals(self, position_id: int) -> list[dict[str, Any]]:
@@ -160,10 +160,16 @@ class TradeHistoryService:
         offset = self.server_offset_hours() if offset_hours is None else float(offset_hours)
         identity = account_identity(account)
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        seen_tickets: set[str] = set()
         for deal in deals:
             position_id = deal.get("position_id")
             if position_id in (None, 0, "0", ""):
                 continue
+            ticket = str(deal.get("ticket") or "")
+            if ticket and ticket in seen_tickets:
+                continue
+            if ticket:
+                seen_tickets.add(ticket)
             groups[str(position_id)].append(deal)
 
         trades: list[dict[str, Any]] = []

@@ -389,24 +389,18 @@ def _filtered_trades(broker: Optional[str], account_key: Optional[str], asset: O
                      date_from: Optional[str], date_to: Optional[str], session: Optional[str], include_journal: bool) -> list[dict[str, Any]]:
     items = storage.load_historical_trades()
     if include_journal:
-        # D4: dedupe by (account_key, position_id, exit_time) — ticket alone is
-        # reusable across brokers/years and collided inter-broker.
-        def _identity(i: dict[str, Any]) -> tuple[str, str, str]:
-            return (str((i.get("account") or {}).get("account_key")),
-                    str(i.get("position_id")),
-                    str(i.get("exit_time") or "")[:16])
-        seen = {_identity(i) for i in items}
         journal = storage.load_trade_journal()
         records = journal.get("trades", []) if isinstance(journal, dict) else []
         for record in records if isinstance(records, list) else []:
             if not isinstance(record, dict) or record.get("status") != "closed":
                 continue
-            identity = record.get("account_identity") or {}
-            key = (str(identity.get("account_key")), str(record.get("position_id")),
-                   str(record.get("exit_time") or "")[:16])
-            if key in seen:
-                continue
-            items.append({**record, "account": identity, "source": "journal"})
+            items.append({**record, "account": record.get("account_identity") or {}, "source": "journal"})
+    # Account + position is stable; exit_time may change when an observed
+    # journal close is reconciled with the authoritative MT5 deal close.
+    # When journal rows are merged, let analyze() perform and count the final
+    # deduplication; it runs after filtering and records duplicates_removed.
+    if not include_journal:
+        items = TradeAnalyticsService.deduplicate_trades(items)
     return TradeAnalyticsService.filter_trades(items, broker=broker, account_key=account_key, asset=asset, direction=direction,
                                                date_from=date_from, date_to=date_to, session=session)
 
@@ -436,7 +430,7 @@ def trade_analytics(broker: Optional[str] = None, account_key: Optional[str] = N
 
 @app.get("/api/trade-analytics/filters")
 def trade_analytics_filters():
-    items = storage.load_historical_trades()
+    items = _filtered_trades(None, None, None, None, None, None, None, True)
     accounts: dict[str, dict[str, Any]] = {}
     for item in items:
         account = item.get("account") or {}
@@ -447,6 +441,7 @@ def trade_analytics_filters():
         "accounts": sorted(accounts.values(), key=lambda a: str(a["account_key"])),
         "brokers": sorted({str((i.get("account") or {}).get("broker")) for i in items if (i.get("account") or {}).get("broker")}),
         "assets": sorted({str(i.get("canonical_symbol")) for i in items if i.get("canonical_symbol")}),
+        "currencies": sorted({str((i.get("account") or {}).get("currency") or "UNKNOWN").upper() for i in items}),
         "sessions": ["asia", "london", "overlap", "new_york", "off_hours"],
         "aliases": alias_health(),
         "sync": storage.load_history_sync_metadata(),
@@ -462,7 +457,9 @@ def trade_analytics_periods():
     dia 1; ano em 1/1 — datas de SAIDA (exit_time).
     """
     from datetime import date, timedelta
-    items = _filtered_trades(None, None, None, None, None, None, None, True)
+    items = TradeAnalyticsService.deduplicate_trades(
+        _filtered_trades(None, None, None, None, None, None, None, True)
+    )
     today = date.today()
     buckets = {
         "today": today.isoformat(),
@@ -473,11 +470,23 @@ def trade_analytics_periods():
 
     def bucket(start_iso: str) -> dict[str, Any]:
         rows = [t for t in items if str(t.get("exit_time") or "")[:10] >= start_iso]
-        net = sum(float(t.get("net_profit") or 0) for t in rows)
-        wins = sum(1 for t in rows if str(t.get("outcome") or "").upper() == "WIN")
-        # win_rate contract matches TradeAnalyticsService: percent units (x100)
-        return {"net_profit": round(net, 2), "trades": len(rows),
-                "win_rate": round(wins / len(rows) * 100, 2) if rows else None}
+        currencies = sorted({str((t.get("account") or {}).get("currency") or "UNKNOWN").upper() for t in rows})
+
+        def summarize(group: list[dict[str, Any]]) -> dict[str, Any]:
+            net = sum(float(t.get("net_profit") or 0) for t in group)
+            wins = sum(1 for t in group if str(t.get("outcome") or "").upper() == "WIN")
+            return {"net_profit": round(net, 2), "trades": len(group),
+                    "win_rate": round(wins / len(group) * 100, 2) if group else None}
+
+        summary = summarize(rows)
+        if len(currencies) > 1:
+            # Never display a cross-currency sum as if it had one currency.
+            summary["net_profit"] = None
+            summary["mixed_currencies"] = True
+            summary["by_currency"] = [{"currency": currency, **summarize([
+                t for t in rows if str((t.get("account") or {}).get("currency") or "UNKNOWN").upper() == currency
+            ])} for currency in currencies]
+        return summary
 
     return {name: bucket(start) for name, start in buckets.items()}
 
@@ -510,6 +519,8 @@ def trade_ai_insights(days: int = Query(30, ge=7, le=3650), force: bool = Query(
     date_from = (date.today() - timedelta(days=int(days))).isoformat()
     items = _filtered_trades(None, None, None, None, date_from, date_to, None, include_journal=True)
     report = analytics_service.analyze(items, storage.load_history_sync_metadata())
+    if report.get("status") == "mixed_currency":
+        raise HTTPException(422, "O período contém moedas diferentes; a IA não consolida valores sem conversão cambial.")
     if report.get("status") != "ready":
         raise HTTPException(404, f"Sem trades fechados no período {date_from} → {date_to}. Sincronize o histórico do MT5.")
     s = report["summary"]

@@ -16,7 +16,14 @@ export const api = async (u, o = {}) => {
   return b;
 };
 
-export const money = (v, c = 'USD') => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: c }).format(Number(v || 0));
+export const money = (v, c = 'USD') => {
+  const normalized = String(c || 'USD').trim().toUpperCase();
+  if (/^[A-Z]{3}$/.test(normalized)) {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: normalized }).format(Number(v || 0));
+  }
+  const value = v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  return `${value} ${normalized || 'moeda não informada'}`;
+};
 export const dateTime = v => v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }) : 'Sem registro';
 export const shortDate = v => v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 export const num = (v, d = 2) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d });

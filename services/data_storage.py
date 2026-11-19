@@ -755,7 +755,14 @@ class DataStorage:
         return self.sql.health()
 
     def save_history_sync_metadata(self, metadata: Dict[str, Any]) -> None:
-        self._save_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, **metadata})
+        # Keep the latest status per account while retaining the legacy
+        # top-level shape for the most recently synchronized account.
+        previous = self.load_history_sync_metadata()
+        by_account = dict(previous.get("accounts") or {})
+        account_key = str((metadata.get("account") or {}).get("account_key") or "")
+        if account_key:
+            by_account[account_key] = {**metadata, "schema_version": 1}
+        self._save_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, **metadata, "accounts": by_account})
 
     def load_history_sync_metadata(self) -> Dict[str, Any]:
         return self._load_json(TRADE_HISTORY_SYNC_FILE, {"schema_version": 1, "status": "never_synced"})

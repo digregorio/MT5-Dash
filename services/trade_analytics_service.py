@@ -53,6 +53,49 @@ class TradeAnalyticsService:
         return cls._number(result.get("net_profit"))
 
     @staticmethod
+    def _currency(item: dict[str, Any]) -> str:
+        account = item.get("account") or item.get("account_identity") or {}
+        return str(account.get("currency") or "UNKNOWN").strip().upper() or "UNKNOWN"
+
+    @staticmethod
+    def _direction(item: dict[str, Any]) -> str:
+        raw = item.get("direction") if item.get("direction") not in (None, "") else item.get("type")
+        value = str(raw if raw not in (None, "") else "UNKNOWN").strip().lower()
+        # Preserve the persisted API contract (Buy/Sell) while accepting the
+        # numeric MT5 encoding (0/1, including a falsy numeric zero).
+        return {"0": "Buy", "buy": "Buy", "long": "Buy", "1": "Sell", "sell": "Sell", "short": "Sell", "unknown": "Unknown"}.get(value, value or "Unknown")
+
+    @staticmethod
+    def deduplicate_trades(trades: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return one record per position, preferring the first (history) source.
+
+        MT5 position ids are account-scoped and stable. Exit timestamps are not:
+        journal reconciliation can replace an observed close with the deal close.
+        Records without enough identity are retained instead of being collapsed.
+        """
+        unique: dict[tuple[str, ...], dict[str, Any]] = {}
+        for index, item in enumerate(trades):
+            if not isinstance(item, dict):
+                continue
+            account = item.get("account") or item.get("account_identity") or {}
+            account_key = str(account.get("account_key") or "").strip()
+            raw_position = item.get("position_id")
+            position = str(raw_position or "").strip()
+            if position.isdigit():
+                position = str(int(position))
+            trade_id = str(item.get("trade_id") or "").strip()
+            valid_account = bool(account_key) and account_key.upper() != "UNKNOWN"
+            valid_position = bool(position) and position.upper() not in {"UNKNOWN", "NONE"} and position != "0"
+            if valid_account and valid_position:
+                key = ("position", account_key.casefold(), position)
+            elif trade_id:
+                key = ("trade_id", trade_id.casefold())
+            else:
+                key = ("unidentified", str(index))
+            unique.setdefault(key, item)
+        return list(unique.values())
+
+    @staticmethod
     def _entry_time(item: dict[str, Any]) -> Optional[datetime]:
         return naive(parse_time(item.get("entry_time") or (item.get("entry") or {}).get("time")))
 
@@ -192,6 +235,20 @@ class TradeAnalyticsService:
     def filter_trades(trades: list[dict[str, Any]], *, broker: Optional[str] = None, account_key: Optional[str] = None,
                       asset: Optional[str] = None, direction: Optional[str] = None, date_from: Optional[str] = None,
                       date_to: Optional[str] = None, session: Optional[str] = None) -> list[dict[str, Any]]:
+        def _norm_day(value: Any) -> str:
+            text = str(value or "").strip()
+            if not text:
+                return ""
+            try:
+                if len(text) >= 10 and text[2] == "/" and text[5] == "/":
+                    return datetime.strptime(text[:10], "%d/%m/%Y").date().isoformat()
+                moment = parse_time(text)
+                return moment.date().isoformat() if moment else ""
+            except ValueError:
+                return ""
+
+        from_day = _norm_day(date_from)
+        to_day = _norm_day(date_to)
         out = []
         for item in trades:
             account = item.get("account") or item.get("account_identity") or {}
@@ -201,28 +258,18 @@ class TradeAnalyticsService:
                 continue
             if asset and str(item.get("canonical_symbol") or item.get("symbol") or "").upper() != asset.upper():
                 continue
-            if direction and str(item.get("direction") or item.get("type") or "").lower() != direction.lower():
+            if direction and TradeAnalyticsService._direction(item).lower() != direction.strip().lower():
                 continue
             if session and str(item.get("entry_session") or "").lower() != session.lower():
                 continue
-            # D4: compare normalized ISO dates (YYYY-MM-DD), not raw strings.
-            exit_time = str(item.get("exit_time") or (item.get("exit") or {}).get("time") or "")
-            exit_day = exit_time[:10] if len(exit_time) >= 10 else exit_time
-            # Normalize dd/mm/yyyy -> yyyy-mm-dd for the filter bounds too.
-            def _norm_day(value: str) -> str:
-                v = str(value or "").strip()
-                if len(v) >= 10 and v[2] == "/" and v[5] == "/":
-                    try:
-                        dd, mm, rest = v[:2], v[3:5], v[6:10]
-                        return f"{rest}-{mm}-{dd}"
-                    except (ValueError, IndexError):
-                        return v
-                return v[:10]
-            from_day = _norm_day(date_from) if date_from else ""
-            to_day = _norm_day(date_to) if date_to else ""
-            if from_day and exit_day and exit_day < from_day:
+            exit_day = _norm_day(item.get("exit_time") or (item.get("exit") or {}).get("time"))
+            # A bounded date filter must never admit records outside an unknowable
+            # date range merely because their exit timestamp is absent/corrupt.
+            if (from_day or to_day) and not exit_day:
                 continue
-            if to_day and exit_day and exit_day > to_day:
+            if from_day and exit_day < from_day:
+                continue
+            if to_day and exit_day > to_day:
                 continue
             out.append(item)
         return out
@@ -230,6 +277,9 @@ class TradeAnalyticsService:
     # ---------------------------------------------------------------- analyze
     @classmethod
     def analyze(cls, trades: list[dict[str, Any]], sync_metadata: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        input_count = len(trades)
+        trades = cls.deduplicate_trades(trades)
+        duplicates_removed = input_count - len(trades)
         closed = []
         for item in trades:
             outcome = item.get("outcome") or (item.get("result") or {}).get("outcome")
@@ -249,7 +299,7 @@ class TradeAnalyticsService:
         by_weekday = cls._bucket(closed, lambda i: (cls._entry_time(i) or cls._exit_time(i)).strftime("%A") if (cls._entry_time(i) or cls._exit_time(i)) else "Unknown", "weekday", order=WEEKDAY_ORDER + ["Unknown"])
         by_broker = cls._bucket(closed, lambda i: (i.get("account") or {}).get("broker", "UNKNOWN"), "broker")
         by_account = cls._bucket(closed, lambda i: (i.get("account") or {}).get("account_key", "UNKNOWN"), "account")
-        by_direction = cls._bucket(closed, lambda i: i.get("direction") or i.get("type") or "UNKNOWN", "direction")
+        by_direction = cls._bucket(closed, cls._direction, "direction")
         by_duration = cls._bucket(closed, cls._duration_bucket, "duration", order=["<5m", "5-30m", "30m-2h", "2h-1d", ">1d", "unknown"])
         by_month = cls._bucket(closed, lambda i: (cls._exit_time(i) or datetime.min).strftime("%Y-%m") if cls._exit_time(i) else "unknown", "month", order=sorted({(cls._exit_time(i) or datetime.min).strftime("%Y-%m") for i in closed if cls._exit_time(i)}))
 
@@ -274,24 +324,45 @@ class TradeAnalyticsService:
             consolidation[item.get("canonical_symbol")].add((item.get("account") or {}).get("account_key"))
         multi_account_assets = sorted(symbol for symbol, keys in consolidation.items() if len(keys) > 1)
 
+        currencies = sorted({cls._currency(i) for i in closed})
+        coverage = {
+            "records_loaded": len(trades),
+            "input_records": input_count,
+            "duplicates_removed": duplicates_removed,
+            "closed_records": len(closed),
+            "accounts": sorted({(i.get("account") or {}).get("account_key", "UNKNOWN") for i in closed}),
+            "brokers": sorted({(i.get("account") or {}).get("broker", "UNKNOWN") for i in closed}),
+            "assets": sorted({i.get("canonical_symbol") or "UNKNOWN" for i in closed}),
+            "multi_account_assets": multi_account_assets,
+            "currencies": currencies,
+            "currency": currencies[0] if len(currencies) == 1 else None,
+            "mixed_currencies": len(currencies) > 1,
+            "first_exit": equity_curve[0]["time"] if equity_curve else None,
+            "last_exit": equity_curve[-1]["time"] if equity_curve else None,
+            "small_sample": len(closed) < SMALL_SAMPLE_WARNING,
+            "sync": sync_metadata or {},
+            "sync_health": cls.sync_health(sync_metadata),
+        }
+        if len(currencies) > 1:
+            # Money must never be added across currencies without an FX policy.
+            # Counts remain useful; each currency receives its own valid P&L.
+            return {
+                "schema_version": cls.SCHEMA_VERSION,
+                "status": "mixed_currency",
+                "generated_at": datetime.now().isoformat(timespec="seconds"),
+                "summary": {key: value for key, value in cls._stats(closed).items()
+                            if key in {"trades", "wins", "losses", "breakeven", "win_rate", "small_sample"}},
+                "coverage": coverage,
+                "by_currency": cls._bucket(closed, cls._currency, "currency"),
+                "message": "Selecione uma conta/corretora com uma única moeda para ver as métricas consolidadas.",
+            }
+
         return {
             "schema_version": cls.SCHEMA_VERSION,
             "status": "ready" if closed else "empty",
             "generated_at": datetime.now().isoformat(timespec="seconds"),
             "summary": {**cls._stats(closed), "max_drawdown": round(max_drawdown, 8), **streaks},
-            "coverage": {
-                "records_loaded": len(trades),
-                "closed_records": len(closed),
-                "accounts": sorted({(i.get("account") or {}).get("account_key", "UNKNOWN") for i in closed}),
-                "brokers": sorted({(i.get("account") or {}).get("broker", "UNKNOWN") for i in closed}),
-                "assets": sorted({i.get("canonical_symbol") or "UNKNOWN" for i in closed}),
-                "multi_account_assets": multi_account_assets,
-                "first_exit": equity_curve[0]["time"] if equity_curve else None,
-                "last_exit": equity_curve[-1]["time"] if equity_curve else None,
-                "small_sample": len(closed) < SMALL_SAMPLE_WARNING,
-                "sync": sync_metadata or {},
-                "sync_health": cls.sync_health(sync_metadata),
-            },
+            "coverage": coverage,
             "by_asset": by_asset,
             "by_broker_symbol": by_broker_symbol,
             "by_entry_hour": by_entry_hour,
