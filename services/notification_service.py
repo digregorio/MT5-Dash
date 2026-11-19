@@ -214,10 +214,29 @@ class NotificationService:
             # 03:15:40 new max profit). See _check_profit_cross_zero.
             current_profit = account_info.get('profit') if account_info else None
             positions = None
+            # Validity of THIS cycle's read. Captured next to the call so a
+            # later successful read by another thread can never validate the
+            # frame this cycle is holding (see _is_valid_positions_snapshot).
+            positions_valid = False
             
             if account_info:
                 # Fetch one valid position snapshot for this cycle.
                 positions = self._mt5_service.get_positions(force_refresh=True)
+                positions_valid = self._is_valid_positions_snapshot()
+                if positions is not None and positions.empty and positions_valid:
+                    # An empty list that contradicts the account reading is a
+                    # bridge hiccup, not a flat account: MT5 answered
+                    # positions_get() with () while account_info still reported
+                    # open exposure (observed 2026-11-18 05:04: profit -26.31
+                    # with 16 positions still open 25 s later). Fail closed —
+                    # the next cycle re-evaluates with fresh data.
+                    if not self._account_confirms_flat(account_info):
+                        positions_valid = False
+                        logger.warning(
+                            "Empty positions snapshot contradicts the account "
+                            "(profit=%s margin=%s) — treating as invalid, not flat",
+                            account_info.get('profit'), account_info.get('margin'),
+                        )
                 if positions is not None and not positions.empty:
                     self._last_positions_profit = self._positions_total_profit(positions)
                 # Session max/min belong to the operation cycle tracker; this
@@ -248,7 +267,8 @@ class NotificationService:
                 # The journal is driven only by a valid positions snapshot. It
                 # finalizes tickets that disappeared and flushes closed entries
                 # atomically for the operator's trade diary.
-                journal_result = self._update_trade_journal(account_info, positions)
+                journal_result = self._update_trade_journal(
+                    account_info, positions, snapshot_valid=positions_valid)
                 if journal_result and journal_result.get("closed_count"):
                     self._cycle_closed_count += int(journal_result["closed_count"])
                     self._cycle_closed_profit += float(journal_result.get("closed_profit") or 0.0)
@@ -259,7 +279,8 @@ class NotificationService:
 
                 # Persist trade snapshots so the operator can review history.
                 # Throttled: immediate on position set change, otherwise every 60s.
-                self._save_trade_snapshot_throttled(account_info, positions, current_profit)
+                self._save_trade_snapshot_throttled(
+                    account_info, positions, current_profit, snapshot_valid=positions_valid)
 
                 # Critical Safety Check: Negative Margin
                 if self._alert_service:
@@ -279,8 +300,10 @@ class NotificationService:
             # 3. Position transitions (new tickets or flat account).
             # check_new_positions diffs counts against the last valid snapshot;
             # the first snapshot only seeds the counter, so a worker restart
-            # never replays pre-existing positions as new.
-            if account_info and positions is not None and self._is_valid_positions_snapshot():
+            # never replays pre-existing positions as new. The transition is
+            # decided from THIS cycle's captured validity: an unknown read must
+            # never be announced as "all positions closed".
+            if account_info and positions is not None and positions_valid:
                 try:
                     count = 0 if getattr(positions, 'empty', True) else len(positions)
                     closed_count = self._cycle_closed_count
@@ -334,12 +357,18 @@ class NotificationService:
             # We rarely trip circuit breaker here to avoid blocking critical safety if this fails?
             # Actually, if getters fail, they likely fail for everything.
 
-    def _update_trade_journal(self, account_info, positions) -> Optional[Dict[str, Any]]:
-        """Observe positions and return the realized result of closed tickets."""
+    def _update_trade_journal(self, account_info, positions, snapshot_valid: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+        """Observe positions and return the realized result of closed tickets.
+
+        ``snapshot_valid`` is the validity of the frame being observed. When it
+        is omitted the shared flag is read, which is only correct for callers
+        that just made the read on this same thread.
+        """
         if not self._trade_journal or positions is None:
             return None
         try:
-            snapshot_valid = bool(getattr(self._mt5_service, "last_positions_snapshot_valid", True))
+            if snapshot_valid is None:
+                snapshot_valid = bool(getattr(self._mt5_service, "last_positions_snapshot_valid", True))
             if not snapshot_valid:
                 return None
             position_records = positions.to_dict(orient="records") if not positions.empty else []
@@ -408,15 +437,24 @@ class NotificationService:
             logger.warning("Could not enrich closed trade with MT5 deals: %s", exc)
             return {}
 
-    def _save_trade_snapshot_throttled(self, account_info, positions, current_profit: float):
+    def _save_trade_snapshot_throttled(self, account_info, positions, current_profit: float,
+                                       snapshot_valid: Optional[bool] = None):
         """Persist trade snapshots only when something actually changed.
 
         A snapshot is written when the set of open tickets changes (entry/exit)
         or when the floating profit moved meaningfully (>= 0.01). Idle cycles
         with no change write nothing — there is no heartbeat. A 5s minimum
         interval avoids hammering the disk when values change every cycle.
+
+        A failed read is never persisted: writing its empty frame recorded a
+        phantom "0 positions" point in the operational curve (2026-11-18
+        05:04:29, account profit -26.31 with 16 positions still open).
         """
         if not self._data_storage:
+            return
+        if snapshot_valid is None:
+            snapshot_valid = self._is_valid_positions_snapshot()
+        if not snapshot_valid:
             return
         try:
             tickets = set()
@@ -447,6 +485,38 @@ class NotificationService:
 
     def _is_valid_positions_snapshot(self):
         return bool(getattr(self._mt5_service, "last_positions_snapshot_valid", False))
+
+    # An account with no open positions reports no floating profit and no
+    # margin. Any meaningful deviation means the empty positions frame is not a
+    # trustworthy flat reading.
+    _FLAT_ACCOUNT_TOLERANCE = 0.01
+
+    @classmethod
+    def _account_confirms_flat(cls, account_info) -> bool:
+        """True when the account reading is consistent with a flat book.
+
+        Fails closed: an unknown profit/margin reading is not a confirmation, so
+        an empty positions list is never announced as "all positions closed" on
+        a contradictory or missing account reading.
+        """
+        if not account_info:
+            return False
+        profit = account_info.get('profit')
+        if profit is None:
+            return False
+        try:
+            if abs(float(profit)) > cls._FLAT_ACCOUNT_TOLERANCE:
+                return False
+        except (TypeError, ValueError):
+            return False
+        margin = account_info.get('margin')
+        if margin is not None:
+            try:
+                if abs(float(margin)) > cls._FLAT_ACCOUNT_TOLERANCE:
+                    return False
+            except (TypeError, ValueError):
+                pass
+        return True
 
     def _announce_session_extremes(self, current_profit: float):
         """Alert on a new session max/min profit using the cycle tracker's values.
@@ -506,6 +576,9 @@ class NotificationService:
             new_max=new_max,
             new_min=new_min,
         ))
+        # Flush extreme alerts after processing to apply debounce logic
+        if self._alert_service:
+            self._alert_service._flush_extreme_alerts()
 
     def _check_price_alerts_safe(self):
         if time.time() - self._last_alert_check_time < 2.0: return

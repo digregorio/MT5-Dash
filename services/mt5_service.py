@@ -101,7 +101,15 @@ class MT5Service:
         self._positions_cache: Optional[pd.DataFrame] = None
         self._positions_cache_time: float = 0.0
         self._positions_cache_ttl: float = 0.2  # Share near-simultaneous monitor snapshots
-        self._last_positions_snapshot_valid: bool = False
+        # Validity of the positions read must belong to the READ, not to the
+        # service: several threads share this instance (poll, notification,
+        # safety, commands) and each one gates a fail-closed decision on the
+        # result of its own call. A single shared boolean let a successful read
+        # by one thread validate a failed read held by another — that is how a
+        # 3 s timeout on 2026-11-18 05:04 became a false "operação encerrada"
+        # (16 positions announced as closed while they were still open).
+        self._positions_valid_tls = threading.local()
+        self._last_positions_snapshot_valid: bool = False  # last read by any thread (introspection only)
         
         # MT5 is process-global and should have exactly one owner thread. A
         # queue keeps initialization, safety, notification, snapshots, and
@@ -521,14 +529,14 @@ class MT5Service:
             with self._lock:
                 if self._positions_cache is not None:
                     if now - self._positions_cache_time < self._positions_cache_ttl:
-                        self._last_positions_snapshot_valid = True
+                        self._mark_positions_snapshot(True)
                         return self._positions_cache.copy()
 
         if not self.connected:
             success, _ = self.initialize()
             if not success:
                 with self._lock:
-                    self._last_positions_snapshot_valid = False
+                    self._mark_positions_snapshot(False)
                 logger.warning("MT5 not connected, cannot get positions")
                 return pd.DataFrame()
         
@@ -549,12 +557,12 @@ class MT5Service:
             try:
                 result = self._run_with_timeout(_get_positions_task, timeout=3.0)
             except TimeoutError:
-                self._last_positions_snapshot_valid = False
+                self._mark_positions_snapshot(False)
                 logger.warning("get_positions timed out — treating as invalid snapshot, not flat")
                 return pd.DataFrame()
             
             if result is None:
-                self._last_positions_snapshot_valid = False
+                self._mark_positions_snapshot(False)
                 return pd.DataFrame()
                 
             positions = result
@@ -565,12 +573,12 @@ class MT5Service:
                 # MT5 returned no snapshot. Keep this distinct from a valid
                 # empty positions list so safety never disables protection on
                 # a transient bridge failure.
-                self._last_positions_snapshot_valid = False
+                self._mark_positions_snapshot(False)
                 return pd.DataFrame()
             
             if len(positions) == 0:
                 empty = pd.DataFrame()
-                self._last_positions_snapshot_valid = True
+                self._mark_positions_snapshot(True)
                 if symbol is None:
                     with self._lock:
                         self._positions_cache = empty
@@ -627,21 +635,38 @@ class MT5Service:
                 })
             
             result_df = pd.DataFrame(positions_dict)
-            self._last_positions_snapshot_valid = True
+            self._mark_positions_snapshot(True)
             if symbol is None:
                 with self._lock:
                     self._positions_cache = result_df
                     self._positions_cache_time = time.time()
             return result_df
         except Exception as e:
-            self._last_positions_snapshot_valid = False
+            self._mark_positions_snapshot(False)
             logger.error(f"Error getting positions: {e}")
             return pd.DataFrame()
 
+    def _mark_positions_snapshot(self, valid: bool) -> None:
+        """Record the validity of the positions read made by THIS thread.
+
+        The flag gates fail-closed decisions ("never treat a failed read as a
+        flat account"), so it must describe the frame the caller is holding.
+        Keeping it per thread stops one thread's successful read from
+        validating another thread's failed one.
+        """
+        tls = getattr(self, "_positions_valid_tls", None)
+        if tls is None:
+            # Lightweight/test doubles may skip __init__.
+            tls = threading.local()
+            self._positions_valid_tls = tls
+        tls.valid = bool(valid)
+        self._last_positions_snapshot_valid = bool(valid)
+
     @property
     def last_positions_snapshot_valid(self) -> bool:
-        """Whether the most recent unfiltered positions read was valid."""
-        return self._last_positions_snapshot_valid
+        """Whether the most recent unfiltered positions read by THIS thread was valid."""
+        tls = getattr(self, "_positions_valid_tls", None)
+        return bool(getattr(tls, "valid", False))
     
     def _invalidate_account_cache(self) -> None:
         """Invalidate account data after a trade command."""
@@ -655,7 +680,7 @@ class MT5Service:
             self._positions_cache = None
             self._positions_cache_time = 0.0
         with self._lock:
-            self._last_positions_snapshot_valid = False
+            self._mark_positions_snapshot(False)
 
     def _confirm_tickets_closed(self, tickets: List[int], timeout: float = 3.0) -> bool:
         """Confirm tickets disappeared using only valid snapshots.

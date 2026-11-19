@@ -26,6 +26,19 @@ def _service() -> AlertService:
     svc._withdrawal_target_profit = 0.0
     svc._withdrawal_start_equity = None
     svc._withdrawal_last_alert_at = None
+    svc._last_max_profit_alert_time = 0.0
+    svc._last_min_profit_alert_time = 0.0
+    svc._last_ntfy_max_profit_time = 0.0
+    svc._last_ntfy_min_profit_time = 0.0
+    svc._last_ntfy_max_profit_value = 0.0
+    svc._last_ntfy_min_profit_value = 0.0
+    svc._ntfy_profit_cooldown = 60.0
+    svc._ntfy_profit_min_change = 5.0
+    svc._profit_extreme_buffer = {
+        "max": {"value": None, "previous": None, "time": 0.0, "pending": False},
+        "min": {"value": None, "previous": None, "time": 0.0, "pending": False},
+        "debounce_seconds": 3.0,
+    }
     svc.alert_history = []
     svc._history_lock = __import__("threading").RLock()
     svc.data_storage = SimpleNamespace(
@@ -51,16 +64,25 @@ def _positions(n: int = 1) -> pd.DataFrame:
 
 # ------------------------------------------------------------------ throttle
 def test_new_position_alerts_once_per_60s():
+    """Nova posição só alerta na transição flat->open, não em adições subsequentes."""
     svc = _service()
-    svc.check_new_positions(1, _positions())          # seed
-    svc.check_new_positions(2, _positions(2))         # first new -> alerts
-    assert len(svc.sent["desktop"]) == 1
-    svc.check_new_positions(3, _positions(3))         # inside 60s window -> silent
+    svc.last_position_count = 0                       # começa em flat
+    svc.check_new_positions(1, _positions())          # flat->open -> alerta
+    assert len(svc.sent["desktop"]) == 1              # alertou flat->open
+    svc.check_new_positions(2, _positions(2))         # open->open (mais posições) -> NÃO alerta
+    svc.check_new_positions(3, _positions(3))
     svc.check_new_positions(4, _positions(4))
-    assert len(svc.sent["desktop"]) == 1              # nothing new was announced
-    svc._new_position_alert_until = time.time() - 1   # window elapsed
+    assert len(svc.sent["desktop"]) == 1              # nada novo foi anunciado
+    # Abre mais uma posição: em open NÃO deve alertar
     svc.check_new_positions(5, _positions(5))
-    assert len(svc.sent["desktop"]) == 2              # allowed again
+    assert len(svc.sent["desktop"]) == 1              # mantém só o alerta do flat->open
+    # Fecha todas as posições (open->flat)
+    svc.check_new_positions(0, _positions(0), closed_profit=10.0, closed_count=5)
+    assert len(svc.sent["desktop"]) == 2              # +1 alerta de operação encerrada
+    # Agora flat->open novamente (após throttle de 60s)
+    svc._new_position_alert_until = time.time() - 1   # window elapsed
+    svc.check_new_positions(1, _positions())
+    assert len(svc.sent["desktop"]) == 3              # alertou flat->open novamente (novo alerta de nova posição)
 
 
 # ------------------------------------------------------- day P/L consolidation
@@ -323,6 +345,35 @@ def test_pending_withdrawal_reminder_survives_restart():
     assert revived._withdrawal_fired_count == 1
     # A cadência continua de onde parou, não do começo.
     assert revived.withdrawal_state()['next_due_at'] == pytest.approx(saved['scheduled_at'] + 1200)
+
+
+def test_new_position_only_alerts_flat_to_open():
+    """Nova posição em estado open NÃO gera alerta.
+    
+    Apenas a transição flat->open gera notificação de nova posição.
+    Adições subsequentes enquanto há posições abertas são silenciosas.
+    """
+    svc = _service()
+    svc.last_position_count = 0  # começa flat
+    
+    # flat -> open: gera alerta
+    svc.check_new_positions(1, _positions())
+    first_alert_count = len(svc.sent["desktop"])
+    assert first_alert_count == 1  # alerta de "New Position Opened"
+    
+    # open -> open (mais posições): NÃO gera alerta
+    svc.check_new_positions(3, _positions(3))
+    # Verifica que não aumentou o número de alertas de nova posição
+    assert len(svc.sent["desktop"]) == first_alert_count
+    
+    # open -> open (mais posições): ainda não alerta
+    svc.check_new_positions(5, _positions(5))
+    assert len(svc.sent["desktop"]) == first_alert_count
+    
+    # close all -> flat: gera alerta de operação encerrada
+    svc.check_new_positions(0, _positions(0), closed_count=5)
+    # Agora tem +1 alerta (de operação encerrada)
+    assert len(svc.sent["desktop"]) == first_alert_count + 1
 
 
 def test_withdrawal_found_cancels_the_whole_schedule():

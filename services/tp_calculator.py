@@ -190,7 +190,7 @@ def calculate_aggregate_take_profit(
             continue
         direction = row["direction"]
         observed_move = direction * (row["current_price"] - row["entry_price"]) if row.get("entry_price") is not None else 0.0
-        observed_profit = row["profit"]
+        observed_profit = row["profit"] + row["swap"]  # Include swap in observed movement
         native_sensitivity = row['account_sensitivity_profit' if favorable_move else 'account_sensitivity_loss']
         if native_sensitivity is not None and native_sensitivity > 0:
             row['profit_per_price'] = native_sensitivity

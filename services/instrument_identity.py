@@ -47,7 +47,7 @@ _FALLBACK_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 _SEPARATORS = re.compile(r"[^A-Z0-9]+")
-_SUFFIXES = ("PERPETUAL", "FUTURES", "MICRO", "MINI", "CASH", "SPOT", "INDEX", "PRO", "ECN", "RAW", "PERP", "CFD", "M", "C", "I", "Z", "X")
+_SUFFIXES = ("PERPETUAL", "FUTURES", "MICRO", "MINI", "CASH", "SPOT", "INDEX", "PRO", "ECN", "RAW", "PERP", "CFD", "M", "C", "I", "Z", "X", "S", "R")
 
 _LOCK = threading.RLock()
 _CONTRACT_CHECK_INTERVAL = 30.0
@@ -224,15 +224,28 @@ def resolve_broker_symbols(canonicals: Iterable[str], broker_symbols: Iterable[s
     Returns ``{canonical: {"broker_symbol": str | None, "status": "mapped" | "unmapped", "candidates": [...]}}``.
     Exact canonical matches win; otherwise the shortest resolving broker symbol.
     """
+    desired_keys = [str(canonical).upper().strip() for canonical in canonicals if str(canonical).strip()]
+    desired_set = set(desired_keys)
     by_canonical: dict[str, list[str]] = {}
     for symbol in broker_symbols:
         raw = str(symbol or "").strip()
         if not raw:
             continue
-        by_canonical.setdefault(canonical_symbol(raw), []).append(raw)
+        forms = {canonical_symbol(raw)}
+        # Brokers commonly expose the instrument as ``BASE.s``/``BASE.pro``.
+        # Match the first component against a requested canonical too; this
+        # covers tickers that are not in the known-alias table (e.g. JPN225.s).
+        for part in re.split(r"[^A-Z0-9]+", raw.upper()):
+            if not part:
+                continue
+            forms.add(canonical_symbol(part))
+            if part in desired_set:
+                forms.add(part)
+        for form in forms & desired_set:
+            by_canonical.setdefault(form, []).append(raw)
     result: dict[str, dict[str, Any]] = {}
-    for canonical in canonicals:
-        key = str(canonical).upper()
+    for canonical in desired_keys:
+        key = canonical
         candidates = sorted(set(by_canonical.get(key, [])), key=lambda s: (normalize_symbol(s) != key, len(s), s))
         result[key] = {
             "canonical_symbol": key,

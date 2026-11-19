@@ -54,10 +54,11 @@ SOUNDS: dict[str, list[tuple[int, int]]] = {
     "killzone": [(1047, 130), (1318, 180)],
     "dst_signal": [(800, 100), (0, 50), (1000, 200)],
     "dst_closed": [(600, 150), (0, 50), (800, 250)],
+    "system_stall": [(440, 180), (0, 60), (440, 180), (0, 60), (659, 260)],
 }
-HARD_KINDS = {"confirmed", "target", "stop", "timeout", "killzone"}
+HARD_KINDS = {"confirmed", "target", "stop", "timeout", "killzone", "system_stall"}
 DST_KINDS = {"dst_signal", "dst_closed"}
-STICKY_KINDS = {"confirmed", "in_zone"}
+STICKY_KINDS = {"confirmed", "in_zone", "system_stall"}
 
 
 def toast_xml(title: str, lines: list[str], url: Optional[str] = None, sticky: bool = False) -> str:

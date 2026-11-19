@@ -58,6 +58,24 @@ class FakeStorage:
         return ["EURUSD"]
 
 
+class SuffixedAssetBridge(FakeBridge):
+    """Another broker exposes the same instrument with a market-data suffix."""
+
+    def wait_for_result(self, command_id, timeout=None):
+        action, _ = self.commands[int(command_id[1:]) - 1]
+        if action == "GET_ASSETS":
+            return {"success": True, "result": [
+                {"symbol": "XAUUSD.s"}, {"symbol": "EURUSD.s"},
+                {"symbol": "US30.s"}, {"symbol": "JPN225.s"},
+            ]}
+        return super().wait_for_result(command_id, timeout=timeout)
+
+
+class SuffixedStorage(FakeStorage):
+    def load_watchlist(self):
+        return ["XAUUSD", "EURUSD", "US30", "JPN225", "PLATINUM"]
+
+
 class FakeNotifier:
     def __init__(self):
         self.sent = []
@@ -127,6 +145,69 @@ def test_cycle_maps_universe_persists_zones_setups_and_ideas(tmp_path, monkeypat
     # Fase 0.1: o export periódico de zones.v1.json foi removido (~250MB/dia sem leitores).
     assert not (tmp_path / "out" / "zones.v1.json").exists()
     assert all(action in {"GET_ASSETS", "GET_RATES", "GET_TICKS"} for action, _ in bridge.commands)
+
+
+def test_universe_resolves_watchlist_against_suffixed_broker_catalog(tmp_path, monkeypatch):
+    bridge = SuffixedAssetBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    contracts = aw.ContractReader(tmp_path / "missing-contracts", 3600)
+    worker, store, _ = _worker(tmp_path, bridge, contracts, monkeypatch)
+    worker.storage = SuffixedStorage()
+
+    worker.refresh_universe(force=True)
+
+    assert worker.symbols == {
+        "XAUUSD.s": "XAUUSD", "EURUSD.s": "EURUSD",
+        "US30.s": "US30", "JPN225.s": "JPN225",
+    }
+    assert worker.mapping["PLATINUM"]["status"] == "unmapped"
+    assert worker.universe_error is None
+    health = {h["canonical_symbol"]: h for h in store.list_ict_health()}
+    assert health["XAUUSD"]["symbol"] == "XAUUSD.s"
+
+
+def test_universe_resolution_failure_preserves_previous_broker_names(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    previous = {"OLD_XAUUSD": "XAUUSD"}
+    worker.symbols = dict(previous)
+    worker.mapping = {"XAUUSD": {"canonical_symbol": "XAUUSD", "broker_symbol": "OLD_XAUUSD", "status": "mapped", "candidates": ["OLD_XAUUSD"]}}
+    worker._command = lambda action, payload, timeout=20.0: [] if action == "GET_ASSETS" else (_ for _ in ()).throw(AssertionError(action))
+
+    worker.refresh_universe(force=True)
+
+    assert worker.symbols == previous
+    assert worker.universe_error is not None
+    assert "universe_resolution_empty" in worker.universe_error
+
+
+def test_stall_watchdog_notifies_when_no_progress_and_no_market_alert(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    worker.symbols = {"GOLD": "XAUUSD"}
+    stale = worker.started_at - 7200
+    worker._stall_last_progress_at = stale
+    worker._stall_last_market_alert_at = stale
+
+    assert worker.maybe_stall_watchdog() == "no_progress_no_alert"
+    assert [kind for kind, _ in notifier.sent] == ["system_stall"]
+    assert [a["type"] for a in store.list_alerts()] == ["SYSTEM_STALL"]
+    assert worker._stall_active is True
+    assert worker._stall_last_stall_alert_at > 0
+
+    # A reminder is not a new desktop notification on the next cycle.
+    assert worker.maybe_stall_watchdog() == "no_progress_no_alert"
+    assert len(notifier.sent) == 1
+
+
+def test_stall_watchdog_does_not_notify_for_quiet_market_with_progress(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, _, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    worker.symbols = {"GOLD": "XAUUSD"}
+    worker._stall_last_progress_at = worker.started_at
+    worker._stall_last_market_alert_at = worker.started_at - 20000
+
+    assert worker.maybe_stall_watchdog() is None
+    assert notifier.sent == []
 
 
 def test_a_successful_cycle_does_not_keep_errors_from_an_earlier_outage(tmp_path, monkeypatch):
@@ -266,6 +347,14 @@ def test_killzone_notifications_do_not_replay_stale_boundaries(tmp_path, monkeyp
     worker._killzone_alerts(datetime(2026, 1, 15, 9, 10), 2.0)
     assert notifier.sent == []
     assert not [a for a in store.list_alerts() if a["type"] == "KILLZONE_OPEN"]
+
+
+def test_contract_future_generated_at_is_not_fresh(tmp_path):
+    future = (datetime.now(tz=timezone.utc) + __import__("datetime").timedelta(days=365)).isoformat()
+    (tmp_path / "universe.v1.json").write_text(json.dumps({"schema_version": 1, "status": "live", "generated_at": future, "symbols": ["XAUUSD"]}), encoding="utf-8")
+    contracts = aw.ContractReader(tmp_path, 3600)
+    assert contracts.universe() == []
+    assert contracts._age({"generated_at": future}) is None
 
 
 def test_fixture_contracts_are_ignored(tmp_path, monkeypatch):

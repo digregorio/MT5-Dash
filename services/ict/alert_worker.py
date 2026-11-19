@@ -51,6 +51,10 @@ UTC = timezone.utc
 TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400}
 SEVERITY = {"SWEEP_DETECTED": "info", "MSS_CONFIRMED": "info", "KILLZONE_OPEN": "info"}
 RETRAIN_SECONDS = 24 * 3600
+# A contract generated a few seconds in the future can be clock skew; a large
+# future timestamp is not a freshness signal and must not become "fresh".
+CONTRACT_FUTURE_TOLERANCE_SECONDS = 120.0
+MARKET_ALERT_KINDS = {"SWEEP_DETECTED", "MSS_CONFIRMED", "DST_SIGNAL", "DST_TRADE_CLOSED"}
 
 
 def build_dst_board_snapshot(timeframe: str, records: dict[str, dict]) -> dict:
@@ -117,7 +121,8 @@ class ContractReader:
             return None
         if generated.tzinfo is None:
             generated = generated.replace(tzinfo=UTC)
-        return (datetime.now(tz=UTC) - generated).total_seconds()
+        age = (datetime.now(tz=UTC) - generated).total_seconds()
+        return None if age < -CONTRACT_FUTURE_TOLERANCE_SECONDS else age
 
     def universe(self) -> list[str]:
         payload = self._load("universe.v1.json")
@@ -249,8 +254,159 @@ class IctAlertWorker:
         self.stats = {"alerts": 0, "zones": 0, "setups": 0}
         self.context_states: dict[str, dict[str, str]] = {}   # symbol -> {tf: state_code}
         self.server_offset_hours: Optional[float] = None   # tick-derived broker offset (single source)
+        self.universe_error: Optional[str] = None
+        self.universe_desired_count = 0
+        self.universe_catalog_count = 0
+        self.universe_unresolved: list[str] = []
+        # Stall watchdog: heartbeat alone is not market progress.  These timestamps
+        # are updated only by a successfully resolved universe, non-empty bar
+        # data/ticks, or an actual market alert.  The persisted fields survive a
+        # restart so the operator is told about a long-running outage.
+        self.started_at = time.time()
+        self._stall_last_progress_at = self.started_at
+        self._stall_last_market_alert_at = self.started_at
+        self._stall_last_stall_alert_at = 0.0
+        self._stall_episode_key = ""
+        self._stall_active = False
+        self._stall_last_reason = ""
+        self._stall_last_message = ""
+        self._load_stall_state()
         self.prot_mgr = ProtectionManager(self.store)
         self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert, protections=self.prot_mgr)
+
+    # -------------------------------------------------------- stall watchdog
+    @staticmethod
+    def _config_seconds(name: str, default: float) -> float:
+        try:
+            return max(0.0, float(getattr(config, name, default)))
+        except (TypeError, ValueError):
+            return float(default)
+
+    @staticmethod
+    def _iso_from_epoch(value: float) -> Optional[str]:
+        return datetime.fromtimestamp(value).isoformat(timespec="seconds") if value else None
+
+    def _load_stall_state(self) -> None:
+        try:
+            state = self.store.get_value("ict_stall_watchdog_state") or {}
+        except Exception:  # noqa: BLE001 - watchdog state is diagnostic only
+            return
+        if not isinstance(state, dict):
+            return
+        for field, attr in (("last_progress_at", "_stall_last_progress_at"),
+                            ("last_market_alert_at", "_stall_last_market_alert_at"),
+                            ("last_stall_alert_at", "_stall_last_stall_alert_at")):
+            try:
+                value = float(state.get(field) or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                setattr(self, attr, value)
+        self._stall_episode_key = str(state.get("episode_key") or "")
+
+    def _save_stall_state(self) -> None:
+        try:
+            self.store.set_value("ict_stall_watchdog_state", {
+                "last_progress_at": self._stall_last_progress_at,
+                "last_market_alert_at": self._stall_last_market_alert_at,
+                "last_stall_alert_at": self._stall_last_stall_alert_at,
+                "episode_key": self._stall_episode_key,
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+            })
+        except Exception:  # noqa: BLE001 - watchdog state is diagnostic only
+            logger.debug("stall watchdog state write failed", exc_info=True)
+
+    def _mark_stall_progress(self, at: Optional[float] = None) -> None:
+        self._stall_last_progress_at = float(at or time.time())
+        self._stall_last_stall_alert_at = 0.0
+        self._stall_episode_key = ""
+        self._stall_active = False
+        self._stall_last_reason = ""
+        self._stall_last_message = ""
+
+    def _mark_stall_market_alert(self) -> None:
+        self._stall_last_market_alert_at = time.time()
+
+    def _stall_diagnostic(self, now: float) -> Optional[tuple[str, str]]:
+        if not bool(getattr(config, "ICT_STALL_WATCHDOG_ENABLED", True)):
+            return None
+        if self.universe_error:
+            return "universe_empty", self.universe_error
+        if not self.symbols:
+            return "universe_empty", "universe_resolution_empty: no broker symbols resolved"
+        no_progress = self._config_seconds("ICT_STALL_NO_PROGRESS_SECONDS", 900.0)
+        no_alert = self._config_seconds("ICT_STALL_NO_ALERT_SECONDS", 5400.0)
+        if (now - self._stall_last_progress_at >= no_progress
+                and now - self._stall_last_market_alert_at >= no_alert):
+            return ("no_progress_no_alert",
+                    f"sem progresso de dados há {int((now - self._stall_last_progress_at) / 60)} min e sem alerta ICT há {int((now - self._stall_last_market_alert_at) / 60)} min")
+        return None
+
+    def _record_stall_alert(self, reason: str, message: str, episode_key: str) -> None:
+        if self._stall_episode_key == episode_key:
+            return
+        self._stall_episode_key = episode_key
+        self._alert(
+            "SYSTEM_STALL", "*", "*", "*",
+            zone={"zone_id": episode_key, "kind": "system", "bias": None, "score": 0},
+            message=f"ICT parado ({reason}): {message}",
+            explanation=[
+                "Processo vivo não significa dados em movimento.",
+                "Investigue MT5, bridge, resolução de símbolos da corretora, contratos e watchlist.",
+            ],
+            extra={"stall_reason": reason, "universe_mapped": len(self.symbols),
+                   "universe_unresolved": list(self.universe_unresolved[:20])},
+        )
+
+    def maybe_stall_watchdog(self, now: Optional[float] = None) -> Optional[str]:
+        """Desktop notification when the worker is alive but stops making progress.
+
+        The condition intentionally combines *lack of market alerts* with
+        *lack of data progress*: a quiet market alone does not prove a stall.
+        An empty/unresolved universe is reported immediately because it means
+        the worker cannot start the next analysis.  The feed alert is recorded
+        once per episode; the desktop toast is repeated no more often than
+        ``ICT_STALL_REMINDER_SECONDS`` while the episode continues.
+        """
+        now = float(now or time.time())
+        diagnostic = self._stall_diagnostic(now)
+        if diagnostic is None:
+            self._stall_active = False
+            self._stall_last_reason = ""
+            self._stall_last_message = ""
+            return None
+        reason, message = diagnostic
+        self._stall_active = True
+        self._stall_last_reason = reason
+        self._stall_last_message = message
+        reminder = self._config_seconds("ICT_STALL_REMINDER_SECONDS", 3600.0)
+        if self._stall_last_stall_alert_at and now - self._stall_last_stall_alert_at < reminder:
+            return reason
+        episode_key = f"{reason}:{int(self._stall_last_progress_at)}:{int(self._stall_last_market_alert_at)}"
+        try:
+            self._record_stall_alert(reason, message, episode_key)
+        except Exception:  # noqa: BLE001 - watchdog must never break the worker
+            logger.warning("stall watchdog alert record failed", exc_info=True)
+        lines = [
+            message,
+            f"Universo: {len(self.symbols)} mapeado(s), {len(self.universe_unresolved)} não resolvido(s); catálogo={self.universe_catalog_count}.",
+        ]
+        if self.errors:
+            lines.append(f"Último erro: {self.errors[-1]}")
+        lines.append("Investigue MT5/bridge e resolução de símbolos; o worker pode estar vivo sem analisar mercado.")
+        try:
+            result = self.notifier.notify(
+                "system_stall", "ICT parado — sem progresso",
+                lines, tag=f"ict-stall-{reason}",
+                url=f"{config.ICT_DASHBOARD_URL}/#ict",
+            )
+        except Exception:  # noqa: BLE001 - watchdog must never break the worker
+            logger.warning("stall watchdog desktop notification failed", exc_info=True)
+            return reason
+        if result and result.get("sent"):
+            self._stall_last_stall_alert_at = now
+            self._save_stall_state()
+        return reason
 
     # --------------------------------------------------------------- bridge
     def _command(self, action: str, payload: dict[str, Any], timeout: float = 20.0) -> Any:
@@ -296,25 +452,57 @@ class IctAlertWorker:
         now = time.time()
         if not force and now - self.last_assets_at < 3600:
             return
-        canonicals = self.contracts.universe()[: config.ICT_UNIVERSE_LIMIT]
-        watchlist = [str(s).upper() for s in self.storage.load_watchlist()]
+        contract_canonicals = self.contracts.universe()
+        watchlist_entries = [str(s).strip() for s in self.storage.load_watchlist() if str(s).strip()]
+        watchlist_canonicals: list[str] = []
+        for entry in watchlist_entries:
+            canonical = canonical_symbol(entry)
+            if canonical and canonical != "UNKNOWN" and canonical not in watchlist_canonicals:
+                watchlist_canonicals.append(canonical)
+        # The desired universe comes from the optional EdgeFinder contract plus
+        # the local watchlist. Resolution always uses the broker's live MT5
+        # catalog, so a broker change only changes names/suffixes, not code.
+        desired_canonicals: list[str] = []
+        for canonical in [*contract_canonicals, *watchlist_canonicals]:
+            canonical = str(canonical).upper().strip()
+            if canonical and canonical not in desired_canonicals:
+                desired_canonicals.append(canonical)
+        desired_canonicals = desired_canonicals[: config.ICT_UNIVERSE_LIMIT]
         assets = self._command("GET_ASSETS", {}, timeout=30.0) or []
         broker_symbols = [a.get("symbol") for a in assets if a.get("symbol")]
-        resolved = resolve_broker_symbols(canonicals, broker_symbols)
+        resolved = resolve_broker_symbols(desired_canonicals, broker_symbols)
+        watchlist_set = set(watchlist_canonicals)
         symbols: dict[str, str] = {}
         for canonical, info in resolved.items():
+            info["source"] = "universe" if canonical in set(contract_canonicals) else ("watchlist" if canonical in watchlist_set else "universe")
             if info["broker_symbol"]:
                 symbols[info["broker_symbol"]] = canonical
-        # Case-insensitive match: broker symbols keep their original case
-        # (e.g. Pepperstone's "SpotBrent"/"SpotCrude"), while the watchlist is
-        # upper-cased above. A case-sensitive `in` silently drops mixed-case
-        # symbols from the universe.
-        available_ci = {str(a).upper(): str(a) for a in broker_symbols if a}
-        for raw in watchlist:
-            broker_sym = available_ci.get(raw.upper())
-            if broker_sym is not None and broker_sym not in symbols:
-                symbols[broker_sym] = canonical_symbol(broker_sym)
-                resolved.setdefault(symbols[broker_sym], {"canonical_symbol": symbols[broker_sym], "broker_symbol": broker_sym, "status": "mapped", "candidates": [broker_sym], "source": "watchlist"})
+        unresolved = [canonical for canonical, info in resolved.items() if not info["broker_symbol"]]
+        self.universe_desired_count = len(desired_canonicals)
+        self.universe_catalog_count = len(broker_symbols)
+        self.universe_unresolved = unresolved
+        if not symbols:
+            self.universe_error = (
+                f"universe_resolution_empty: desired={len(desired_canonicals)} "
+                f"catalog={len(broker_symbols)} unresolved={unresolved[:20]} "
+                f"preserved_previous={bool(self.symbols)}"
+            )
+            self.errors.append(self.universe_error)
+            for canonical, info in resolved.items():
+                self.store.set_ict_health(info["broker_symbol"] or canonical, {
+                    "symbol": info["broker_symbol"], "canonical_symbol": canonical,
+                    "status": info["status"], "candidates": info.get("candidates", []),
+                    "source": info.get("source", "universe"),
+                })
+            self.last_assets_at = now
+            if self.symbols:
+                logger.error("%s; keeping previous universe with %d symbols", self.universe_error, len(self.symbols))
+            else:
+                logger.error(self.universe_error)
+            return
+        self.universe_error = None
+        pre_pairlist_symbols = dict(symbols)
+        pre_pairlist_resolved = dict(resolved)
         # Dynamic pairlist (phase 5): rank the mapped universe by liquidity quality
         # and keep the best ones. Fail-open: any error keeps the previous slice.
         if config.ICT_PAIRLIST_ENABLED:
@@ -328,7 +516,7 @@ class IctAlertWorker:
                 keep = set(pairlist.select(
                     list(canon_to_broker), metrics_by_symbol,
                     enabled=True, max_symbols=config.ICT_PAIRLIST_MAX_SYMBOLS,
-                    watchlist={str(s).upper() for s in watchlist},
+                    watchlist=watchlist_set,
                     min_avg_volume=config.ICT_PAIRLIST_MIN_AVG_VOLUME,
                     atr_pct_band=(config.ICT_PAIRLIST_ATR_PCT_MIN, config.ICT_PAIRLIST_ATR_PCT_MAX),
                     max_spread_pct=config.ICT_PAIRLIST_MAX_SPREAD_PCT,
@@ -338,13 +526,19 @@ class IctAlertWorker:
                 logger.info("pairlist: %d of %d mapped canonical symbols kept", len(keep), len(canon_to_broker))
             except Exception as exc:  # noqa: BLE001 - a filter failure never empties the universe
                 logger.warning("pairlist filter failed (previous universe kept): %s", exc, exc_info=True)
+        if not symbols:
+            logger.warning("pairlist returned an empty universe; keeping %d pre-filter symbols", len(pre_pairlist_symbols))
+            symbols = pre_pairlist_symbols
+            resolved = pre_pairlist_resolved
+            self.universe_unresolved = [canonical for canonical, info in resolved.items() if not info["broker_symbol"]]
         self.mapping = resolved
         self.symbols = symbols
         self.last_assets_at = now
         for canonical, info in resolved.items():
             self.store.set_ict_health(info["broker_symbol"] or canonical, {"symbol": info["broker_symbol"], "canonical_symbol": canonical, "status": info["status"],
                                                                           "candidates": info.get("candidates", []), "source": info.get("source", "universe")})
-        logger.info("universe: %d canonical, %d mapped to broker symbols, %d unmapped", len(canonicals), len(symbols), sum(1 for i in resolved.values() if i["status"] == "unmapped"))
+        self._mark_stall_progress(now)
+        logger.info("universe: %d canonical, %d mapped to broker symbols, %d unmapped", len(desired_canonicals), len(symbols), sum(1 for i in resolved.values() if i["status"] == "unmapped"))
 
     # ------------------------------------------------------------ structure
     def _context_for(self, canonical: str, context: dict[str, Any]) -> dict[str, Any]:
@@ -375,6 +569,8 @@ class IctAlertWorker:
             known_offset = float(server_offset) if server_offset is not None else self.offset()
             # F3: aligned to the server clock (supports brokers at +5:30 etc.), not the UTC epoch.
             self.next_structure_run[(symbol, tf)] = now + (TIMEFRAME_SECONDS[tf] if last_closed is None else _next_close_delay(TIMEFRAME_SECONDS[tf], known_offset, now))
+        if any(bars_by_tf.get(tf) for tf in bars_by_tf):
+            self._mark_stall_progress(now)
         if server_offset is not None:
             first_offset = self.server_offset_hours is None
             self.server_offset_hours = float(server_offset)
@@ -1107,6 +1303,7 @@ class IctAlertWorker:
             prices[symbol] = {"bid": bid, "ask": ask, "price": (bid + ask) / 2, "time": tick.get("time")}
         if prices:
             self.store.set_value("ict_last_prices", {"updated_at": datetime.now().isoformat(timespec="seconds"), "prices": prices})
+            self._mark_stall_progress(now)
 
     # --------------------------------------------------------------- alerts
     # Feed keys of event kinds that must never re-emit after a restart (C6):
@@ -1135,6 +1332,9 @@ class IctAlertWorker:
         }
         if not self.store.append_alert(alert, cooldown_seconds=0):
             return
+        if kind in MARKET_ALERT_KINDS or kind.startswith("IDEA_"):
+            self._mark_stall_market_alert()
+            self._mark_stall_progress()
         self.stats["alerts"] += 1
         self._append_jsonl(alert)
         logger.info("%s %s %s %s", kind, symbol, tf, message)
@@ -1170,11 +1370,26 @@ class IctAlertWorker:
             mode = self.worker_mode()
         except Exception:
             mode = "unknown"
+        # A live heartbeat with no resolvable universe / no market progress is
+        # not a healthy run, even when the bridge snapshot itself is fine.
+        if state == "RUNNING" and (self.universe_error or self._stall_active):
+            state = "DEGRADED"
+            error = error or self._stall_last_message or self.universe_error
         notifier_status = self.notifier.status() if hasattr(self.notifier, "status") else None
         self.store.set_value("ict_worker_status", {
             "state": state, "mode": mode, "pid": os.getpid(), "updated_at": datetime.now().isoformat(timespec="seconds"), "cycles": self.cycles, "timeframes": self.timeframes, "htf": self.htf,
             "server_utc_offset_hours": self.offset(), "engine_version": engine.ENGINE_VERSION,
-            "universe": {"mapped": len(self.symbols), "unmapped": sum(1 for i in self.mapping.values() if i["status"] == "unmapped"), "total": len(self.mapping)},
+            "universe": {"mapped": len(self.symbols), "unmapped": sum(1 for i in self.mapping.values() if i["status"] == "unmapped"), "total": len(self.mapping),
+                         "desired": self.universe_desired_count, "catalog_symbols": self.universe_catalog_count,
+                         "unresolved": list(self.universe_unresolved[:50]), "error": self.universe_error},
+            "stall_watchdog": {"enabled": bool(getattr(config, "ICT_STALL_WATCHDOG_ENABLED", True)), "stalled": self._stall_active,
+                               "reason": self._stall_last_reason or None, "message": self._stall_last_message or None,
+                               "last_progress_at": self._iso_from_epoch(self._stall_last_progress_at),
+                               "last_market_alert_at": self._iso_from_epoch(self._stall_last_market_alert_at),
+                               "last_stall_alert_at": self._iso_from_epoch(self._stall_last_stall_alert_at),
+                               "no_progress_seconds": self._config_seconds("ICT_STALL_NO_PROGRESS_SECONDS", 900.0),
+                               "no_alert_seconds": self._config_seconds("ICT_STALL_NO_ALERT_SECONDS", 5400.0),
+                               "reminder_seconds": self._config_seconds("ICT_STALL_REMINDER_SECONDS", 3600.0)},
             "stats": self.stats, "ideas": self.tracker.summary(), "notifications": notifier_status,
             "protections": self.prot_mgr.status(),
             "context": self.context_status(),
@@ -1214,7 +1429,9 @@ class IctAlertWorker:
         try:
             self.refresh_universe(force=force)
         except Exception as exc:  # noqa: BLE001
+            self.universe_error = f"universe_resolution_failed: {exc}"
             self.errors.append(f"universe: {exc}")
+            self.maybe_stall_watchdog()
             self.publish_status("DEGRADED", str(exc))
             return
         context = self.contracts.context()
@@ -1237,6 +1454,7 @@ class IctAlertWorker:
             self.maybe_weekly_report()
         except Exception as exc:  # noqa: BLE001 - reports never break the cycle
             self.errors.append(f"reports: {exc}")
+        self.maybe_stall_watchdog()
         self.cycles += 1
         # F5: expurgo diario (1x/dia, nunca no hot loop de 20s).
         last_prune = float(getattr(self, "_last_prune_at", 0.0) or 0.0)
@@ -1248,8 +1466,10 @@ class IctAlertWorker:
                 logger.debug("retention prune failed", exc_info=True)
             self._last_prune_at = now_start
         self.errors = self.errors[-50:]
-        self.publish_status("RUNNING" if mode == "full" else "DEGRADED",
-                            None if mode == "full" else f"structural-only ({mode}): ticks stale, live prices paused")
+        final_error = self.universe_error or self._stall_last_message or (
+            None if mode == "full" else f"structural-only ({mode}): ticks stale, live prices paused"
+        )
+        self.publish_status("RUNNING" if mode == "full" and not final_error else "DEGRADED", final_error)
 
     def run(self, stop: threading.Event, once: bool = False) -> int:
         logger.info("ICT alert worker started (pid %s) timeframes=%s htf=%s engine=%s", os.getpid(), self.timeframes, self.htf, engine.ENGINE_VERSION)

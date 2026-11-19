@@ -172,6 +172,14 @@ class AlertService:
         self._ntfy_profit_cooldown: float = 60.0
         self._ntfy_profit_min_change: float = 5.0
         
+        # Debouncing para extremos de lucro: acumula valores e envia apenas o mais recente
+        # após uma pausa de debounce_seconds, descartando intermediários desatualizados.
+        self._profit_extreme_buffer: Dict[str, Dict[str, Any]] = {
+            'max': {'value': None, 'previous': None, 'time': 0.0, 'pending': False},
+            'min': {'value': None, 'previous': None, 'time': 0.0, 'pending': False},
+            'debounce_seconds': 3.0,  # Aguarda 3s sem novos extremos para enviar
+        }
+        
         # 1) throttle: nova operação aberta apenas uma vez a cada 60 segundos
         self._new_position_alert_until: float = 0.0
         
@@ -765,10 +773,66 @@ class AlertService:
         })
     
     def alert_new_max_profit(self, current_profit: float, previous_max: float):
-        """Alert when new maximum profit is reached."""
-        if time.time() - self._last_max_profit_alert_time < 5.0:
-            return
-        self._last_max_profit_alert_time = time.time()
+        """Alert when new maximum profit is reached with debouncing.
+        
+        Usa buffer com debounce de 3s para acumular extremos intermediários
+        e enviar apenas o valor mais recente, descartando notificações desatualizadas.
+        """
+        buffer = self._profit_extreme_buffer['max']
+        debounce = self._profit_extreme_buffer['debounce_seconds']
+        now = time.time()
+        
+        # Atualiza o buffer com o novo extremo
+        buffer['value'] = current_profit
+        buffer['previous'] = previous_max
+        buffer['time'] = now
+        
+        # Se já existe um timer pendente, ele será redefinido automaticamente
+        # quando o debounce expirar (chamado por _flush_extreme_alerts)
+        buffer['pending'] = True
+        
+    def _flush_extreme_alerts(self):
+        """Processa o buffer de extremos após o debounce expirar.
+        
+        Verifica o estado atual antes de enviar para descartar notificações
+        já desatualizadas pelo movimento de mercado.
+        """
+        now = time.time()
+        
+        # Processa max_profit
+        max_buf = self._profit_extreme_buffer['max']
+        if max_buf['pending'] and (now - max_buf['time']) >= self._profit_extreme_buffer['debounce_seconds']:
+            # Throttle: 5s mínimo entre alertas
+            if (now - self._last_max_profit_alert_time) >= 5.0:
+                self._last_max_profit_alert_time = now
+                max_buf['pending'] = False
+                self._send_max_profit_alert(max_buf['value'], max_buf['previous'])
+            # Se throttle não venceu, mantém pending para próxima oportunidade
+        
+        # Processa min_profit
+        min_buf = self._profit_extreme_buffer['min']
+        if min_buf['pending'] and (now - min_buf['time']) >= self._profit_extreme_buffer['debounce_seconds']:
+            if (now - self._last_min_profit_alert_time) >= 5.0:
+                self._last_min_profit_alert_time = now
+                min_buf['pending'] = False
+                self._send_min_profit_alert(min_buf['value'], min_buf['previous'])
+    
+    def _send_max_profit_alert(self, current_profit: float, previous_max: float):
+        """Envia o alerta de máximo lucro com verificação de atualidade."""
+        # Verificação de atualidade: o valor ainda é relevante?
+        # Se o StateStore tem um valor muito maior, o buffer já está desatualizado
+        try:
+            from services.state_store import get_state_store
+            store = get_state_store()
+            stored_max = store.get_profit_data().max_profit
+            if stored_max is not None and stored_max > current_profit + 1.0:
+                logger.debug(
+                    "Skipping stale max profit alert: buffer=%.2f, current=%.2f",
+                    current_profit, stored_max
+                )
+                return
+        except Exception:
+            pass  # Continua mesmo sem StateStore
         
         title = "🎉 New Maximum Profit!"
         message = f"New record! Profit: {current_profit:.2f} (Previous max: {previous_max:.2f})"
@@ -799,10 +863,39 @@ class AlertService:
         })
     
     def alert_new_min_profit(self, current_profit: float, previous_min: float):
-        """Alert when new minimum profit (maximum loss) is reached."""
-        if time.time() - self._last_min_profit_alert_time < 5.0:
-            return
-        self._last_min_profit_alert_time = time.time()
+        """Alert when new minimum profit (maximum loss) is reached with debouncing.
+        
+        Usa buffer com debounce de 3s para acumular extremos intermediários
+        e enviar apenas o valor mais recente, descartando notificações desatualizadas.
+        """
+        buffer = self._profit_extreme_buffer['min']
+        debounce = self._profit_extreme_buffer['debounce_seconds']
+        now = time.time()
+        
+        # Atualiza o buffer com o novo extremo
+        buffer['value'] = current_profit
+        buffer['previous'] = previous_min
+        buffer['time'] = now
+        
+        # Se já existe um timer pendente, ele será redefinido automaticamente
+        # quando o debounce expirar (chamado por _flush_extreme_alerts)
+        buffer['pending'] = True
+    
+    def _send_min_profit_alert(self, current_profit: float, previous_min: float):
+        """Envia o alerta de mínimo lucro com verificação de atualidade."""
+        # Verificação de atualidade: o valor ainda é relevante?
+        try:
+            from services.state_store import get_state_store
+            store = get_state_store()
+            stored_min = store.get_profit_data().min_profit
+            if stored_min is not None and stored_min < current_profit - 1.0:
+                logger.debug(
+                    "Skipping stale min profit alert: buffer=%.2f, current=%.2f",
+                    current_profit, stored_min
+                )
+                return
+        except Exception:
+            pass  # Continua mesmo sem StateStore
         
         title = "⚠️ New Minimum Profit (Max Loss)"
         message = f"New record loss! Profit: {current_profit:.2f} (Previous min: {previous_min:.2f})"
@@ -1024,12 +1117,13 @@ class AlertService:
                 self._anchor_operation_equity(equity)
             return
         
-        # 1) throttle: nova operação aberta apenas uma vez a cada 60s
+        # 1) Transição flat -> open: grava a equity de referência da operação.
+        # Notificação de nova posição APENAS quando sai de flat (0 posições) para open.
+        # Em estado open, novas posições adicionais NÃO geram notificação.
         now = time.time()
-        if current_position_count > previous_count:
-            if previous_count == 0:
-                # flat -> open: grava a equity de referência da operação.
-                self._anchor_operation_equity(equity)
+        if previous_count == 0 and current_position_count > 0:
+            # flat -> open: única transição que gera alerta de nova posição
+            self._anchor_operation_equity(equity)
             if now >= self._new_position_alert_until and positions_df is not None and not positions_df.empty:
                 self._new_position_alert_until = now + 60.0
                 row = positions_df.tail(1).iloc[0]
@@ -1039,6 +1133,10 @@ class AlertService:
                     row['type'],
                     row['volume'],
                 )
+        elif current_position_count > 0 and self._operation_start_equity is None:
+            # Operação já aberta sem âncora (ex.: restart no meio): adota a
+            # primeira leitura como referência em vez de ficar sem base.
+            self._anchor_operation_equity(equity)
         elif current_position_count > 0 and self._operation_start_equity is None:
             # Operação já aberta sem âncora (ex.: restart no meio): adota a
             # primeira leitura como referência em vez de ficar sem base.

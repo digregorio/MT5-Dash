@@ -108,6 +108,12 @@ ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 # session that opened much earlier as if it were new.
 ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS = float(os.getenv("ICT_KILLZONE_NOTIFICATION_MAX_LATE_SECONDS", "180"))
 ICT_UNIVERSE_LIMIT = int(os.getenv("ICT_UNIVERSE_LIMIT", "80"))
+# Stall watchdog: a live process without data progress or market alerts is a
+# failure state, not a healthy quiet market.  Thresholds are configurable.
+ICT_STALL_WATCHDOG_ENABLED = os.getenv("ICT_STALL_WATCHDOG_ENABLED", "true").lower() == "true"
+ICT_STALL_NO_PROGRESS_SECONDS = float(os.getenv("ICT_STALL_NO_PROGRESS_SECONDS", "900"))
+ICT_STALL_NO_ALERT_SECONDS = float(os.getenv("ICT_STALL_NO_ALERT_SECONDS", "5400"))
+ICT_STALL_REMINDER_SECONDS = float(os.getenv("ICT_STALL_REMINDER_SECONDS", "3600"))
 # Market context (Fase 1.4): freeze a market-context/v1 snapshot into each idea's
 # features and materialize the latest per-timeframe snapshot in kv. Off -> no
 # context in features, no kv writes and no stale-cache consumption.
