@@ -1,0 +1,135 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from services.dst_shadow_filters import build_observation, load_manifest
+from services.dst_shadow_dashboard import read_dashboard
+from services.storage.dst_shadow_store import DstShadowStore
+
+
+ROOT = Path(__file__).parents[1]
+MANIFEST_PATH = ROOT / 'docs/experiments/dst-shadow-v1.manifest.json'
+
+
+@pytest.fixture
+def manifest():
+    return load_manifest(MANIFEST_PATH)
+
+
+@pytest.fixture
+def archive(tmp_path, manifest):
+    path = tmp_path / 'shadow.sqlite'
+    return DstShadowStore(path, manifest=manifest)
+
+
+def append_batch(store, stamp='2026-11-12T12:00:00'):
+    store.append_batch({
+        'symbol': 'EURUSD',
+        'timeframe': 'M15',
+        'snapshot': {'bars': [{'time': stamp}], 'signals': []},
+        'before': {},
+        'events': [],
+        'broker_clock': {'offset_hours': 2, 'source': 'tick'},
+        'compatible': True,
+    })
+
+
+def append_observation(store, manifest, trade_id, *, flips=2, ratio=1.0):
+    trade = {
+        'symbol': 'EURUSD',
+        'timeframe': 'M15',
+        'entry_time': f'2026-11-12T12:{trade_id[-1:]}0:00',
+        'direction': 'long',
+        'trade_id': trade_id,
+    }
+    observation = build_observation(
+        trade,
+        {'flips_last_50': flips, 'atr_ratio': ratio, 'dema_distance_atr': 0.5},
+        manifest,
+        source_instance_id=store.source_instance_id,
+        snapshot_id='snapshot-test',
+    )
+    store.append_observation(observation)
+    return observation
+
+
+def test_missing_archive_returns_not_collected_without_creating_sqlite(tmp_path):
+    path = tmp_path / 'not-collected.sqlite'
+
+    result = read_dashboard(db_path=path, manifest_path=MANIFEST_PATH)
+
+    assert result['available'] is False
+    assert result['status'] == 'not_collected'
+    assert result['read_only'] is True
+    assert result['observations']['items'] == []
+    assert not path.exists()
+
+
+def test_invalid_archive_is_rejected_as_protocol_error(tmp_path):
+    path = tmp_path / 'invalid.sqlite'
+    path.write_text('not sqlite', encoding='utf-8')
+
+    with pytest.raises(ValueError, match='Shadow archive'):
+        read_dashboard(db_path=path, manifest_path=MANIFEST_PATH)
+
+
+def test_summary_deduplicates_revisions_and_preserves_decision_labels(archive, manifest):
+    append_batch(archive)
+    append_observation(archive, manifest, 'trade-1', flips=2, ratio=1.0)
+    original = append_observation(archive, manifest, 'trade-2', flips=3, ratio=1.0)
+    append_observation(archive, manifest, 'trade-3', flips=None, ratio=None)
+    revised = dict(original, features={'flips_last_50': 2, 'atr_ratio': 1.0, 'dema_distance_atr': 0.5})
+    revised['decisions'] = {'chop': 'kept', 'spike': 'kept', 'combined': 'kept'}
+    archive.append_observation(revised)
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH, limit=100)
+
+    assert result['coverage']['canonical_observations'] == 3
+    assert result['coverage']['conflicts'] == 1
+    assert result['coverage']['decisions']['chop'] == {'kept': 1, 'rejected': 1, 'unknown': 1}
+    assert result['coverage']['decisions']['combined'] == {'kept': 1, 'rejected': 1, 'unknown': 1}
+    assert {item['decisions']['combined'] for item in result['observations']['items']} == {'kept', 'rejected', 'unknown'}
+    assert result['coverage']['records']['observation'] == 4
+    assert 'profit_r' not in json.dumps(result)
+
+
+def test_observation_page_is_cursor_limited_and_caps_requested_limit(archive, manifest):
+    for i in range(3):
+        append_observation(archive, manifest, f'trade-{i}', flips=2, ratio=1.0)
+
+    first = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH, limit=1)
+    next_page = read_dashboard(
+        db_path=archive.path,
+        manifest_path=MANIFEST_PATH,
+        after_id=first['observations']['next_after_id'],
+        limit=9999,
+    )
+
+    assert len(first['observations']['items']) == 1
+    assert first['observations']['next_after_id'] == first['observations']['items'][0]['id']
+    assert len(next_page['observations']['items']) == 2
+    assert next_page['observations']['items'][0]['id'] > first['observations']['items'][0]['id']
+    assert next_page['observations']['next_after_id'] is None
+    assert next_page['observations']['limit'] <= 100
+
+
+def test_phase_is_indeterminate_without_valid_capture_clock(archive, manifest):
+    append_batch(archive, stamp='not-a-broker-timestamp')
+    append_observation(archive, manifest, 'trade-1')
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH)
+
+    assert result['phase']['key'] == 'indeterminate'
+    assert result['phase']['as_of'] is None
+
+
+def test_valid_capture_clock_derives_protocol_phase(archive, manifest):
+    append_batch(archive, stamp='2026-11-12T12:00:00')
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH)
+
+    assert result['phase']['key'] == 'development'
+    assert result['phase']['as_of'] == '2026-11-12T12:00:00'
+    assert result['protocol']['experiment_id'] == 'dst-shadow-v1'
+    assert result['rules']['chop']['value'] == 3
