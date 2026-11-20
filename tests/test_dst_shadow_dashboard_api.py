@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -67,6 +68,31 @@ def test_shadow_endpoint_rejects_invalid_archive_without_leaking_path(tmp_path, 
     body = response.json()['detail']
     assert body['code'] == 'shadow_archive_invalid'
     assert body['message'] == 'Arquivo do experimento indisponível ou inválido.'
+    assert str(db_path) not in response.text
+
+
+def test_shadow_endpoint_rejects_corrupt_compressed_snapshot_safely(tmp_path, monkeypatch):
+    db_path = tmp_path / 'corrupt-snapshot.sqlite'
+    manifest = load_manifest(MANIFEST_PATH)
+    store = DstShadowStore(db_path, manifest=manifest)
+    snapshot_id = store.append_batch({
+        'symbol': 'EURUSD',
+        'timeframe': 'M15',
+        'snapshot': {'bars': [{'time': '2026-11-12T12:00:00'}], 'signals': []},
+        'before': {},
+        'events': [],
+        'broker_clock': {'offset_hours': 2, 'source': 'tick'},
+        'compatible': True,
+    })
+    with sqlite3.connect(db_path) as connection:
+        connection.execute('UPDATE snapshots SET payload=? WHERE hash=?', (b'not-zlib-data', snapshot_id))
+    configure_paths(monkeypatch, db_path)
+
+    safe_client = TestClient(module.app, raise_server_exceptions=False)
+    response = safe_client.get('/api/dema-supertrend/shadow')
+
+    assert response.status_code == 503
+    assert response.json()['detail']['code'] == 'shadow_archive_invalid'
     assert str(db_path) not in response.text
 
 

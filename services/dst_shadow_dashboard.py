@@ -1,10 +1,10 @@
 """Read-only summary adapter for the DST Shadow dashboard."""
-from collections import Counter
 from datetime import timedelta
 import json
 from pathlib import Path
 import sqlite3
 from typing import Any
+import zlib
 
 from services.dst_shadow_filters import CANDIDATES, broker_time, load_manifest
 from services.storage.dst_shadow_store import DstShadowStore
@@ -93,20 +93,79 @@ def _read_only_connection(path: Path):
 
 
 def _latest_capture(store: DstShadowStore) -> str | None:
+    """Read recent stream heads, decompressing at most one valid snapshot per stream."""
     latest = None
-    for row in store.iter_records('batch'):
-        snapshot_id = row['payload'].get('snapshot_id')
-        if not snapshot_id:
-            continue
-        try:
-            snapshot = store.read_snapshot(snapshot_id)
-            bars = snapshot.get('bars') or []
-            stamp = broker_time(bars[-1].get('time')) if bars else None
-        except (KeyError, TypeError, ValueError, OSError):
-            continue
-        if stamp is not None and (latest is None or stamp > latest):
-            latest = stamp
+    with _read_only_connection(store.path) as connection:
+        stream_count = connection.execute(
+            """SELECT COUNT(*) FROM (
+                   SELECT json_extract(identity, '$[0]'),
+                          json_extract(identity, '$[1]'),
+                          json_extract(identity, '$[2]')
+                   FROM records WHERE kind='batch'
+                   GROUP BY 1, 2, 3
+               )"""
+        ).fetchone()[0]
+        if not stream_count:
+            return None
+        cursor = connection.execute(
+            "SELECT identity, payload FROM records WHERE kind='batch' ORDER BY id DESC"
+        )
+        resolved_streams = set()
+        while rows := cursor.fetchmany(100):
+            for row in rows:
+                identity = json.loads(row['identity'])
+                if (not isinstance(identity, list) or len(identity) != 4
+                        or not all(isinstance(value, str) and value for value in identity[:3])):
+                    raise ValueError('Shadow archive has an invalid batch identity')
+                stream = tuple(identity[:3])
+                if stream in resolved_streams:
+                    continue
+                batch = json.loads(row['payload'])
+                snapshot_id = batch.get('snapshot_id') if isinstance(batch, dict) else None
+                if not snapshot_id:
+                    raise ValueError('Shadow archive batch is missing its snapshot')
+                try:
+                    snapshot = store.read_snapshot(snapshot_id)
+                except (KeyError, ValueError, json.JSONDecodeError, zlib.error) as exc:
+                    raise ValueError('Shadow archive contains an invalid snapshot') from exc
+                bars = snapshot.get('bars') if isinstance(snapshot, dict) else None
+                last_bar = bars[-1] if isinstance(bars, list) and bars else None
+                try:
+                    stamp = broker_time(last_bar.get('time')) if isinstance(last_bar, dict) else None
+                except (TypeError, ValueError):
+                    stamp = None
+                if stamp is None:
+                    continue
+                resolved_streams.add(stream)
+                if latest is None or stamp > latest:
+                    latest = stamp
+            if len(resolved_streams) >= stream_count:
+                break
     return latest.isoformat(timespec='seconds') if latest else None
+
+
+def _canonical_summary(connection: sqlite3.Connection) -> tuple[int, dict[str, dict[str, int]]]:
+    aggregates = []
+    for candidate in CANDIDATES:
+        for decision in _DECISIONS:
+            aggregates.append(
+                "COALESCE(SUM(CASE WHEN json_extract(r.payload, "
+                f"'$.decisions.{candidate}') = '{decision}' THEN 1 ELSE 0 END), 0) "
+                f'AS {candidate}_{decision}'
+            )
+    row = connection.execute(
+        """WITH canonical AS (
+               SELECT MIN(id) AS id FROM records
+               WHERE kind='observation' GROUP BY identity
+           )
+           SELECT COUNT(*) AS canonical_observations, """ + ', '.join(aggregates) + """
+           FROM records r JOIN canonical c ON c.id = r.id"""
+    ).fetchone()
+    decisions = _empty_decisions()
+    for candidate in CANDIDATES:
+        for decision in _DECISIONS:
+            decisions[candidate][decision] = row[f'{candidate}_{decision}']
+    return row['canonical_observations'], decisions
 
 
 def read_dashboard(*, db_path: Path, manifest_path: Path, after_id: int = 0,
@@ -126,45 +185,33 @@ def read_dashboard(*, db_path: Path, manifest_path: Path, after_id: int = 0,
         store = DstShadowStore(path, readonly=True, manifest=manifest)
         base_coverage = store.coverage()
         latest_capture_at = _latest_capture(store)
-        decisions = _empty_decisions()
-        canonical_observations = 0
-        page = []
-        has_more = False
         with _read_only_connection(path) as connection:
-            cursor = connection.execute(
+            canonical_observations, decisions = _canonical_summary(connection)
+            rows = connection.execute(
                 """SELECT id, payload, recorded_at FROM records
                    WHERE kind='observation'
                      AND id IN (SELECT MIN(id) FROM records WHERE kind='observation' GROUP BY identity)
-                   ORDER BY id"""
-            )
-            while rows := cursor.fetchmany(500):
-                for row in rows:
-                    canonical_observations += 1
-                    payload = json.loads(row['payload'])
-                    row_decisions = payload.get('decisions') or {}
-                    for candidate in CANDIDATES:
-                        decision = row_decisions.get(candidate)
-                        if decision in _DECISIONS:
-                            decisions[candidate][decision] += 1
-                    if row['id'] <= after_id:
-                        continue
-                    if len(page) == limit:
-                        has_more = True
-                        break
-                    page.append({
-                        'id': row['id'],
-                        'symbol': payload.get('symbol'),
-                        'timeframe': payload.get('timeframe'),
-                        'entry_time': payload.get('entry_time'),
-                        'direction': payload.get('direction'),
-                        'trade_id': payload.get('trade_id'),
-                        'features': payload.get('features') or {},
-                        'decisions': row_decisions,
-                        'unknown_reasons': payload.get('unknown_reasons') or {},
-                        'recorded_at': row['recorded_at'],
-                    })
-                if has_more:
-                    break
+                     AND id > ?
+                   ORDER BY id LIMIT ?""",
+                (after_id, limit + 1),
+            ).fetchall()
+        has_more = len(rows) > limit
+        page = []
+        for row in rows[:limit]:
+            payload = json.loads(row['payload'])
+            row_decisions = payload.get('decisions') or {}
+            page.append({
+                'id': row['id'],
+                'symbol': payload.get('symbol'),
+                'timeframe': payload.get('timeframe'),
+                'entry_time': payload.get('entry_time'),
+                'direction': payload.get('direction'),
+                'trade_id': payload.get('trade_id'),
+                'features': payload.get('features') or {},
+                'decisions': row_decisions,
+                'unknown_reasons': payload.get('unknown_reasons') or {},
+                'recorded_at': row['recorded_at'],
+            })
         return {
             'available': True,
             'status': 'available',

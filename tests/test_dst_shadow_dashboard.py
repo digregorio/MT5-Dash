@@ -112,6 +112,9 @@ def test_observation_page_is_cursor_limited_and_caps_requested_limit(archive, ma
     assert next_page['observations']['items'][0]['id'] > first['observations']['items'][0]['id']
     assert next_page['observations']['next_after_id'] is None
     assert next_page['observations']['limit'] <= 100
+    assert first['coverage']['canonical_observations'] == 3
+    assert next_page['coverage']['canonical_observations'] == 3
+    assert first['coverage']['decisions'] == next_page['coverage']['decisions']
 
 
 def test_phase_is_indeterminate_without_valid_capture_clock(archive, manifest):
@@ -133,3 +136,21 @@ def test_valid_capture_clock_derives_protocol_phase(archive, manifest):
     assert result['phase']['as_of'] == '2026-11-12T12:00:00'
     assert result['protocol']['experiment_id'] == 'dst-shadow-v1'
     assert result['rules']['chop']['value'] == 3
+
+
+def test_latest_capture_decompresses_only_latest_snapshot_per_stream(archive, monkeypatch):
+    for minute in range(8):
+        append_batch(archive, stamp=f'2026-11-12T12:{minute:02}:00')
+    original_read_snapshot = DstShadowStore.read_snapshot
+    snapshots_read = []
+
+    def count_snapshot_reads(store, snapshot_id):
+        snapshots_read.append(snapshot_id)
+        return original_read_snapshot(store, snapshot_id)
+
+    monkeypatch.setattr(DstShadowStore, 'read_snapshot', count_snapshot_reads)
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH)
+
+    assert result['coverage']['latest_capture_at'] == '2026-11-12T12:07:00'
+    assert len(snapshots_read) == 1
