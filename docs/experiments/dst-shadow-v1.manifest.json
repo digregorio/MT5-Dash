@@ -1,0 +1,20 @@
+{
+  "experiment_id": "dst-shadow-v1",
+  "schema_version": "dst-shadow/v1",
+  "development": ["2026-11-09T00:00:00", "2026-11-20T00:00:00"],
+  "holdout": ["2026-11-23T00:00:00", "2026-12-21T00:00:00"],
+  "clock": "broker_local",
+  "grace_hours": 48,
+  "symbols": ["XAUUSD", "EURUSD", "AUDUSD", "AUDNZD", "NAS100", "US500", "USDJPY", "GBPUSD", "HK50", "US30", "JPN225", "SPOTBRENT", "UK100", "USDCAD", "US2000", "BTCUSD"],
+  "dst": {"timeframe": "M15", "window": 1000, "min_bars": 700, "dema_length": 200, "atr_period": 12, "atr_multiplier": 3.0},
+  "thresholds": {"chop": {"feature": "flips_last_50", "operator": ">=", "value": 3}, "spike": {"feature": "atr_ratio", "operator": ">", "value": 1.5}, "combined": {"operator": "or", "operands": ["chop", "spike"]}},
+  "feature_windows": {"flips": 50, "atr_median": 100},
+  "accounting": "gross_R_no_costs",
+  "primary_origin": "live_baseline",
+  "decision_unit": "aggregate",
+  "strata": {"direction": "secondary_only", "symbol": "descriptive_only"},
+  "bootstrap": {"block_days": 5, "replicates": 10000, "seed": 20261120, "alpha": 0.05, "family_size": 3, "min_valid": 9500, "min_dates": 10},
+  "sample_minimums": {"total": 30, "kept": 10, "rejected": 10},
+  "development_inspection_sha256": "e601a09f2958aff6f4b51f95ac4a207a44abdb0f1d9d86199cc6b8d2fc44efe0",
+  "manifest_sha256": "cac8982aa199190c2b9c52b114997363df9a29ee03929dc7a4dc764547df279c"
+}
