@@ -1145,7 +1145,21 @@ class IctAlertWorker:
                 sig = sigs[-1] if sigs else {"ready": False}
                 if sig.get("ready"):
                     board_records[symbol] = sig
+                shadow_before = None
+                if getattr(config, "DST_SHADOW_FILTERS_ENABLED", False):
+                    try:
+                        from services.dst_shadow_capture import checkpoint, capture_from_worker
+
+                        shadow_before = checkpoint(self._dst_tracker, symbol, tf)
+                    except Exception as exc:
+                        logger.warning("DST shadow checkpoint failed for %s (fail-open): %s", symbol, exc)
                 events = self._dst_tracker.process_bars(symbol, tf, sigs)
+                if shadow_before is not None:
+                    try:
+                        capture_from_worker(self, symbol=symbol, timeframe=tf, bars=bars, signals=sigs,
+                                            before=shadow_before, events=events)
+                    except Exception as exc:
+                        logger.warning("DST shadow capture failed for %s (fail-open): %s", symbol, exc)
                 for kind, trade in events:
                     if kind == "closed":
                         emoji = "✅" if trade["profit_r"] > 0 else "🛑"
