@@ -91,7 +91,6 @@ class DstShadowStore:
         identity = [*stream, snapshot.get('bars', [{}])[-1].get('time') if snapshot.get('bars') else None]
         with self._connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
-            batch_id = None
             latest = conn.execute('SELECT id,payload FROM records WHERE kind=? AND identity=? ORDER BY id DESC LIMIT 1',
                                   ('batch', canonical(identity))).fetchone()
             if latest and not batch.get('events'):
@@ -106,7 +105,8 @@ class DstShadowStore:
             for order, (event, trade) in enumerate(batch.get('events', [])):
                 event_key = [*stream, event, *trade_identity(trade)]
                 event_body = dict(event=event, trade=trade, source_instance_id=self.source_instance_id,
-                                  batch_id=batch_id, order=order, snapshot_id=snapshot_id)
+                                  batch_id=batch_id, order=order, snapshot_id=snapshot_id,
+                                  entry_identity=['dst-shadow-v1', self.source_instance_id, *trade_identity(trade)])
                 self._insert(conn, 'trade_event', event_key, event_body, revision=True)
         return snapshot_id
 
