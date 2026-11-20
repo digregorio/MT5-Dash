@@ -38,6 +38,7 @@ from services.tp_calculator import calculate_aggregate_take_profit
 from services.trade_analytics_service import TradeAnalyticsService
 from services.automation_control import AutomationControl
 from services.automation_repository import AutomationRepository
+from services.dst_shadow_dashboard import MAX_PAGE_SIZE
 from services.dema_supertrend_strategy import DeSupertrendConfig
 from services import dema_supertrend_indicators as dst_ind
 from services import sweep_reversal as dst_sweep
@@ -965,6 +966,30 @@ def dst_status():
                 "stop": "banda do Supertrend no sinal",
                 "exit": "fechamento do lado oposto do Supertrend",
             }}
+
+
+@app.get("/api/dema-supertrend/shadow")
+def dst_shadow_dashboard(after_id: int = Query(0, ge=0),
+                         limit: int = Query(25, ge=1, le=MAX_PAGE_SIZE)):
+    """Read-only status and canonical capture coverage for DST Shadow."""
+    from services.dst_shadow_dashboard import read_dashboard
+
+    try:
+        return read_dashboard(
+            db_path=config.DST_SHADOW_DB_PATH,
+            manifest_path=config.DST_SHADOW_MANIFEST_PATH,
+            after_id=after_id,
+            limit=limit,
+        )
+    except (OSError, ValueError) as exc:
+        logger.warning("DST shadow dashboard archive unavailable: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "shadow_archive_invalid",
+                "message": "Arquivo do experimento indisponível ou inválido.",
+            },
+        ) from exc
 
 
 @app.get("/api/dema-supertrend/ledger")
