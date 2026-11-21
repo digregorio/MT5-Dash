@@ -190,7 +190,8 @@ def calculate_aggregate_take_profit(
             continue
         direction = row["direction"]
         observed_move = direction * (row["current_price"] - row["entry_price"]) if row.get("entry_price") is not None else 0.0
-        observed_profit = row["profit"] + row["swap"]  # Include swap in observed movement
+        # Swap is cash P/L, but it does not reveal price sensitivity.
+        observed_profit = row["profit"]
         native_sensitivity = row['account_sensitivity_profit' if favorable_move else 'account_sensitivity_loss']
         if native_sensitivity is not None and native_sensitivity > 0:
             row['profit_per_price'] = native_sensitivity
@@ -216,8 +217,6 @@ def calculate_aggregate_take_profit(
             # Both gains and losses reveal the account-currency sensitivity.
             # Some CFDs report tick values in the instrument's profit currency;
             # falling back merely because a trade is losing misprices its TP.
-            # Swap is a cash offset, already in floating_profit, not a price
-            # sensitivity. Including it here counts financing as price movement.
             row["profit_per_price"] = observed_profit / observed_move
             row["ratio_source"] = "observed_mt5_move"
         else:
