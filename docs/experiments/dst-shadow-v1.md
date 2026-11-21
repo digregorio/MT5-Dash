@@ -41,3 +41,34 @@ Trades abertos, cruzamentos de fronteira, clocks inválidos, capturas ausentes
 e resultados de replay são reportados separadamente. Custos, spread,
 slippage e fills reais continuam não modelados; nenhum relatório autoriza
 promoção automática ou alteração do DST em produção.
+
+## Verificação registrada
+
+Em 20/11/2026, a suíte focada de shadow/DST e integrações relacionadas foi
+executada com:
+
+```powershell
+python -m pytest tests/test_dst_shadow_filters.py tests/test_dst_shadow_store.py tests/test_dst_shadow_capture.py tests/test_dst_shadow_replay.py tests/test_dst_shadow_analysis.py tests/test_dst_shadow_cli.py tests/test_dema_supertrend.py tests/test_dema_supertrend_tracker.py tests/test_dst_gate_context.py tests/test_dst_durable_history.py tests/test_dst_alert_audit.py tests/test_dst_history_endpoint.py tests/test_ict_alert_worker.py -q
+```
+
+Resultado: **148 passed**. A suíte completa `python -m pytest tests -q` também
+foi executada: **1007 passed, 3 skipped, 3 failed**. As três falhas são
+preexistentes e fora do escopo deste experimento: o double de alerta sem
+`_flush_extreme_alerts` em `test_operation_cycle_reset.py` e as duas
+expectativas de TP com swap em `test_tp_calculator_cash_sensitivity.py`.
+Nenhuma chamada de bridge, LLM ou rede real foi usada.
+
+### Verificação atual do worktree
+
+Em 21/11/2026, a suíte completa foi executada no worktree `feature/dst-shadow-v1`,
+sobre o commit `0bfe79f` com as alterações locais presentes no momento da
+execução:
+
+```powershell
+python -m pytest tests -q
+```
+
+Resultado: **1030 passed, 3 skipped**. Este resultado cobre as alterações
+locais de correção do relatório CLI, consistência do snapshot SQLite do painel,
+validação de payloads malformados e as correções locais de TP/testes; não
+significa que essas alterações estejam commitadas.
