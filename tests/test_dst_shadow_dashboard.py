@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
+import sqlite3
 
 import pytest
 
 from services.dst_shadow_filters import build_observation, load_manifest
+from services import dst_shadow_dashboard as dashboard_module
 from services.dst_shadow_dashboard import read_dashboard
 from services.storage.dst_shadow_store import DstShadowStore
 
@@ -144,9 +146,9 @@ def test_latest_capture_decompresses_only_latest_snapshot_per_stream(archive, mo
     original_read_snapshot = DstShadowStore.read_snapshot
     snapshots_read = []
 
-    def count_snapshot_reads(store, snapshot_id):
+    def count_snapshot_reads(store, snapshot_id, connection=None):
         snapshots_read.append(snapshot_id)
-        return original_read_snapshot(store, snapshot_id)
+        return original_read_snapshot(store, snapshot_id, connection)
 
     monkeypatch.setattr(DstShadowStore, 'read_snapshot', count_snapshot_reads)
 
@@ -154,3 +156,64 @@ def test_latest_capture_decompresses_only_latest_snapshot_per_stream(archive, mo
 
     assert result['coverage']['latest_capture_at'] == '2026-11-12T12:07:00'
     assert len(snapshots_read) == 1
+
+
+def test_dashboard_summary_and_page_share_one_sqlite_snapshot(archive, manifest, monkeypatch):
+    append_observation(archive, manifest, 'trade-1')
+    original_summary = dashboard_module._canonical_summary
+    appended = False
+
+    def append_during_read(connection):
+        nonlocal appended
+        if not appended:
+            appended = True
+            append_observation(archive, manifest, 'trade-2')
+        return original_summary(connection)
+
+    monkeypatch.setattr(dashboard_module, '_canonical_summary', append_during_read)
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH, limit=10)
+
+    assert result['coverage']['records']['observation'] == 1
+    assert result['coverage']['canonical_observations'] == 1
+    assert len(result['observations']['items']) == 1
+
+
+def test_dashboard_closes_sqlite_connection_after_success(archive, monkeypatch):
+    connections = []
+    original_connection = dashboard_module._read_only_connection
+
+    def capture_connection(path):
+        connection = original_connection(path)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(dashboard_module, '_read_only_connection', capture_connection)
+
+    result = read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH)
+
+    assert result['available'] is True
+    assert len(connections) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+        connections[0].execute('SELECT 1')
+
+
+def test_dashboard_closes_sqlite_connection_after_read_error(archive, monkeypatch):
+    connections = []
+    original_connection = dashboard_module._read_only_connection
+
+    def capture_connection(path):
+        connection = original_connection(path)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(dashboard_module, '_read_only_connection', capture_connection)
+    monkeypatch.setattr(dashboard_module, '_canonical_summary',
+                        lambda connection: (_ for _ in ()).throw(ValueError('bad summary')))
+
+    with pytest.raises(ValueError, match='bad summary'):
+        read_dashboard(db_path=archive.path, manifest_path=MANIFEST_PATH)
+
+    assert len(connections) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+        connections[0].execute('SELECT 1')

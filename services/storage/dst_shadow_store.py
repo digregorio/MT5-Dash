@@ -146,9 +146,12 @@ class DstShadowStore:
             yield from rows
             after = rows[-1]['id']
 
-    def read_snapshot(self, snapshot_id: str) -> dict:
-        with self._connect() as conn:
-            row = conn.execute('SELECT payload FROM snapshots WHERE hash=?', (snapshot_id,)).fetchone()
+    def read_snapshot(self, snapshot_id: str, connection=None) -> dict:
+        if connection is None:
+            with self._connect() as conn:
+                row = conn.execute('SELECT payload FROM snapshots WHERE hash=?', (snapshot_id,)).fetchone()
+        else:
+            row = connection.execute('SELECT payload FROM snapshots WHERE hash=?', (snapshot_id,)).fetchone()
         if row is None:
             raise KeyError(snapshot_id)
         payload = json.loads(zlib.decompress(row['payload']))

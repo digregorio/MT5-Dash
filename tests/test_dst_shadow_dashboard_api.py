@@ -1,10 +1,11 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import api.main as module
-from services.dst_shadow_filters import load_manifest
+from services.dst_shadow_filters import build_observation, load_manifest
 from services.storage.dst_shadow_store import DstShadowStore
 
 
@@ -94,6 +95,36 @@ def test_shadow_endpoint_rejects_corrupt_compressed_snapshot_safely(tmp_path, mo
     assert response.status_code == 503
     assert response.json()['detail']['code'] == 'shadow_archive_invalid'
     assert str(db_path) not in response.text
+
+
+@pytest.mark.parametrize('payload', [
+    '[]',
+    '{"decisions":[]}',
+    '{"features":[]}',
+    '{"unknown_reasons":[]}',
+])
+def test_shadow_endpoint_rejects_malformed_observation_shapes_safely(tmp_path, monkeypatch, payload):
+    db_path = tmp_path / 'malformed-observation.sqlite'
+    manifest = load_manifest(MANIFEST_PATH)
+    store = DstShadowStore(db_path, manifest=manifest)
+    observation = build_observation(
+        {'symbol': 'EURUSD', 'timeframe': 'M15', 'entry_time': '2026-11-12T12:00:00',
+         'direction': 'long', 'trade_id': 'malformed'},
+        {'flips_last_50': 2, 'atr_ratio': 1.0, 'dema_distance_atr': 0.5},
+        manifest,
+        source_instance_id=store.source_instance_id,
+        snapshot_id='snapshot-test',
+    )
+    record_id = store.append_observation(observation)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute('UPDATE records SET payload=? WHERE id=?', (payload, int(record_id)))
+    configure_paths(monkeypatch, db_path)
+
+    safe_client = TestClient(module.app, raise_server_exceptions=False)
+    response = safe_client.get('/api/dema-supertrend/shadow')
+
+    assert response.status_code == 503
+    assert response.json()['detail']['code'] == 'shadow_archive_invalid'
 
 
 def test_shadow_endpoint_rejects_unsafe_page_limits(tmp_path, monkeypatch):
