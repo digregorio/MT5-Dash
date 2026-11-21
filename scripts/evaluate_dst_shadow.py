@@ -45,10 +45,18 @@ def _ops_snapshot(path: Path) -> tuple[dict, str]:
             rows = [dict(r) for r in conn.execute('SELECT timestamp,payload FROM snapshots ORDER BY id')]
         trades = []
         if 'dst_trades' in tables:
-            query = '''SELECT payload FROM dst_trades
-                       WHERE event_id IN (SELECT MAX(event_id) FROM dst_trades GROUP BY trade_id)
-                       ORDER BY COALESCE(exit_time, entry_time), trade_id'''
-            trades = [json.loads(r[0]) for r in conn.execute(query)]
+            latest_by_identity = {}
+            for row in conn.execute('SELECT event_id, payload FROM dst_trades ORDER BY event_id'):
+                trade = json.loads(row['payload'])
+                latest_by_identity[trade_identity(trade)] = (row['event_id'], trade)
+            trades = [trade for _, trade in sorted(
+                latest_by_identity.values(),
+                key=lambda item: (
+                    item[1].get('exit_time') or item[1].get('entry_time') or '',
+                    str(item[1].get('trade_id', item[1].get('id', ''))),
+                    item[0],
+                ),
+            )]
         kv = {}
         if 'kv' in tables:
             kv = {r[0]: json.loads(r[1]) for r in conn.execute('SELECT key,value FROM kv ORDER BY key')}
@@ -91,8 +99,11 @@ def prepare(args, manifest) -> int:
     holdout_start = _stamp(manifest['holdout'][0])
     if as_of >= holdout_start:
         raise ValueError('prepare --as-of must be earlier than the holdout start')
+    archive_path = Path(args.experiment_db)
+    if archive_path.exists():
+        raise ValueError(f'experiment archive already exists: {archive_path}')
     ops, input_hash = _ops_snapshot(Path(args.ops_db))
-    archive = DstShadowStore(Path(args.experiment_db), manifest=manifest)
+    archive = DstShadowStore(archive_path, manifest=manifest)
     archive.append_preparation({
         'experiment_id': manifest['experiment_id'], 'manifest_sha256': manifest['manifest_sha256'],
         'as_of': args.as_of, 'source': 'operational_sqlite_read_only',
@@ -135,7 +146,9 @@ def report(args, manifest) -> int:
     archive = DstShadowStore(archive_path, readonly=True, manifest=manifest)
     observations = [row['payload'] for row in archive.iter_records('observation')]
     archive_trades = _archive_trades(archive)
-    trades = ops['trades'] or archive_trades
+    operational_keys = {trade_identity(t) for t in ops['trades']}
+    recovered = [t for t in archive_trades if trade_identity(t) not in operational_keys]
+    trades = [*ops['trades'], *recovered]
     partition = _partition(trades, observations, manifest)
     result = analyze_primary(partition, manifest)
     missing_symbols = sorted({str(t.get('symbol')) for t in trades if t.get('symbol')}
@@ -145,13 +158,17 @@ def report(args, manifest) -> int:
               'as_of': args.as_of, 'clock': manifest['clock'], 'costs_modelled': False,
               'coverage': {**archive.coverage(), **partition['coverage'],
                            'missing_symbols': missing_symbols,
-                           'trade_source': 'operational_latest' if ops['trades'] else 'experiment_archive'},
+                           'archive_trades_recovered': len(recovered),
+                           'trade_source': ('operational_plus_archive' if ops['trades'] and recovered
+                                            else 'operational_latest' if ops['trades']
+                                            else 'experiment_archive')},
               'manifest': manifest, 'primary': result,
               'replays': {'status': 'not_run', 'valid': False, 'reason': 'no verified replay input sequence'},
               'recommendation': None,
-              'reconciliation': {'complete': not partition['coverage']['invalid_clock'],
+              'reconciliation': {'complete': False,
                                  'invalid_clock': partition['coverage']['invalid_clock'],
-                                 'baseline_divergence': False}}
+                                 'baseline_divergence': None,
+                                 'reason': 'no independent reconciliation source is available'}}
     _write_report(Path(args.output_dir), output, render_report(output))
     print(json.dumps(output, ensure_ascii=False, sort_keys=True))
     return 0
@@ -159,11 +176,11 @@ def report(args, manifest) -> int:
 
 def _partition(trades, observations, manifest):
     groups = {c: {k: [] for k in ('kept', 'rejected', 'unknown')} for c in ('chop', 'spike', 'combined')}
-    indexed = {(o.get('source_instance_id'), tuple(trade_identity(o))): o for o in observations}
     start, end = map(_stamp, manifest['holdout'])
     eligible = 0
-    open_trades = boundary_crossings = invalid_clock = 0
+    open_trades = boundary_crossings = invalid_clock = missing_capture_trades = 0
     unrealized_or_missing_r = 0
+    missing_r_trades = 0
     for trade in trades:
         if not trade.get('entry_time'):
             continue
@@ -183,9 +200,12 @@ def _partition(trades, observations, manifest):
             continue
         if not finite(trade.get('profit_r')):
             unrealized_or_missing_r += 1
+            missing_r_trades += 1
             continue
         eligible += 1
         row = next((o for o in observations if trade_identity(o) == trade_identity(trade)), None)
+        if row is None:
+            missing_capture_trades += 1
         for candidate in groups:
             decision = (row or {}).get('decisions', {}).get(candidate, 'unknown')
             groups[candidate][decision if decision in groups[candidate] else 'unknown'].append(trade)
@@ -193,6 +213,8 @@ def _partition(trades, observations, manifest):
             'coverage': {'open_trades': open_trades, 'boundary_crossings': boundary_crossings,
                          'invalid_clock': invalid_clock,
                          'unrealized_or_missing_r': unrealized_or_missing_r,
+                         'missing_r_trades': missing_r_trades,
+                         'missing_capture_trades': missing_capture_trades,
                          'eligible_closed_trades': eligible, 'trades_read': len(trades),
                          'observations_read': len(observations)}}
 
@@ -203,9 +225,10 @@ def _archive_trades(archive):
     for row in archive.iter_records('trade_event'):
         payload = row.get('payload') or {}
         trade = payload.get('trade') or {}
-        key = trade.get('id', trade.get('trade_id'))
-        if key is not None:
-            latest[str(key)] = trade
+        if trade.get('id', trade.get('trade_id')) is not None:
+            # IDs may be reused across symbols or entry instances; the durable
+            # trade identity is the same compound key used by observations.
+            latest[trade_identity(trade)] = trade
     return list(latest.values())
 
 

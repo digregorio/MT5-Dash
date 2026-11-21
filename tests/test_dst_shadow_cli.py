@@ -109,6 +109,110 @@ def test_pruned_cache_uses_archive(tmp_path):
     assert result['primary']['combined']['counts']['total'] == 1
 
 
+def test_partial_cache_recovers_missing_archived_trade(tmp_path):
+    path = ops_db(tmp_path / 'ops.sqlite')
+    operational = {'id': 'live', 'symbol': 'EURUSD', 'timeframe': 'M15', 'direction': 'long',
+                   'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00',
+                   'profit_r': 1.0}
+    SQLiteStore(path).save_dst_state([operational], {})
+    archive_path = tmp_path / 'experiment.sqlite'
+    archive = DstShadowStore(archive_path, manifest=load_manifest(MANIFEST))
+    archived = [operational, {**operational, 'id': 'recovered',
+                              'entry_time': '2026-11-25T10:00:00'}]
+    archive.append_batch({'symbol': 'EURUSD', 'timeframe': 'M15', 'compatible': True,
+                          'broker_clock': {'source': 'test'}, 'before': {},
+                          'snapshot': {'bars': [], 'signals': []},
+                          'events': [('closed', trade) for trade in archived]})
+    assert main(['report', '--ops-db', str(path), '--experiment-db', str(archive_path),
+                 '--manifest', str(MANIFEST), '--as-of', '2026-12-23T00:00:00',
+                 '--output-dir', str(tmp_path / 'report')]) == 0
+    result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
+    assert result['coverage']['trade_source'] == 'operational_plus_archive'
+    assert result['coverage']['archive_trades_recovered'] == 1
+    assert result['primary']['combined']['counts']['total'] == 2
+    assert result['reconciliation']['complete'] is False
+    assert result['recommendation'] is None
+
+
+def test_archive_trade_identity_does_not_collapse_reused_ids(tmp_path):
+    path = ops_db(tmp_path / 'ops.sqlite')
+    archive_path = tmp_path / 'experiment.sqlite'
+    archive = DstShadowStore(archive_path, manifest=load_manifest(MANIFEST))
+    trades = [
+        {'id': 'reused', 'symbol': 'EURUSD', 'timeframe': 'M15', 'direction': 'long',
+         'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00', 'profit_r': 1.0},
+        {'id': 'reused', 'symbol': 'GBPUSD', 'timeframe': 'M15', 'direction': 'long',
+         'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00', 'profit_r': -1.0},
+    ]
+    archive.append_batch({'symbol': 'EURUSD', 'timeframe': 'M15', 'compatible': True,
+                          'broker_clock': {'source': 'test'}, 'before': {},
+                          'snapshot': {'bars': [], 'signals': []},
+                          'events': [('closed', trade) for trade in trades]})
+    assert main(['report', '--ops-db', str(path), '--experiment-db', str(archive_path),
+                 '--manifest', str(MANIFEST), '--as-of', '2026-12-23T00:00:00',
+                 '--output-dir', str(tmp_path / 'report')]) == 0
+    result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
+    assert result['primary']['combined']['counts']['total'] == 2
+
+
+def test_operational_trade_identity_does_not_collapse_reused_ids(tmp_path):
+    path = ops_db(tmp_path / 'ops.sqlite')
+    trades = [
+        {'id': 'reused', 'symbol': 'EURUSD', 'timeframe': 'M15', 'direction': 'long',
+         'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00', 'profit_r': 1.0},
+        {'id': 'reused', 'symbol': 'GBPUSD', 'timeframe': 'M15', 'direction': 'long',
+         'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00', 'profit_r': -1.0},
+    ]
+    SQLiteStore(path).save_dst_state(trades, {})
+    archive = DstShadowStore(tmp_path / 'experiment.sqlite', manifest=load_manifest(MANIFEST))
+
+    assert main(['report', '--ops-db', str(path), '--experiment-db', str(archive.path),
+                 '--manifest', str(MANIFEST), '--as-of', '2026-12-23T00:00:00',
+                 '--output-dir', str(tmp_path / 'report')]) == 0
+
+    result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
+    assert result['coverage']['trades_read'] == 2
+    assert result['primary']['combined']['counts']['total'] == 2
+
+
+def test_prepare_refuses_existing_experiment_archive(tmp_path, capsys):
+    archive = DstShadowStore(tmp_path / 'experiment.sqlite', manifest=load_manifest(MANIFEST))
+    assert main(['prepare', '--ops-db', str(ops_db(tmp_path / 'ops.sqlite')),
+                 '--experiment-db', str(archive.path), '--manifest', str(MANIFEST),
+                 '--as-of', '2026-11-22T00:00:00', '--output-dir', str(tmp_path / 'prepare')]) == 2
+    assert 'already exists' in capsys.readouterr().err.lower()
+
+
+def test_pre_holdout_trade_crossing_start_boundary_is_counted(tmp_path):
+    path = ops_db(tmp_path / 'ops.sqlite')
+    SQLiteStore(path).save_dst_state([{
+        'id': 'start-cross', 'symbol': 'EURUSD', 'timeframe': 'M15', 'direction': 'long',
+        'entry_time': '2026-11-22T23:30:00', 'exit_time': '2026-11-23T00:15:00',
+        'profit_r': 1.0,
+    }], {})
+    archive = DstShadowStore(tmp_path / 'experiment.sqlite', manifest=load_manifest(MANIFEST))
+    assert main(['report', '--ops-db', str(path), '--experiment-db', str(archive.path),
+                 '--manifest', str(MANIFEST), '--as-of', '2026-12-23T00:00:00',
+                 '--output-dir', str(tmp_path / 'report')]) == 0
+    result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
+    assert result['coverage']['boundary_crossings'] == 1
+
+
+def test_missing_capture_has_explicit_coverage_count(tmp_path):
+    path = ops_db(tmp_path / 'ops.sqlite')
+    SQLiteStore(path).save_dst_state([{
+        'id': 'no-observation', 'symbol': 'EURUSD', 'timeframe': 'M15', 'direction': 'long',
+        'entry_time': '2026-11-24T10:00:00', 'exit_time': '2026-11-24T11:00:00',
+        'profit_r': 1.0,
+    }], {})
+    archive = DstShadowStore(tmp_path / 'experiment.sqlite', manifest=load_manifest(MANIFEST))
+    assert main(['report', '--ops-db', str(path), '--experiment-db', str(archive.path),
+                 '--manifest', str(MANIFEST), '--as-of', '2026-12-23T00:00:00',
+                 '--output-dir', str(tmp_path / 'report')]) == 0
+    result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
+    assert result['coverage']['missing_capture_trades'] == 1
+
+
 def test_invalid_clock_prevents_recommendation(tmp_path):
     path = ops_db(tmp_path / 'ops.sqlite')
     SQLiteStore(path).save_dst_state([{
@@ -155,6 +259,7 @@ def test_open_or_unrealized_trade_not_in_closed_baseline(tmp_path):
                  '--output-dir', str(tmp_path / 'report')]) == 0
     result = json.loads((tmp_path / 'report' / 'result.json').read_text(encoding='utf-8'))
     assert result['coverage']['unrealized_or_missing_r'] == 1
+    assert result['coverage']['missing_r_trades'] == 1
     assert result['primary']['combined']['counts']['total'] == 0
 
 
