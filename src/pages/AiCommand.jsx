@@ -14,10 +14,8 @@ const VERDICT = { operar: 'ok', aguardar: 'warn', descartar: 'bad' };
 const MODEL_SHORT = name => {
   try {
     const n = String(name || '?');
-    if (n.includes('deepseek')) return 'DeepSeek';
-    if (n.includes('claude')) return 'Claude Sonnet';
-    if (n.includes('glm')) return 'GLM';
     if (n.includes('minimax')) return 'MiniMax';
+    if (n.includes('kimi') || n.includes('moonshot')) return 'Kimi';
     if (n.includes('stepfun') || n.includes('step-')) return 'StepFun';
     if (n.includes('hy4')) return 'HY4';
     // GPT arms share the family name — keep the variant (terra/sol/luna) so
@@ -164,6 +162,24 @@ export default function AiCommand() {
           Cada braço avalia os mesmos payloads de forma independente; o resultado de cada ideia (alvo/stop/tempo) rotula os vereditos.
           Líder provisório: <b>{data.leader ? MODEL_SHORT(data.leader) : 'nenhum ainda (n < 10 ou amostra insuficiente)'}</b>.
           A decisão final exige n ≥ 100 por braço e IC95 do E[R] estritamente acima dos demais.
+        </p>
+      </Panel>
+
+      <Panel title="Sombra prospectiva — promoção e pares v2×v3" className="aic-panel">
+        <div className="aic-state-row">
+          <Badge tone={data.promotion?.ready_for_human_approval ? 'ok' : 'muted'}>
+            {data.promotion?.ready_for_human_approval ? 'pronto p/ aprovação humana' : 'aguardando evidência'}
+          </Badge>
+          <span className="muted">critérios: {data.promotion?.criteria || '—'}</span>
+          <span className="muted">{data.shadow?.labelled ?? 0} rotuladas</span>
+          <span className="muted">pares v2×v3: {data.paired_v2v3?.pairs ?? 0}</span>
+        </div>
+        {(data.promotion?.reasons || []).length > 0 && (
+          <ul className="aic-errors">{data.promotion.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
+        )}
+        <p className="helper">
+          Promoção nunca é automática: mesmo pronto, o gate só liga por decisão humana explícita.
+          {data.paired_v2v3?.pairs > 0 && ` Concordância v2×v3: ${Math.round((data.paired_v2v3.agreement_rate || 0) * 100)}% dos pares; ΔE[R] (v3−v2) dos “operar”: ${data.paired_v2v3.exp_r_diff_v3_minus_v2 ?? '—'}R.`}
         </p>
       </Panel>
 

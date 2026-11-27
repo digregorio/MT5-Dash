@@ -112,8 +112,9 @@ class PriceAlertService:
             condition = alert.get('condition')
             already_triggered = alert.get('triggered', False)
             
-            # Skip if already triggered (unless reset manually)
-            if already_triggered and alert_id in self._triggered_alerts:
+            # Skip if already triggered (unless reset manually). The persisted
+            # flag is authoritative, so a restart cannot replay the alert.
+            if already_triggered:
                 continue
             
             # Check condition

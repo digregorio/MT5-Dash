@@ -69,8 +69,9 @@ def client(monkeypatch):
 
 
 def _offset_now(offset_hours: float = 2.0) -> datetime:
-    """Server-clock 'now' the way the endpoint reconstructs it from UTC now."""
-    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=offset_hours)
+    """Server-clock 'now' the way the endpoint reconstructs it from UTC now.
+    P1-02: server clock = UTC + offset (broker at UTC+2)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=offset_hours)
 
 
 def _snapshot(store, broker: str, tfs: dict[str, dict], offset: float = 2.0):

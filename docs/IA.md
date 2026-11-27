@@ -8,8 +8,8 @@ A camada de IA avalia setups já detectados pelo motor ICT/SMC (e atua como gate
 
 - **Arquivo:** `.env.ai` (na raiz do projeto, gitignored)
 - **Variáveis principais (escopo do projeto — nunca `VYCEAI_API_KEY`):**
-  - `METATRADER_DASH_AI_API_KEY` / `METATRADER_DASH_AI_BASE_URL` (`https://vyceai.com/v1`) / `METATRADER_DASH_AI_MODEL` — provedor primário dos braços LLM
-  - Provedores adicionais/fallback mapeados em `services/ai/settings.py` (incluindo takeover automático via NVIDIA NIM quando o provedor primário falha por transporte/breaker, preservando a identidade do braço)
+  - `METATRADER_DASH_AI3_API_KEY` / `METATRADER_DASH_AI3_BASE_URL` (`https://integrate.api.nvidia.com/v1`) — **NVIDIA NIM**, provedor padrão dos braços LLM (`stepfun-ai/*`, `minimaxai/*`, `moonshotai/*`; modelo padrão `stepfun-ai/step-5-preview`)
+  - Provedores adicionais/legados mapeados em `services/ai/settings.py` (anyrouter/WusRouter/ExperientialLabs sem braço ativo; os braços VyceAI foram removidos em 2026-11-25)
   - `METATRADER_DASH_AI4_API_KEY` — chave dedicada do modelo de decisão `drex-max-finance` (Nace.AI `/systemone`)
 - Chaves nunca aparecem em payload, log, SQLite ou mensagem de erro.
 
@@ -40,7 +40,7 @@ DST risk gate (alert_worker.py) & API (/drex-query, /drex-scan)
 ## Transporte e Resiliência (`vyce_client.py` & `ai_reviewer.py`)
 
 - **User-Agent:** `curl/8.5.0` (evita bloqueio Cloudflare 1010 no UA padrão do `urllib`)
-- **Timeouts por perfil de modelo:** `120s` padrão (`ICT_AI_TIMEOUT`), `150s` médio (`glm-*`, `minimax/*`), `240s` lento (`stepfun-ai/*`, `ICT_AI_SLOW_TIMEOUT`), `ICT_AI_MAX_TOKENS = 4000` (acomoda tokens de raciocínio)
+- **Timeouts por perfil de modelo:** `120s` padrão (`ICT_AI_TIMEOUT`), `150s` médio (`minimaxai/*`), `240s` lento (`stepfun-ai/*`, `ICT_AI_SLOW_TIMEOUT`), `600s` Kimi (`moonshotai/*`, `ICT_AI_KIMI_TIMEOUT` — modelo de raciocínio lento no NIM), `ICT_AI_MAX_TOKENS = 4000`
 - **Fallback transparente:** falha de transporte no provedor primário aciona o modelo equivalente no provedor de fallback quando configurado (`via_fallback` auditado)
 - **Circuit breaker:** abre após `5` falhas consecutivas por `900s` (`ICT_AI_CIRCUIT_THRESHOLD`, `ICT_AI_CIRCUIT_COOLDOWN`)
 - **Budget dimensionado para corrida multi-modelo (`config.py:202-203`):** `ICT_AI_MAX_REVIEWS_PER_DAY = 15000` e `ICT_AI_MAX_PER_HOUR = 1000`
@@ -74,7 +74,7 @@ O payload `ict-review-input-v2` (`SCHEMA_VERSION = 1`) contém exclusivamente me
 
 ## Corrida de Modelos e Modo Sombra (`ai_reviewer.py`)
 
-- **Braços ativos default (`config.py:219-220`):** `deepseek-4.1-flash-1017`, `claude-sonnet-4-6-pro`, `glm-5.3-flash`, `minimax/minimax-m3.1-flash`, `stepfun-ai/step-5-preview`, `drex-max-finance` (modelos históricos ficam isolados em `ICT_AI_RETIRED_MODELS`)
+- **Braços ativos default (`config.py`):** `minimaxai/minimax-m3.1-flash`, `stepfun-ai/step-5-preview`, `moonshotai/kimi-k3.1-pro`, `drex-max-finance` (os braços VyceAI foram removidos em 2026-11-25 e ficam isolados em `ICT_AI_RETIRED_MODELS`)
 - **A/B de prompt:** pausado automaticamente enquanto houver `> 1` modelo na corrida (`prompt_version = "ict-review-v2"` fixo para não diluir a amostra por braço)
 - **Modo sombra (`ICT_AI_GATE=false`):** nenhum braço bloqueia sinais hoje; a promoção a gate exige amostra rotulada suficiente (`≥ 100` ideias resolvidas em `{alvo, stop}`) e `exp_r(operar) > exp_r(aguardar/descartar)` com IC95 positivo
 

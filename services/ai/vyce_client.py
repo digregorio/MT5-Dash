@@ -1,4 +1,4 @@
-"""VyceAI chat client — the single AI transport of this project.
+"""AI chat client — the single AI transport of this project (OpenAI-compatible).
 
 Ported from ``edgefinder-clone/providers/ai_commentary.py`` (same provider, same
 edge quirks) with the additions Phase 3 needs:
@@ -6,8 +6,11 @@ edge quirks) with the additions Phase 3 needs:
 * retries with increasing wait for 429/5xx/timeout/empty content;
 * token and latency logging per call (never the key);
 * a per-day call budget shared by every caller of this module;
-* a circuit breaker: after ``threshold`` consecutive failures the client stops
-  calling the provider for ``cooldown`` seconds instead of hammering it.
+* a circuit breaker: after ``threshold`` consecutive failures the client
+  stops calling the provider for ``cooldown`` seconds.
+
+(The module keeps its historical ``vyce_client`` name; the VyceAI race arms
+were removed on 2026-11-25 and every active arm now runs on NVIDIA NIM.)
 
 Credentials come from ``services.ai.settings`` (``.env.ai`` at the project root,
 project-scoped names — never ``VYCEAI_API_KEY``). The key never appears in a
@@ -29,7 +32,7 @@ from services.ai import settings
 logger = logging.getLogger("ai_client")
 
 USER_AGENT = "curl/8.5.0"          # the edge rejects Python's default UA (Cloudflare 1010)
-RETRY_CODES = {429, 500, 502, 503, 504}
+RETRY_CODES = {429, 500, 502, 503, 504, 529}  # 529 = NVIDIA NIM overload (transient)
 MAX_RETRIES = 2                    # per plan §7: 2 retries on empty/invalid/429/5xx
 RETRY_WAIT = (2.0, 6.0)            # seconds before the first and second retry
 
@@ -78,6 +81,14 @@ def reset_state() -> None:
 
 def calls_today() -> int:
     return int(_state().get("calls", 0))
+
+
+def calls_today_for(model: Optional[str]) -> int:
+    """Chamadas de hoje só deste braço/modelo (Fase 2: teto por braço)."""
+    if not model:
+        return 0
+    by_model = _state().get("calls_by_model") or {}
+    return int(by_model.get(str(model), 0))
 
 
 def breaker_state(base_url: Optional[str] = None) -> dict[str, Any]:
@@ -161,7 +172,7 @@ def chat(messages: list[dict[str, str]], *, max_tokens: int = 800, temperature: 
          timeout: Optional[float] = None, max_retries: int = MAX_RETRIES,
          daily_limit: int = 300, breaker_threshold: int = 5, breaker_cooldown: int = 900,
          model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None,
-         on_retry: Optional[Callable[[int, str], None]] = None) -> dict[str, Any]:
+         per_arm_limit: int = 0, on_retry: Optional[Callable[[int, str], None]] = None) -> dict[str, Any]:
     """One chat call with budget, breaker and retries. Returns content + usage.
 
     ``model``/``api_key``/``base_url`` override the primary provider — used by
@@ -178,6 +189,9 @@ def chat(messages: list[dict[str, str]], *, max_tokens: int = 800, temperature: 
         raise AiError("circuit_open", "the AI circuit breaker is open after repeated failures")
     if calls_today() >= daily_limit:
         raise AiError("daily_limit", f"the daily AI budget of {daily_limit} calls is spent")
+    arm_model = str(model or settings.model())
+    if per_arm_limit and calls_today_for(arm_model) >= int(per_arm_limit):
+        raise AiError("arm_daily_limit", f"the daily budget of {int(per_arm_limit)} calls for arm {arm_model} is spent")
 
     payload = {
         "model": model or settings.model(),
@@ -210,6 +224,9 @@ def chat(messages: list[dict[str, str]], *, max_tokens: int = 800, temperature: 
         latency_ms = int((time.monotonic() - started) * 1000)
         st = _state()
         st["calls"] = int(st.get("calls", 0)) + 1
+        _by_model = dict(st.get("calls_by_model") or {})
+        _by_model[arm_model] = int(_by_model.get(arm_model, 0)) + 1
+        st["calls_by_model"] = _by_model
         st["tokens"] = int(st.get("tokens", 0)) + int(usage.get("total_tokens") or 0)
         st["last_latency_ms"] = latency_ms
         _record_success(resolved_base)

@@ -40,6 +40,7 @@ from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
 from services.ict import pairlist
 from services.ict.protections import ProtectionManager
+from services.ict import watermark as watermark_mod
 from services.instrument_identity import canonical_symbol, resolve_broker_symbols
 from services.operational_bridge import OperationalBridge
 from services.storage.sqlite_store import SQLiteStore, get_store
@@ -272,7 +273,55 @@ class IctAlertWorker:
         self._stall_last_message = ""
         self._load_stall_state()
         self.prot_mgr = ProtectionManager(self.store)
-        self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert, protections=self.prot_mgr)
+        self.tracker = IdeaTracker(self.store, self.notifier, self._record_idea_alert, protections=self.prot_mgr,
+                                   commit_event=self._commit_idea_event)
+        # Watermark cache (symbol, tf) -> payload: last_attempt/last_success /
+        # last_closed_bar. Seeded from the store once; every record merges.
+        self._watermarks: dict[tuple[str, str], dict[str, Any]] = {}
+        try:
+            for row in self.store.list_watermarks():
+                self._watermarks[(str(row.get('symbol')), str(row.get('timeframe')).upper())] = dict(row)
+        except Exception:  # noqa: BLE001 - watermark is diagnostic, never fatal
+            pass
+
+    def _record_watermark(self, symbol: str, timeframe: str, **fields: Any) -> None:
+        """Merge-and-persist one watermark row (never raises)."""
+        try:
+            key = (str(symbol), str(timeframe or '').upper())
+            prior = dict(self._watermarks.get(key) or {})
+            merged = watermark_mod.payload(key[0], key[1],
+                                           last_attempt=fields.get('last_attempt', prior.get('last_attempt')),
+                                           last_success=fields.get('last_success', prior.get('last_success')),
+                                           last_closed_bar=fields.get('last_closed_bar', prior.get('last_closed_bar')),
+                                           ok=fields.get('ok', prior.get('ok', False)),
+                                           error=fields.get('error'))
+            self.store.set_watermark(key[0], key[1], merged)
+            self._watermarks[key] = merged
+        except Exception:  # noqa: BLE001
+            logger.debug('watermark write failed for %s %s', symbol, timeframe, exc_info=True)
+
+    def _commit_idea_event(self, idea: dict[str, Any], payload: dict[str, Any]) -> bool:
+        """Transactional idea+alert+outbox commit (Fase 1). Never raises: False
+        means the tracker must NOT push."""
+        try:
+            alert = dict(payload.get('alert') or {})
+            outbox = dict(payload.get('outbox') or {})
+            alert.update({'schema_version': 1, 'message': payload.get('message'),
+                          'explanation': list(payload.get('explanation') or []),
+                          'created_at': datetime.now().isoformat(timespec='seconds'),
+                          **(payload.get('extra') or {})})
+            if not self.store.commit_idea_event(idea, alert, outbox):
+                return False
+            if payload.get('kind') in MARKET_ALERT_KINDS or str(payload.get('kind') or '').startswith('IDEA_'):
+                self._mark_stall_market_alert()
+                self._mark_stall_progress()
+            self.stats['alerts'] += 1
+            self._append_jsonl(alert)
+            logger.info('%s %s %s %s', payload.get('kind'), idea.get('symbol'), idea.get('timeframe'), payload.get('message'))
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('idea event commit failed: %s', exc, exc_info=True)
+            return False
 
     # -------------------------------------------------------- stall watchdog
     @staticmethod
@@ -557,7 +606,11 @@ class IctAlertWorker:
         bars_by_tf: dict[str, list[dict[str, Any]]] = {}
         server_offset = None
         for tf in set(due) | {self.htf}:
+            self._record_watermark(symbol, tf, last_attempt=watermark_mod.utc_now_iso())
             data = self._command("GET_RATES", {"symbol": symbol, "timeframe": tf, "count": config.ICT_BARS})
+            self._record_watermark(symbol, tf, last_attempt=watermark_mod.utc_now_iso(),
+                                   last_success=watermark_mod.utc_now_iso(),
+                                   last_closed_bar=str(data.get('last_closed_time') or ''), ok=True, error=None)
             bars_by_tf[tf] = data.get("bars", [])
             # Closed bars feed the chart from last-good and the idea lifecycle.
             try:
@@ -615,7 +668,7 @@ class IctAlertWorker:
                 bars=bars,
                 htf=self.htf if tf != self.htf else None,
                 htf_bias=None if tf == self.htf else tf_result.get("bias"),
-                structure=tf_result.get("structure"),
+                structure=self._adapt_structure(tf_result, bars),  # P1-03: engine BOS/CHOCH -> market-context/v1
                 levels=None,
                 candle_count=int(config.ICT_CONTEXT_CANDLES),
                 atr_lookback=int(config.ICT_CONTEXT_ATR_PERCENTILE_LOOKBACK),
@@ -624,6 +677,35 @@ class IctAlertWorker:
             self.errors.append(f"market_context({symbol},{tf}): {exc}")
             logger.warning("market_context(%s,%s) failed: %s", symbol, tf, exc)
             return None
+
+    @staticmethod
+    def _adapt_structure(tf_result: dict[str, Any], bars: list[dict[str, Any]]) -> dict[str, Any]:
+        """P1-03: engine ``structure`` (BOS/CHOCH events, no ``type`` on sweeps)
+        -> market-context/v1 ``structure`` (bias/event/swings/bars_since).
+
+        Sweeps carry no ``type`` key; structure events are BOS/CHOCH.
+        bars_since_* counted by bar index, not alert-table timestamps.
+        """
+        engine_struct = tf_result.get("structure") or {}
+        trend = engine_struct.get("trend")
+        events = engine_struct.get("events") or []
+        last_event = events[-1] if events else None
+        bias = last_event.get("direction") if last_event else trend
+        swings = tf_result.get("swings") or []
+        last_high = next((s for s in reversed(swings) if s.get("kind") == "high"), None)
+        last_low = next((s for s in reversed(swings) if s.get("kind") == "low"), None)
+        n = len(bars)
+        sweeps = tf_result.get("sweeps") or []
+        last_sweep_idx = sweeps[-1].get("index") if sweeps else None
+        last_mss_idx = last_event.get("index") if last_event else None
+        return {
+            "bias": bias,
+            "event": last_event.get("type") if last_event else None,
+            "last_swing_high": last_high.get("price") if last_high else None,
+            "last_swing_low": last_low.get("price") if last_low else None,
+            "bars_since_sweep": (n - 1 - last_sweep_idx) if isinstance(last_sweep_idx, int) and last_sweep_idx < n else None,
+            "bars_since_mss": (n - 1 - last_mss_idx) if isinstance(last_mss_idx, int) and last_mss_idx < n else None,
+        }
 
     @staticmethod
     def _bars_since(bars: list[dict[str, Any]], event_time: Optional[str]) -> Optional[int]:
@@ -924,6 +1006,19 @@ class IctAlertWorker:
             self.errors.append(f"calibration: {exc}")
             logger.warning("calibration failed: %s", exc, exc_info=True)
 
+    def maybe_auto_backfill(self) -> None:
+        """Tester automático (Fase 4, opt-in): no máximo um replay por ciclo."""
+        if not getattr(config, "ICT_AUTO_BACKFILL_ENABLED", False):
+            return
+        try:
+            from services.ict import tester as _tester
+            report = _tester.run_cycle(self.store, interval_hours=float(getattr(config, "ICT_AUTO_BACKFILL_HOURS", 24.0)))
+            if report.get("replayed"):
+                self.tracker.set_models(train_models(self.store))
+        except Exception as exc:  # noqa: BLE001 - tester nunca quebra o ciclo
+            self.errors.append(f"auto_backfill: {exc}")
+            logger.warning("auto backfill failed: %s", exc, exc_info=True)
+
     # ------------------------------------------------------- scheduled reports
     def _server_hour(self) -> tuple[int, str]:
         """(server hour, server date) for the report schedules."""
@@ -1163,19 +1258,21 @@ class IctAlertWorker:
                             url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
                         )
                 # ---- DEMA Supertrend risk gate (Task 10) ----
-                # Runs BEFORE the armed/ready guard: when process_bars replays
-                # missed bars it can OPEN a trade on an intermediate bar while
-                # the LAST signal is not armed — that opened trade must still be
-                # annotated with gate={...}. Missing risk keys are handled
-                # gracefully (the gate fails open: skipped + GO). Consulted only
-                # for something new (a freshly opened trade or a first-sighting
-                # armed signal), so one Drex call per bar, and a vetoed bar is
-                # never re-alerted (seen is marked below before the veto check).
+                # P1-14: each opened trade is gated with ITS OWN prefix context
+                # (bars[:i+1], sigs[:i+1]), never the full series (lookahead).
+                # The veto applies even if annotate() fails — persist pending
+                # gate and never emit enforce alerts without the veto path.
                 gate_result = None
                 opened_trade = None
+                opened_prefix: Optional[tuple[int, list]] = None
                 for kind, trade in events:
                     if kind == "opened":
                         opened_trade = trade
+                        # Find this trade's bar index in sigs (first match).
+                        for _i, _s in enumerate(sigs):
+                            if str(_s.get("time") or "") == str(trade.get("entry_time") or ""):
+                                opened_prefix = (_i, (_s,))
+                                break
                 key = f"{symbol}|{tf}|{sig.get('time')}"
                 armed = bool(sig.get("ready") and sig.get("entry_armed"))
                 first_sighting = armed and not seen.get(key)
@@ -1189,7 +1286,16 @@ class IctAlertWorker:
                         from services.dema_supertrend_indicators import dst_risk_context
                         from services.ai import drex_adapter
 
-                        risk = dst_risk_context(bars, sigs, dema_length=config.DST_DEMA_LENGTH)
+                        # Prefix context: bars/sigs up to the opening bar only.
+                        if opened_prefix is not None:
+                            _pi = opened_prefix[0]
+                            risk = dst_risk_context(bars[:_pi + 1], sigs[:_pi + 1], dema_length=config.DST_DEMA_LENGTH)
+                            gate_sig = sigs[_pi]
+                            gate_bars = bars[:_pi + 1]
+                        else:
+                            risk = dst_risk_context(bars, sigs, dema_length=config.DST_DEMA_LENGTH)
+                            gate_sig = sig
+                            gate_bars = bars
                         minutes_to_event: Optional[int] = None
                         try:
                             canonical = self.symbols.get(symbol, canonical_symbol(symbol))
@@ -1202,23 +1308,26 @@ class IctAlertWorker:
                             logger.debug("dst news context unavailable for %s: %s", symbol, exc)
 
                         gate_result = drex_adapter.dst_risk_gate(
-                            symbol, tf, sig, risk=risk, minutes_to_event=minutes_to_event, timeout=15.0,
-                            market_context=self._dst_market_context(symbol, tf, bars),
+                            symbol, tf, gate_sig, risk=risk, minutes_to_event=minutes_to_event, timeout=15.0,
+                            market_context=self._dst_market_context(symbol, tf, gate_bars),
                         )
 
                         mode = str(getattr(config, "DST_DREX_RISK_GATE_MODE", "shadow"))
+                        gate_veto = mode == "enforce" and gate_result.get("action") == "NO_GO"
                         if opened_trade is not None:
-                            self._dst_tracker.annotate(
-                                str(opened_trade["id"]),
-                                gate={
-                                    "action": gate_result.get("action"),
-                                    "status": gate_result.get("status"),
-                                    "reasons": gate_result.get("reasons", []),
-                                    "mode": mode,
-                                },
-                            )
-
-                        if mode == "enforce" and gate_result.get("action") == "NO_GO":
+                            try:
+                                self._dst_tracker.annotate(
+                                    str(opened_trade["id"]),
+                                    gate={
+                                        "action": gate_result.get("action"),
+                                        "status": gate_result.get("status"),
+                                        "reasons": gate_result.get("reasons", []),
+                                        "mode": mode,
+                                    },
+                                )
+                            except Exception:  # noqa: BLE001 - veto must not be skipped by persist failure
+                                logger.error("DST gate annotate failed; veto preserved for %s", opened_trade.get("id"), exc_info=True)
+                        if gate_veto:
                             logger.warning(
                                 "DST risk gate vetoed alert for %s (mode=enforce): %s",
                                 symbol,
@@ -1232,6 +1341,12 @@ class IctAlertWorker:
                     continue
 
                 side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
+                # P1-14: mute must silence the DST push too (protections).
+                _symbols = getattr(self, "symbols", None) or {}
+                _canon = _symbols.get(symbol, canonical_symbol(symbol))
+                if getattr(self, "protections", None) is not None and self.protections.is_muted(_canon, tf):
+                    logger.debug("protection muted DST signal for %s %s", _canon, tf)
+                    continue
                 self._alert("DST_SIGNAL", symbol, canonical_symbol(symbol), tf,
                             zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
                             message=f"DEMA Supertrend {side} {symbol} {tf}",
@@ -1376,6 +1491,31 @@ class IctAlertWorker:
             state = "DEGRADED"
             error = error or self._stall_last_message or self.universe_error
         notifier_status = self.notifier.status() if hasattr(self.notifier, "status") else None
+        # Watermark summary (Fase 1): progresso real por símbolo/TF, separado de
+        # `state` (atividade de processo). Mercado aberto = ticks frescos.
+        market_open = mode == "full"
+        _now_epoch = time.time()
+        _wm_rows = []
+        for (_sym, _tf), _wm in self._watermarks.items():
+            # P1-12: progress judged on broker bar clock when available.
+            _rows_status = watermark_mod.classify(
+                watermark_mod.parse_epoch(_wm.get("last_success")),
+                market_open=market_open, tf=_tf, now_epoch=_now_epoch,
+                last_closed_bar_epoch=watermark_mod.parse_epoch(_wm.get("last_closed_bar")),
+                expected_open_at=None)
+            _wm_rows.append({**_wm, "status": _rows_status})
+        _wm_summary = watermark_mod.summary(_wm_rows, market_open=market_open, now_epoch=_now_epoch)
+        try:
+            from services.ict import drift as _drift
+            _drift_report = _drift.drift_report(
+                self.store.ideas_for_training(sources=("live",)),
+                recent_n=int(getattr(config, "ICT_PROT_DRIFT_RECENT_N", 20)),
+                min_n=int(getattr(config, "ICT_PROT_DRIFT_MIN_N", 30)))
+            _drift_summary = {"groups": _drift_report["total_groups"],
+                              "kill_candidates": [f"{r['symbol']}/{r['timeframe']}" for r in _drift_report["kill_candidates"][:50]],
+                              "rule_enabled": bool(getattr(config, "ICT_PROT_DRIFT_ENABLED", False))}
+        except Exception:  # noqa: BLE001 - drift nunca quebra o status
+            _drift_summary = {"groups": 0, "kill_candidates": [], "rule_enabled": bool(getattr(config, "ICT_PROT_DRIFT_ENABLED", False))}
         self.store.set_value("ict_worker_status", {
             "state": state, "mode": mode, "pid": os.getpid(), "updated_at": datetime.now().isoformat(timespec="seconds"), "cycles": self.cycles, "timeframes": self.timeframes, "htf": self.htf,
             "server_utc_offset_hours": self.offset(), "engine_version": engine.ENGINE_VERSION,
@@ -1392,6 +1532,8 @@ class IctAlertWorker:
                                "reminder_seconds": self._config_seconds("ICT_STALL_REMINDER_SECONDS", 3600.0)},
             "stats": self.stats, "ideas": self.tracker.summary(), "notifications": notifier_status,
             "protections": self.prot_mgr.status(),
+            "watermarks": _wm_summary, "watermark_rows": _wm_rows[:300],
+            "drift": _drift_summary,
             "context": self.context_status(),
             "error": error, "recent_errors": self.errors[-5:],
             "config": {"idea_min_score": self.tracker.min_score, "notify_min_score": self.tracker.notify_score,
@@ -1442,6 +1584,8 @@ class IctAlertWorker:
                 self.errors.append(f"{symbol}: {exc}")
                 logger.warning("%s analysis failed: %s", symbol, exc)
                 self.store.set_ict_health(symbol, {"symbol": symbol, "canonical_symbol": self.symbols.get(symbol), "status": "error", "error": str(exc)})
+                for tf in self.timeframes:
+                    self._record_watermark(symbol, tf, last_attempt=watermark_mod.utc_now_iso(), ok=False, error=str(exc))
             self.track_ideas()               # M5 closes that happened during the sweep are handled right away
         self.track_ideas()
         try:
@@ -1449,6 +1593,7 @@ class IctAlertWorker:
         except Exception as exc:  # noqa: BLE001
             self.errors.append(f"ticks: {exc}")
         self.maybe_retrain()
+        self.maybe_auto_backfill()
         try:
             self.maybe_daily_summary()
             self.maybe_weekly_report()

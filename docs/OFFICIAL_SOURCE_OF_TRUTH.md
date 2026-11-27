@@ -1,10 +1,10 @@
 # Fonte oficial do projeto
 
-`D:\Downloads\MetaTrader Dash` é a árvore oficial de desenvolvimento e execução.
+`C:\Users\aland\Metatrader Dash\MT5-Dash` é a árvore oficial de desenvolvimento e execução (verificada em 27/11/2026; a antiga referência a `D:\Downloads\MetaTrader Dash` estava desatualizada).
 
 ## Regras operacionais
 
-- A API e o dashboard devem ser iniciados a partir de `D:`. Uma porta aberta não prova qual árvore está servindo o navegador.
+- A API e o dashboard devem ser iniciados a partir de `C:\Users\aland\Metatrader Dash\MT5-Dash`. Uma porta aberta não prova qual árvore está servindo o navegador.
 - O processo `services.operational_worker` é o único dono da conexão MT5. A API somente lê snapshots e enfileira comandos no bridge.
 - Automação financeira usa exclusivamente `AutomationControl` + `AutomationRepository` + `AutomationWatch` no worker operacional e o console React atual. O código legado de Streamlit e `TradeAutomation` está fora de operação, não deve ser iniciado, alterado, testado ou usado como referência para diagnóstico, validação ou decisões financeiras.
 - Qualquer investigação de proteção financeira deve começar pelo estado real do worker, pelo `automation_events.jsonl`, pelo snapshot do bridge e pela confirmação do fechamento no MT5. Métricas de lucro ou estado salvo, isoladas, não comprovam que uma proteção estava executando.
@@ -27,4 +27,4 @@ py -3 -m pytest -q
 npm run build
 ```
 
-Depois, valide no navegador a URL servida por `D:` e as rotas `/health`, `/api/snapshot` e `/api/automation`. HTTP 200 isolado não substitui a validação visual e funcional.
+Depois, valide no navegador a URL servida por esta árvore e as rotas `/health`, `/api/snapshot` e `/api/automation`. HTTP 200 isolado não substitui a validação visual e funcional.

@@ -138,7 +138,7 @@ class NotificationService:
         self._alerted_session_transitions: set = set()
         
         # Market-close / swap (carry) warnings for open positions.
-        # Dedupe keys: f"{ticket}|{close_iso}|{marker}" -> persisted daily.
+        # Dedupe keys: f"{date}|{ticket}|{close_iso}|{marker}" -> persisted daily.
         self._market_close_check_interval = 30.0
         self._last_market_close_check_time = 0.0
         self._alerted_market_close: set = set()
@@ -1063,7 +1063,13 @@ class NotificationService:
         from services.market_close_service import position_close_brief
         from services.trade_enrichment import server_now as server_now_from_offset
 
-        if positions is None or getattr(positions, "empty", True):
+        if positions is None:
+            # Unknown reading (the caller passes None when the account read
+            # timed out): keep the dedup memory. Clearing it here made the
+            # next good poll refire every ticket after a transient MT5 hiccup.
+            return
+        if getattr(positions, "empty", True):
+            # Confirmed flat: re-arm for the next position.
             self._alerted_market_close.clear()
             return
         if time.time() - self._last_market_close_check_time < self._market_close_check_interval:
@@ -1145,12 +1151,12 @@ class NotificationService:
             exact = bool(swap.get("exact", True))
 
             for milestone, label in ((90, "1h30"), (60, "1h")):
-                key = f"{ticket}|{close_at}|{milestone}"
+                key = f"{today}|{ticket}|{close_at}|{milestone}"
                 if key in self._alerted_market_close:
                     continue
                 if minutes is None or not (milestone - 5 <= minutes <= milestone + 10):
                     continue
-                self._alerted_market_close.add(f"{today}|{key}")
+                self._alerted_market_close.add(key)
                 swap_txt = (
                     "?" if not exact or amount is None else
                     f"swap {'+' if amount > 0 else ''}{amount:.2f} {currency}{' (3x hoje!)' if triple else ''}"

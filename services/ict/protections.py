@@ -26,6 +26,7 @@ RULE_COOLDOWN = "cooldown"
 RULE_STOPLOSS = "stoploss_guard"
 RULE_DRAWDOWN = "max_drawdown"
 RULE_LOWPROFIT = "low_profit_pairs"
+RULE_DRIFT = "drift"
 
 _LOSS = "stop"
 _WIN = "alvo"
@@ -89,6 +90,7 @@ class ProtectionManager:
         self._apply_cooldown(ideas)
         self._apply_stoploss_guard(ideas)
         self._apply_lowprofit_pairs(ideas)
+        self._apply_drift(ideas)
         self._global_mute, self._global_reason = self._apply_max_drawdown(ideas)
 
     def is_muted(self, canonical_symbol: str, timeframe: str) -> bool:
@@ -197,6 +199,29 @@ class ProtectionManager:
                 entry = self._muted.setdefault(key, {"symbol": canon, "timeframe": tf, "rules": [], "until": None})
                 if RULE_LOWPROFIT not in entry["rules"]:
                     entry["rules"].append(RULE_LOWPROFIT)
+
+    # ------------------------------------------------------- drift kill
+    def _apply_drift(self, ideas: list[dict]) -> None:
+        """Kill por drift live vs baseline (Fase 4, opt-in).
+
+        `ICT_PROT_DRIFT_ENABLED=false` (default) = diagnóstico apenas: o
+        relatório segue disponível em `services.ict.drift`/`GET /api/ict/drift`,
+        nenhum mute é aplicado. Habilitado, (símbolo, TF) com E[R] recente
+        negativo por evidência (ver `drift.should_kill`) é mutado.
+        """
+        if not getattr(config, "ICT_PROT_DRIFT_ENABLED", False):
+            return
+        from services.ict import drift as drift_mod
+        report = drift_mod.drift_report(
+            ideas, recent_n=int(getattr(config, "ICT_PROT_DRIFT_RECENT_N", 20)),
+            min_n=int(getattr(config, "ICT_PROT_DRIFT_MIN_N", 30)))
+        for row in report["kill_candidates"]:
+            canon, tf = row["symbol"], row["timeframe"]
+            if tf not in TIMEFRAME_SECONDS:
+                continue
+            entry = self._muted.setdefault((canon, tf), {"symbol": canon, "timeframe": tf, "rules": [], "until": None})
+            if RULE_DRIFT not in entry["rules"]:
+                entry["rules"].append(RULE_DRIFT)
 
     # ------------------------------------------------------- max drawdown
     def _apply_max_drawdown(self, ideas: list[dict]) -> tuple[bool, str | None]:

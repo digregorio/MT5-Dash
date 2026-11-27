@@ -1100,8 +1100,24 @@ def ict_health():
                  and worker_snapshot.get("state") == "MONITORING")
     alive = bool(worker_snapshot and worker_snapshot.get("worker_alive", True))
     symbols = storage.sql.list_ict_health()
+    _wm_summary = (status or {}).get("watermarks") if isinstance(status, dict) else None
+    _wm_rows = (status or {}).get("watermark_rows") if isinstance(status, dict) else None
+    if _wm_summary is None:
+        # Worker pré-Fase 1: classifica a partir do store, sem esconder atraso.
+        try:
+            from services.ict import watermark as _wm
+            _rows = storage.sql.list_watermarks()
+            _now = __import__("time").time()
+            _open = bool(fresh)  # ticks frescos = mercado fluindo
+            _classified = [{**r, "status": _wm.classify(_wm.parse_epoch(r.get("last_success")), market_open=_open, tf=r.get("timeframe", "M15"), now_epoch=_now)} for r in _rows]
+            _wm_summary = _wm.summary(_classified, market_open=_open, now_epoch=_now)
+            _wm_rows = _classified[:300]
+        except Exception:
+            _wm_summary, _wm_rows = None, []
     return {
         "worker": status,
+        "watermarks": _wm_summary,
+        "watermark_rows": _wm_rows or [],
         "worker_mode": (status or {}).get("mode") if isinstance(status, dict) else None,
         "mt5_worker_ready": bool(worker_snapshot and alive),
         "mt5_ticks_fresh": fresh,
@@ -1158,50 +1174,13 @@ def _context_freshness(ctx: dict[str, Any], offset_hours: Any, tf: str) -> Optio
     except (TypeError, ValueError):
         return None
     utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
-    server_now = utc_now - timedelta(hours=offset)
+    server_now = utc_now + timedelta(hours=offset)  # P1-02: server clock = UTC + offset
     age_seconds = (server_now - close).total_seconds()
     if age_seconds < -_CONTEXT_FRESH_GRACE_SECONDS:
         return None  # future close: clock or data corruption
     if age_seconds > minutes * 60 + _CONTEXT_FRESH_GRACE_SECONDS:
         return "stale"
     return "fresh"
-
-
-@app.get("/api/ict/context/{symbol}")
-def ict_context(symbol: str):
-    """O(1) latest market context per timeframe from the materialized kv view.
-
-    One kv read per resolved broker symbol; zero bar/zone/alert queries.
-    ``state_code`` is derived on the way out and never persisted. Invalid or
-    future-dated timeframes are dropped; stale ones are returned but marked.
-    """
-    from services.context.market_context import state_code
-    from services.context.reader import validated_context
-    broker = _resolve_broker_symbol(symbol)
-    if not broker:
-        return {"symbol": str(symbol or "").upper(), "timeframes": {}, "freshness": {}, "status": "unavailable"}
-    raw = storage.sql.get_value(f"ict_market_context_latest:{broker}")
-    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
-        return {"symbol": broker, "timeframes": {}, "freshness": {}, "status": "unavailable"}
-    offset_hours = raw.get("server_utc_offset_hours")
-    timeframes: dict[str, Any] = {}
-    freshness: dict[str, str] = {}
-    for tf, ctx in sorted((raw.get("timeframes") or {}).items()):
-        # Each timeframe is an independent market-context/v1 doc: validate it
-        # alone (the envelope is worker plumbing, not a context document).
-        good = validated_context(ctx)
-        if good is None:
-            continue
-        tf_up = str(tf).upper()
-        fresh = _context_freshness(good, offset_hours, tf_up)
-        if fresh is None:
-            continue
-        out = dict(good)
-        out["state_code"] = state_code(good)
-        timeframes[tf_up] = out
-        freshness[tf_up] = fresh
-    return {"symbol": broker, "timeframes": timeframes, "freshness": freshness,
-            "status": "ok" if timeframes else "unavailable"}
 
 
 @app.get("/api/ict/setups")
@@ -1427,16 +1406,19 @@ def ict_ideas_list(scope: str = Query("board", pattern="^(board|history)$"), sou
     prices = _ict_prices()
     states = [s for s in (state or "").split(",") if s]
     if scope == "board":
+        # P2-03: prioritize BEFORE trimming — fetch a wider pool, sort by
+        # notification priority, then cut to `limit`.
+        pool = max(limit * 3, limit + 200)
         active = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or ["armada", "na_zona", "confirmada"],
-                                        limit=limit)
+                                        limit=pool)
         since = (server_now(offset) - timedelta(days=days)).isoformat(timespec="seconds")
         recent = [] if states else storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=list(FINAL_STATES),
-                                                          resolved_since=since, limit=limit)
+                                                          resolved_since=since, limit=pool)
         # Within a state: what would notify first (eligible), then the confluence score, then the model's expected R.
         active.sort(key=lambda i: (_STATE_ORDER.get(i.get("state"), 9), not i.get("eligible"), -int(i.get("score") or 0),
                                    -float(((i.get("probability") or {}).get("exp_r")) or -9)))
         recent.sort(key=lambda i: str(i.get("resolved_at") or i.get("detected_at") or ""), reverse=True)
-        items = active + recent
+        items = (active + recent)[:limit]
     else:
         items = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or None, limit=limit)
     prices_meta = storage.sql.get_value("ict_last_prices", {}) or {}
@@ -1473,16 +1455,20 @@ def _stats_by(rows: list[dict[str, Any]], key, kind: str, result_order: bool = F
 
 @app.get("/api/ict/track-record")
 def ict_track_record(days: int = Query(90, ge=1, le=3650)):
-    """Measured results of the ideas: live (M5 entry and limit entry) and the historical replay."""
-    from datetime import datetime, timedelta
+    """Measured results of the ideas: live (M5 entry and limit entry) and the historical replay.
+
+    P2-05: since-cut uses server clock (offset-adjusted); replay honors days.
+    """
+    from datetime import datetime, timedelta, timezone
     from services.ict import calibration as ict_calibration
     from services.ict.ideas import outcome_stats
-    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    from services.trade_enrichment import server_now as _server_now
+    since = (_server_now(_ict_offset()) - timedelta(days=days)).isoformat(timespec="seconds")
     sections: dict[str, Any] = {}
     for source in ("live", "replay"):
         rows = storage.sql.ideas_for_training((source,))
-        if source == "live":
-            rows = [r for r in rows if str(r.get("detected_at") or "") >= since]
+        # P2-05: replay also honors the days window (was live-only).
+        rows = [r for r in rows if str(r.get("detected_at") or "") >= since]
         tier = lambda r: ict_calibration.tier_of(r.get("score"))  # noqa: E731
         sections[source] = {kind: {"all": outcome_stats(rows, kind),
                                    "by_timeframe": _stats_by(rows, lambda r: r.get("timeframe"), kind),
@@ -1635,37 +1621,20 @@ def ict_ai_status():
     status = storage.sql.get_value("ict_ai_reviewer_status", None)
     if status is None:
         status = AiReviewer(store=storage.sql).status()
+    from services.ict import shadow as _shadow
+    import config as app_config
     counts = storage.sql.ai_review_counts(day_prefix=datetime.now().strftime("%Y-%m-%d"))
     rows = storage.sql.ai_reviews_for_training(limit=2000)
     labelled = [r for r in rows if r.get("outcome") in ("alvo", "stop")]
-    operate = [r for r in labelled if r.get("verdict") == "operar"]
-    skip = [r for r in labelled if r.get("verdict") in ("aguardar", "descartar")]
+    _min_labelled = int(getattr(app_config, "ICT_SHADOW_MIN_LABELLED", 100))
+    comparison = _shadow.shadow_report(rows, min_labelled=_min_labelled)
+    _paired = _shadow.paired_v2v3(rows)
+    _promotion = _shadow.promotion_decision(
+        comparison, _paired, min_labelled=_min_labelled,
+        min_paired=int(getattr(app_config, "ICT_SHADOW_MIN_PAIRED", 30)))
 
     def _stats(items: list[dict[str, Any]]) -> dict[str, Any]:
-        rs = [float(r.get("result_r") if r.get("result_r") is not None else r.get("limit_r")) for r in items
-              if r.get("result_r") is not None or r.get("limit_r") is not None]
-        n = len(rs)
-        mean = sum(rs) / n if n else None
-        if n and mean is not None:
-            sd = (sum((x - mean) ** 2 for x in rs) / n) ** 0.5
-            ci = 1.96 * sd / (n ** 0.5) if n > 1 else None
-        else:
-            sd = ci = None
-        return {"n": n, "exp_r": round(mean, 3) if mean is not None else None,
-                "ci95": [round(mean - ci, 3), round(mean + ci, 3)] if (ci is not None and mean is not None) else None}
-
-    comparison = {"operate": _stats(operate), "skip": _stats(skip),
-                  "labelled": len(labelled), "min_for_gate": 100,
-                  "gate_ready": False,
-                  "note": "modo sombra: a opinião da IA não filtra nada; o gate só liga com ≥100 revisadas rotuladas e IC positivo"}
-    if len(labelled) >= 100 and operate and skip:
-        op, sk = _stats(operate), _stats(skip)
-        if op["exp_r"] is not None and sk["exp_r"] is not None:
-            diff = op["exp_r"] - sk["exp_r"]
-            lo = max(op["ci95"][0] - sk["ci95"][1], -10.0)
-            comparison["gate_ready"] = bool(diff > 0 and lo > 0)
-            comparison["difference"] = {"exp_r": round(diff, 3), "ci95_lo": round(lo, 3)}
-    import config as app_config
+        return _shadow._stats(items)
     # Fase 5: model race — the same comparison, per model arm.
     by_model: dict[str, Any] = {}
     for row in labelled:
@@ -1686,7 +1655,8 @@ def ict_ai_status():
             arm_skip = [r for r in rows_arm if r.get("verdict") in ("aguardar", "descartar")]
             ab[version] = {"labelled": len(rows_arm), "operate": _stats(arm_operate), "skip": _stats(arm_skip)}
     return {"reviewer": status, "provider": ai_settings.provider_info(), "counts": counts,
-            "shadow": comparison, "gate": bool(app_config.ICT_AI_GATE), "ab": ab, "by_model": models,
+            "shadow": comparison, "paired_v2v3": _paired, "promotion": _promotion,
+            "gate": bool(app_config.ICT_AI_GATE), "ab": ab, "by_model": models,
             "drex_calibration": storage.sql.get_value("drex_calibration_report", None)}
 
 
@@ -1695,6 +1665,38 @@ def ict_ai_drex_calibrate():
     """Recompute the Drex calibration report (Brier/ECE vs realized R)."""
     from services.ai.drex_calibration import calibrate
     return calibrate(storage.sql)
+
+
+@app.get("/api/ict/drift")
+def ict_drift():
+    """Drift live vs baseline por (símbolo, TF) + kill candidates (Fase 4).
+
+    Diagnóstico sempre disponível; a regra de mute só atua com
+    `ICT_PROT_DRIFT_ENABLED=true`.
+    """
+    from services.ict import drift as _drift
+    import config as app_config
+    report = _drift.drift_report(
+        storage.sql.ideas_for_training(sources=("live",)),
+        recent_n=int(getattr(app_config, "ICT_PROT_DRIFT_RECENT_N", 20)),
+        min_n=int(getattr(app_config, "ICT_PROT_DRIFT_MIN_N", 30)))
+    report["rule_enabled"] = bool(getattr(app_config, "ICT_PROT_DRIFT_ENABLED", False))
+    return report
+
+
+@app.get("/api/ict/tester")
+def ict_tester_report():
+    """Último ciclo do tester automático (Fase 4; MT5-free)."""
+    return storage.sql.get_value("ict_tester_report", None) or {"published": False}
+
+
+@app.post("/api/ict/tester/run")
+def ict_tester_run():
+    """Roda um ciclo do tester agora (no máximo um replay; MT5-free)."""
+    from services.ict import tester as _tester
+    import config as app_config
+    return _tester.run_cycle(
+        storage.sql, interval_hours=float(getattr(app_config, "ICT_AUTO_BACKFILL_HOURS", 24.0)))
 
 
 @app.get("/api/ict/reports/daily")
@@ -1891,7 +1893,7 @@ def ict_ai_command():
     # (timeouts, empty replies, bad JSON, transport errors), worst first.
     from datetime import timedelta as _td
     err_rows = storage.sql.ai_review_error_counts(since=(datetime.now() - _td(days=7)).isoformat(timespec="seconds"))
-    PROVIDER_LABELS = {"vyceai.com": "VyceAI (P1)", "anyrouter.dev": "Router (P2)", "integrate.api.nvidia.com": "NVIDIA NIM (P3)",
+    PROVIDER_LABELS = {"anyrouter.dev": "Router (P2)", "integrate.api.nvidia.com": "NVIDIA NIM (P3)",
                        "console.nace.ai": "Nace / Drex (P4)"}
 
     def _provider_of(model: str) -> dict[str, str]:
@@ -2013,6 +2015,15 @@ def ict_ai_command():
     counts = storage.sql.ai_review_counts()
     recent = [_ai_review_view(r) for r in storage.sql.latest_ai_reviews(limit=25)]
     budget = status.get("budget") or {}
+    from services.ict import shadow as _shadow
+    labels_all = storage.sql.ai_reviews_for_training(limit=4000)
+    shadow_report = _shadow.shadow_report(
+        labels_all, min_labelled=int(getattr(app_config, "ICT_SHADOW_MIN_LABELLED", 100)))
+    paired = _shadow.paired_v2v3(labels_all)
+    promotion = _shadow.promotion_decision(
+        shadow_report, paired,
+        min_labelled=int(getattr(app_config, "ICT_SHADOW_MIN_LABELLED", 100)),
+        min_paired=int(getattr(app_config, "ICT_SHADOW_MIN_PAIRED", 30)))
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "reviewer": {"state": status.get("state"), "enabled": status.get("enabled"),
@@ -2028,8 +2039,10 @@ def ict_ai_command():
         "leader": leader,
         "drex_calibration": storage.sql.get_value("drex_calibration_report", None),
         "agreement": agreement,
-        "gate": {"enabled": bool(app_config.ICT_AI_GATE), "min_labelled": 100,
+        "gate": {"enabled": bool(app_config.ICT_AI_GATE),
+                 "min_labelled": int(getattr(app_config, "ICT_SHADOW_MIN_LABELLED", 100)),
                  "labelled_total": sum(a["operate"]["n"] + a["skip"]["n"] for a in arms.values())},
+        "shadow": shadow_report, "paired_v2v3": paired, "promotion": promotion,
         "recent": recent,
     }
 
@@ -2041,10 +2054,13 @@ def vyce_client_calls():
 
 @app.get("/api/ict/ai/reviews")
 def ict_ai_reviews(limit: int = Query(100, ge=1, le=500), status: Optional[str] = None):
-    """Latest reviews (board shows them joined to ideas; this is the raw feed)."""
-    rows = storage.sql.latest_ai_reviews(limit=limit)
+    """Latest reviews (board shows them joined to ideas; this is the raw feed). P2-04: filter before limit."""
+    # Filter in SQL (before LIMIT) — Python filtering after LIMIT undercounts.
+    where, params = [], []
     if status:
-        rows = [r for r in rows if r.get("status") == status]
+        where.append("status = ?"); params.append(status)
+    sql = f"SELECT * FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, review_id LIMIT ?"
+    rows = storage.sql.latest_ai_reviews(limit=limit, status=status)
     return {"items": [_ai_review_view(r) for r in rows], "counts": storage.sql.ai_review_counts()}
 
 

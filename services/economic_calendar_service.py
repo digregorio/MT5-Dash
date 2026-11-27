@@ -19,6 +19,7 @@ import pandas as pd
 
 from config import CALENDAR_REFRESH_HOURS
 from core.time_service import NY_TZ, TimeService
+from services.us_holidays import is_us_holiday, next_us_holiday
 
 logger = logging.getLogger(__name__)
 
@@ -649,6 +650,75 @@ class EconomicCalendarService:
     #: the American window anyway: focus stays on the US data.
     US_WINDOW_SHADOW_MINUTES = 120.0
 
+    #: US market holidays (NYSE/NASDAQ full closures) are an advance-notice
+    #: tier of their own: the operator wants to know *before* the closed day.
+    #: Ladder (single-shot, deduped in the persisted alert state): one week
+    #: out, the day before, and the morning of the holiday itself.
+    HOLIDAY_ALERT_LADDER = ((7 * 1440, "d7"), (1440, "d1"), (0, "today"))
+
+    def _holiday_item(self, day_str: str, now) -> Optional[Dict[str, Any]]:
+        """Briefing-style row for the US market holiday on ``day_str`` (dd/mm/yyyy)."""
+        try:
+            day = datetime.strptime(day_str, "%d/%m/%Y").date()
+        except (TypeError, ValueError):
+            return None
+        name = is_us_holiday(day)
+        if name is None:
+            return None
+        start = NY_TZ.localize(datetime(day.year, day.month, day.day))
+        minutes = (start - now).total_seconds() / 60
+        return {
+            "date": day_str,
+            "tier": "us_holiday",
+            "event": f"Feriado nos EUA — {name}",
+            "currency": "USD",
+            "time": "00:00",
+            "minutes": int(minutes),
+            "importance": "high",
+            "actual": "",
+            "forecast": "",
+            "previous": "",
+        }
+
+    def _holiday_alerts(self, now) -> List[Dict[str, Any]]:
+        """Advance notices for the next US market holiday (D-7 / D-1 / day-of).
+
+        Fires at most one rung per check (the most urgent applicable), and
+        never repeats a rung: deduped in the persisted ``_alerted_events``.
+        """
+        found = next_us_holiday(now.date())
+        if found is None:
+            return []
+        holiday, name = found
+        start = NY_TZ.localize(datetime(holiday.year, holiday.month, holiday.day))
+        minutes = (start - now).total_seconds() / 60
+        rung = None
+        if minutes <= 0:
+            rung = "today"  # minutes in [-1440, 0]: the holiday day itself
+        elif minutes <= 1440:
+            rung = "d1"
+        elif minutes <= 7 * 1440:
+            rung = "d7"
+        if rung is None:
+            return []
+        alert_key = f"us_holiday:{holiday.isoformat()}_{rung}"
+        if alert_key in self._alerted_events:
+            return []
+        self._alerted_events[alert_key] = datetime.now().isoformat(timespec="seconds")
+        day_label = holiday.strftime("%d/%m/%Y")
+        if rung == "today":
+            message = f"🇺🇸 Feriado hoje nos EUA — mercado fechado: {name} ({day_label})."
+        else:
+            when = f"em ~{int(minutes // 60)}h" if minutes < 1440 else f"em {int(minutes // 1440)} dia(s)"
+            message = (f"🇺🇸 Feriado nos EUA {when} — mercado fechado: {name} ({day_label}).")
+        return [{
+            "type": f"us_holiday_{rung}",
+            "tier": "us_holiday",
+            "event": {"event": name, "currency": "USD", "date": day_label, "time": "00:00"},
+            "minutes": int(minutes),
+            "message": message,
+        }]
+
     @classmethod
     def event_priority(cls, event: Dict[str, Any]) -> Optional[str]:
         """Classify one calendar event: ``us_tier1`` / ``us_tier2`` /
@@ -744,10 +814,15 @@ class EconomicCalendarService:
         """Tiered pre-event alerts (D-1/1h/30m ladder for US tier-1)."""
         self.reload_cache_if_newer()
         with self._lock:
-            if self._cache is None or self._cache.empty:
-                return []
             now = self._now_ny()
             alerts: List[Dict[str, Any]] = []
+            # US market holidays are knowledge, not feed data: they alert even
+            # when the economic feed is dead (the holiday is always known).
+            alerts.extend(self._holiday_alerts(now))
+            if self._cache is None or self._cache.empty:
+                if alerts:
+                    self._save_alert_state()
+                return alerts
             # Today AND tomorrow: the tier-1 ladder starts at D-1 (24h before),
             # so tomorrow's payroll must be visible to tonight's check.
             for offset_day in (0, 1):
@@ -792,11 +867,19 @@ class EconomicCalendarService:
         """
         self.reload_cache_if_newer()
         with self._lock:
-            if self._cache is None or self._cache.empty:
-                return []
             now = self._now_ny()
             day = now.strftime("%d/%m/%Y")
             items: List[Dict[str, Any]] = []
+            holiday_item = self._holiday_item(day, now)
+            if holiday_item is not None:
+                # The whole session is closed: midnight-to-midnight relevance,
+                # immune to the past-minutes window below.
+                items.append({"tier": "us_holiday", "event": holiday_item["event"],
+                              "currency": "USD", "time": "00:00",
+                              "minutes": int(holiday_item["minutes"]), "actual": "",
+                              "forecast": "", "previous": ""})
+            if self._cache is None or self._cache.empty:
+                return items
             for ranked in self._ranked_day_events(day):
                 if ranked["tier"] not in ("us_tier1", "global_tier1"):
                     continue
@@ -828,8 +911,6 @@ class EconomicCalendarService:
         """
         self.reload_cache_if_newer()
         with self._lock:
-            if self._cache is None or self._cache.empty:
-                return []
             now = self._now_ny()
             monday = now.date() - timedelta(days=now.weekday())
             if now.weekday() >= 5:
@@ -837,6 +918,11 @@ class EconomicCalendarService:
             items: List[Dict[str, Any]] = []
             for offset in range(5):
                 day = (monday + timedelta(days=offset)).strftime("%d/%m/%Y")
+                holiday_item = self._holiday_item(day, now)
+                if holiday_item is not None:
+                    items.append(holiday_item)
+                if self._cache is None or self._cache.empty:
+                    continue
                 for ranked in self._ranked_day_events(day):
                     minutes = (ranked["event_dt"] - now).total_seconds() / 60
                     items.append({
@@ -862,24 +948,34 @@ class EconomicCalendarService:
         """
         self.reload_cache_if_newer()
         with self._lock:
-            if self._cache is None or self._cache.empty:
-                return None
             now = self._now_ny()
-            for offset_day in (0, 1):
-                day = (now + timedelta(days=offset_day)).strftime("%d/%m/%Y")
-                for ranked in self._ranked_day_events(day):
-                    if ranked["tier"] not in ("us_tier1", "global_tier1"):
-                        continue
-                    minutes = (ranked["event_dt"] - now).total_seconds() / 60
-                    if 0 <= minutes <= max_minutes:
-                        return {
-                            "tier": ranked["tier"],
-                            "event": ranked["event"].get("event"),
-                            "currency": ranked["event"].get("currency"),
-                            "minutes": int(minutes),
-                            "when": ranked["event_dt"].isoformat(timespec="seconds"),
-                        }
-            return None
+            best: Optional[Dict[str, Any]] = None
+            # A US market holiday inside the window is a candidate like any
+            # release (same banner contract); the earliest wins.
+            found = next_us_holiday(now.date())
+            if found is not None:
+                holiday, name = found
+                start = NY_TZ.localize(datetime(holiday.year, holiday.month, holiday.day))
+                minutes = (start - now).total_seconds() / 60
+                if 0 <= minutes <= max_minutes:
+                    best = {"tier": "us_holiday", "event": name, "currency": "USD",
+                            "minutes": int(minutes), "when": start.isoformat(timespec="seconds")}
+            if self._cache is not None and not self._cache.empty:
+                for offset_day in (0, 1):
+                    day = (now + timedelta(days=offset_day)).strftime("%d/%m/%Y")
+                    for ranked in self._ranked_day_events(day):
+                        if ranked["tier"] not in ("us_tier1", "global_tier1"):
+                            continue
+                        minutes = (ranked["event_dt"] - now).total_seconds() / 60
+                        if 0 <= minutes <= max_minutes and (best is None or minutes < best["minutes"]):
+                            best = {
+                                "tier": ranked["tier"],
+                                "event": ranked["event"].get("event"),
+                                "currency": ranked["event"].get("currency"),
+                                "minutes": int(minutes),
+                                "when": ranked["event_dt"].isoformat(timespec="seconds"),
+                            }
+            return best
 
 
 _calendar_service: Optional[EconomicCalendarService] = None

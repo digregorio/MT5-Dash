@@ -111,6 +111,8 @@ class AiReviewer:
             "gate": bool(config.ICT_AI_GATE),
             "budget": {"daily_limit": config.ICT_AI_MAX_REVIEWS_PER_DAY,
                        "client_calls_today": vyce_client.calls_today(),
+                       "per_arm_limit": int(getattr(config, 'ICT_AI_MAX_PER_ARM_PER_DAY', 0) or 0),
+                       "calls_by_arm": {m: vyce_client.calls_today_for(m) for m in self.models()},
                        "reviews_today": counts.get("valid", 0) + counts.get("invalid", 0),
                        "max_per_hour": config.ICT_AI_MAX_PER_HOUR},
             "breaker": {m: {**vyce_client.breaker_state(settings.provider_for(m)[1]),
@@ -160,9 +162,11 @@ class AiReviewer:
 
     def _call_policy(self, arm: str) -> tuple[float, int]:
         """Bound slow arms independently so they do not distort faster arms."""
+        if arm.startswith("moonshotai/"):
+            return config.ICT_AI_KIMI_TIMEOUT, config.ICT_AI_SLOW_MAX_RETRIES
         if arm.startswith("stepfun-ai/"):
             return config.ICT_AI_SLOW_TIMEOUT, config.ICT_AI_SLOW_MAX_RETRIES
-        if arm.startswith(("glm-", "minimax/")):
+        if arm.startswith(("glm-", "minimaxai/")):
             return config.ICT_AI_MEDIUM_TIMEOUT, 1
         return config.ICT_AI_TIMEOUT, vyce_client.MAX_RETRIES
 
@@ -184,6 +188,7 @@ class AiReviewer:
                                     model=model, api_key=key or None, base_url=base or None,
                                     timeout=timeout, max_retries=retries,
                                     daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                                    per_arm_limit=int(getattr(config, 'ICT_AI_MAX_PER_ARM_PER_DAY', 0) or 0),
                                     breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
                                     breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
 
@@ -204,13 +209,41 @@ class AiReviewer:
         return call, "fallback"
 
     # --------------------------------------------------------- candidates
+    @staticmethod
+    def cache_decision(cached: Optional[dict[str, Any]], prompt_version: str) -> Optional[dict[str, Any]]:
+        """Single source of truth for cache hits (P1-04): used by candidates() AND review_idea().
+
+        Returns the cached row if it must be treated as a hit (valid + same
+        prompt, or non-valid + same prompt + within TTL); else None.
+        """
+        if not cached:
+            return None
+        same_prompt = cached.get("prompt_version") == prompt_version
+        if not same_prompt:
+            return None
+        status = str(cached.get("status") or "")
+        if status == "valid":
+            return cached
+        is_transient = (status in config.ICT_AI_TRANSIENT_ERRORS or status.startswith("error:http_5"))
+        ttl = (config.ICT_AI_TRANSIENT_CACHE_TTL_HOURS if is_transient else config.ICT_AI_INVALID_CACHE_TTL_HOURS)
+        created = cached.get("created_at")
+        try:
+            from datetime import datetime as _dt
+            age_h = (_dt.now() - _dt.fromisoformat(str(created))).total_seconds() / 3600.0
+            fresh = age_h < float(ttl)
+        except (ValueError, TypeError):
+            fresh = True
+        return cached if fresh else None
+
     def candidates(self, limit: int = 10) -> list[dict[str, Any]]:
         """Active ideas worth reviewing: deduped, news-clear, tier >= watch or probability.
 
         Replay ideas are excluded — the reviewer judges live decisions only.
+        P1-04: cache uses cache_decision with the ACTIVE prompt version per arm.
         """
         ideas = self.store.list_ideas(source="live", states=config.ICT_AI_CANDIDATE_STATES, limit=200)
         out = []
+        current_prompt = self.prompt_version()
         for idea in ideas:
             if idea.get("suppressed"):
                 continue
@@ -222,7 +255,7 @@ class AiReviewer:
             # Model race: an idea is only skipped when every arm has reviewed it —
             # the missing arms still owe their independent verdict.
             cached = [self.store.ai_review_by_input_hash(digest, arm) for arm in self.models()]
-            if all(cached):
+            if all(self.cache_decision(c, current_prompt) is not None for c in cached):
                 continue
             out.append(idea)
             if len(out) >= limit:
@@ -261,39 +294,11 @@ class AiReviewer:
                                                include_context=(prompt is review_v3))
         digest = review_payload.input_hash(payload)
         cached = self.store.ai_review_by_input_hash(digest, arm)
-        if cached:
-            same_prompt = cached.get("prompt_version") == prompt.VERSION
-            fresh = True
-            if cached.get("status") != "valid":
-                # A non-valid cache entry expires after a TTL so the arm
-                # eventually re-reviews the input (provider/model improvements).
-                # Transient errors (timeouts, upstream blips, rate limits) get a
-                # short TTL — they are worth retrying sooner — while
-                # deterministic failures keep the long invalid TTL.
-                status = str(cached.get("status") or "")
-                # Concrete 5xx codes are stored as e.g. ``error:http_503``;
-                # the class is matched by prefix (no literal ``error:http_5xx``
-                # status is ever written).
-                is_transient = (status in config.ICT_AI_TRANSIENT_ERRORS
-                                or status.startswith("error:http_5"))
-                ttl = (config.ICT_AI_TRANSIENT_CACHE_TTL_HOURS
-                       if is_transient
-                       else config.ICT_AI_INVALID_CACHE_TTL_HOURS)
-                created = cached.get("created_at")
-                try:
-                    from datetime import datetime as _dt
-                    age_h = (_dt.now() - _dt.fromisoformat(str(created))).total_seconds() / 3600.0
-                    fresh = age_h < ttl
-                except (ValueError, TypeError):
-                    fresh = True
-            if cached.get("status") == "valid" and same_prompt:
-                self.stats["cached"] += 1
-                return {**cached, "cached": True}
-            if cached.get("status") != "valid" and same_prompt and fresh:
-                # A deterministic failure (invalid/error) on the same input and
-                # the same prompt is not paid for again on every cycle.
-                self.stats["cached"] += 1
-                return {**cached, "cached": True}
+        # P1-04: single cache_decision helper shared with candidates().
+        hit = self.cache_decision(cached, prompt.VERSION)
+        if hit is not None:
+            self.stats["cached"] += 1
+            return {**hit, "cached": True}
 
         arm_key, arm_base = settings.provider_for(arm)
         if not arm_key:

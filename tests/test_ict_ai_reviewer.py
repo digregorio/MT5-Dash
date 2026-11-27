@@ -150,7 +150,10 @@ class FakeStore:
 
 @pytest.fixture()
 def no_key(monkeypatch):
+    # NVIDIA is the default provider now, so both keys must be absent for
+    # the not-configured path (primary + NVIDIA credential).
     monkeypatch.setattr(settings, "api_key", lambda: "")
+    monkeypatch.setattr(settings, "api_key_3", lambda: "")
 
 
 @pytest.fixture()
@@ -592,15 +595,24 @@ def with_wusrouter(monkeypatch):
     monkeypatch.setattr(settings, "base_url_2", lambda: P2_BASE)
     monkeypatch.setattr(settings, "api_key_5", lambda: "wus-test")
     monkeypatch.setattr(settings, "base_url_5", lambda: WUS_BASE)
+    # The concrete minimax→wusrouter fallback was removed (dead :free tier; +
+    # NVIDIA is principal now). These tests exercise the generic fallback
+    # mechanism, so they inject their own mapping.
+    monkeypatch.setattr(settings, "FALLBACKS", {"minimax/minimax-m3.1-flash": "wusrouter/minimax-m3.1-flash:free"})
     vyce_client.reset_state()
     yield
     vyce_client.reset_state()
 
 
-def test_fallback_model_for_mapping():
-    assert settings.fallback_model_for("minimax/minimax-m3.1-flash") == "wusrouter/minimax-m3.1-flash:free"
+def test_fallback_model_for_mapping(monkeypatch):
+    # No fallback configured in production: MiniMax is principal on NVIDIA.
+    assert settings.fallback_model_for("minimaxai/minimax-m3.1-flash") == ""
+    assert settings.fallback_model_for("minimax/minimax-m3.1-flash") == ""
     assert settings.fallback_model_for("deepseek-v4.1") == ""
     assert settings.fallback_model_for("") == ""
+    # The generic mechanism maps any explicitly configured equivalent model.
+    monkeypatch.setattr(settings, "FALLBACKS", {"minimaxai/minimax-m3.1-flash": "wusrouter/minimax-m3.1-flash:free"})
+    assert settings.fallback_model_for("minimaxai/minimax-m3.1-flash") == "wusrouter/minimax-m3.1-flash:free"
 
 
 def test_experientiallabs_hy4_uses_dedicated_provider(monkeypatch):

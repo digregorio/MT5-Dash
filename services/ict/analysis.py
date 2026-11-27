@@ -64,6 +64,8 @@ def lookahead_report(
     results: dict[str, Any] = {"ok": True, "cuts_checked": 0, "compared": 0,
                                "dropped_by_cap": 0, "mismatches": []}
     if len(bars) < min_bars:
+        results["ok"] = False
+        results["reason"] = "insufficient_data"
         return results
 
     for t in range(min_bars, len(bars) + 1):
@@ -71,7 +73,11 @@ def lookahead_report(
         if as_of is None:
             continue
         results["cuts_checked"] += 1
-        ref_rows = extract(bars[:min(t + horizon, len(bars))], as_of)
+        # P1-09: require effective future coverage; identical windows prove nothing.
+        extended_end = min(t + horizon, len(bars))
+        if extended_end <= t:
+            continue
+        ref_rows = extract(bars[:extended_end], as_of)
         trunc_rows = extract(bars[:t], as_of)
         if not ref_rows and not trunc_rows:
             continue
@@ -83,10 +89,17 @@ def lookahead_report(
             if r is None or w is None:
                 results["dropped_by_cap"] += 1
                 continue
+            # P1-09: compare score/tier/bias too, not features alone.
             diff_keys = _compare_two(r.get("features") or {}, w.get("features") or {})
+            for key in ("score", "tier", "bias"):
+                if key in r and key in w and r[key] != w[key]:
+                    diff_keys.append(key)
             if diff_keys:
                 results["ok"] = False
                 results["mismatches"].append({"cut": t, "setup_id": sid, "keys": diff_keys, "as_of": as_of})
+    if results["compared"] == 0:
+        results["ok"] = False
+        results["reason"] = "insufficient_data"
     return results
 
 
@@ -174,7 +187,7 @@ def walk_forward_report(
     Rows are sorted by ``detected_at`` first (same order ``labelled`` uses).
     """
     if len(rows) < min_train + step:
-        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": True, "reason": "few_rows"}
+        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": False, "reason": "few_rows"}
 
     rows = sorted(rows, key=lambda r: str(r.get("detected_at") or ""))
     train_kwargs = dict(kind=kind, min_train=min_train, folds=3, min_samples=10, min_skill=-1.0)
@@ -187,14 +200,29 @@ def walk_forward_report(
         model = calibration.train(rows[:cut], **train_kwargs)
         oos_preds: list[tuple[float, int]] = []
         ins_preds: list[tuple[float, int]] = []
+        # P1-09: only rows with a DECIDED outcome (alvo/stop) count; timeouts
+        # or missing outcomes must not be scored as y=0 losses.
+        def _y(row: dict[str, Any]) -> Optional[int]:
+            oc = row.get(outcome_key)
+            if oc == "alvo":
+                return 1
+            if oc == "stop":
+                return 0
+            return None
         for row in rows[:cut]:
+            y = _y(row)
+            if y is None:
+                continue
             pred = calibration.predict(model, row)
             if pred and pred.get("p") is not None:
-                ins_preds.append((float(pred["p"]), 1 if row.get(outcome_key) == "alvo" else 0))
+                ins_preds.append((float(pred["p"]), y))
         for row in rows[cut:cut + step]:
+            y = _y(row)
+            if y is None:
+                continue
             pred = calibration.predict(model, row)
             if pred and pred.get("p") is not None:
-                oos_preds.append((float(pred["p"]), 1 if row.get(outcome_key) == "alvo" else 0))
+                oos_preds.append((float(pred["p"]), y))
         if not oos_preds:
             continue
         oos = sum((p - y) ** 2 for p, y in oos_preds) / len(oos_preds)
@@ -206,7 +234,7 @@ def walk_forward_report(
                       "brier": round(oos, 4), "insample_brier": round(ins, 4) if ins is not None else None})
 
     if not folds:
-        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": True, "reason": "no_fold_produced"}
+        return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": False, "reason": "no_fold_produced"}
 
     oos_brier = sum(b * n for b, n in oos_pairs) / sum(n for _, n in oos_pairs)
     insample_brier = (sum(b * n for b, n in ins_pairs) / sum(n for _, n in ins_pairs)) if ins_pairs else None

@@ -174,6 +174,10 @@ def _merge(m5: list[Bar], coarse: list[Bar], since: datetime) -> list[Bar]:
     ``since`` holds prices from before it and is never used; M5 bars fill that head. M5
     bars newer than the last closed coarse bar are appended, so the live path is as fresh
     as the latest M5 close.
+
+    P1-06: completeness requires the EXPECTED number of M5 bars for the coarse
+    interval (12 for H1, etc.), not just high/low reproduction — a single M5
+    echoing a 60-min high/low is NOT a complete hour.
     """
     fine = [b for b in m5 if b[0] >= since]
     coarse = [b for b in coarse if b[0] >= since]
@@ -188,8 +192,10 @@ def _merge(m5: list[Bar], coarse: list[Bar], since: datetime) -> list[Bar]:
         while k < len(fine) and fine[k][0] < end:
             inside.append(fine[k])
             k += 1
+        expected = max(1, int(round(bar[4] / 5)))
         tol = 1e-7 * max(abs(bar[1]), abs(bar[2]), 1e-12)
-        complete = bool(inside) and max(b[1] for b in inside) >= bar[1] - tol and min(b[2] for b in inside) <= bar[2] + tol
+        complete = (len(inside) >= expected
+                    and max(b[1] for b in inside) >= bar[1] - tol and min(b[2] for b in inside) <= bar[2] + tol)
         out.extend(inside if complete else [bar])
     out.extend(fine[k:])
     return out
@@ -543,11 +549,16 @@ def outcome_stats(ideas: list[dict[str, Any]], kind: str = "m5") -> dict[str, An
     rr = [float((i.get(trade_key) or {}).get("rr") or 0.0) for i in resolved]
     ci = wilson(wins, decided)
     mean_rr = sum(rr) / len(rr) if rr else 0.0
+    _exp_r = round(sum(rs) / len(rs), 3) if rs else None
+    from services.ict import costs as _costs
+    _cost = _costs.cost_r()
     return {
         "n": len(resolved), "wins": wins, "losses": losses, "timeouts": timeouts,
         "win_rate": round(wins / decided, 4) if decided else None,
         "ci95": [round(ci[0], 4), round(ci[1], 4)] if ci else None,
-        "exp_r": round(sum(rs) / len(rs), 3) if rs else None,
+        "exp_r": _exp_r,
+        "exp_r_net": _costs.net_r(_exp_r, _cost) if _exp_r is not None else None,
+        "cost_r": round(_cost, 3),
         "total_r": round(sum(rs), 2) if rs else 0.0,
         "avg_rr": round(mean_rr, 2) if rr else None,
         "breakeven_win_rate": round(1 / (1 + mean_rr), 4) if mean_rr > 0 else None,

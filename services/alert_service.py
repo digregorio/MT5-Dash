@@ -330,7 +330,10 @@ class AlertService:
             logger.debug("Skipping all_positions_closed alert - already sent recently")
             return
 
-        is_profit = total_profit >= 0
+        # Prioritize operation_profit (equity-based realized result) over total_profit (floating fallback).
+        # total_profit is the floating P/L from the last snapshot when journal hasn't finalized deals yet.
+        display_profit = operation_profit if operation_profit is not None else total_profit
+        is_profit = display_profit >= 0
         outcome = "profit" if is_profit else "loss"
         if is_profit:
             title = "🎉 Operação encerrada — lucro"
@@ -343,7 +346,7 @@ class AlertService:
             ntfy_title = "📉 Posicoes Fechadas — Perda"
             ntfy_tags = ["warning", "chart_with_downwards_trend"]
 
-        message = f"{total_closed} posição(ões) encerrada(s). Resultado da operação: {total_profit:+.2f}"
+        message = f"{total_closed} posição(ões) encerrada(s). Resultado da operação: {display_profit:+.2f}"
         if day_profit is not None:
             day_line = f"Resultado do dia: {day_profit:+.2f}"
             if day_trades is not None:
@@ -351,7 +354,7 @@ class AlertService:
             message += f"\n{day_line}"
         ntfy_body = (
             f"{'✅' if is_profit else '💸'} {total_closed} posicao(oes) fechada(s)\n"
-            f"💵 Operacao: {total_profit:+.2f} USD"
+            f"💵 Operacao: {display_profit:+.2f} USD"
         )
         if day_profit is not None:
             ntfy_body += f"\n📅 Dia: {day_profit:+.2f} USD" + (f" ({day_trades} trades)" if day_trades is not None else "")

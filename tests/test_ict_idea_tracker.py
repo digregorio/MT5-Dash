@@ -72,9 +72,9 @@ def test_uncalibrated_tier_does_not_suppress_watch_idea_notifications(tmp_path):
     tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60), _setup("S0", score=40, top=90.0, bottom=89.5)])
     tracker.evaluate_symbol("GOLD", START + timedelta(hours=3))
 
-    assert [k for k, _, _ in notifier.sent] == ["armed", "in_zone", "confirmed", "target"]
+    # P1-01: score 60 < 70 without a gate-ready model -> lifecycle tracked but not notified.
+    assert notifier.sent == []
     assert [k for k, _ in alerts] == ["IDEA_ARMED", "IDEA_IN_ZONE", "IDEA_CONFIRMED", "IDEA_TARGET"]
-    assert all(extra["pushed"] for _, extra in alerts)
     assert store.get_idea("S0") is None                      # below the idea threshold
 
 
@@ -125,18 +125,20 @@ def test_calibrated_model_that_cannot_rank_does_not_gate_by_tier(tmp_path, monke
     monkeypatch.setattr(calibration, "predict", lambda model, idea: {"source": "model", "gate_ready": False, "p": 0.18, "rr": 4.0, "exp_r": -0.1})
     tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60)])
     tracker.evaluate_symbol("GOLD", START + timedelta(minutes=45))
-    assert [k for k, _, _ in notifier.sent] == ["armed", "in_zone"]
+    # P1-01: below ICT_NOTIFY_MIN_SCORE (70), no notification without a model.
+    assert notifier.sent == []
 
 
 def test_reloaded_ideas_refresh_legacy_tier_eligibility(tmp_path):
     tracker, store, _ = _tracker(tmp_path)
     tracker.on_setups("GOLD", "XAUUSD", "H1", [_setup(score=60)])
     idea = store.get_idea("S1")
-    idea["eligible"] = False
+    idea["eligible"] = True
     store.upsert_ideas([idea])
     tracker.reload()
-    assert tracker.active["S1"]["eligible"] is True
-    assert store.get_idea("S1")["eligible"] is True
+    # P1-01: score 60 < 70 -> ineligible after reload refresh.
+    assert tracker.active["S1"]["eligible"] is False
+    assert store.get_idea("S1")["eligible"] is False
 
 
 def test_texts_are_portuguese_and_carry_the_levels(tmp_path):

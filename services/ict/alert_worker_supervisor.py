@@ -118,6 +118,20 @@ class AlertWorkerSupervisor:
 
     def run(self) -> int:
         self._install_signal_handlers()
+        # P2-01: a duplicate supervisor (e.g. double-clicked bat) must not
+        # spawn duplicate workers racing on the lock. Probe the worker lock:
+        # if another supervisor/worker already owns it, stand down.
+        try:
+            from utils.process_lock import ProcessLock as _Probe
+            from pathlib import Path as _P
+            import config as _cfg
+            _probe = _Probe("ict_alert_worker_supervisor", _P(getattr(_cfg, "DATA_DIR", "data")))
+            if not _probe.acquire():
+                logger.error("another ICT alert supervisor is already running - exiting")
+                return 1
+            _probe.release()
+        except Exception:  # noqa: BLE001 - lock probe is best-effort
+            pass
         backoff = self.start_backoff
         restarts = 0
 

@@ -51,7 +51,8 @@ def _resolved_and_active(store):
 def test_board_lists_ideas_in_progress_first_with_utc_times_and_live_distance(client):
     api, store = client
     won, waiting = _resolved_and_active(store)
-    store.upsert_ideas([{**won, "resolved_at": datetime.now().isoformat(timespec="seconds")}])
+    from services.trade_enrichment import server_now as _sn
+    store.upsert_ideas([{**won, "resolved_at": _sn(main._ict_offset()).isoformat(timespec="seconds")}])
     body = api.get("/api/ict/ideas").json()
     ids = [i["idea_id"] for i in body["items"]]
     assert ids[0] == "S-wait" and won["idea_id"] in ids

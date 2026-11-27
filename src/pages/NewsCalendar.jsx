@@ -8,8 +8,9 @@ const TIER_LABEL = {
   us_tier1: 'EUA · alto impacto',
   us_tier2: 'EUA',
   global_tier1: 'Global · alto impacto',
+  us_holiday: 'EUA · feriado (mercado fechado)',
 };
-const TIER_TONE = { us_tier1: 'bad', us_tier2: 'warn', global_tier1: 'warn' };
+const TIER_TONE = { us_tier1: 'bad', us_tier2: 'warn', global_tier1: 'warn', us_holiday: 'bad' };
 
 const countdown = minutes => {
   if (minutes == null) return '';
@@ -80,6 +81,7 @@ export default function NewsCalendar() {
               <option value="us_tier1">EUA · alto impacto</option>
               <option value="us_tier2">EUA (rotina)</option>
               <option value="global_tier1">Global · alto impacto</option>
+              <option value="us_holiday">EUA · feriado (mercado fechado)</option>
             </select>
           </label>
           <button className="btn small" onClick={load}>↻ Atualizar</button>
@@ -107,7 +109,9 @@ export default function NewsCalendar() {
                 <span>{e.event}</span>,
                 <span className="muted">{e.currency}</span>,
                 <Badge tone={TIER_TONE[e.tier] || 'muted'}>{TIER_LABEL[e.tier] || e.tier}</Badge>,
-                e.minutes <= 0
+                e.tier === 'us_holiday'
+                  ? <Badge tone="bad">{e.minutes <= 0 ? 'fechado hoje' : `fechado ${countdown(e.minutes)}`}</Badge>
+                  : e.minutes <= 0
                   ? <Badge tone="muted">saiu{e.actual ? ` · real ${e.actual}` : ''}</Badge>
                   : <Badge tone={e.tier === 'us_tier1' ? 'bad' : 'warn'}>{countdown(e.minutes)}</Badge>,
                 <span>{e.forecast || '—'}</span>,

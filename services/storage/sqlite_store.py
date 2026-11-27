@@ -29,7 +29,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -89,6 +89,9 @@ _MIGRATIONS: dict[int, str] = {
         payload TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_alerts_key ON alerts(alert_key, created_at);
+    -- P1-07: alert_key must be unique for idempotent outbox retries.
+    DELETE FROM alerts WHERE id NOT IN (SELECT MIN(id) FROM alerts GROUP BY alert_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_key_unique ON alerts(alert_key);
     CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at);
     CREATE TABLE IF NOT EXISTS commands_audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -187,6 +190,38 @@ _MIGRATIONS: dict[int, str] = {
         recorded_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_dst_trade_events ON dst_trades(trade_id, event_id);
+    """,
+    8: """
+    CREATE TABLE IF NOT EXISTS ict_watermarks (
+        symbol TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        last_attempt TEXT,
+        last_success TEXT,
+        last_closed_bar TEXT,
+        ok INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        updated_at TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY(symbol, timeframe)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ict_watermarks_success ON ict_watermarks(last_success);
+    """,
+    9: """
+    CREATE TABLE IF NOT EXISTS ict_outbox (
+        id TEXT PRIMARY KEY,
+        idea_id TEXT NOT NULL,
+        transition_key TEXT NOT NULL,
+        state TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'live',
+        status TEXT NOT NULL DEFAULT 'pending',
+        pushed INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        UNIQUE(idea_id, transition_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ict_outbox_idea ON ict_outbox(idea_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ict_outbox_status ON ict_outbox(status, created_at);
     """,
 }
 
@@ -585,6 +620,22 @@ class SQLiteStore:
         for idea in ideas:
             if not idea.get("idea_id"):
                 continue
+            idea = dict(idea)
+            # Payload-level final-state protection (readers parse payload).
+            try:
+                existing = self.get_idea(str(idea["idea_id"]))
+            except Exception:
+                existing = None
+            if existing and existing.get("state") in ("alvo", "stop", "tempo", "expirada", "invalidada", "descartada", "sem_m5"):
+                # Keep the FINAL state itself always; outcome/result/resolved
+                # only fill gaps (explicit later values still win).
+                idea["state"] = existing["state"]
+                if existing.get("outcome") is not None and idea.get("outcome") is None:
+                    idea["outcome"] = existing.get("outcome")
+                if existing.get("result_r") is not None and idea.get("result_r") is None:
+                    idea["result_r"] = existing.get("result_r")
+                if existing.get("resolved_at") is not None and idea.get("resolved_at") is None:
+                    idea["resolved_at"] = existing.get("resolved_at")
             values = [idea.get(column) for column in self._IDEA_COLUMNS]
             values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
             score = idea.get("score")
@@ -593,7 +644,11 @@ class SQLiteStore:
             values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
             rows.append((*values, now, now, _dumps(idea)))
         columns = ", ".join(self._IDEA_COLUMNS)
+        # Never regress a final state: alvo/stop/tempo/expirada/etc. are sticky.
+        _FINAL = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
         updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
+        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL} THEN ict_ideas.state ELSE excluded.state END")
+        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
         self._write_many(
             f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
             f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
@@ -733,12 +788,15 @@ class SQLiteStore:
             "via_fallback": bool(row["via_fallback"]) if "via_fallback" in row.keys() else False,
         }
 
-    def latest_ai_reviews(self, limit: int = 500, since: Optional[str] = None) -> list[dict[str, Any]]:
-        """Newest reviews; joined with ideas by the API, not here."""
+    def latest_ai_reviews(self, limit: int = 500, since: Optional[str] = None, status: Optional[str] = None) -> list[dict[str, Any]]:
+        """Newest reviews; joined with ideas by the API, not here. P2-04: status filtered before LIMIT."""
         where, params = [], []
         if since:
             where.append("created_at >= ?")
             params.append(since)
+        if status:
+            where.append("status = ?")
+            params.append(status)
         sql = f"SELECT * FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, review_id LIMIT ?"
         return [self._review_row(r) for r in self._rows(sql, (*params, int(limit)))]
 
@@ -961,7 +1019,7 @@ class SQLiteStore:
         created = alert.get("created_at") or _now()
         alert = {**alert, "created_at": created}
         self._write(
-            "INSERT INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (key, alert.get("type"), alert.get("severity"), alert.get("symbol"), alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
              int(alert.get("score") or 0), created, _dumps(alert)),
         )
@@ -1003,6 +1061,163 @@ class SQLiteStore:
     def list_ict_health(self) -> list[dict[str, Any]]:
         out = []
         for r in self._rows("SELECT payload, updated_at FROM ict_health ORDER BY symbol"):
+            payload = _loads(r["payload"]) or {}
+            payload["updated_at"] = r["updated_at"]
+            out.append(payload)
+        return out
+
+    # --------------------------------------------------------------- watermark
+    def set_watermark(self, symbol: str, timeframe: str, payload: dict[str, Any]) -> None:
+        self._write(
+            "INSERT INTO ict_watermarks(symbol, timeframe, last_attempt, last_success, last_closed_bar, ok, error, updated_at, payload) "
+            "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol, timeframe) DO UPDATE SET "
+            "last_attempt=excluded.last_attempt, last_success=excluded.last_success, "
+            "last_closed_bar=excluded.last_closed_bar, ok=excluded.ok, error=excluded.error, "
+            "updated_at=excluded.updated_at, payload=excluded.payload",
+            (symbol, str(timeframe or "").upper(), payload.get("last_attempt"), payload.get("last_success"),
+             payload.get("last_closed_bar"), 1 if payload.get("ok") else 0, payload.get("error"), _now(), _dumps(payload)),
+        )
+
+    def list_watermarks(self) -> list[dict[str, Any]]:
+        out = []
+        for r in self._rows("SELECT payload, updated_at FROM ict_watermarks ORDER BY symbol, timeframe"):
+            payload = _loads(r["payload"]) or {}
+            payload["updated_at"] = r["updated_at"]
+            out.append(payload)
+        return out
+
+    # ------------------------------------------------------------------ outbox
+    def commit_idea_event(self, idea: dict[str, Any], alert: Optional[dict[str, Any]] = None,
+                          outbox: Optional[dict[str, Any]] = None) -> bool:
+        """Atomically: upsert da ideia + insert do alerta + insert do outbox.
+
+        Na falha (ex.: disco/lock), nada é persistido — o chamador NÃO deve
+        disparar o push externo. `idea`/`alert`/`outbox` são os payloads já
+        montados pelo chamador; o outbox é ignorado quando ausente.
+        """
+        if not idea.get("idea_id"):
+            return False
+        now = _now()
+        values = [idea.get(column) for column in self._IDEA_COLUMNS]
+        values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
+        score = idea.get("score")
+        values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
+        probability = idea.get("probability")
+        values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
+        columns = ", ".join(self._IDEA_COLUMNS)
+        updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
+        _FINAL_C = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
+        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL_C} THEN ict_ideas.state ELSE excluded.state END")
+        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
+        for attempt in range(5):
+            try:
+                with self._lock, closing(self._connect()) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        conn.execute(
+                            f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
+                            f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
+                            (*values, now, now, _dumps(idea)),
+                        )
+                        if alert is not None:
+                            alert = {**alert, "created_at": alert.get("created_at") or now}
+                            conn.execute(
+                                "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (str(alert.get("alert_key") or ""), alert.get("type"), alert.get("severity"), alert.get("symbol"),
+                                 alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
+                                 int(alert.get("score") or 0), alert["created_at"], _dumps(alert)),
+                            )
+                        if outbox is not None:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO ict_outbox(id, idea_id, transition_key, state, mode, status, pushed, created_at, updated_at, payload) "
+                                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (str(outbox.get("id") or ""), idea.get("idea_id"), str(outbox.get("transition_key") or ""),
+                                 str(outbox.get("state") or ""), str(outbox.get("mode") or "live"),
+                                 str(outbox.get("status") or "pending"), outbox.get("pushed"), now, now, _dumps(outbox)),
+                            )
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                return True
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < 4:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise
+        return False
+
+    def commit_idea_batch(self, idea: dict[str, Any], pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> bool:
+        """Atomically: upsert da ideia + N alertas + N outboxes (P0-01).
+
+        Toda a transicao deve durar ou nada dura: nunca persistir eventos
+        sem os alertas/outboxes correspondentes.
+        """
+        if not idea.get("idea_id"):
+            return False
+        now = _now()
+        values = [idea.get(column) for column in self._IDEA_COLUMNS]
+        values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
+        score = idea.get("score")
+        values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
+        probability = idea.get("probability")
+        values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
+        columns = ", ".join(self._IDEA_COLUMNS)
+        updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
+        _FINAL_C = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
+        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL_C} THEN ict_ideas.state ELSE excluded.state END")
+        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
+        for attempt in range(5):
+            try:
+                with self._lock, closing(self._connect()) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        conn.execute(
+                            f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
+                            f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
+                            (*values, now, now, _dumps(idea)),
+                        )
+                        for alert, outbox in pairs:
+                            if alert is not None:
+                                alert = {**alert, "created_at": alert.get("created_at") or now}
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                    (str(alert.get("alert_key") or ""), alert.get("type"), alert.get("severity"), alert.get("symbol"),
+                                     alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
+                                     int(alert.get("score") or 0), alert["created_at"], _dumps(alert)),
+                                )
+                            if outbox is not None:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO ict_outbox(id, idea_id, transition_key, state, mode, status, pushed, created_at, updated_at, payload) "
+                                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                    (str(outbox.get("id") or ""), idea.get("idea_id"), str(outbox.get("transition_key") or ""),
+                                     str(outbox.get("state") or ""), str(outbox.get("mode") or "live"),
+                                     str(outbox.get("status") or "pending"), outbox.get("pushed"), now, now, _dumps(outbox)),
+                                )
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                return True
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < 4:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise
+        return False
+
+    def update_outbox(self, idea_id: str, transition_key: str, status: str, pushed: Optional[bool] = None) -> None:
+        rows = self._rows("SELECT payload, status, pushed FROM ict_outbox WHERE idea_id=? AND transition_key=?", (idea_id, transition_key))
+        payload = (_loads(rows[0]["payload"]) or {}) if rows else {}
+        # Preserve explicitly: omitted pushed must not nullify a delivered mark.
+        effective_pushed = pushed if pushed is not None else (payload.get("pushed") if isinstance(payload.get("pushed"), bool) else (bool(rows[0]["pushed"]) if rows and rows[0]["pushed"] is not None else None))
+        payload.update({"status": status, "pushed": effective_pushed})
+        self._write("UPDATE ict_outbox SET status=?, pushed=?, updated_at=?, payload=? WHERE idea_id=? AND transition_key=?",
+                    (status, None if effective_pushed is None else (1 if effective_pushed else 0), _now(), _dumps(payload), idea_id, transition_key))
+
+    def list_outbox(self, limit: int = 200) -> list[dict[str, Any]]:
+        out = []
+        for r in self._rows("SELECT payload, updated_at FROM ict_outbox ORDER BY created_at DESC LIMIT ?", (int(limit),)):
             payload = _loads(r["payload"]) or {}
             payload["updated_at"] = r["updated_at"]
             out.append(payload)

@@ -281,14 +281,14 @@ def market_structure(bars: list[Bar], swings: list[dict[str, Any]]) -> dict[str,
 
 
 # --------------------------------------------------------------- imbalance
-def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15, close_filter: bool = False) -> list[dict[str, Any]]:
+def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15, close_filter: bool = False, atr_period: int = 14) -> list[dict[str, Any]]:
     """Three-candle gaps; ``close_filter`` also requires the middle candle to close beyond the gap edge.
 
     The close filter (as in LuxAlgo's FVG indicator) drops gaps printed by a wick whose candle
     closed weakly, which is not displacement.
     """
     gaps: list[dict[str, Any]] = []
-    local = _atr_series(bars)
+    local = _atr_series(bars, atr_period)
     for i in range(2, len(bars)):
         ref = local[i] if i < len(local) and local[i] > 0 else atr_value
         threshold = ref * min_atr
@@ -325,7 +325,7 @@ def fair_value_gaps(bars: list[Bar], atr_value: float, min_atr: float = 0.15, cl
 
 
 def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]], k: float = 1.5,
-                  close_frac: float = 2 / 3) -> list[dict[str, Any]]:
+                  close_frac: float = 2 / 3, atr_period: int = 14) -> list[dict[str, Any]]:
     """Displacement candles (ICT strict): ONLY the middle candle of a 3-candle FVG
     that also meets body/close criteria. A strong candle without an FVG is just
     a strong candle — not displacement.
@@ -334,7 +334,7 @@ def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]],
     out = []
     if atr_value <= 0:
         return out
-    local = _atr_series(bars)
+    local = _atr_series(bars, atr_period)
     for i, bar in enumerate(bars):
         # Only the middle candle of an FVG can be displacement
         gap = fvg_middle.get(i)
@@ -350,7 +350,10 @@ def displacements(bars: list[Bar], atr_value: float, gaps: list[dict[str, Any]],
         frac = (c - lo) / rng if c >= o else (hi - c) / rng
         if close_frac > 0 and frac < close_frac:
             continue
-        out.append({"index": i, "time": bar["time"], "direction": "bullish" if c > o else "bearish",
+        disp_dir = "bullish" if c > o else "bearish"
+        if gap.get("bias") not in (disp_dir, None):
+            continue  # P1-11: displacement opposite to its FVG is not the gap's displacement
+        out.append({"index": i, "time": bar["time"], "direction": disp_dir,
                     "body": body, "atr_multiple": round(body / ref, 2) if ref else 0.0, "close_frac": round(frac, 3),
                     "with_fvg": True, "fvg_time": gap["time"]})
     return out
@@ -581,14 +584,34 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
                 continue
             for side, price, extreme_index in (("buy_side", window["high"], window["high_index"]), ("sell_side", window["low"], window["low_index"])):
                 # G-4: breakout check — has price CLOSED beyond this level since the session ended?
+                # P1-11: a single closing bar beyond is a pending raid, not a break;
+                # only a SUSTAINED close beyond (raid_max_bars window) retires the pool,
+                # so multibar reclaims are evaluated by liquidity_sweeps, not pre-removed.
                 session_end_idx = window["end_index"]
                 segment = bars[session_end_idx + 1:] if session_end_idx + 1 < len(bars) else []
                 broken = False
                 if segment:
+                    raid = 3  # sweep_max_bars default window
                     if side == "buy_side":
-                        broken = any(_f(b["close"]) > price for b in segment)
+                        streak = 0
+                        for b in segment:
+                            if _f(b["close"]) > price:
+                                streak += 1
+                                if streak > raid:
+                                    broken = True
+                                    break
+                            else:
+                                streak = 0
                     else:
-                        broken = any(_f(b["close"]) < price for b in segment)
+                        streak = 0
+                        for b in segment:
+                            if _f(b["close"]) < price:
+                                streak += 1
+                                if streak > raid:
+                                    broken = True
+                                    break
+                            else:
+                                streak = 0
                 if broken:
                     continue  # breakout: no longer liquidity, now structure
                 pools.append({"kind": f"{window['pool']}_{'H' if side == 'buy_side' else 'L'}", "side": side, "price": price,
@@ -667,11 +690,14 @@ def liquidity_sweeps(bars: list[Bar], pools: list[dict[str, Any]], lookback: int
     only reclaims it one or two bars later. If the close stays beyond the level
     past the window it is a *break* (BOS), not a sweep, and the pool is retired
     without firing. One event per pool (liquidity taken).
+
+    P1-11: scan from bar 0 (pool at index 0 with a sweep on bar 0 is valid).
     """
     sweeps = []
-    start = max(1, len(bars) - lookback)
+    start = max(0, len(bars) - lookback)  # P1-11: was max(1, ...) — bar-0 sweeps lost
     for pool in pools:
-        first = max(start, int(pool.get("index", 0)) + 1)
+        pool_idx = int(pool.get("index", 0))
+        first = max(start, pool_idx + 1) if pool_idx > 0 else max(start, 0)  # pre-existing pool may sweep on bar 0
         level = pool["price"]
         pierced: Optional[dict[str, Any]] = None   # {bar, ext} while the raid is open
         for j in range(first, len(bars)):
@@ -924,9 +950,10 @@ def build_setups(symbol: str, timeframe: str, bars: list[Bar], bias: Optional[st
             else:
                 levels = intact_levels(bars, pools, "buy_side" if long_ else "sell_side", entry, upto)
             for level in levels:
-                level["r"] = round(abs(level["price"] - entry) / risk, 2)
+                level["r_raw"] = abs(level["price"] - entry) / risk
+                level["r"] = round(level["r_raw"], 2)
             min_rr = float(config.get("min_rr", 0.0))
-            target_i = next((i for i, level in enumerate(levels) if level["r"] >= min_rr), None)
+            target_i = next((i for i, level in enumerate(levels) if level.get("r_raw", level["r"]) >= min_rr), None)  # P1-11: raw RR gate
             if target_i is None:
                 reject(f"sem liquidez a {min_rr:g}R ou mais")
                 continue
@@ -1096,8 +1123,8 @@ def analyze_timeframe(symbol: str, timeframe: str, bars: list[Bar], *, bias: Opt
     atr_value = atr(bars, cfg["atr_period"])
     swings = find_swings(bars, cfg["swing_left"], cfg["swing_right"])
     structure = market_structure(bars, swings)
-    gaps = fair_value_gaps(bars, atr_value, cfg["fvg_min_atr"], bool(cfg.get("fvg_close_filter", True)))
-    disp = displacements(bars, atr_value, gaps, cfg["displacement_atr"], cfg["displacement_close_frac"])
+    gaps = fair_value_gaps(bars, atr_value, cfg["fvg_min_atr"], bool(cfg.get("fvg_close_filter", True)), atr_period=cfg["atr_period"])
+    disp = displacements(bars, atr_value, gaps, cfg["displacement_atr"], cfg["displacement_close_frac"], atr_period=cfg["atr_period"])
     blocks = order_blocks(bars, structure["events"], cfg["ob_lookback"])
     breakers = breaker_blocks(bars, blocks)
     pools = liquidity_pools(bars, swings, atr_value, cfg["equal_level_atr"], offset_hours=offset,

@@ -6,10 +6,14 @@ AI feature in this project. The variable names are project-scoped on purpose —
 project never reads it.
 
 * ``METATRADER_DASH_AI_API_KEY``   - the key (empty disables the caller)
-* ``METATRADER_DASH_AI_BASE_URL``  - default ``https://vyceai.com/v1``
-* ``METATRADER_DASH_AI_MODEL``     - default ``deepseek-v4.1``
-* ``METATRADER_DASH_AI2_*``       - provider 2 (minimax/* arms)
-* ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/* arms)
+* ``METATRADER_DASH_AI_BASE_URL``  - default ``https://integrate.api.nvidia.com/v1``
+* ``METATRADER_DASH_AI_MODEL``     - default ``stepfun-ai/step-5-preview``
+* ``METATRADER_DASH_AI2_*``       - provider 2 (legacy anyrouter; no active arm)
+* ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/*,
+  minimaxai/*, moonshotai/* — also the default provider)
+
+VyceAI arms were removed from the model race on 2026-11-25; the historical
+``vyce_client.py`` module name is kept for the shared transport.
 * ``METATRADER_DASH_AI5_*``       - provider 5, WusRouter (GPT + MiniMax fallback)
 * ``METATRADER_DASH_AI6_*``       - provider 6, ExperientialLabs (HY4)
 
@@ -32,24 +36,25 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env.ai"
 
-DEFAULT_BASE_URL = "https://vyceai.com/v1"
-DEFAULT_MODEL = "deepseek-4.1-flash-1017"
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL = "stepfun-ai/step-5-preview"
 KEY_NAME = "METATRADER_DASH_AI_API_KEY"
 BASE_URL_NAME = "METATRADER_DASH_AI_BASE_URL"
 MODEL_NAME = "METATRADER_DASH_AI_MODEL"
 
-# Provedor 2 (corrida de modelos): modelos que vivem em outro endpoint.
+# Provedor 2 (legado): anyrouter. Nenhum braço ativo o usa (o MiniMax foi
+# promovido a principal na NVIDIA sob o id canônico minimaxai/...).
 KEY2_NAME = "METATRADER_DASH_AI2_API_KEY"
 BASE2_URL_NAME = "METATRADER_DASH_AI2_BASE_URL"
 DEFAULT_BASE2_URL = "https://anyrouter.dev/api/v1"
-# Modelos servidos pelo provedor 2 (prefixo → provedor 2).
+# Prefixos resolvidos para o provedor 2 (mantido para histórico).
 PROVIDER2_PREFIXES = ("minimax/", "minimax-")
 
-# Provedor 3 (corrida de modelos): NVIDIA NIM, braços stepfun-ai/*.
+# Provedor 3 (corrida de modelos + provedor padrão): NVIDIA NIM.
 KEY3_NAME = "METATRADER_DASH_AI3_API_KEY"
 BASE3_URL_NAME = "METATRADER_DASH_AI3_BASE_URL"
 DEFAULT_BASE3_URL = "https://integrate.api.nvidia.com/v1"
-PROVIDER3_PREFIXES = ("stepfun-ai/", "stepfun-")
+PROVIDER3_PREFIXES = ("stepfun-ai/", "stepfun-", "minimaxai/", "moonshotai/")
 
 # Provedor 4 (corrida de modelos): Nace.AI / Drex (decision model para finanças).
 KEY4_NAME = "METATRADER_DASH_AI4_API_KEY"
@@ -71,11 +76,9 @@ BASE6_URL_NAME = "METATRADER_DASH_AI6_BASE_URL"
 DEFAULT_BASE6_URL = "https://api.experientiallabs.ai/v1"
 PROVIDER6_PREFIXES = ("experientiallabs/",)
 
-# Fallback do MiniMax no WusRouter: a identidade persistida continua sendo a
-# do braço primário, enquanto ``via_fallback`` informa a recuperação.
-FALLBACKS = {
-    "minimax/minimax-m3.1-flash": "wusrouter/minimax-m3.1-flash:free",
-}
+# (Sem fallback ativo: o MiniMax foi promovido a principal na NVIDIA e o
+# tier :free do WusRouter deixou de existir.)
+FALLBACKS: dict[str, str] = {}
 
 
 def fallback_model_for(model: str) -> str:
@@ -127,8 +130,12 @@ def _get(name: str, default: str = "") -> str:
 
 
 def api_key() -> str:
-    """The project AI key ('' when unset — callers must treat that as disabled)."""
-    return _get(KEY_NAME)
+    """The project AI key ('' when unset — callers must treat that as disabled).
+
+    Falls back to the NVIDIA credential (provider 3): NVIDIA is the
+    default provider since the VyceAI race arms were removed.
+    """
+    return _get(KEY_NAME) or api_key_3()
 
 
 def base_url() -> str:
@@ -182,11 +189,11 @@ def base_url_6() -> str:
 def provider_for(model: str) -> tuple[str, str]:
     """(api_key, base_url) of the provider that serves ``model``.
 
-    Provider 1 (VyceAI) is the default; models with a provider-2 prefix
-    (e.g. ``minimax/...``) resolve to the second credential, models with a
-    provider-3 prefix (e.g. ``stepfun-ai/...``) to the NVIDIA NIM one.
-    Provider 4 (Nace/Drex) is for decision models in the financial sector;
-    provider 5 is WusRouter and provider 6 is ExperientialLabs.
+    NVIDIA NIM (provider 3) is the default: ``stepfun-ai/*``, ``minimaxai/*``
+    and ``moonshotai/*`` resolve to the NVIDIA credential, and any other
+    model uses the default (NVIDIA) endpoint. Provider 4 (Nace/Drex) is for
+    decision models in the financial sector; providers 5/6 are legacy
+    (WusRouter / ExperientialLabs).
     """
     name = str(model or "")
     if name.startswith(PROVIDER4_PREFIXES):
@@ -206,11 +213,11 @@ def provider_info() -> dict[str, Any]:
     """Public description — never includes the key."""
     key = api_key()
     return {
-        "provider": "vyceai",
+        "provider": "nvidia",
         "model": model(),
         "base_url": base_url(),
         "enabled": bool(key),
-        "key_env": KEY_NAME,
+        "key_env": KEY3_NAME,
         "status": "live" if key else "disabled",
         "reason": None if key else f"{KEY_NAME} is not configured",
     }

@@ -32,7 +32,7 @@ def test_ai_status_reports_provider(monkeypatch, client):
     monkeypatch.setattr(settings, "api_key", lambda: "")
     body = api_client.get("/api/ict/ai/status").json()
     assert body["provider"]["enabled"] is False
-    assert body["provider"]["key_env"] == "METATRADER_DASH_AI_API_KEY"
+    assert body["provider"]["key_env"] == "METATRADER_DASH_AI3_API_KEY"
     assert "sk-" not in json.dumps(body)
     assert body["shadow"]["gate_ready"] is False and body["shadow"]["labelled"] == 0
 
@@ -57,6 +57,7 @@ def test_on_demand_review_not_found(client):
 def test_on_demand_review_not_configured(monkeypatch, client):
     api_client, store = client
     monkeypatch.setattr(settings, "api_key", lambda: "")
+    monkeypatch.setattr(settings, "api_key_3", lambda: "")  # NVIDIA is now the default provider
     store.upsert_ideas([{"idea_id": "id-1", "source": "live", "symbol": "EURUSD", "timeframe": "M15",
                          "direction": "long", "state": "armada", "tracking": True, "score": 70}])
     body = api_client.post("/api/ict/ai/review/id-1").json()

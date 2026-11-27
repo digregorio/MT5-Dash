@@ -39,6 +39,24 @@ NOTIFY_KIND = {"armada": "armed", "na_zona": "in_zone", "confirmada": "confirmed
 DIRECTION = {"long": "COMPRA", "short": "VENDA"}
 
 RecordAlert = Callable[[str, dict[str, Any], str, list[str], dict[str, Any]], None]
+CommitEvent = Callable[[dict[str, Any], dict[str, Any]], bool]
+
+
+def delivery_mode(event: dict[str, Any], now: Optional[datetime], timeframe: str) -> str:
+    """`live` (transição recente, acionável) ou `catch_up` (histórico recuperado).
+
+    `catch_up` nunca gera push acionável — só registro. O limiar é o maior
+    entre `ICT_CATCHUP_MINUTES` e 2x a duração do TF da ideia.
+    """
+    occurred = ideas._dt((event or {}).get("at"))
+    if now is None or occurred is None:
+        return "live"
+    ref = now
+    if getattr(ref, "tzinfo", None) is not None and occurred.tzinfo is None:
+        ref = ref.replace(tzinfo=None)
+    age_minutes = (ref - occurred).total_seconds() / 60.0
+    threshold = max(int(getattr(config, "ICT_CATCHUP_MINUTES", 360)), 2 * ideas.TF_MINUTES.get(str(timeframe or ""), 15))
+    return "catch_up" if age_minutes > threshold else "live"
 
 
 def _digest(idea: dict[str, Any]) -> tuple:
@@ -61,10 +79,14 @@ def is_fresh(setup: dict[str, Any], timeframe: str, bars: int = 2) -> bool:
 class IdeaTracker:
     def __init__(self, store: Any, notifier: Any, record_alert: RecordAlert, *, min_score: Optional[int] = None,
                  notify_score: Optional[int] = None, notify_exp_r: Optional[float] = None, min_rr_confirmed: Optional[float] = None,
-                 protections: Optional[Any] = None) -> None:
+                 protections: Optional[Any] = None, commit_event: Optional[CommitEvent] = None) -> None:
         self.store = store
         self.notifier = notifier
         self.record_alert = record_alert
+        # When set (production worker), idea+alert+outbox persist in ONE
+        # transaction before any external push. May be None (tests): the
+        # legacy notify-then-record path is used instead.
+        self.commit_event = commit_event
         # Optional services.ict.protections.ProtectionManager: when a (symbol, tf)
         # is muted, idea lifecycle events are neither pushed nor recorded.
         self.protections = protections
@@ -112,28 +134,40 @@ class IdeaTracker:
                           "n": model.get("n"), "skill": (model.get("validation") or {}).get("skill"), "reason": model.get("reason")}}
 
     def eligible(self, idea: dict[str, Any]) -> bool:
-        """Use validated expected R; uncalibrated tiers never gate notifications."""
+        """Use validated expected R; uncalibrated tiers never gate notifications.
+
+        When no model is gate-ready, fall back to the configured score
+        threshold (ICT_NOTIFY_MIN_SCORE): below it the idea is ineligible
+        and must not notify. This matches README/UI promise (A/A+ only).
+        """
         prob = idea.get("probability") or {}
         if prob.get("source") == "model" and prob.get("gate_ready") and prob.get("exp_r") is not None:
             return float(prob["exp_r"]) >= self.notify_exp_r
-        return True
+        try:
+            return float(idea.get("score") or 0) >= float(self.notify_score)
+        except (TypeError, ValueError):
+            return False
 
     # ----------------------------------------------------------- creation
     def on_setups(self, symbol: str, canonical: str, timeframe: str, setups: list[dict[str, Any]]) -> dict[str, int]:
         created = attached = 0
+        seen_in_batch: set[str] = set()
         for setup in sorted(setups, key=lambda s: int(s.get("score") or 0), reverse=True):
             sid = str(setup.get("setup_id") or "")
-            if not sid or sid in self.known_setups or int(setup.get("score") or 0) < self.min_score or setup.get("suppressed"):
+            if not sid or sid in self.known_setups or sid in seen_in_batch or int(setup.get("score") or 0) < self.min_score or setup.get("suppressed"):
                 continue
+            seen_in_batch.add(sid)
             setup = {**setup, "broker_symbol": symbol, "canonical_symbol": canonical}
             detected_at = ideas.bar_close(setup.get("detected_bar_time"), timeframe)
             host = next((i for i in self.active.values() if ideas.overlaps(i, setup)), None)
-            self.known_setups.add(sid)
+            # `known_setups` só avança DEPOIS da persistência: uma falha de
+            # escrita não pode consumir o setup (forense R7).
             if host is not None:
                 if ideas.attach(host, setup, detected_at):
                     host["eligible"] = self.eligible(host)
                     self.store.upsert_ideas([host])
                     attached += 1
+                self.known_setups.add(sid)
                 continue
             idea = ideas.idea_from_setup(setup, detected_at=detected_at)
             idea["probability"] = calibration.predict(self.model, idea)
@@ -141,7 +175,12 @@ class IdeaTracker:
             idea["fresh"] = is_fresh(setup, timeframe)
             self.active[idea["idea_id"]] = idea
             self._publish(idea, idea["events"][0])
-            self.store.upsert_ideas([idea])
+            try:
+                self.store.upsert_ideas([idea])
+            except Exception:
+                self.active.pop(idea["idea_id"], None)
+                raise
+            self.known_setups.add(sid)
             created += 1
         self.stats["created"] += created
         self.stats["attached"] += attached
@@ -149,7 +188,14 @@ class IdeaTracker:
 
     # ---------------------------------------------------------- lifecycle
     def evaluate_symbol(self, symbol: str, now: Optional[datetime]) -> int:
-        """Recompute every tracked idea of ``symbol`` from the cached closed bars. Returns new events."""
+        """Recompute every tracked idea of ``symbol`` from the cached closed bars. Returns new events.
+
+        P0-01: transactional path commits idea + ALL new event alerts/outboxes
+        atomically per idea, so a failure mid-batch cannot persist events
+        without their alert/outbox records (which would replay as 'seen').
+        A durable transition cursor (``committed_events``) only advances after
+        commit; on reload, uncommitted events are still pending.
+        """
         count = 0
         for idea in [i for i in self.active.values() if i["symbol"] == symbol]:
             detected = ideas._dt(idea.get("detected_at"))
@@ -161,8 +207,15 @@ class IdeaTracker:
                 m5_bars = self.store.list_bars_since(symbol, "M5", ideas._iso(detected - timedelta(hours=4)))
                 lifecycle = ideas.evaluate(idea, tf_bars, m5_bars, min_rr_confirmed=self.min_rr_confirmed, now=now)
                 new_events = ideas.apply(idea, lifecycle)
-                for event in new_events:
-                    self._publish(idea, event)
+                if self.commit_event is not None and new_events:
+                    if not self._commit_batch(idea, new_events, now=now):
+                        # Roll back in-memory events: they were NOT durably
+                        # committed, so they must not mark as seen.
+                        self._rollback_events(idea, new_events)
+                        continue
+                else:
+                    for event in new_events:
+                        self._publish(idea, event, now=now)
                 count += len(new_events)
                 if _digest(idea) == before:
                     continue
@@ -171,6 +224,86 @@ class IdeaTracker:
                 self.active.pop(idea["idea_id"], None)
         self.stats["events"] += count
         return count
+
+    # ------------------------------------------------------ atomic batch commit
+    @staticmethod
+    def _rollback_events(idea: dict[str, Any], new_events: list[dict[str, Any]]) -> None:
+        """Undo in-memory application of events whose commit failed."""
+        if not new_events:
+            return
+        keys = {(e.get("state"), e.get("at")) for e in new_events}
+        idea["events"] = [e for e in (idea.get("events") or []) if (e.get("state"), e.get("at")) not in keys]
+        # state must not jump to a rolled-back event
+        idea["state"] = (idea["events"][-1]["state"]) if idea.get("events") else "armada"
+
+    def _commit_batch(self, idea: dict[str, Any], new_events: list[dict[str, Any]], *, now: Optional[datetime] = None) -> bool:
+        """Commit idea + all new events' alerts/outboxes in ONE store transaction.
+
+        The store is asked to persist the idea and every alert/outbox before
+        any external push. May be None (tests): the legacy notify-then-record path is used instead.
+        """
+        canonical = idea.get("canonical_symbol") or idea["symbol"]
+        if self.protections is not None and self.protections.is_muted(canonical, idea["timeframe"]):
+            return False
+        pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []  # (alert, outbox)
+        zone = idea.get("zone") or {}
+        for event in new_events:
+            state = event.get("state")
+            kind = ALERT_TYPE.get(state)
+            if kind is None:
+                continue
+            transition_key = f"{state}|{event.get('at')}"
+            mode = delivery_mode(event, now, idea["timeframe"])
+            title, lines = self.texts(idea, state, event)
+            message = f"{title} · {lines[0]}" if lines else title
+            explanation = [event.get("text") or ""] + list(idea.get("confluences") or [])[:8]
+            occurred_at = event.get("at")
+            observed_at = ideas._iso(now) if now is not None else occurred_at
+            extra = {"idea_id": idea["idea_id"], "state": state, "pushed": None, "severity": SEVERITY[kind],
+                     "event_at": occurred_at, "mode": mode, "occurred_at": occurred_at,
+                     "detected_at": idea.get("detected_at"), "observed_at": observed_at}
+            alert_key = f"{idea['symbol']}|{idea['timeframe']}|{idea['idea_id']}|{transition_key}"
+            alert = {"alert_key": alert_key, "type": kind, "severity": SEVERITY[kind], "symbol": idea["symbol"],
+                     "canonical_symbol": canonical, "timeframe": idea["timeframe"], "zone_id": zone.get("zone_id"),
+                     "score": idea.get("score"), "message": message, "explanation": explanation, **extra}
+            outbox = {"id": f"{idea['idea_id']}:{transition_key}", "idea_id": idea["idea_id"],
+                      "transition_key": transition_key, "state": state, "mode": mode, "status": "pending", "pushed": None}
+            pairs.append((alert, outbox))
+        commit_batch = getattr(self.store, "commit_idea_batch", None) or getattr(self.store, "commit_idea_event", None)
+        if commit_batch is None:
+            return False
+        try:
+            if hasattr(self.store, "commit_idea_batch"):
+                committed = bool(self.store.commit_idea_batch(idea, pairs))
+            else:
+                # Fallback for stores without batch API: first event wins.
+                alert, outbox = pairs[0]
+                committed = bool(self.commit_event(idea, {"kind": alert["type"], "message": alert["message"],
+                   "explanation": alert["explanation"], "extra": {k: v for k, v in alert.items() if k not in ("alert_key", "type", "severity", "symbol", "canonical_symbol", "timeframe", "zone_id", "score", "message", "explanation")}, "alert": alert, "outbox": outbox}))
+        except Exception as exc:  # noqa: BLE001 - persistence failure must not push
+            logger.warning("idea event batch commit failed for %s: %s", idea["idea_id"], exc)
+            return False
+        if not committed:
+            logger.warning("idea event batch not committed (no push) for %s", idea["idea_id"])
+            return False
+        update_outbox = getattr(self.store, "update_outbox", None)
+        for event, (alert, outbox) in zip(new_events, pairs):
+            state = alert["state"]
+            mode = alert["mode"]
+            pushed = False
+            if mode == "live" and self._should_notify(idea, state):
+                title, lines = self.texts(idea, state, event)
+                result = self.notifier.notify(NOTIFY_KIND.get(state, "cancelled"), title, lines, tag=f"{idea['idea_id'][-40:]}",
+                                              url=f"{config.ICT_DASHBOARD_URL}/#ict/{quote(idea['idea_id'], safe='')}")
+                pushed = bool(result.get("sent"))
+                if pushed:
+                    idea.setdefault("notified", []).append(state)
+                    self.stats["notified"] += 1
+                else:
+                    logger.info("notification for %s %s not sent: %s", idea["idea_id"], state, result.get("reason"))
+            if update_outbox is not None:
+                update_outbox(idea["idea_id"], outbox["transition_key"], "delivered" if pushed else "recorded", pushed)
+        return True
 
     # ------------------------------------------------------------ publish
     def _should_notify(self, idea: dict[str, Any], state: str) -> bool:
@@ -183,7 +316,7 @@ class IdeaTracker:
             return "confirmada" in notified
         return bool(notified & {"na_zona", "confirmada"})
 
-    def _publish(self, idea: dict[str, Any], event: dict[str, Any]) -> None:
+    def _publish(self, idea: dict[str, Any], event: dict[str, Any], *, now: Optional[datetime] = None) -> None:
         state = event.get("state")
         kind = ALERT_TYPE.get(state)
         if kind is None:
@@ -196,8 +329,50 @@ class IdeaTracker:
             logger.debug("protection muted idea alert for %s %s (%s)", canonical, idea["timeframe"], state)
             return
         title, lines = self.texts(idea, state, event)
+        mode = delivery_mode(event, now, idea["timeframe"])
+        occurred_at = event.get("at")
+        observed_at = ideas._iso(now) if now is not None else occurred_at
+        explanation = [event.get("text") or ""] + list(idea.get("confluences") or [])[:8]
+        message = f"{title} · {lines[0]}" if lines else title
+        # ── Transactional path (production): commit BEFORE the push ──────
+        if self.commit_event is not None:
+            transition_key = f"{state}|{occurred_at}"
+            extra = {"idea_id": idea["idea_id"], "state": state, "pushed": None, "severity": SEVERITY[kind],
+                     "event_at": occurred_at, "mode": mode, "occurred_at": occurred_at,
+                     "detected_at": idea.get("detected_at"), "observed_at": observed_at}
+            zone = idea.get("zone") or {}
+            alert_key = f"{idea['symbol']}|{idea['timeframe']}|{idea['idea_id']}|{transition_key}"
+            alert = {"alert_key": alert_key, "type": kind, "severity": SEVERITY[kind], "symbol": idea["symbol"],
+                     "canonical_symbol": canonical, "timeframe": idea["timeframe"], "zone_id": zone.get("zone_id"),
+                     "score": idea.get("score"), "message": message, "explanation": explanation, **extra}
+            outbox = {"id": f"{idea['idea_id']}:{transition_key}", "idea_id": idea["idea_id"],
+                      "transition_key": transition_key, "state": state, "mode": mode, "status": "pending", "pushed": None}
+            try:
+                committed = bool(self.commit_event(idea, {"kind": kind, "message": message, "explanation": explanation,
+                                                           "extra": extra, "alert": alert, "outbox": outbox}))
+            except Exception as exc:  # noqa: BLE001 - persistence failure must not push
+                logger.warning("idea event commit failed for %s %s: %s", idea["idea_id"], state, exc)
+                return
+            if not committed:
+                logger.warning("idea event not committed (no push) for %s %s", idea["idea_id"], state)
+                return
+            pushed = False
+            if mode == "live" and self._should_notify(idea, state):
+                result = self.notifier.notify(NOTIFY_KIND.get(state, "cancelled"), title, lines, tag=f"{idea['idea_id'][-40:]}",
+                                              url=f"{config.ICT_DASHBOARD_URL}/#ict/{quote(idea['idea_id'], safe='')}")
+                pushed = bool(result.get("sent"))
+                if pushed:
+                    idea.setdefault("notified", []).append(state)
+                    self.stats["notified"] += 1
+                else:
+                    logger.info("notification for %s %s not sent: %s", idea["idea_id"], state, result.get("reason"))
+            update_outbox = getattr(self.store, "update_outbox", None)
+            if update_outbox is not None:
+                update_outbox(idea["idea_id"], transition_key, "delivered" if pushed else "recorded", pushed)
+            return
+        # ── Legacy path (tests / stores sem outbox): notify then record ────
         pushed = None
-        if self._should_notify(idea, state):
+        if mode == "live" and self._should_notify(idea, state):
             result = self.notifier.notify(NOTIFY_KIND.get(state, "cancelled"), title, lines, tag=f"{idea['idea_id'][-40:]}",
                                           url=f"{config.ICT_DASHBOARD_URL}/#ict/{quote(idea['idea_id'], safe='')}")
             pushed = bool(result.get("sent"))
@@ -206,9 +381,10 @@ class IdeaTracker:
                 self.stats["notified"] += 1
             else:
                 logger.info("notification for %s %s not sent: %s", idea["idea_id"], state, result.get("reason"))
-        explanation = [event.get("text") or ""] + list(idea.get("confluences") or [])[:8]
-        self.record_alert(kind, idea, f"{title} · {lines[0]}" if lines else title, explanation,
-                          {"idea_id": idea["idea_id"], "state": state, "pushed": pushed, "severity": SEVERITY[kind], "event_at": event.get("at")})
+        self.record_alert(kind, idea, message, explanation,
+                          {"idea_id": idea["idea_id"], "state": state, "pushed": pushed, "severity": SEVERITY[kind],
+                           "event_at": occurred_at, "mode": mode, "occurred_at": occurred_at,
+                           "detected_at": idea.get("detected_at"), "observed_at": observed_at})
 
     # --------------------------------------------------------------- text
     def local(self, server_iso: Any) -> str:

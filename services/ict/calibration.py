@@ -72,7 +72,12 @@ def rr_of(idea: dict[str, Any]) -> Optional[float]:
 
 
 def feature_vector(idea: dict[str, Any]) -> list[Optional[float]]:
-    """Fixed-order raw features (None = missing, imputed with the training mean)."""
+    """Fixed-order raw features (None = missing, imputed with the training mean).
+
+    P1-10: ``confluent`` flag removed from the vector — confluences may be
+    attached after detection, leaking future information into training.
+    Detection-time features only.
+    """
     f = dict(idea.get("features") or {})
     rr = _num(f.get("rr"))
     hour = _num(f.get("hour_ny"))
@@ -85,7 +90,7 @@ def feature_vector(idea: dict[str, Any]) -> list[Optional[float]]:
         "disp": bool(f.get("disp")), "disp_fvg": bool(f.get("disp_fvg")), "in_ote": bool(f.get("in_ote")),
         "htf_bias": f.get("htf_bias_source") == "htf", "ef_aligned": f.get("edgefinder") == "aligned",
         "ef_against": f.get("edgefinder") == "against", "killzone": bool(f.get("killzone_at_mss")),
-        "news": f.get("news_minutes") is not None, "confluent": bool(idea.get("confluent")),
+        "news": f.get("news_minutes") is not None, "confluent": False,  # P1-10: detection-time only
     }
     values: list[Optional[float]] = [raw[name] for name in NUMERIC] + [1.0 if flags[name] else 0.0 for name in FLAGS]
     source = {**f, "timeframe": idea.get("timeframe") or f.get("timeframe"), "direction": idea.get("direction") or f.get("direction")}
@@ -105,9 +110,16 @@ def prior_logit(rr: Optional[float]) -> float:
     return -math.log(rr) if rr and rr > 0 else 0.0
 
 
-def labelled(ideas: Iterable[dict[str, Any]], kind: str = "limit") -> list[tuple[dict[str, Any], int]]:
+def labelled(ideas: Iterable[dict[str, Any]], kind: str = "limit", *, purge_before: Optional[str] = None) -> list[tuple[dict[str, Any], int]]:
+    """Resolved rows for training; optionally purge labels resolved after the cut.
+
+    P1-10: walk-forward must not train on labels that resolve in the test
+    window — the caller passes ``purge_before`` (test start) and rows whose
+    ``resolved_at`` is at/after it are excluded.
+    """
     outcome_key = LABEL_KEYS[kind][0]
-    rows = [(i, 1 if i.get(outcome_key) == "alvo" else 0) for i in ideas if i.get(outcome_key) in {"alvo", "stop"} and rr_of(i)]
+    rows = [(i, 1 if i.get(outcome_key) == "alvo" else 0) for i in ideas if i.get(outcome_key) in {"alvo", "stop"} and rr_of(i)
+            and (purge_before is None or str(i.get("resolved_at") or "") < str(purge_before) or not i.get("resolved_at"))]
     rows.sort(key=lambda item: str(item[0].get("detected_at") or ""))
     return rows
 
@@ -220,7 +232,13 @@ def train(ideas: list[dict[str, Any]], *, kind: str = "limit", l2: float = 300.0
     y = np.array([label for _, label in rows], dtype=float)
     rr = np.array([rr_of(i) for i, _ in rows], dtype=float)
     offset = -np.log(rr)
-    realized = np.where(y == 1, rr, -1.0)
+    # P1-10: use realized R (confirmation RR) for gains, not just planned RR.
+    r_key = LABEL_KEYS[kind][1]
+    realized_vals = []
+    for (idea, label) in rows:
+        realized_r = idea.get(r_key)
+        realized_vals.append(float(realized_r) if realized_r is not None else (rr_of(idea) if label == 1 else -1.0))
+    realized = np.array(realized_vals, dtype=float)
     n = len(rows)
     bounds = [int(n * k / folds) for k in range(folds + 1)]
     preds, truth, base_preds, prior_preds, gains, fold_report = [], [], [], [], [], []
@@ -228,11 +246,22 @@ def train(ideas: list[dict[str, Any]], *, kind: str = "limit", l2: float = 300.0
         train_end, test_end = bounds[k], bounds[k + 1]
         if train_end < min_train or test_end <= train_end:
             continue
-        x_train, mean, std = _design(raw[:train_end])
+        # P1-10: purge train labels resolved inside the test window.
+        test_start_at = str(rows[train_end][0].get("detected_at") or "") if train_end < len(rows) else None
+        if test_start_at:
+            keep_train = [j for j in range(train_end) if not rows[j][0].get("resolved_at") or str(rows[j][0].get("resolved_at")) < test_start_at]
+        else:
+            keep_train = list(range(train_end))
+        if len(keep_train) < min_train:
+            continue
+        raw_train = [raw[j] for j in keep_train]
+        y_train = y[keep_train]
+        offset_train = offset[keep_train]
+        x_train, mean, std = _design(raw_train)
         x_test, _, _ = _design(raw[train_end:test_end], mean, std)
-        coef, intercept = fit_logistic(x_train, y[:train_end], l2, offset=offset[:train_end])
+        coef, intercept = fit_logistic(x_train, y_train, l2, offset=offset_train)
         p = _predict(x_test, coef, intercept, offset[train_end:test_end])
-        base = np.full(len(p), y[:train_end].mean())
+        base = np.full(len(p), y_train.mean())
         yt = y[train_end:test_end]
         preds.append(p); truth.append(yt); base_preds.append(base); prior_preds.append(1 / (1 + rr[train_end:test_end]))
         gains.append(realized[train_end:test_end])

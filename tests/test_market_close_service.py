@@ -139,3 +139,139 @@ def test_position_close_brief_full():
     # The close is Thursday 00:00; the Wed->Thu night carries 3x swap.
     assert brief['triple_swap_night'] is True
     assert brief['reopen_minutes'] == 5
+
+
+# ------------------------------------------------- rollover notification dedup
+def _rollover_service(offset_hours):
+    """NotificationService with a stubbed MT5 clock 90 min before midnight."""
+    from types import SimpleNamespace
+
+    from services.notification_service import NotificationService
+
+    info = SimpleNamespace(point=0.01, trade_tick_size=0.01, trade_tick_value=0.01,
+                           trade_contract_size=1.0, currency_base='BTC', currency_profit='USD',
+                           swap_mode=5, swap_long=-14.0, swap_short=2.0,
+                           swap_rollover3days=3, visible=True)
+    tick = SimpleNamespace(bid=65000.0, last=65000.0)
+
+    class FakeMT5:
+        def get_server_utc_offset_hours(self, _=None):
+            return offset_hours
+
+        def run_serialized(self, _fn, timeout=None, priority=None):
+            return (info, tick)
+
+    class FakeAlerts:
+        def __init__(self):
+            self.desktop = []
+
+        def send_desktop_notification(self, title, message):
+            self.desktop.append((title, message))
+
+        def send_sound_alert(self, *a, **k):
+            pass
+
+        def send_ntfy_notification(self, *a, **k):
+            pass
+
+        def add_alert(self, *a, **k):
+            pass
+
+    class FakePositions:
+        empty = False
+
+        def __init__(self, records):
+            self._records = records
+
+        def to_dict(self, orient='records'):
+            return list(self._records)
+
+    service = object.__new__(NotificationService)
+    service._mt5_service = FakeMT5()
+    service._state_store = None
+    service._alert_service = FakeAlerts()
+    service._market_close_check_interval = 30.0
+    service._last_market_close_check_time = 0.0
+    service._alerted_market_close = set()
+    return service, FakePositions
+
+
+def _check(service, positions_cls, ticket):
+    # Each call simulates a poll 30s later (the throttle interval elapsed).
+    service._last_market_close_check_time = 0.0
+    positions = positions_cls([{'symbol': 'BTCUSD', 'ticket': ticket,
+                                'volume': 0.01, 'type': 'Sell'}])
+    service._check_market_close(positions)
+
+
+def test_rollover_warning_fires_once_per_ticket_and_milestone():
+    """Regression: the stored dedup key had a date prefix the lookup lacked.
+
+    Stored key was ``f'{today}|{ticket}|{close_at}|{milestone}'`` while the
+    lookup used ``f'{ticket}|{close_at}|{milestone}'``, so the lookup never
+    matched and the rollover warning refired on every 30s poll (observed:
+    4 tickets x 15 notifications for the same 90-min milestone). The check
+    and the store must use the exact same key.
+    """
+    from datetime import datetime, timezone
+
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    target = utc_now.replace(hour=22, minute=30, second=0, microsecond=0)
+    offset = (target - utc_now).total_seconds() / 3600.0
+    service, positions_cls = _rollover_service(offset)
+
+    _check(service, positions_cls, 353540753)
+    assert len(service._alert_service.desktop) == 1
+    assert 'rollover em 1h30' in service._alert_service.desktop[0][1]
+
+    # Same ticket, same milestone, next polls: silent.
+    _check(service, positions_cls, 353540753)
+    _check(service, positions_cls, 353540753)
+    assert len(service._alert_service.desktop) == 1
+
+    # A different ticket is not over-suppressed.
+    _check(service, positions_cls, 353540884)
+    assert len(service._alert_service.desktop) == 2
+
+
+def test_unknown_positions_reading_does_not_clear_rollover_dedup():
+    """A transient MT5 timeout (positions=None) must not refire the warning.
+
+    The caller passes None when the account read fails; clearing the dedup
+    set on None wiped the memory of already-sent warnings, so the next good
+    poll refired (observed live: one extra rollover warning right after an
+    ``account_info timed out`` cycle). Only a confirmed-flat snapshot may
+    clear the dedup memory.
+    """
+    from datetime import datetime, timezone
+
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    target = utc_now.replace(hour=22, minute=30, second=0, microsecond=0)
+    offset = (target - utc_now).total_seconds() / 3600.0
+    service, positions_cls = _rollover_service(offset)
+
+    _check(service, positions_cls, 353540753)
+    assert len(service._alert_service.desktop) == 1
+
+    # Unknown reading: silent and dedup memory preserved.
+    service._last_market_close_check_time = 0.0
+    service._check_market_close(None)
+    assert len(service._alert_service.desktop) == 1
+    assert service._alerted_market_close
+
+    # Next good poll: still silent (no refire after the hiccup).
+    _check(service, positions_cls, 353540753)
+    assert len(service._alert_service.desktop) == 1
+
+    # Confirmed flat re-arms: after an empty snapshot the same ticket fires.
+    class EmptyPositions:
+        empty = True
+
+        def to_dict(self, orient='records'):
+            return []
+
+    service._last_market_close_check_time = 0.0
+    service._check_market_close(EmptyPositions())
+    assert not service._alerted_market_close
+    _check(service, positions_cls, 353540753)
+    assert len(service._alert_service.desktop) == 2

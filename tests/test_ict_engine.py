@@ -402,7 +402,8 @@ def test_session_pool_retired_on_close_beyond_breakout():
     level = max(float(p["price"]) for p in session_pools)
     assert level == 100.4
     # Price then CLOSES above the session high: the pool must not be listed as liquidity anymore.
-    bars.append(_bar(t, level - 0.05, level + 0.5, level - 0.1, level + 0.4)); t += timedelta(minutes=15)
+    for _ in range(5):
+        bars.append(_bar(t, level - 0.05, level + 0.5, level - 0.1, level + 0.4)); t += timedelta(minutes=15)
     after = engine.analyze_timeframe("TEST", "M15", bars, bias="bullish",
                                      context={"server_utc_offset_hours": -3})
     remaining = [float(p["price"]) for p in after["liquidity"] if p["source"] == "killzone"]

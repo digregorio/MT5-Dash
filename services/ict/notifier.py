@@ -166,9 +166,9 @@ class IctNotifier:
                 logger.debug("ntfy send failed", exc_info=True)
                 ntfy_ok = False
         sent = toast_ok is True or ntfy_ok is True
-        # Sound alone only counts as delivery when both desktop and ntfy are off.
+        # P2-02: sound ALONE is not delivery proof for the outbox.
         if not sent and toast_ok is None and ntfy_ok is None and sound_now:
-            sent = True
+            sent = False
         if not sent:
             # Nothing went out, so the daily budget is not consumed.
             return {"sent": False, "reason": "toast_failed", "channels": {"toast": False, "sound": sound_now, "ntfy": ntfy_ok}}

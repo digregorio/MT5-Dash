@@ -20,6 +20,8 @@ from services.price_alert_service import PriceAlertService
 from services.notification_service import NotificationService
 from services.operational_bridge import OperationalBridge
 from services.trade_history_service import TradeHistoryService
+from services import pre_trade_risk
+import config as _operational_config
 from config import OPERATIONAL_BRIDGE_DIR
 
 logger = logging.getLogger(__name__)
@@ -737,6 +739,11 @@ class OperationalRuntime:
                     sample = self.mt5.get_automation_sample()
                     if sample is None:
                         raise RuntimeError("account_sample_unavailable; protection_not_armed")
+                    _risk_issues = pre_trade_risk.check(sample, {
+                        'max_positions': getattr(_operational_config, 'PRE_TRADE_MAX_POSITIONS', 0),
+                        'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0)})
+                    if _risk_issues:
+                        raise RuntimeError('PRE_TRADE_RISK: ' + '; '.join(_risk_issues))
                     tp_target = None
                     if self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
                         tp_target = self.automation.plan.take_profit_value
@@ -776,6 +783,13 @@ class OperationalRuntime:
                 if not payload.get('revision'):
                     raise ValueError('plan_revision_required')
                 sample = self.mt5.get_automation_sample()
+                # Pré-trade risk (Fase 2): só armamento; CLOSE_* nunca é barrado.
+                if payload['armed']:
+                    _issues = pre_trade_risk.check(sample, {
+                        'max_positions': getattr(_operational_config, 'PRE_TRADE_MAX_POSITIONS', 0),
+                        'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0)})
+                    if _issues:
+                        raise RuntimeError('PRE_TRADE_RISK: ' + '; '.join(_issues))
                 if sample is not None and self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
                     installed = self.mt5.install_aggregate_take_profit(self.automation.plan.take_profit_value)
                     if installed.get('success') is not True or installed.get('confirmed') is not True:

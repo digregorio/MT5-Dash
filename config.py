@@ -129,6 +129,18 @@ ICT_PROT_STOPLOSS_WINDOW_BARS = int(os.getenv("ICT_PROT_STOPLOSS_WINDOW_BARS", "
 ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES = int(os.getenv("ICT_PROT_DRAWDOWN_MAX_CONSECUTIVE_LOSSES", "5"))
 ICT_PROT_LOWPROFIT_MIN_IDEAS = int(os.getenv("ICT_PROT_LOWPROFIT_MIN_IDEAS", "10"))
 ICT_PROT_LOWPROFIT_MIN_ER = float(os.getenv("ICT_PROT_LOWPROFIT_MIN_ER", "0.0"))
+# Fase 4: kill por drift live vs baseline (opt-in; diagnóstico em GET /api/ict/drift)
+ICT_PROT_DRIFT_ENABLED = os.getenv("ICT_PROT_DRIFT_ENABLED", "false").lower() == "true"
+ICT_PROT_DRIFT_MIN_N = int(os.getenv("ICT_PROT_DRIFT_MIN_N", "30"))
+ICT_PROT_DRIFT_RECENT_N = int(os.getenv("ICT_PROT_DRIFT_RECENT_N", "20"))
+# Fase 4: custo por trade em R para `exp_r_net` (0 = desligado)
+ICT_COST_R = float(os.getenv("ICT_COST_R", "0.05"))
+# Fase 4: tester automático (replay causal agendado; opt-in, MT5-free)
+ICT_AUTO_BACKFILL_ENABLED = os.getenv("ICT_AUTO_BACKFILL_ENABLED", "false").lower() == "true"
+ICT_AUTO_BACKFILL_HOURS = float(os.getenv("ICT_AUTO_BACKFILL_HOURS", "24"))
+# Fases 3/5: sombra prospectiva — critérios pré-registrados de promoção
+ICT_SHADOW_MIN_LABELLED = int(os.getenv("ICT_SHADOW_MIN_LABELLED", "100"))
+ICT_SHADOW_MIN_PAIRED = int(os.getenv("ICT_SHADOW_MIN_PAIRED", "30"))
 
 # Hyperopt (phase 4): cap on the searched engine-threshold grid. The space
 # itself is the ICT_HYPEROPT_SPACE env var (JSON), read by services.ict.hyperopt.
@@ -228,8 +240,10 @@ except ValueError:
 if not isinstance(ICT_ENGINE_CONFIG, dict):
     ICT_ENGINE_CONFIG = {}
 
-# Fase 3 — AI reviewer (VyceAI / DeepSeek V4.1). The credential comes from the
-# project AI settings above; these are the ICT-specific runtime knobs.
+# Fase 3 — AI reviewer (NVIDIA NIM: StepFun + Kimi + MiniMax, + Drex). The
+# credential comes from the project AI settings above; this block holds the
+# ICT-specific runtime knobs. (VyceAI arms removed on 2026-11-25 — see
+# ICT_AI_MODELS below.)
 ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true").lower() == "true"
 # Task 11 (H3/H7): prompt version for the ICT AI reviewer. "v2" (default) keeps
 # the live shadow race untouched; "v3" switches to the context-aware prompt
@@ -256,10 +270,15 @@ ICT_AI_TRANSIENT_ERRORS = ("error:timeout", "error:upstream", "error:empty_conte
 # and key; with >1 model the prompt A/B is paused (v1 only) so the sample per
 # arm is not diluted.
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
-    "ICT_AI_MODELS", "deepseek-4.1-flash-1017,claude-sonnet-4-6-pro,glm-5.3-flash,minimax/minimax-m3.1-flash,stepfun-ai/step-5-preview,drex-max-finance").split(",") if m.strip()]
+    "ICT_AI_MODELS", "minimaxai/minimax-m3.1-flash,stepfun-ai/step-5-preview,moonshotai/kimi-k3.1-pro,drex-max-finance").split(",") if m.strip()]
 # Explicit historical arms. The maintenance command deletes only this narrow
 # allow-list; active race evidence is never removed by an automatic migration.
 ICT_AI_RETIRED_MODELS = (
+    # VyceAI arms removed on 2026-11-25 (tier/permission revoked upstream; no
+    # valid readings after 18/11). MiniMax was promoted to NVIDIA principal
+    # under its canonical id (minimaxai/...), so the old anyrouter id is retired.
+    "deepseek-4.1-flash-1017", "claude-sonnet-4-6-pro", "glm-5.3-flash",
+    "minimax/minimax-m3.1-flash",
     "deepseek-v4.1", "claude-sonnet-4-6", "glm-5.3",
     "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-luna",
     # The :free tier no longer exists upstream (403 model_not_granted); the
@@ -267,9 +286,15 @@ ICT_AI_RETIRED_MODELS = (
     "experientiallabs/hy4:free",
 )
 ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
-# StepFun commonly completes after the general 120 s budget. These are per
-# request limits and leave the fast arms on their normal path.
+# Reasoning arms (StepFun, Kimi) commonly complete after the general 120 s
+# budget. These are per-request limits and leave the fast arms on their normal
+# path.
 ICT_AI_SLOW_TIMEOUT = float(os.getenv("ICT_AI_SLOW_TIMEOUT", "240"))
+# Kimi (moonshotai/kimi-k3.1-pro) is a slower reasoning model on NVIDIA NIM:
+# its review payload regularly exceeds the 240 s slow budget, so it gets its
+# own, larger per-request limit. (If the NIM edge still resets the connection
+# server-side first, the failed review is a transient — cached 1 h and retried.)
+ICT_AI_KIMI_TIMEOUT = float(os.getenv("ICT_AI_KIMI_TIMEOUT", "600"))
 ICT_AI_MEDIUM_TIMEOUT = float(os.getenv("ICT_AI_MEDIUM_TIMEOUT", "150"))
 ICT_AI_SLOW_MAX_RETRIES = int(os.getenv("ICT_AI_SLOW_MAX_RETRIES", "1"))
 # Completion cap sent to every arm. Reasoning models (stepfun-ai/*) spend
@@ -300,14 +325,22 @@ ICT_WEEKLY_REPORT_DAY = int(os.getenv("ICT_WEEKLY_REPORT_DAY", "0"))      # 0 = 
 
 # F5: retencao das tabelas de maior crescimento (alerts, commands_audit, JSONL diario).
 ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "90"))
+# Fase 1: catch-up — transicao cuja ocorrencia esta alem deste limiar (minutos,
+# na hora do servidor) e registrada como historico, nunca como push acionavel.
+ICT_CATCHUP_MINUTES = int(os.getenv("ICT_CATCHUP_MINUTES", "360"))
+# Fase 2: pre-trade risk deterministico antes de armar protecoes (0 = desligado).
+PRE_TRADE_MAX_POSITIONS = int(os.getenv("PRE_TRADE_MAX_POSITIONS", "50"))
+PRE_TRADE_MAX_DD_PCT = float(os.getenv("PRE_TRADE_MAX_DD_PCT", "50.0"))
+# Fase 2: teto diario por braco de IA (0 = desligado; vale junto do teto global).
+ICT_AI_MAX_PER_ARM_PER_DAY = int(os.getenv("ICT_AI_MAX_PER_ARM_PER_DAY", "2500"))
 
 # AI (single project credential, see services/ai/settings.py and docs/IA.md).
 # The key lives in .env.ai at the repository root under a project-scoped name —
 # never VYCEAI_API_KEY, which belongs to other services. The aliases below keep
 # every root feature on the same credential; an empty key means disabled.
 AI_API_KEY = os.getenv("METATRADER_DASH_AI_API_KEY", "").strip()
-AI_BASE_URL = os.getenv("METATRADER_DASH_AI_BASE_URL", "https://vyceai.com/v1").strip()
-AI_MODEL = os.getenv("METATRADER_DASH_AI_MODEL", "deepseek-v4.1").strip()
+AI_BASE_URL = os.getenv("METATRADER_DASH_AI_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
+AI_MODEL = os.getenv("METATRADER_DASH_AI_MODEL", "stepfun-ai/step-5-preview").strip()
 if not AI_API_KEY:  # .env.ai is the source of truth when the OS env is empty
     from services.ai.settings import api_key as _ai_key, base_url as _ai_url, model as _ai_model
     AI_API_KEY = _ai_key()

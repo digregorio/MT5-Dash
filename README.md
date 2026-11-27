@@ -14,6 +14,15 @@ Dashboard operacional para MetaTrader 5, composto por:
 - Se o MT5 cair, o worker mantém o processo ativo e a API entrega o último snapshot com `stale_data`, `last_ok_age` e `per_section_age`. Falhas do poll preservam as últimas seções de diário, alertas e estatísticas, além de conta/posições last-good.
 - `/health` diferencia disponibilidade do worker e conexão do MT5. `mt5_queues` divulga profundidade high/bulk, volume de descartes bulk e médias de tempo de espera e execução (`queue_wait_ms`/`execution_ms`). Como chamadas nativas já iniciadas não são preemptíveis, acompanhe estes números durante varreduras ICT.
 - Alertas ICT são leitura/observação; decisões de execução seguem o worker único e o gate explícito `OPERATIONAL_ALLOW_COMMANDS`.
+- **Watermark por símbolo/TF** (`ict_watermarks` + `GET /api/ict/health`): `last_attempt/last_success/last_closed_bar` separados do `state` do processo — mercado aberto e parado não pinta verde (`fresh/stale/waiting/market_closed`).
+- **Outbox transacional** (`ict_outbox`): ideia + alerta + outbox na mesma transação antes de qualquer push; falha de escrita não gera push nem consome o setup (`known_setups` só avança após persistir). Transições antigas (`occurred_at` além de `ICT_CATCHUP_MINUTES`) viram `catch_up`: registradas como histórico, nunca como alerta acionável.
+- **Pré-trade risk determinístico** (`services/pre_trade_risk.py`): antes de armar proteções, recusa se posições ou drawdown estourarem `PRE_TRADE_MAX_POSITIONS`/`PRE_TRADE_MAX_DD_PCT`. Comandos `CLOSE_*` nunca são barrados (kill-switch sempre funciona).
+- **Teto diário por braço de IA** (`ICT_AI_MAX_PER_ARM_PER_DAY`): cada modelo da corrida tem orçamento próprio, além do teto global; Drex sem teto horário segue opt-in explícito do operador (`DREX_BUDGET_UNLIMITED`), agora limitado pelo teto por braço.
+- **Revisão de IA por estágio** (Fase 3): o revisor avalia a ideia em cada transição de estágio (`armada`/`na_zona`/`confirmada`) com hash próprio por estágio; hoje `armada` + `confirmada` via `ICT_AI_CANDIDATE_STATES`.
+- **Sombra prospectiva + promoção pré-registrada** (Fases 3/5, `services/ict/shadow.py`): E[R](operar) vs E[R](aguardar), comparação pareada v2×v3 (`paired_v2v3`) e decisão advisory `promotion` — nunca liga o gate sozinha, exige aprovação humana. Critérios: `ICT_SHADOW_MIN_LABELLED` (100) + `ICT_SHADOW_MIN_PAIRED` (30).
+- **Tester automático** (Fase 4, `services/ict/tester.py`, opt-in): replay causal de um símbolo por ciclo em round-robin (`ICT_AUTO_BACKFILL_ENABLED`, `ICT_AUTO_BACKFILL_HOURS`), relatório em `/api/ict/tester` e disparo manual `POST /api/ict/tester/run` (MT5-free).
+- **Kill por drift** (Fase 4, `services/ict/drift.py`): E[R] recente vs baseline por (símbolo, TF) em `/api/ict/drift`; a regra `drift` em `ProtectionManager` só muta com `ICT_PROT_DRIFT_ENABLED=true` (diagnóstico sempre disponível).
+- **R com custos** (Fase 4): `outcome_stats` inclui `exp_r_net` (E[R] menos `ICT_COST_R`, default 0,05R) ao lado do bruto.
 - O EdgeFinder funciona isoladamente; seus contratos de contexto podem ficar desatualizados quando o worker de refresh próprio estiver offline. Consulte o estado em `edgefinder-clone/README.md`.
 - `legacy/streamlit-dashboard/` é arquivo histórico e não pertence ao runtime. Não executar nem importar.
 - `recovered-worktrees/` contém cópias de recuperação e não pertence ao runtime. Não usar como fonte de código ou validação.
@@ -88,6 +97,15 @@ ICT_IDEA_MIN_SCORE=55                   # limiar real de criação de ideia ICT
 ICT_NOTIFY_MIN_SCORE=70                 # limiar real de notificação
 ICT_PROXIMITY_ATR=0.5
 ICT_ALERT_COOLDOWN_SECONDS=1800
+ICT_CATCHUP_MINUTES=360          # além disto, transição vira histórico (sem push)
+ICT_AI_MAX_PER_ARM_PER_DAY=2500  # teto diário por braço de IA (0 = desligado)
+PRE_TRADE_MAX_POSITIONS=50       # pré-trade risk antes de armar (0 = desligado)
+PRE_TRADE_MAX_DD_PCT=50.0        # drawdown % máx. antes de armar (0 = desligado)
+ICT_COST_R=0.05                  # custo por trade em R p/ exp_r_net (0 = desligado)
+ICT_PROT_DRIFT_ENABLED=false     # true ativa a regra `drift` (mute por evidência)
+ICT_AUTO_BACKFILL_ENABLED=false  # true agencia o tester automático (replay causal)
+ICT_SHADOW_MIN_LABELLED=100      # sombra: amostra p/ E[R] operar vs aguardar
+ICT_SHADOW_MIN_PAIRED=30         # paridade v2×v3 mínima p/ promoção
 OPS_SQLITE_PATH=                        # default: data/ops.sqlite
 ```
 

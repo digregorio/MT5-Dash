@@ -200,6 +200,9 @@ def test_notifications_alert_new_extremes_from_the_tracker_only():
         def alert_new_min_profit(self, current, previous):
             self.calls.append(("min", current, previous))
 
+        def _flush_extreme_alerts(self):
+            pass
+
     tracker = OperationCycleTracker(None, save_interval=0.0)
     service = object.__new__(NotificationService)
     service._operation_cycle = tracker

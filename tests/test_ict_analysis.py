@@ -14,10 +14,11 @@ _bullish_setup_series = _engine_tests._bullish_setup_series
 
 
 def test_lookahead_ok_on_causal_engine():
-    """The real engine on closed bars: extending the window must not change what was detected."""
-    bars = _bullish_setup_series(True)
-    extract = engine_extract("TEST", "M15", config=None, htf_bars=None)
-    report = lookahead_report(bars, extract, horizon=3)
+    """The real engine on closed bars: extending the window must not change what was detected.
+    P1-09: without HTF bias nothing is compared -> insufficient_data (never false-green)."""
+    from hyperopt_fixture import replay_fixture
+    extract = engine_extract("TEST", "M15", config=None, htf_bars=replay_fixture()["TEST"]["H4"], htf="H4")
+    report = lookahead_report(replay_fixture()["TEST"]["M15"], extract, horizon=3)
     assert report["ok"] is True
     assert report["mismatches"] == []
     assert report["cuts_checked"] > 0
@@ -56,7 +57,8 @@ def test_lookahead_skips_short_cuts():
     """Cuts below min_bars are skipped without crashing."""
     bars = _bullish_setup_series(True)
     report = lookahead_report(bars, lambda w, a: [], min_bars=30, horizon=2)
-    assert report["ok"] is True
+    # P1-09: comparing nothing is insufficient data, not a green check.
+    assert report["ok"] is False and report.get("reason") == "insufficient_data"
     assert report["cuts_checked"] > 0
 
 
@@ -92,7 +94,7 @@ def test_walk_forward_unstable_on_regime_flip():
 
 def test_walk_forward_needs_min_rows():
     report = walk_forward_report(_seq(("alvo", 5, True), ("stop", 3, False)), kind="m5", min_train=30, step=10)
-    assert report["folds"] == [] and report["stable"] is True
+    assert report["folds"] == [] and report["stable"] is False
     assert report.get("reason") == "few_rows"
 
 

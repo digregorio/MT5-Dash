@@ -255,6 +255,8 @@ function StatusBar({ health, board, record }) {
       <Badge tone={tone}>{w.state || 'NUNCA INICIADO'}</Badge>
       <span>{health?.mt5_ticks_fresh ? 'MT5 ao vivo' : health?.mt5_worker_ready ? 'MT5 degradado: só estrutura' : 'MT5 indisponível'}</span>
       <span>atualizado <b>{w.updated_at ? new Date(w.updated_at).toLocaleTimeString('pt-BR') : '—'}</b></span>
+      {health?.watermarks && <span title="Watermark por símbolo/TF (progresso real de mercado, separado do estado do processo)">mercado: <b>{health.watermarks.fresh ?? 0}</b> frescos{health.watermarks.stale ? ` · **${health.watermarks.stale} parados**` : ''}{health.watermarks.waiting ? ` · ${health.watermarks.waiting} aguardando` : ''}</span>}
+      {health?.drift && <span title="Drift live vs baseline por (símbolo, TF); a regra só muta com ICT_PROT_DRIFT_ENABLED=true">drift: {health.drift.groups ?? 0} grupos{health.drift.kill_candidates?.length ? ` · **${health.drift.kill_candidates.join(', ')}**` : ''}{health.drift.rule_enabled ? ' · regra ativa' : ' · só diagnóstico'}</span>}
       <span><b>{inProgress}</b> ideias em andamento</span>
       <span>notificações hoje <b>{n.sent ?? 0}/{n.budget ?? '—'}</b>{n.dropped ? ` (${n.dropped} seguradas pelo limite)` : ''}</span>
       <span>{model?.ship ? 'probabilidade calibrada' : 'probabilidade: taxa do grupo'} · {model?.gate_ready ? 'notifica por E[R]' : 'tier sem gate até validar calibração'}</span>
@@ -533,7 +535,10 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
     api(`/api/ict/ideas/${encodeURIComponent(selectedId)}`, { signal: ctrl.signal }).then(setDetail).catch(e => { if (e.name !== 'AbortError') setDetail(null); });
     return () => ctrl.abort();
   }, [selectedId, stamp]);
+  // P1-13: detail is rendered only for the selected idea; on switch clear stale.
+  const detailForDisplay = detail && detail.idea_id === selectedId ? detail : null;
 
+  const [chartReq, setChartReq] = useState({ ideaId: null, tf: null, seq: 0 });
   const currentTf = detail ? chartTfs[detail.idea_id] ?? null : null;
   const tfForDetail = currentTf || detail?.timeframe;
   const chartKey = detail ? `${detail.idea_id}|${tfForDetail}|${detail.state}|${ACTIVE.includes(detail.state) ? Math.floor(now / 60000) : ''}` : '';
@@ -541,12 +546,19 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
     if (!detail) return undefined;
     const ctrl = new AbortController();
     const tf = tfForDetail;
+    const reqKey = `${detail.idea_id}|${tf}`;
+    const seq = chartReq.seq + 1;
+    setChartReq({ ideaId: detail.idea_id, tf, seq });
+    // P1-13: switching idea/tf clears the previous series immediately (no mixed levels).
+    setChart(null);
     setChartError('');
     api(`/api/ict/chart?symbol=${encodeURIComponent(detail.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detail.idea_id)}`, { signal: ctrl.signal })
-      .then(setChart)
+      .then(data => { if (!ctrl.signal.aborted) setChart({ ...data, _reqKey: reqKey, _seq: seq }); })
       .catch(e => { if (e.name !== 'AbortError') { setChart(null); setChartError(e.status === 404 ? `Sem barras ${tf} em cache para ${detail.symbol}.` : e.message); } });
     return () => ctrl.abort();
   }, [chartKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only render the chart whose request key matches the current selection.
+  const chartForDisplay = chart && chart._reqKey === `${(detail || {}).idea_id}|${tfForDetail}` ? chart : null;
 
   const visible = useMemo(() => items.filter(i => (!filters.tf || i.timeframe === filters.tf) && (!filters.side || i.direction === filters.side)
     && (!filters.tier || i.tier === filters.tier) && (!filters.q || `${i.symbol} ${i.canonical_symbol}`.toUpperCase().includes(filters.q))
@@ -602,7 +614,7 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
         </p>
       </section>
       <section className="ict-detail">
-        <IdeaDetail idea={detail} chart={chart} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} resetSignal={detail ? chartResets[detail.idea_id] || 0 : 0} onResetChart={onResetChart} />
+        {detailForDisplay && <IdeaDetail idea={detailForDisplay} chart={chartForDisplay} chartTf={currentTf} setChartTf={setChartTfForDetail} layers={detail ? layersMaps[detail.idea_id] ?? defaultLayers : defaultLayers} setLayers={setLayersForDetail} chartError={chartError} now={now} resetSignal={detail ? chartResets[detail.idea_id] || 0 : 0} onResetChart={onResetChart} />}
       </section>
     </div>
     <TrackRecord record={record} />
