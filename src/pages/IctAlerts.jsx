@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table } from '../lib.jsx';
 import IctChart, { LAYERS, DEFAULT_LAYERS } from '../ict/IctChart.jsx';
+import IctFeed from '../ict/IctFeed.jsx';
 import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, stateLine } from '../ict/format.js';
 
 const GROUPS = [
@@ -247,12 +248,18 @@ function TrackRecord({ record }) {
 function StatusBar({ health, board, record }) {
   const w = health?.worker || {};
   const n = w.notifications || {};
-  const tone = w.state === 'RUNNING' ? 'ok' : w.state === 'DEGRADED' || w.state === 'WAITING_WORKER' || w.state === 'STARTING' ? 'warn' : 'bad';
+  const heartbeat = health?.worker_heartbeat?.status || 'unknown';
+  const tone = heartbeat !== 'fresh' ? 'warn' : w.state === 'RUNNING' ? 'ok' : w.state === 'DEGRADED' || w.state === 'WAITING_WORKER' || w.state === 'STARTING' ? 'warn' : 'bad';
   const model = record?.calibration?.m5?.ship ? record.calibration.m5 : record?.calibration?.limit;
   const inProgress = (board?.items || []).filter(i => ACTIVE.includes(i.state)).length;
   return (
     <div className="ict-status">
       <Badge tone={tone}>{w.state || 'NUNCA INICIADO'}</Badge>
+      <span title="Heartbeat mede a idade da publicação; o estado ao lado é o último registrado, não uma prova de processo vivo.">
+        <Badge tone={heartbeat === 'fresh' ? 'ok' : heartbeat === 'stale' ? 'bad' : 'warn'}>
+          {heartbeat === 'fresh' ? 'heartbeat recente' : heartbeat === 'stale' ? 'heartbeat expirado' : 'heartbeat desconhecido'}
+        </Badge>
+      </span>
       <span>{health?.mt5_ticks_fresh ? 'MT5 ao vivo' : health?.mt5_worker_ready ? 'MT5 degradado: só estrutura' : 'MT5 indisponível'}</span>
       <span>atualizado <b>{w.updated_at ? new Date(w.updated_at).toLocaleTimeString('pt-BR') : '—'}</b></span>
       {health?.watermarks && <span title="Watermark por símbolo/TF (progresso real de mercado, separado do estado do processo)">mercado: <b>{health.watermarks.fresh ?? 0}</b> frescos{health.watermarks.stale ? ` · **${health.watermarks.stale} parados**` : ''}{health.watermarks.waiting ? ` · ${health.watermarks.waiting} aguardando` : ''}</span>}
@@ -267,33 +274,7 @@ function StatusBar({ health, board, record }) {
 }
 
 function Feed() {
-  const [items, setItems] = useState([]);
-  const [type, setType] = useState('ideas');
-  useEffect(() => {
-    let alive = true;
-    const load = () => api('/api/ict/alerts?limit=400').then(d => { if (alive) setItems(d.items || []); }).catch(() => {});
-    load();
-    const t = setInterval(load, 30000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
-  const rows = items.filter(a => type === 'all' || (type === 'ideas' ? String(a.type).startsWith('IDEA_') : !String(a.type).startsWith('IDEA_')));
-  return (
-    <details className="ict-section">
-      <summary>Eventos <span className="muted">{rows.length}</span></summary>
-      <div className="ict-seg" role="group" aria-label="Tipo de evento">
-        {[['ideas', 'Ideias'], ['structure', 'Estrutura (MSS/sweep)'], ['all', 'Tudo']].map(([k, label]) =>
-          <button key={k} type="button" className={type === k ? 'selected' : ''} onClick={() => setType(k)}>{label}</button>)}
-      </div>
-      <div className="ict-feed">
-        {rows.slice(0, 200).map(a => <div key={a.id} className={`ict-feed-row sev-${a.severity}`}>
-          <time>{a.created_at ? new Date(a.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</time>
-          <span className="ict-feed-type">{ALERT_LABEL[a.type] || a.type}</span>
-          <span className="ict-feed-msg">{a.message}{a.pushed ? ' · notificada' : ''}</span>
-        </div>)}
-        {!rows.length && <div className="empty small">Nenhum evento.</div>}
-      </div>
-    </details>
-  );
+  return <IctFeed labels={ALERT_LABEL} />;
 }
 
 function Universe({ health }) {
@@ -495,21 +476,54 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   const [showClosed, setShowClosed] = useState(false);
   const [now, setNow] = useState(Date.now());
 
-  const loadBoard = useCallback(async () => {
-    try {
-      const [b, h] = await Promise.all([api('/api/ict/ideas?scope=board&days=3'), api('/api/ict/health')]);
-      setBoard(b); setHealth(h); setError(''); setNow(Date.now());
-    } catch (e) { setError(e.message); }
-  }, []);
-  useEffect(() => { loadBoard(); const t = setInterval(loadBoard, 15000); return () => clearInterval(t); }, [loadBoard]);
   useEffect(() => {
     let alive = true;
-    const load = () => Promise.all([
-      api('/api/ict/track-record?days=90'), api('/api/strategy-performance?days=90'), api('/api/ict/performance?days=90&kind=m5'),
-    ]).then(([record, comparison, performance]) => { if (alive) setRecord({ ...record, comparison, performance }); }).catch(() => {});
+    let seq = 0, ctrl;
+    const load = async () => {
+      const request = ++seq;
+      ctrl?.abort();
+      ctrl = new AbortController();
+      try {
+        const [b, h] = await Promise.allSettled([
+          api('/api/ict/ideas?scope=board&days=3', { signal: ctrl.signal }),
+          api('/api/ict/health', { signal: ctrl.signal }),
+        ]);
+        if (!alive || request !== seq) return;
+        if (b.status === 'fulfilled') { setBoard(b.value); setNow(Date.now()); }
+        if (h.status === 'fulfilled') setHealth(h.value);
+        setError([b, h].filter(result => result.status === 'rejected' && result.reason.name !== 'AbortError')
+          .map(result => result.reason.message).join(' · '));
+      } catch (e) { if (alive && request === seq && e.name !== 'AbortError') setError(e.message); }
+    };
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; ctrl?.abort(); clearInterval(t); };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    let seq = 0, ctrl;
+    const load = async () => {
+      const request = ++seq;
+      ctrl?.abort();
+      ctrl = new AbortController();
+      try {
+        const [record, comparison, performance] = await Promise.allSettled([
+          api('/api/ict/track-record?days=90', { signal: ctrl.signal }),
+          api('/api/strategy-performance?days=90', { signal: ctrl.signal }),
+          api('/api/ict/performance?days=90&kind=m5', { signal: ctrl.signal }),
+        ]);
+        if (alive && request === seq) setRecord(previous => {
+          const base = record.status === 'fulfilled' ? record.value : previous;
+          if (!base) return previous;
+          return { ...base,
+            comparison: comparison.status === 'fulfilled' ? comparison.value : previous?.comparison,
+            performance: performance.status === 'fulfilled' ? performance.value : previous?.performance };
+        });
+      } catch { /* keep the last complete report */ }
+    };
     load();
     const t = setInterval(load, 120000);
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive = false; ctrl?.abort(); clearInterval(t); };
   }, []);
   useEffect(() => {
     const onHash = () => { const id = ideaFromHash(); if (id) setSelectedId(id); };
@@ -532,33 +546,32 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   useEffect(() => {
     if (!selectedId) return undefined;
     const ctrl = new AbortController();
-    api(`/api/ict/ideas/${encodeURIComponent(selectedId)}`, { signal: ctrl.signal }).then(setDetail).catch(e => { if (e.name !== 'AbortError') setDetail(null); });
+    setDetail(null);
+    api(`/api/ict/ideas/${encodeURIComponent(selectedId)}`, { signal: ctrl.signal })
+      .then(data => { if (!ctrl.signal.aborted) setDetail(data); })
+      .catch(e => { if (!ctrl.signal.aborted && e.name !== 'AbortError') setDetail(null); });
     return () => ctrl.abort();
   }, [selectedId, stamp]);
   // P1-13: detail is rendered only for the selected idea; on switch clear stale.
   const detailForDisplay = detail && detail.idea_id === selectedId ? detail : null;
 
-  const [chartReq, setChartReq] = useState({ ideaId: null, tf: null, seq: 0 });
-  const currentTf = detail ? chartTfs[detail.idea_id] ?? null : null;
-  const tfForDetail = currentTf || detail?.timeframe;
-  const chartKey = detail ? `${detail.idea_id}|${tfForDetail}|${detail.state}|${ACTIVE.includes(detail.state) ? Math.floor(now / 60000) : ''}` : '';
+  const currentTf = detailForDisplay ? chartTfs[detailForDisplay.idea_id] ?? null : null;
+  const tfForDetail = currentTf || detailForDisplay?.timeframe;
+  const chartKey = detailForDisplay ? `${detailForDisplay.idea_id}|${tfForDetail}|${detailForDisplay.state}|${stamp}|${ACTIVE.includes(detailForDisplay.state) ? Math.floor(now / 60000) : ''}` : '';
   useEffect(() => {
-    if (!detail) return undefined;
-    const ctrl = new AbortController();
-    const tf = tfForDetail;
-    const reqKey = `${detail.idea_id}|${tf}`;
-    const seq = chartReq.seq + 1;
-    setChartReq({ ideaId: detail.idea_id, tf, seq });
-    // P1-13: switching idea/tf clears the previous series immediately (no mixed levels).
     setChart(null);
     setChartError('');
-    api(`/api/ict/chart?symbol=${encodeURIComponent(detail.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detail.idea_id)}`, { signal: ctrl.signal })
-      .then(data => { if (!ctrl.signal.aborted) setChart({ ...data, _reqKey: reqKey, _seq: seq }); })
-      .catch(e => { if (e.name !== 'AbortError') { setChart(null); setChartError(e.status === 404 ? `Sem barras ${tf} em cache para ${detail.symbol}.` : e.message); } });
+    if (!detailForDisplay) return undefined;
+    const ctrl = new AbortController();
+    const tf = tfForDetail;
+    const reqKey = chartKey;
+    api(`/api/ict/chart?symbol=${encodeURIComponent(detailForDisplay.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detailForDisplay.idea_id)}`, { signal: ctrl.signal })
+      .then(data => { if (!ctrl.signal.aborted) setChart({ ...data, _reqKey: reqKey }); })
+      .catch(e => { if (!ctrl.signal.aborted && e.name !== 'AbortError') { setChart(null); setChartError(e.status === 404 ? `Sem barras ${tf} em cache para ${detailForDisplay.symbol}.` : e.message); } });
     return () => ctrl.abort();
   }, [chartKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only render the chart whose request key matches the current selection.
-  const chartForDisplay = chart && chart._reqKey === `${(detail || {}).idea_id}|${tfForDetail}` ? chart : null;
+  const chartForDisplay = chart && chart._reqKey === chartKey ? chart : null;
 
   const visible = useMemo(() => items.filter(i => (!filters.tf || i.timeframe === filters.tf) && (!filters.side || i.direction === filters.side)
     && (!filters.tier || i.tier === filters.tier) && (!filters.q || `${i.symbol} ${i.canonical_symbol}`.toUpperCase().includes(filters.q))

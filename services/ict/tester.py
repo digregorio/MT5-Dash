@@ -74,27 +74,16 @@ def run_cycle(store: Any, *, symbols: list[str] | None = None,
             report["error"] = "replay produced no ideas (kept previous replay)"
             store.set_value("ict_tester_report", report)
             return report
-        # Validate upsert can succeed BEFORE deleting: test-write then swap.
-        try:
-            store.upsert_ideas(list(ideas))
-        except Exception:
-            raise
-        # Upsert replaced overlapping ids; drop stale replay ids for this symbol.
-        try:
-            keep = {str(i.get("idea_id")) for i in ideas}
-            for row in store.list_ideas(source="replay", symbol=symbol, limit=100000):
-                if str(row.get("idea_id")) not in keep:
-                    store._write("DELETE FROM ict_ideas WHERE idea_id=?", (row.get("idea_id"),))
-        except Exception:
-            pass
-        report_preserved = True
-        ideas = list(ideas)
+        # The store validates EVERY row before writing and replaces this dataset
+        # in one transaction, including recomputed outcomes for existing IDs.
+        # Never fall back to upsert/delete: partial replacement poisons training.
+        replaced = store.replace_replay_ideas(symbol, ideas)
         state = store.get_value("ict_tester_state", {}) or {}
         last_runs = dict(state.get("last_runs", {}) if isinstance(state, dict) else {})
         last_runs[symbol] = report["generated_at"]
         store.set_value("ict_tester_state", {"last_runs": last_runs, "updated_at": report["generated_at"]})
         report["replayed"] = symbol
-        report["ideas"] = len(list(ideas))
+        report["ideas"] = replaced
         if retrain is not None:
             retrain(store)
         elif callable(getattr(store, "get_value", None)):

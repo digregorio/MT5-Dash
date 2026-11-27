@@ -6,6 +6,11 @@ from pathlib import Path
 
 load_dotenv()
 
+# Optional operator calendar for ICT watermark diagnostics (not a trading gate).
+# Keep raw JSON so malformed configuration is visible as unknown in health,
+# rather than preventing the worker/API from starting. See docs/ict-market-sessions.md.
+ICT_MARKET_SESSIONS = os.getenv("ICT_MARKET_SESSIONS", "{}")
+
 # MetaTrader 5 Configuration
 MT5_PATH = os.getenv("MT5_PATH", "")  # Path to MT5 terminal if needed
 _raw_login = os.getenv("MT5_LOGIN")

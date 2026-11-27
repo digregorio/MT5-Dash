@@ -32,7 +32,7 @@ def client(tmp_path, monkeypatch):
     return TestClient(main.app), store
 
 
-def _resolved_and_active(store):
+def _resolved_and_active(store, *, resolved_at=None):
     m5 = _t.m5_rows(_t.APPROACH + _t.drift(101.2, 104.5, 24))
     h1 = _t.to_h1(m5)
     store.upsert_bars("GOLD", "M5", m5, keep=0)
@@ -40,6 +40,8 @@ def _resolved_and_active(store):
     won = _t.make_idea()
     won["symbol"] = won["canonical_symbol"] = "GOLD"
     ideas.apply(won, ideas.evaluate(won, h1, m5))
+    if resolved_at is not None:
+        won["resolved_at"] = resolved_at
     waiting = _t.make_idea(direction="short", target=96.0)
     waiting.update(idea_id="S-wait", setup_id="S-wait", symbol="GOLD", canonical_symbol="GOLD", score=84, tier="A+",
                    detected_at=(datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds"))
@@ -50,9 +52,8 @@ def _resolved_and_active(store):
 
 def test_board_lists_ideas_in_progress_first_with_utc_times_and_live_distance(client):
     api, store = client
-    won, waiting = _resolved_and_active(store)
     from services.trade_enrichment import server_now as _sn
-    store.upsert_ideas([{**won, "resolved_at": _sn(main._ict_offset()).isoformat(timespec="seconds")}])
+    won, waiting = _resolved_and_active(store, resolved_at=_sn(main._ict_offset()).isoformat(timespec="seconds"))
     body = api.get("/api/ict/ideas").json()
     ids = [i["idea_id"] for i in body["items"]]
     assert ids[0] == "S-wait" and won["idea_id"] in ids
@@ -88,6 +89,34 @@ def test_track_record_reports_both_entries_and_the_definition(client):
     assert body["replay"]["m5"]["all"]["n"] == 0
     assert "alvo de liquidez antes do stop" in body["definition"]
     assert body["notifications"]["budget"] == 20
+
+
+def test_health_exposes_persisted_outbox_counts_through_real_worker_summary(client, tmp_path, monkeypatch):
+    """Catch loss/renaming of tracker outbox counts at the worker→HTTP boundary."""
+    api, _ = client
+    from test_ict_worker_integration_regressions import make_worker
+    worker, store, _ = make_worker(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "storage", SimpleNamespace(sql=store))
+    monkeypatch.setattr(main, "bridge", worker.bridge)  # Synthetic snapshot; never contact MT5.
+    row = {"idea_id": "outbox-health", "source": "live", "state": "confirmada",
+           "symbol": "GOLD", "timeframe": "M15", "detected_at": "2026-11-27T12:00:00"}
+    pairs = []
+    for index, status in enumerate(["pending", "delivered", "delivery_unknown", "delivery_unknown"]):
+        key = f"transition-{index}"
+        pairs.append(({"alert_key": f"outbox-health:{key}", "type": "IDEA_CONFIRMED"},
+                       {"id": f"outbox-health:{key}", "idea_id": row["idea_id"],
+                        **({"delivery": {"channel_status": {"ntfy": {"status": "submitted"}}}} if status == "delivered" else {}),
+                       "transition_key": key, "state": "confirmada", "status": status, "mode": "live"}))
+    assert store.commit_idea_batch(row, pairs)
+    worker.publish_status("WAITING_MT5")
+    response = api.get("/api/ict/health")
+    assert response.status_code == 200
+    expected = {"total": 4, "by_status": {"pending": 1, "delivered": 1, "delivery_unknown": 2},
+                "by_channel": {"ntfy": {"submitted": 1}, "unknown": {"unknown": 3}}, "without_channel_receipts": 3}
+    assert response.json()["worker"]["ideas"]["outbox"] == expected
+    assert store.health()["outbox"] == expected
+    # Reading health must not claim or retry an ambiguous notification.
+    assert api.get("/api/ict/health").json()["worker"]["ideas"]["outbox"] == expected
 
 
 def test_chart_frames_a_past_idea_from_cached_bars_without_the_bridge(client):

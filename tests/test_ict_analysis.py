@@ -5,6 +5,8 @@ import importlib.util
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from services.ict.analysis import engine_extract, lookahead_report, walk_forward_report  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("_ict_engine_tests", Path(__file__).with_name("test_ict_engine.py"))
@@ -14,8 +16,7 @@ _bullish_setup_series = _engine_tests._bullish_setup_series
 
 
 def test_lookahead_ok_on_causal_engine():
-    """The real engine on closed bars: extending the window must not change what was detected.
-    P1-09: without HTF bias nothing is compared -> insufficient_data (never false-green)."""
+    """Future input must not alter the adapter's real, nonempty as_of snapshot."""
     from hyperopt_fixture import replay_fixture
     extract = engine_extract("TEST", "M15", config=None, htf_bars=replay_fixture()["TEST"]["H4"], htf="H4")
     report = lookahead_report(replay_fixture()["TEST"]["M15"], extract, horizon=3)
@@ -34,6 +35,51 @@ def test_lookahead_real_path_compares_with_htf_bias():
     report = lookahead_report(fx["M15"], extract, horizon=3)
     assert report["compared"] > 0, "a vacuous gate (compared=0) validates nothing"
     assert report["ok"] is True
+
+
+@pytest.mark.parametrize("with_htf", [False, True])
+def test_engine_extract_preserves_real_snapshot_when_future_is_present(with_htf):
+    """The adapter's as_of is a bar identity, not analyze_timeframe's unused now."""
+    from hyperopt_fixture import replay_fixture
+    fx = replay_fixture()["TEST"]
+    cut = 475
+    as_of = fx["M15"][cut - 1]["time"]
+    extract = engine_extract("TEST", "M15", htf_bars=fx["H4"] if with_htf else None)
+    expected = extract(fx["M15"][:cut], as_of)
+    assert expected, "must compare an actual engine setup, not two empty snapshots"
+    assert all(row["detected_bar_time"] == as_of for row in expected)
+    extended = fx["M15"][:cut + 3]
+    assert len(extended) > cut
+    assert extract(extended, as_of) == expected
+
+    # Poison ALL future OHLC values, not merely the last close. Neither LTF
+    # future bars nor H4 bars still open at as_of may alter the frozen snapshot.
+    poisoned = [dict(b) if i < cut else {**b, "open": 9000.0, "high": 10000.0,
+                                       "low": 1.0, "close": 9500.0}
+                for i, b in enumerate(fx["M15"])]
+    future_htf = [dict(b) if datetime.fromisoformat(b["time"]) + timedelta(hours=4)
+                  <= datetime.fromisoformat(as_of) else
+                  {**b, "open": 9000.0, "high": 10000.0, "low": 1.0, "close": 2.0}
+                  for b in fx["H4"]]
+    poisoned_extract = engine_extract("TEST", "M15", htf_bars=future_htf if with_htf else None)
+    assert poisoned_extract(poisoned, as_of) == expected
+
+
+def test_lookahead_detects_injected_future_feature_on_real_engine_rows():
+    from hyperopt_fixture import replay_fixture
+    fx = replay_fixture()["TEST"]
+    extract = engine_extract("TEST", "M15", htf_bars=fx["H4"])
+
+    def leaky(window, as_of):
+        return [{**row, "features": {**row["features"], "future_close": window[-1]["close"]}}
+                for row in extract(window, as_of)]
+
+    # Keep the real setup and three genuine future bars; only the extra feature
+    # is injected. This must fail even though the causal adapter itself is safe.
+    report = lookahead_report(fx["M15"][:478], leaky, min_bars=475, horizon=3)
+    assert report["compared"] > 0
+    assert report["ok"] is False
+    assert any("future_close" in m["keys"] for m in report["mismatches"])
 
 
 def test_lookahead_bites_on_injected_leak():
@@ -68,8 +114,12 @@ def _seq(*segments):
     t = datetime(2026, 9, 1, 10, 0, tzinfo=timezone.utc)
     for outcome, n, disp in segments:
         for _ in range(n):
-            rows.append({"detected_at": t.isoformat(), "outcome": outcome,
+            # Hourly detections resolve within the hour, strictly before the
+            # next origin. Missing resolution would correctly purge every row.
+            rows.append({"detected_at": t.isoformat(),
+                         "resolved_at": (t + timedelta(minutes=30)).isoformat(), "outcome": outcome,
                          "result_r": 2.0 if outcome == "alvo" else -1.0,
+                         "trade": {"rr": 2.0},
                          "score": 80, "timeframe": "M15", "confluent": [],
                          "features": {"rr": 3.0, "disp": disp}})
             t += timedelta(hours=1)
@@ -102,6 +152,9 @@ def test_walk_forward_limit_kind_uses_limit_outcome():
     """kind='limit' must label rows by limit_outcome, not outcome (Brier truth)."""
     rows = [
         {"detected_at": (datetime(2026, 9, 1, 10, 0, tzinfo=timezone.utc) + timedelta(hours=i)).isoformat(),
+         "resolved_at": (datetime(2026, 9, 1, 10, 40, tzinfo=timezone.utc) + timedelta(hours=i)).isoformat(),
+         "limit_trade": {"rr": 3.0, "at": (datetime(2026, 9, 1, 10, 20, tzinfo=timezone.utc)
+                                          + timedelta(hours=i)).isoformat()},
          "outcome": "stop", "limit_outcome": "alvo", "result_r": -1.0, "limit_r": 2.0,
          "score": 80, "timeframe": "M15", "confluent": [], "features": {"rr": 3.0, "disp": True}}
         for i in range(130)

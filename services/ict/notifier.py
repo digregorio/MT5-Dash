@@ -75,7 +75,22 @@ def toast_xml(title: str, lines: list[str], url: Optional[str] = None, sticky: b
 
 
 class IctNotifier:
-    """Never raises; returns whether the notification went out and why not."""
+    """Report channel submission evidence, never human delivery.
+
+    ``sent`` means Windows toast submission or ntfy HTTP acceptance succeeded,
+    except for the legacy dry-run simulation (``receipt='dry_run'``). Neither
+    acceptance is proof that a device displayed the message or a person saw it.
+    ``delivery_confirmed`` therefore remains False.
+
+    ``channels`` preserves the legacy bool/None shape: toast submission, sound
+    requested, and ntfy HTTP/legacy queue acceptance respectively. It is not a collection of
+    delivery receipts. ``channel_receipts`` (also exposed as ``channel_status``)
+    maps each channel to ``{status, receipt}`` and makes those scopes explicit;
+    ``windows_toast_submitted`` and ``ntfy_http_accepted`` are submission evidence.
+    Async-only providers and HTTP timeouts yield ``receipt='unconfirmed'`` if no
+    other channel accepted. Consumers must persist delivery_unknown, not mark
+    delivered or blindly retry. Sound alone never yields a receipt.
+    """
 
     def __init__(self, *, desktop: Optional[bool] = None, sound: Optional[bool] = None, per_day: Optional[int] = None,
                  ntfy: Optional[bool] = None) -> None:
@@ -131,6 +146,11 @@ class IctNotifier:
 
     def notify(self, kind: str, title: str, lines: list[str], *, tag: Optional[str] = None, url: Optional[str] = None) -> dict[str, Any]:
         self._roll_day()
+        channels: dict[str, Optional[bool]] = {"toast": None, "sound": False, "ntfy": None}
+        channel_status = {name: {"status": "disabled", "receipt": None} for name in channels}
+        result: dict[str, Any] = {"sent": False, "reason": None, "receipt": None,
+                                  "delivery_confirmed": False, "channels": channels,
+                                  "channel_status": channel_status, "channel_receipts": channel_status}
         hard = kind in HARD_KINDS
         dst = kind in DST_KINDS
         budget = config.DST_PUSH_PER_DAY if dst else self.per_day
@@ -140,40 +160,80 @@ class IctNotifier:
                 self.dst_dropped += 1
             else:
                 self.dropped += 1
+            # Preserve the exact legacy budget result used by dry-run consumers.
+            # No channel was attempted and no receipt is claimed.
             return {"sent": False, "reason": "budget"}
         if not (self.desktop or self.sound or self.ntfy):
-            return {"sent": False, "reason": "disabled"}
+            result["reason"] = "disabled"
+            return result
         self.last = {"kind": kind, "title": title, "at": datetime.now().isoformat(timespec="seconds")}
         # Toggle global relido aqui: o toggle da aba Sons e alertas silencia os
         # tons ICT sem reiniciar o alert worker. O `sound=False` explícito da
         # construção também é respeitado (nunca é reativado pelo arquivo).
         sound_now = self._live_sound()
+        channels["sound"] = sound_now
         if self.dry_run:
             logger.info("[dry-run] %s | %s", title, " | ".join(lines))
             self._spend(kind)
-            return {"sent": True, "reason": "dry_run", "channels": {"toast": None, "sound": sound_now, "ntfy": self.ntfy is not None}}
-        toast_ok: Optional[bool] = None
+            channels["ntfy"] = self.ntfy is not None
+            for name, enabled in (("toast", self.desktop), ("sound", sound_now), ("ntfy", self.ntfy is not None)):
+                if enabled:
+                    channel_status[name] = {"status": "dry_run", "receipt": "dry_run"}
+            result.update(sent=True, reason="dry_run", receipt="dry_run")
+            return result
         if self.desktop:
-            toast_ok = self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
+            channels["toast"] = self._toast(title, lines, tag=tag, url=url, sticky=kind in STICKY_KINDS)
+            if channels["toast"] is True:
+                result["receipt"] = "windows_toast_submitted"
+                channel_status["toast"] = {"status": "submitted", "receipt": "windows_toast_submitted"}
+            elif channels["toast"] is None:
+                result["receipt"] = "unconfirmed"
+                channel_status["toast"] = {"status": "unknown", "receipt": "unconfirmed"}
+            else:
+                channel_status["toast"]["status"] = "unconfirmed" if self.windows else "unsupported"
         if sound_now:
             self._play(kind)
-        ntfy_ok: Optional[bool] = None
+            channel_status["sound"]["status"] = "scheduled" if self.windows else "unsupported"
         if self.ntfy is not None:
-            try:
-                self.ntfy.send(title, "\n".join(lines), priority="high" if kind in HARD_KINDS else "default")
-                ntfy_ok = True
-            except Exception:  # noqa: BLE001
-                logger.debug("ntfy send failed", exc_info=True)
-                ntfy_ok = False
-        sent = toast_ok is True or ntfy_ok is True
-        # P2-02: sound ALONE is not delivery proof for the outbox.
-        if not sent and toast_ok is None and ntfy_ok is None and sound_now:
-            sent = False
-        if not sent:
-            # Nothing went out, so the daily budget is not consumed.
-            return {"sent": False, "reason": "toast_failed", "channels": {"toast": False, "sound": sound_now, "ntfy": ntfy_ok}}
+            ntfy_receipt = self._send_ntfy(kind, title, lines)
+            channel_status["ntfy"] = ntfy_receipt
+            status = ntfy_receipt["status"]
+            channels["ntfy"] = True if status in {"accepted", "queued"} else False if status in {"failed", "rejected"} else None
+            if result["receipt"] is None or (result["receipt"] == "unconfirmed" and ntfy_receipt["receipt"] == "ntfy_http_accepted"):
+                result["receipt"] = ntfy_receipt["receipt"]
+        if result["receipt"] not in {"windows_toast_submitted", "ntfy_http_accepted"}:
+            # Neither a scheduled sound nor an asynchronous queue is a receipt.
+            # Keep unknown outcomes explicit and do not spend the sent budget.
+            result["reason"] = "receipt_pending" if result["receipt"] == "unconfirmed" else "toast_failed"
+            return result
         self._spend(kind)
-        return {"sent": True, "reason": None, "channels": {"toast": toast_ok, "sound": sound_now, "ntfy": ntfy_ok}}
+        result["sent"] = True
+        return result
+
+    def _send_ntfy(self, kind: str, title: str, lines: list[str]) -> dict[str, Any]:
+        """Prefer transport evidence; never turn queue acceptance into delivery."""
+        try:
+            send_with_receipt = getattr(self.ntfy, "send_with_receipt", None)
+            priority = "high" if kind in HARD_KINDS else "default"
+            if callable(send_with_receipt):
+                outcome = send_with_receipt(title, "\n".join(lines), priority=priority)
+                if isinstance(outcome, dict):
+                    if outcome.get("status") == "accepted" and outcome.get("receipt") == "ntfy_http_accepted":
+                        return outcome
+                    if outcome.get("status") == "failed" and outcome.get("receipt") is None:
+                        return outcome
+                    if outcome.get("status") == "unknown" and outcome.get("receipt") == "unconfirmed":
+                        return outcome
+                # A malformed/missing acknowledgement does not prove rejection.
+                return {"status": "unconfirmed", "receipt": "unconfirmed"}
+            queued = self.ntfy.send(title, "\n".join(lines), priority=priority)
+            if queued is False:
+                return {"status": "rejected", "receipt": None}
+            return {"status": "queued" if queued is True else "unconfirmed", "receipt": "unconfirmed"}
+        except Exception:  # noqa: BLE001
+            # The provider may have published/started a thread before raising.
+            logger.debug("ntfy send outcome unknown", exc_info=True)
+            return {"status": "unconfirmed", "receipt": "unconfirmed"}
 
     def _live_sound(self) -> bool:
         """Estado efetivo do som: construção `sound=False` nunca reativa; o
@@ -197,11 +257,16 @@ class IctNotifier:
             self.count += 1
 
     # -------------------------------------------------------------- channels
-    def _toast(self, title: str, lines: list[str], *, tag: Optional[str], url: Optional[str], sticky: bool) -> bool:
-        """Show the toast; wait up to 8s so the caller knows if it went out."""
+    def _toast(self, title: str, lines: list[str], *, tag: Optional[str], url: Optional[str], sticky: bool) -> Optional[bool]:
+        """True only after PowerShell confirms the Windows submission call.
+
+        A timeout returns None (unknown), never a safely retryable rejection.
+        Kill and reap the child, preventing it from submitting late.
+        This cannot undo a toast already submitted just before termination.
+        """
         if not self.windows:
             logger.info("toast (non-Windows): %s | %s", title, " | ".join(lines))
-            return True
+            return False
         env = {**os.environ, "ICT_TOAST_XML": toast_xml(title, lines, url, sticky), "ICT_TOAST_APP": TOAST_APP_ID,
                "ICT_TOAST_TAG": (tag or "")[:60]}
         try:
@@ -212,28 +277,18 @@ class IctNotifier:
             logger.warning("toast could not start PowerShell: %s", exc)
             return False
 
-        def _reap() -> None:
-            try:
-                _, err = proc.communicate(timeout=30)
-                if proc.returncode:
-                    logger.warning("toast failed (%s): %s", proc.returncode, (err or b"").decode("utf-8", "ignore").strip()[:300])
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                logger.warning("toast timed out")
-
         try:
-            proc.wait(timeout=8)
+            # Drain stderr while waiting; wait()+read() can deadlock on a full pipe.
+            _, err = proc.communicate(timeout=8)
         except subprocess.TimeoutExpired:
-            # Slow PowerShell is not a delivery failure: the reaper thread keeps
-            # watching the process and logs the outcome when it finishes.
-            threading.Thread(target=_reap, name="ict-toast", daemon=True).start()
-            logger.info("toast ok (slow PowerShell, reaper watching)")
-            return True
+            proc.kill()
+            proc.communicate()
+            logger.warning("toast timed out; PowerShell killed and reaped (submission unconfirmed)")
+            return None
         if proc.returncode:
-            err = proc.stderr.read() or b""
-            logger.warning("toast failed (%s): %s", proc.returncode, err.decode("utf-8", "ignore").strip()[:300])
+            logger.warning("toast failed (%s): %s", proc.returncode, (err or b"").decode("utf-8", "ignore").strip()[:300])
             return False
-        logger.info("toast ok")
+        logger.info("toast submitted to Windows (display/reading not confirmed)")
         return True
 
     def _play(self, kind: str) -> None:

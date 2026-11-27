@@ -155,8 +155,8 @@ class AiReviewer:
 
     def _arm_unavailable(self, arm: str) -> bool:
         """An arm is unavailable only when its provider AND its fallback are down."""
-        _, arm_base = settings.provider_for(arm)
-        if not self.client.breaker_state(arm_base)["open"]:
+        arm_key, arm_base = settings.provider_for(arm)
+        if arm_key and not self.client.breaker_state(arm_base)["open"]:
             return False
         return not self._fallback_ready(arm)
 
@@ -228,8 +228,10 @@ class AiReviewer:
         ttl = (config.ICT_AI_TRANSIENT_CACHE_TTL_HOURS if is_transient else config.ICT_AI_INVALID_CACHE_TTL_HOURS)
         created = cached.get("created_at")
         try:
-            from datetime import datetime as _dt
-            age_h = (_dt.now() - _dt.fromisoformat(str(created))).total_seconds() / 3600.0
+            when = datetime.fromisoformat(str(created))
+            # Match aware timestamps' timezone; preserve local-time semantics
+            # for legacy naive rows instead of treating TypeError as freshness.
+            age_h = (datetime.now(when.tzinfo) - when).total_seconds() / 3600.0
             fresh = age_h < float(ttl)
         except (ValueError, TypeError):
             fresh = True
@@ -242,8 +244,14 @@ class AiReviewer:
         P1-04: cache uses cache_decision with the ACTIVE prompt version per arm.
         """
         ideas = self.store.list_ideas(source="live", states=config.ICT_AI_CANDIDATE_STATES, limit=200)
+        # Select work that can actually run BEFORE applying the idea limit.
+        # A missing review from a down provider is still owed, but must not pin
+        # already-reviewed ideas ahead of fresh work for the healthy arms.
+        executable = [arm for arm in self.models() if not self._arm_unavailable(arm)]
+        if not executable:
+            self.stats["skipped"] += len(self.models())
+            return []
         out = []
-        current_prompt = self.prompt_version()
         for idea in ideas:
             if idea.get("suppressed"):
                 continue
@@ -251,11 +259,15 @@ class AiReviewer:
             prob = (idea.get("probability") or {}).get("p") if isinstance(idea.get("probability"), dict) else None
             if tier in ("filtered", "low") and not (prob and prob >= 0.5):
                 continue
-            digest = review_payload.input_hash(review_payload.build_payload(idea, probability=idea.get("probability")))
             # Model race: an idea is only skipped when every arm has reviewed it —
-            # the missing arms still owe their independent verdict.
-            cached = [self.store.ai_review_by_input_hash(digest, arm) for arm in self.models()]
-            if all(self.cache_decision(c, current_prompt) is not None for c in cached):
+            # the missing arms still owe their independent verdict. Use exactly
+            # the same prompt/context/hash as review_idea(), including v3 context.
+            hits = []
+            for arm in executable:
+                prompt, _, digest = self._review_input(idea, arm)
+                cached = self.store.ai_review_by_input_hash(digest, arm)
+                hits.append(self.cache_decision(cached, prompt.VERSION) is not None)
+            if all(hits):
                 continue
             out.append(idea)
             if len(out) >= limit:
@@ -285,14 +297,18 @@ class AiReviewer:
         version = str(getattr(config, "ICT_REVIEW_PROMPT_VERSION", "v2") or "v2").lower()
         return review_v3 if version == "v3" else review_v2
 
+    def _review_input(self, idea: dict[str, Any], arm: str) -> tuple[Any, dict[str, Any], str]:
+        """Canonical review identity shared by scheduling and execution."""
+        prompt = self.prompt_for(idea, model=arm)
+        payload = review_payload.build_payload(idea, probability=idea.get("probability"),
+                                               include_context=(prompt is review_v3))
+        return prompt, payload, review_payload.input_hash(payload)
+
     def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None) -> dict[str, Any]:
         """One idea × one model arm -> one stored review (cache first per arm)."""
         idea_id = idea.get("idea_id") or "unknown"
         arm = model or self.models()[0]
-        prompt = self.prompt_for(idea, model=arm)
-        payload = review_payload.build_payload(idea, probability=idea.get("probability"),
-                                               include_context=(prompt is review_v3))
-        digest = review_payload.input_hash(payload)
+        prompt, payload, digest = self._review_input(idea, arm)
         cached = self.store.ai_review_by_input_hash(digest, arm)
         # P1-04: single cache_decision helper shared with candidates().
         hit = self.cache_decision(cached, prompt.VERSION)
@@ -301,7 +317,7 @@ class AiReviewer:
             return {**hit, "cached": True}
 
         arm_key, arm_base = settings.provider_for(arm)
-        if not arm_key:
+        if not arm_key and not self._fallback_ready(arm):
             return {"idea_id": idea_id, "status": "not_configured",
                     "error": "the selected model provider is not configured"}
         # Hourly cap applies to all arms EXCEPT Drex when DREX_BUDGET_UNLIMITED=True
@@ -362,7 +378,7 @@ class AiReviewer:
         started = time.monotonic()
         via = "primary"
         try:
-            call, via = self._chat_with_fallback(messages, arm, arm_key, arm_base)
+            call, via = self._chat_with_fallback(messages, arm, arm_key, arm_base, force_fallback=not arm_key)
             reply = _repair_glm_json(call["content"]) if arm.startswith("glm-") else _json_block(call["content"])
             try:
                 validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
@@ -427,7 +443,7 @@ class AiReviewer:
         if not config.ICT_AI_ENABLED:
             self.publish_status("disabled")
             return 0
-        if not settings.api_key():
+        if not any(settings.provider_for(arm)[0] or self._fallback_ready(arm) for arm in self.models()):
             self.publish_status("not_configured")
             return 0
         # An unavailable arm (provider AND mapped fallback both down) now only
@@ -455,7 +471,7 @@ class AiReviewer:
                     self.publish_status("running")
                     return written
                 result = self.review_idea(idea, model=arm)
-                if result.get("status") == "valid":
+                if result.get("status") == "valid" and not result.get("cached"):
                     written += 1
         self.publish_status("running")
         return written

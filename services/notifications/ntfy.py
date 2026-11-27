@@ -3,10 +3,9 @@
 Handles push notifications via ntfy.sh for mobile alerts.
 """
 
-import json
 import logging
 import threading
-from typing import List, Optional
+from typing import Any, List
 
 import requests
 
@@ -85,15 +84,33 @@ class NtfyNotificationProvider(NotificationProvider):
         
         logger.debug(f"ntfy.sh notification queued: {title}")
         return True
+
+    def send_with_receipt(self, title: str, message: str, **kwargs) -> dict[str, Any]:
+        """Opt-in synchronous HTTP acceptance evidence; never human delivery.
+
+        Unlike ``send()``, this waits for the shared transport (10s timeout).
+        ``accepted`` means an HTTP 2xx response, ``failed`` means explicit HTTP
+        rejection or a preflight/configuration error, and ``unknown`` means the
+        publish may have happened without an acknowledgement. In particular a
+        request timeout is NOT safe evidence for an automatic retry.
+        """
+        if not self.enabled:
+            return {"status": "failed", "receipt": None, "http_status": None, "reason": "disabled"}
+        if not self._topic:
+            return {"status": "failed", "receipt": None, "http_status": None, "reason": "not_configured"}
+        return self._send_notification(title, message, kwargs.get("priority", self._default_priority), kwargs.get("tags", []),
+                                       allow_redirects=False)
     
     def _send_notification(
         self,
         title: str,
         message: str,
         priority: str,
-        tags: List[str]
-    ):
-        """Send notification in background thread using requests."""
+        tags: List[str],
+        *,
+        allow_redirects: bool = True,
+    ) -> dict[str, Any]:
+        """Shared transport for the asynchronous and receipt-bearing entrypoints."""
         try:
             url = f"{self._server}/{self._topic}"
             
@@ -111,17 +128,27 @@ class NtfyNotificationProvider(NotificationProvider):
             # Use requests with json parameter to automatically handle:
             # 1. Content-Type: application/json
             # 2. UTF-8 encoding of the body (emojis)
-            response = requests.post(url, json=payload, timeout=10)
+            # Receipt mode must not mistake a redirected GET/login page for
+            # publish acceptance. Legacy asynchronous sends retain redirects.
+            response = requests.post(url, json=payload, timeout=10, allow_redirects=allow_redirects)
             
-            if response.status_code == 200:
-                logger.info(f"ntfy.sh notification sent: {title}")
+            if 200 <= response.status_code < 300:
+                logger.info(f"ntfy.sh HTTP accepted: {title}")
+                return {"status": "accepted", "receipt": "ntfy_http_accepted", "http_status": response.status_code, "reason": None}
             else:
                 logger.error(f"ntfy.sh error {response.status_code}: {response.text}")
-                
+                return {"status": "failed", "receipt": None, "http_status": response.status_code, "reason": "http_error"}
+
+        except (requests.exceptions.InvalidURL, requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema) as e:
+            logger.error(f"Invalid ntfy.sh request: {e}")
+            return {"status": "failed", "receipt": None, "http_status": None, "reason": "invalid_request"}
         except requests.RequestException as e:
             logger.error(f"Error sending ntfy.sh notification: {e}")
+            return {"status": "unknown", "receipt": "unconfirmed", "http_status": None,
+                    "reason": "timeout" if isinstance(e, requests.Timeout) else "transport_error"}
         except Exception as e:
             logger.error(f"Unexpected error in ntfy.sh provider: {e}")
+            return {"status": "unknown", "receipt": "unconfirmed", "http_status": None, "reason": "unexpected_error"}
     
     def is_available(self) -> bool:
         """Check if ntfy is configured."""

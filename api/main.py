@@ -1094,28 +1094,46 @@ def diagnostics():
 # ----------------------------------------------------------------- ICT / SMC (read-only store)
 @app.get("/api/ict/health")
 def ict_health():
+    from datetime import datetime
+
     status = storage.sql.get_value("ict_worker_status", {"state": "NEVER_STARTED"})
     worker_snapshot = bridge.read_snapshot(max_age=None)
     fresh = bool(worker_snapshot and not worker_snapshot.get("stale") and worker_snapshot.get("connected")
                  and worker_snapshot.get("state") == "MONITORING")
     alive = bool(worker_snapshot and worker_snapshot.get("worker_alive", True))
     symbols = storage.sql.list_ict_health()
-    _wm_summary = (status or {}).get("watermarks") if isinstance(status, dict) else None
-    _wm_rows = (status or {}).get("watermark_rows") if isinstance(status, dict) else None
-    if _wm_summary is None:
-        # Worker pré-Fase 1: classifica a partir do store, sem esconder atraso.
+    from services.ict import watermark as _wm
+    _now = __import__("time").time()
+    _status = status if isinstance(status, dict) else {}
+    # Publication is not a freshness lease: reclassify even when the saved
+    # summary says fresh. Prefer the full table over the publication's 300-row cap.
+    try:
+        _rows = storage.sql.list_watermarks()
+    except Exception:
+        _rows = _status.get("watermark_rows") or []
+    _offset = _ict_offset()
+    from services.ict.sessions import classify_row as _classify_row
+    _canonical = {s.get("symbol"): s.get("canonical_symbol") for s in symbols}
+    _classified = [_classify_row(r, market_open=fresh, now_epoch=_now, offset=_offset,
+                                 sessions=config.ICT_MARKET_SESSIONS, canonical_symbol=_canonical.get(r.get("symbol"))) for r in _rows]
+    _wm_summary = _wm.summary(_classified, market_open=fresh, now_epoch=_now)
+    _wm_rows = _classified[:300]
+    _heartbeat_at = _status.get("heartbeat_at") or _status.get("updated_at")
+    _heartbeat_epoch = _wm.parse_epoch(_heartbeat_at)
+    if "heartbeat_at" not in _status and _heartbeat_at:
+        # Legacy updated_at used the API/worker host's local naive clock.
         try:
-            from services.ict import watermark as _wm
-            _rows = storage.sql.list_watermarks()
-            _now = __import__("time").time()
-            _open = bool(fresh)  # ticks frescos = mercado fluindo
-            _classified = [{**r, "status": _wm.classify(_wm.parse_epoch(r.get("last_success")), market_open=_open, tf=r.get("timeframe", "M15"), now_epoch=_now)} for r in _rows]
-            _wm_summary = _wm.summary(_classified, market_open=_open, now_epoch=_now)
-            _wm_rows = _classified[:300]
-        except Exception:
-            _wm_summary, _wm_rows = None, []
+            _heartbeat_epoch = datetime.fromisoformat(str(_heartbeat_at).replace("Z", "+00:00")).timestamp()
+        except (TypeError, ValueError):
+            _heartbeat_epoch = None
+    _heartbeat_age = _now - _heartbeat_epoch if _heartbeat_epoch is not None else None
+    _heartbeat_limit = max(120.0, 3 * config.ICT_TICK_POLL_SECONDS)
+    _heartbeat = {"status": "unknown" if _heartbeat_age is None else
+                  "fresh" if 0 <= _heartbeat_age <= _heartbeat_limit else "stale",
+                  "at": _heartbeat_at, "age_seconds": _heartbeat_age, "max_age_seconds": _heartbeat_limit}
     return {
         "worker": status,
+        "worker_heartbeat": _heartbeat,
         "watermarks": _wm_summary,
         "watermark_rows": _wm_rows or [],
         "worker_mode": (status or {}).get("mode") if isinstance(status, dict) else None,
@@ -1201,8 +1219,12 @@ def ict_setups(symbol: Optional[str] = None, min_score: int = Query(0, ge=0, le=
 
 
 @app.get("/api/ict/alerts")
-def ict_alerts(since: Optional[str] = None, symbol: Optional[str] = None, type: Optional[str] = None, min_score: int = Query(0, ge=0, le=100), limit: int = Query(200, ge=1, le=2000)):  # noqa: A002 - 'type' is the public query param name
-    return {"items": storage.sql.list_alerts(since=since, limit=limit, symbol=symbol, alert_type=type, min_score=min_score)}
+def ict_alerts(since: Optional[str] = None, symbol: Optional[str] = None, type: Optional[str] = None,
+               min_score: int = Query(0, ge=0, le=100), limit: int = Query(200, ge=1, le=2000),
+               offset: int = Query(0, ge=0), category: str = Query("all", pattern="^(all|ideas|structure)$"),
+               snapshot_id: Optional[int] = Query(None, ge=0)):  # noqa: A002 - 'type' is the public query param name
+    return storage.sql.alerts_page(since=since, limit=limit, offset=offset, symbol=symbol,
+                                  alert_type=type, min_score=min_score, category=category, snapshot_id=snapshot_id)
 
 
 @app.get("/api/ict/context/{symbol}")
@@ -1406,18 +1428,11 @@ def ict_ideas_list(scope: str = Query("board", pattern="^(board|history)$"), sou
     prices = _ict_prices()
     states = [s for s in (state or "").split(",") if s]
     if scope == "board":
-        # P2-03: prioritize BEFORE trimming — fetch a wider pool, sort by
-        # notification priority, then cut to `limit`.
-        pool = max(limit * 3, limit + 200)
         active = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or ["armada", "na_zona", "confirmada"],
-                                        limit=pool)
+                                        limit=limit, board_order="active")
         since = (server_now(offset) - timedelta(days=days)).isoformat(timespec="seconds")
         recent = [] if states else storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=list(FINAL_STATES),
-                                                          resolved_since=since, limit=pool)
-        # Within a state: what would notify first (eligible), then the confluence score, then the model's expected R.
-        active.sort(key=lambda i: (_STATE_ORDER.get(i.get("state"), 9), not i.get("eligible"), -int(i.get("score") or 0),
-                                   -float(((i.get("probability") or {}).get("exp_r")) or -9)))
-        recent.sort(key=lambda i: str(i.get("resolved_at") or i.get("detected_at") or ""), reverse=True)
+                                                          resolved_since=since, limit=limit, board_order="resolved")
         items = (active + recent)[:limit]
     else:
         items = storage.sql.list_ideas(source=source, symbol=symbol, timeframe=timeframe, states=states or None, limit=limit)
@@ -1496,11 +1511,13 @@ def ict_track_record(days: int = Query(90, ge=1, le=3650)):
 def strategy_performance(days: int = 90):
     from datetime import datetime, timedelta
     from services.strategy_performance import performance_report
-    since = (datetime.now() - timedelta(days=max(1, min(int(days), 3650)))).isoformat()
+    from services.trade_enrichment import server_now
+    now = server_now(_ict_offset())
+    since = (now - timedelta(days=max(1, min(int(days), 3650)))).isoformat(timespec="seconds")
     rows = storage.sql.list_ideas(source="live", since=since, limit=1000000)
     count = storage.sql.dst_history(limit=1)["total"]
     trades = [r for r in storage.sql.dst_history(limit=max(count, 1))["items"] if str(r.get("entry_time") or "") >= since]
-    return performance_report(rows, trades)
+    return performance_report(rows, trades, now=now)
 
 
 @app.get("/api/forensic-reconciliation")
@@ -1565,7 +1582,8 @@ def ict_performance(days: int = 30, kind: str = "m5"):
     from services.ict import performance as perf_mod
     from services.ict.protections import ProtectionManager
 
-    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    from services.trade_enrichment import server_now
+    since = (server_now(_ict_offset()) - timedelta(days=max(1, min(int(days), 3650)))).isoformat(timespec="seconds")
     rows = [r for r in storage.sql.ideas_for_training(("live",))
             if str(r.get("detected_at") or "") >= since]
 

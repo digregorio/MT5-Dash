@@ -14,6 +14,8 @@ the ledger — no incremental drift.
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from services.dema_supertrend_indicators import exit_for
@@ -21,6 +23,17 @@ from services.dema_supertrend_indicators import exit_for
 logger = logging.getLogger("dema_supertrend_tracker")
 
 STATE_KEY = "dst_trades_state"
+
+
+def _newer_bar(value: str, previous: str) -> bool:
+    """Compare real timestamps, never lexically order opaque bar identifiers."""
+    if value == previous:
+        return False
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")) > datetime.fromisoformat(previous.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        # Synthetic/backtest labels carry order only through the input stream.
+        return True
 
 
 def compute_ranking(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -137,6 +150,7 @@ class DemaSupertrendTracker:
             self.open[key] = canonical
         self.last_bar: Dict[str, str] = dict(state.get("last_bar") or {})
         self._seq: int = int(state.get("seq") or 0)
+        self.intents: Dict[str, Dict[str, Any]] = dict(state.get("intents") or {})
 
     # ------------------------------------------------------------------ state
     def _persist(self) -> None:
@@ -148,6 +162,7 @@ class DemaSupertrendTracker:
             "open": self.open,
             "last_bar": self.last_bar,
             "seq": self._seq,
+            "intents": self.intents,
         }
         save = getattr(self.store, "save_dst_state", None)
         if callable(save):
@@ -169,7 +184,17 @@ class DemaSupertrendTracker:
         }
 
     # ------------------------------------------------------------------ engine
-    def process_signal(self, symbol: str, timeframe: str, sig: Dict[str, Any]) -> List[tuple[str, Dict[str, Any]]]:
+    def process_signal(self, symbol: str, timeframe: str, sig: Dict[str, Any], *, intent_factory=None) -> List[tuple[str, Dict[str, Any]]]:
+        # Cursor, trade and causal gate intention must commit together. Failed
+        # commits cannot leave memory ahead of SQLite and skip the next replay.
+        before = deepcopy((self.trades, self.open, self.last_bar, self._seq, self.intents))
+        try:
+            return self._process_signal(symbol, timeframe, sig, intent_factory=intent_factory)
+        except Exception:
+            self.trades, self.open, self.last_bar, self._seq, self.intents = before
+            raise
+
+    def _process_signal(self, symbol: str, timeframe: str, sig: Dict[str, Any], *, intent_factory=None) -> List[tuple[str, Dict[str, Any]]]:
         """Advance the ledger with the latest closed bar. Returns events.
 
         Events: ``("opened", trade)`` and ``("closed", trade)`` — the caller
@@ -179,7 +204,7 @@ class DemaSupertrendTracker:
             return []
         bar_time = str(sig.get("time") or "")
         key = f"{symbol}|{timeframe}"
-        if not bar_time or self.last_bar.get(key) == bar_time:
+        if not bar_time or not _newer_bar(bar_time, self.last_bar.get(key, "")):
             return []  # bar already processed
         self.last_bar[key] = bar_time
         events: List[tuple[str, Dict[str, Any]]] = []
@@ -213,10 +238,20 @@ class DemaSupertrendTracker:
             self.trades.append(new)
             events.append(("opened", new))
 
+        # No external gate/notifier has run yet. Inputs are frozen at each
+        # opening's own prefix, before advancing the durable bar cursor.
+        for kind, event_trade in events:
+            event_id = f"{event_trade['id']}:{kind}"
+            inputs = intent_factory(sig) if kind == "opened" and intent_factory else {}
+            self.intents[event_id] = {
+                "id": event_id, "kind": kind, "trade": deepcopy(event_trade),
+                "signal": deepcopy(sig), "inputs": deepcopy(inputs),
+                "gate": None, "status": "pending_gate" if kind == "opened" else "pending",
+            }
         self._persist()
         return events
 
-    def process_bars(self, symbol: str, timeframe: str, signals: List[Dict[str, Any]]) -> List[tuple[str, Dict[str, Any]]]:
+    def process_bars(self, symbol: str, timeframe: str, signals: List[Dict[str, Any]], *, intent_factory=None) -> List[tuple[str, Dict[str, Any]]]:
         """Replay missed closed bars through :meth:`process_signal`, in order.
 
         Only bars with ``time`` strictly greater than the last processed bar
@@ -229,11 +264,27 @@ class DemaSupertrendTracker:
         if last is None:
             signals = signals[-1:]
         else:
-            signals = [s for s in signals if str(s.get("time") or "") > last]
+            position = next((i for i, s in enumerate(signals) if str(s.get("time") or "") == last), None)
+            signals = signals[position + 1:] if position is not None else [
+                s for s in signals if _newer_bar(str(s.get("time") or ""), last)]
         events: List[tuple[str, Dict[str, Any]]] = []
         for sig in signals:
-            events.extend(self.process_signal(symbol, timeframe, sig))
+            events.extend(self.process_signal(symbol, timeframe, sig, intent_factory=intent_factory))
         return events
+
+    def update_intent(self, event_id: str, **fields: Any) -> None:
+        """Atomically persist gate annotation / delivery state, rollback on error."""
+        before = deepcopy((self.trades, self.open, self.intents))
+        try:
+            event = self.intents[event_id]
+            event.update(deepcopy(fields))
+            trade = self._find(str(event["trade"]["id"]))
+            if "gate" in fields and trade is not None:
+                trade["gate"] = deepcopy(fields["gate"])
+            self._persist()
+        except Exception:
+            self.trades, self.open, self.intents = before
+            raise
 
     def _close(self, trade: Dict[str, Any], *, exit_time: str, exit_price: float, exit_reason: str) -> None:
         trade["exit_time"] = exit_time
@@ -254,8 +305,14 @@ class DemaSupertrendTracker:
         trade = self._find(trade_id)
         if trade is None:
             return False
-        trade.update(fields)
-        self._persist()
+        before = deepcopy(trade)
+        try:
+            trade.update(fields)
+            self._persist()
+        except Exception:
+            trade.clear()
+            trade.update(before)
+            raise
         return True
 
     def _find(self, trade_id: str) -> Optional[Dict[str, Any]]:

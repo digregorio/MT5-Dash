@@ -173,8 +173,17 @@ export default function IctChart({ data, idea, layers, height = 480 }) {
 
   useEffect(() => {
     const series = seriesRef.current, overlay = overlayRef.current, chart = chartRef.current;
-    if (!series || !overlay || !chart || !data) return;
+    if (!series || !overlay || !chart) return;
     try {
+      if (!data) {
+        rangeRef.current = null;
+        framedRef.current = null;
+        series.setData([]);
+        markersRef.current?.setMarkers([]);
+        overlay.setData([], 900, { bands: [], boxes: [], lines: [], labels: [] });
+        setError('');
+        return;
+      }
       const offset = data.server_utc_offset_hours ?? 0;
       const barSeconds = TF_SECONDS[data.timeframe] || 900;
       const candles = buildCandles(data, offset);

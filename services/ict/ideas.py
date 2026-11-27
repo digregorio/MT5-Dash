@@ -169,8 +169,8 @@ def _series(bars: list[dict[str, Any]], timeframe: str) -> list[Bar]:
 def _merge(m5: list[Bar], coarse: list[Bar], since: datetime) -> list[Bar]:
     """M5 wherever it reproduces a whole bar of the idea's timeframe, that bar otherwise.
 
-    The M5 bars inside a coarse bar are complete when they reach its high and its low (a
-    session break leaves no trace, missing data does). A coarse bar that opened before
+    The M5 bars inside a coarse bar must cover every expected slot and reproduce its
+    extremes. Missing slots are unknown data, not evidence of a session break. A bar before
     ``since`` holds prices from before it and is never used; M5 bars fill that head. M5
     bars newer than the last closed coarse bar are appended, so the live path is as fresh
     as the latest M5 close.
@@ -194,7 +194,8 @@ def _merge(m5: list[Bar], coarse: list[Bar], since: datetime) -> list[Bar]:
             k += 1
         expected = max(1, int(round(bar[4] / 5)))
         tol = 1e-7 * max(abs(bar[1]), abs(bar[2]), 1e-12)
-        complete = (len(inside) >= expected
+        complete = (len(inside) == expected
+                    and all(b[0] == start + timedelta(minutes=5 * i) for i, b in enumerate(inside))
                     and max(b[1] for b in inside) >= bar[1] - tol and min(b[2] for b in inside) <= bar[2] + tol)
         out.extend(inside if complete else [bar])
     out.extend(fine[k:])
@@ -422,14 +423,28 @@ def evaluate(idea: dict[str, Any], tf_bars: list[dict[str, Any]], m5_bars: Optio
         out["limit_outcome"], out["limit_r"] = limit["status"], limit["r"]
 
     # ---- na_zona: the M5 bar that reached the zone starts the confirmation clock
-    touch_end = touch_t + timedelta(minutes=touch_minutes)
-    entry_idx = next((k for k, b in enumerate(m5) if touch_t <= b[0] < touch_end and ((b[2] <= entry) if long_ else (b[1] >= entry))), None)
+    entry_idx = next((k for k, b in enumerate(m5) if b[0] == touch_t), None) if touch_minutes == 5 else None
+
+    def known_invalidation(bar: Bar, available_minutes: int) -> Optional[str]:
+        # Even an incomplete interval can prove an adverse M5 close; it cannot
+        # prove a safe confirmation by omitting all the other closes.
+        end = bar[0] + timedelta(minutes=available_minutes)
+        for b in m5:
+            if bar[0] <= b[0] and b[0] + timedelta(minutes=5) <= end and (b[3] < stop if long_ else b[3] > stop):
+                return _iso(b[0] + timedelta(minutes=5))
+        return None
+
     if entry_idx is None:
         out["m5_coverage"] = False
-        used = sum(b[4] for b in path[touch:])
-        if used >= wait_confirm:
-            last = path[-1]
-            return finish("sem_m5", _iso(last[0] + timedelta(minutes=last[4])), "sem dados M5 na chegada à zona")
+        used = 0
+        for bar in path[touch:]:
+            counted = min(bar[4], wait_confirm - used)
+            invalidated_at = known_invalidation(bar, counted)
+            if invalidated_at:
+                return finish("invalidada", invalidated_at, "M5 fechou além do stop antes da confirmação")
+            used += counted
+            if used >= wait_confirm:
+                return finish("sem_m5", _iso(bar[0] + timedelta(minutes=counted)), "sem dados M5 na chegada à zona")
         return done()
     out["m5_coverage"] = True
     window_start = max(0, entry_idx - 40)
@@ -440,12 +455,26 @@ def evaluate(idea: dict[str, Any], tf_bars: list[dict[str, Any]], m5_bars: Optio
     ext: Optional[float] = None
     ext_idx = entry_idx
     used = 0
-    for j in range(entry_idx, len(m5)):
-        t, hi, lo, close, minutes = m5[j]
+    m5_indices = {b[0]: j for j, b in enumerate(m5)}
+    previous_end = touch_t
+    for t, hi, lo, close, minutes in path[touch:]:
         closed_at = _iso(t + timedelta(minutes=minutes))
         if used >= wait_confirm:
-            return finish("expirada", _iso(t), f"sem confirmação no M5 em {fmt_minutes(wait_confirm)} de pregão")
-        used += minutes
+            state = "expirada" if out["m5_coverage"] else "sem_m5"
+            return finish(state, _iso(t), f"sem confirmação no M5 em {fmt_minutes(wait_confirm)} de pregão")
+        if minutes != 5 or t != previous_end:
+            out["m5_coverage"] = False
+        previous_end = t + timedelta(minutes=minutes)
+        counted = min(minutes, wait_confirm - used)
+        used += counted
+        if not out["m5_coverage"]:
+            invalidated_at = known_invalidation((t, hi, lo, close, minutes), counted)
+            if invalidated_at:
+                return finish("invalidada", invalidated_at, "M5 fechou além do stop antes da confirmação")
+            if used >= wait_confirm:
+                return finish("sem_m5", _iso(t + timedelta(minutes=counted)), "cobertura M5 incompleta antes da confirmação")
+            continue
+        j = m5_indices[t]
         if (long_ and close < stop) or ((not long_) and close > stop):
             return finish("invalidada", closed_at, "M5 fechou além do stop antes da confirmação")
         if (long_ and hi >= target) or ((not long_) and lo <= target):
@@ -475,8 +504,8 @@ def evaluate(idea: dict[str, Any], tf_bars: list[dict[str, Any]], m5_bars: Optio
             out.update(outcome=trade["status"], result_r=trade["r"])
             return finish(trade["status"], trade["at"], _trade_text(trade["status"], trade["r"], levels.get("target_name")))
         return done()
-    if used >= wait_confirm and m5:
-        last = m5[-1]
+    if used >= wait_confirm and path:
+        last = path[-1]
         return finish("expirada", _iso(last[0] + timedelta(minutes=last[4])),
                       f"sem confirmação no M5 em {fmt_minutes(wait_confirm)} de pregão")
     return done()

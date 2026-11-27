@@ -51,6 +51,17 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def broker_close_epoch(value: Any, tf: str, offset: float) -> Optional[float]:
+    """GET_RATES last_closed_time is the bar OPEN, naive on broker clock."""
+    epoch = parse_epoch(value)
+    if epoch is None:
+        return None
+    if isinstance(value, (int, float)):
+        return epoch + tf_seconds(tf)  # Epoch values already identify a UTC instant.
+    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return epoch + tf_seconds(tf) - (float(offset) * 3600 if dt.tzinfo is None else 0)
+
+
 def classify(
     last_success_epoch: Optional[float],
     *,
@@ -72,15 +83,21 @@ def classify(
         return "market_closed"
     if last_success_epoch is None:
         return "waiting"
+    threshold = tf_seconds(tf) * float(stale_factor) + STALE_GRACE_SECONDS
+    age = now_epoch - last_success_epoch
+    if age < -STALE_GRACE_SECONDS or age > threshold:
+        return "stale"
     if last_closed_bar_epoch is not None:
         # Broker clock: last closed bar must be fresh relative to now (bar
         # clock is generous: last close at most ~2x TF old when market open).
         stale_thresh = tf_seconds(tf) * stale_factor + STALE_GRACE_SECONDS
-        if last_closed_bar_epoch > now_epoch - stale_thresh:
+        if last_closed_bar_epoch > now_epoch + STALE_GRACE_SECONDS:
+            return "stale"
+        if expected_open_at is not None and last_closed_bar_epoch < expected_open_at:
+            return "stale"
+        if last_closed_bar_epoch >= now_epoch - stale_thresh:
             return "fresh"
         return "stale"
-    age = now_epoch - last_success_epoch
-    threshold = tf_seconds(tf) * float(stale_factor) + STALE_GRACE_SECONDS
     return "stale" if age > threshold else "fresh"
 
 

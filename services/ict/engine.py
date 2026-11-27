@@ -572,10 +572,10 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
         if start >= len(bars):
             continue
         pools.append({"kind": kind, "side": level["side"], "price": float(level["price"]), "time": level["time"],
-                      "index": max(0, start - 1), "source": "previous_day" if kind in {"PDH", "PDL"} else "previous_week"})
-    # Killzone highs/lows (New York sessions) stay as liquidity until TAKEN OR BROKEN.
-    # A session pool that price has CLOSED beyond (breakout) is no longer liquidity —
-    # it has become structure. Calendar expiry (session_days) is a fallback only.
+                      "index": start - 1, "available_index": start,
+                      "source": "previous_day" if kind in {"PDH", "PDL"} else "previous_week"})
+    # Keep the session inventory, including consumed pools: later bars must not erase
+    # valid historical sweeps. Consumption is evaluated chronologically by consumers.
     if offset_hours is not None:
         horizon = last - timedelta(days=session_days)
         for window in killzone_windows(bars, offset_hours):
@@ -583,39 +583,9 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
             if not window["closed"] or end_t is None or end_t < horizon:
                 continue
             for side, price, extreme_index in (("buy_side", window["high"], window["high_index"]), ("sell_side", window["low"], window["low_index"])):
-                # G-4: breakout check — has price CLOSED beyond this level since the session ended?
-                # P1-11: a single closing bar beyond is a pending raid, not a break;
-                # only a SUSTAINED close beyond (raid_max_bars window) retires the pool,
-                # so multibar reclaims are evaluated by liquidity_sweeps, not pre-removed.
-                session_end_idx = window["end_index"]
-                segment = bars[session_end_idx + 1:] if session_end_idx + 1 < len(bars) else []
-                broken = False
-                if segment:
-                    raid = 3  # sweep_max_bars default window
-                    if side == "buy_side":
-                        streak = 0
-                        for b in segment:
-                            if _f(b["close"]) > price:
-                                streak += 1
-                                if streak > raid:
-                                    broken = True
-                                    break
-                            else:
-                                streak = 0
-                    else:
-                        streak = 0
-                        for b in segment:
-                            if _f(b["close"]) < price:
-                                streak += 1
-                                if streak > raid:
-                                    broken = True
-                                    break
-                            else:
-                                streak = 0
-                if broken:
-                    continue  # breakout: no longer liquidity, now structure
                 pools.append({"kind": f"{window['pool']}_{'H' if side == 'buy_side' else 'L'}", "side": side, "price": price,
-                              "time": bars[extreme_index]["time"], "index": window["end_index"], "source": "killzone",
+                              "time": bars[extreme_index]["time"], "index": window["end_index"],
+                              "available_index": window["end_index"] + 1, "source": "killzone",
                               "session_start": window["start_time"], "session_end": window["end_time"]})
     else:
         today = [i for i, t in enumerate(times) if t is not None and t.date() == last.date()]
@@ -627,16 +597,16 @@ def liquidity_pools(bars: list[Bar], swings: list[dict[str, Any]], atr_value: fl
         for label, idx in sessions.items():
             high_price = max(_f(bars[i]["high"]) for i in idx)
             low_price = min(_f(bars[i]["low"]) for i in idx)
-            # G-4: breakout check for legacy session pools (no offset)
-            session_end_idx = idx[-1]
-            segment = bars[session_end_idx + 1:] if session_end_idx + 1 < len(bars) else []
-            high_broken = any(_f(b["close"]) > high_price for b in segment)
-            low_broken = any(_f(b["close"]) < low_price for b in segment)
-            if not high_broken:
-                pools.append({"kind": f"{label}_H", "side": "buy_side", "price": high_price, "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
-            if not low_broken:
-                pools.append({"kind": f"{label}_L", "side": "sell_side", "price": low_price, "time": bars[idx[-1]]["time"], "index": idx[-1], "source": "session"})
+            pools.append({"kind": f"{label}_H", "side": "buy_side", "price": high_price, "time": bars[idx[-1]]["time"],
+                          "index": idx[-1], "available_index": idx[-1] + 1, "source": "session"})
+            pools.append({"kind": f"{label}_L", "side": "sell_side", "price": low_price, "time": bars[idx[-1]]["time"],
+                          "index": idx[-1], "available_index": idx[-1] + 1, "source": "session"})
     return pools
+
+
+def _pool_available_index(pool: dict[str, Any]) -> int:
+    """First eligible bar, not the bar on which the pool formed (including index 0)."""
+    return max(0, int(pool.get("available_index", int(pool.get("index", 0)) + 1)))
 
 
 def intact_levels(bars: list[Bar], pools: list[dict[str, Any]], side: str, beyond: float, upto: int) -> list[dict[str, Any]]:
@@ -652,7 +622,9 @@ def intact_levels(bars: list[Bar], pools: list[dict[str, Any]], side: str, beyon
         price = float(pool["price"])
         if (side == "buy_side" and price <= beyond) or (side == "sell_side" and price >= beyond):
             continue
-        start = int(pool.get("index", 0)) + 1
+        start = _pool_available_index(pool)
+        if start > upto:
+            continue
         segment = bars[start:upto + 1]
         if segment:
             taken = max(_f(b["high"]) for b in segment) >= price if side == "buy_side" else min(_f(b["low"]) for b in segment) <= price
@@ -691,49 +663,39 @@ def liquidity_sweeps(bars: list[Bar], pools: list[dict[str, Any]], lookback: int
     past the window it is a *break* (BOS), not a sweep, and the pool is retired
     without firing. One event per pool (liquidity taken).
 
-    P1-11: scan from bar 0 (pool at index 0 with a sweep on bar 0 is valid).
+    Availability is explicit. Reconstruct consumption before applying the event
+    lookback, so a previously taken/broken pool never becomes eligible again.
     """
     sweeps = []
-    start = max(0, len(bars) - lookback)  # P1-11: was max(1, ...) — bar-0 sweeps lost
+    start = max(0, len(bars) - lookback)
     for pool in pools:
-        pool_idx = int(pool.get("index", 0))
-        first = max(start, pool_idx + 1) if pool_idx > 0 else max(start, 0)  # pre-existing pool may sweep on bar 0
-        level = pool["price"]
-        pierced: Optional[dict[str, Any]] = None   # {bar, ext} while the raid is open
-        for j in range(first, len(bars)):
-            hi, lo, close = _f(bars[j]["high"]), _f(bars[j]["low"]), _f(bars[j]["close"])
-            if pool["side"] == "buy_side":
-                if pierced is None:
-                    if hi > level:
-                        if close < level:
-                            sweeps.append(_sweep_event(bars[j], j, pool, "buy_side", hi, 1))
-                            break
-                        pierced = {"bar": j, "ext": hi}
-                else:
-                    pierced["ext"] = max(pierced["ext"], hi)
-                    if close < level:
-                        if j - pierced["bar"] + 1 <= raid_max_bars:
-                            sweeps.append(_sweep_event(bars[j], j, pool, "buy_side", pierced["ext"], j - pierced["bar"] + 1))
-                        break
-                    if j - pierced["bar"] + 1 > raid_max_bars:
-                        break                       # rompimento (BOS), não sweep
-            else:
-                if pierced is None:
-                    if lo < level:
-                        if close > level:
-                            sweeps.append(_sweep_event(bars[j], j, pool, "sell_side", lo, 1))
-                            break
-                        pierced = {"bar": j, "ext": lo}
-                else:
-                    pierced["ext"] = min(pierced["ext"], lo)
-                    if close > level:
-                        if j - pierced["bar"] + 1 <= raid_max_bars:
-                            sweeps.append(_sweep_event(bars[j], j, pool, "sell_side", pierced["ext"], j - pierced["bar"] + 1))
-                        break
-                    if j - pierced["bar"] + 1 > raid_max_bars:
-                        break
+        _status, event = _pool_raid(bars, pool, raid_max_bars)
+        if event is not None and event["index"] >= start:
+            sweeps.append(event)
     sweeps.sort(key=lambda s: s["index"])
     return sweeps
+
+
+def _pool_raid(bars: list[Bar], pool: dict[str, Any], raid_max_bars: int) -> tuple[str, Optional[dict[str, Any]]]:
+    """First penetration only: resting -> pending -> swept or broken, never resting again."""
+    buy = pool["side"] == "buy_side"
+    level = float(pool["price"])
+    first: Optional[int] = None
+    extreme = level
+    for j in range(_pool_available_index(pool), len(bars)):
+        price = _f(bars[j]["high"] if buy else bars[j]["low"])
+        close = _f(bars[j]["close"])
+        if first is None:
+            if not (price > level if buy else price < level):
+                continue
+            first = j
+        extreme = max(extreme, price) if buy else min(extreme, price)
+        duration = j - first + 1
+        if duration > raid_max_bars:
+            return "broken", None
+        if close < level if buy else close > level:
+            return "swept", _sweep_event(bars[j], j, pool, pool["side"], extreme, duration)
+    return ("pending" if first is not None else "resting"), None
 
 
 def _sweep_event(bar: Bar, index: int, pool: dict[str, Any], side: str, extreme: float, raid_bars: int) -> dict[str, Any]:
@@ -1197,7 +1159,8 @@ def analyze_timeframe(symbol: str, timeframe: str, bars: list[Bar], *, bias: Opt
         "order_blocks": [b for b in blocks if b["status"] != "invalidated"][-12:],
         "breakers": [b for b in breakers if b["status"] != "invalidated"][-8:],
         "fvgs": [g for g in gaps if g["status"] in {"active", "partial"}][-16:],
-        "liquidity": pools,
+        "liquidity": [p for p in pools if p["source"] not in {"killzone", "session"}
+                      or _pool_raid(bars, p, cfg["sweep_max_bars"])[0] != "broken"],
         "sweeps": sweeps[-12:],
         "displacements": disp[-12:],
         "dealing_range": rng,

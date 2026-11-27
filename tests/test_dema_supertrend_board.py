@@ -157,7 +157,8 @@ def _gate_worker(store, notified, alerted):
     w = object.__new__(IctAlertWorker)
     w.store = store
     w._last_dst_check = 0.0
-    w.notifier = SimpleNamespace(notify=lambda *a, **k: notified.append(a))
+    w.offset = lambda: 0
+    w.notifier = SimpleNamespace(notify=lambda *a, **k: (notified.append(a), {"sent": True})[1])
     w._alert = _strict_alert(alerted)
     return w
 
@@ -174,6 +175,8 @@ def _run_gate(monkeypatch, answers=None, gate_enabled=True, raiser=None, api_key
     import services.dema_supertrend_indicators as dst_ind
     import services.ai.drex_adapter as drex_adapter
 
+    from datetime import datetime
+    monkeypatch.setattr(aw, "server_now_from_offset", lambda offset: datetime(2026, 11, 6, 10, 15))
     monkeypatch.setattr(drex_adapter.settings, "api_key_4", lambda: api_key)
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE_MODE", mode)
 
@@ -208,6 +211,8 @@ def _run_two_cycles(monkeypatch, second):
     import services.ict.alert_worker as aw
     import services.dema_supertrend_indicators as dst_ind
 
+    from datetime import datetime
+    monkeypatch.setattr(aw, "server_now_from_offset", lambda offset: datetime(2026, 11, 6, 10, 15))
     monkeypatch.setattr(aw.config, "DST_ALERT_SYMBOLS", ["XAUUSD"])
     monkeypatch.setattr(aw.config, "DST_ALERT_TIMEFRAME", "M15")
     monkeypatch.setattr(aw.config, "DST_DREX_RISK_GATE", False)

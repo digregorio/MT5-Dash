@@ -547,6 +547,10 @@ def test_reviewer_cycle_disabled_or_not_configured(monkeypatch):
     assert reviewer.run_cycle() == 0 and reviewer.status()["state"] == "disabled"
     monkeypatch.setattr(config, "ICT_AI_ENABLED", True)
     monkeypatch.setattr(settings, "api_key", lambda: "")
+    # The race may use non-default providers: isolate ALL arms, not just
+    # api_key(), so local provider credentials cannot change this offline test.
+    monkeypatch.setattr(settings, "provider_for", lambda arm: ("", "https://offline.test/v1"))
+    monkeypatch.setattr(settings, "fallback_model_for", lambda arm: "")
     reviewer2 = AiReviewer(store=FakeStore())
     assert reviewer2.run_cycle() == 0 and reviewer2.status()["state"] == "not_configured"
 

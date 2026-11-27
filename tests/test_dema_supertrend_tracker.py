@@ -211,3 +211,23 @@ def test_process_bars_first_sight_only_uses_the_last_bar():
     history = [_sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0),
                _sig("t2", trend=1, armed=False, close=101.0, low=100.5, high=101.5, stop=98.0)]
     assert t.process_bars("XAUUSD", "M15", history) == [] and t.trades == []
+
+
+def test_replay_resumes_after_opaque_cursor_across_digit_boundary_and_restart():
+    store = JsonStore()
+    t = DemaSupertrendTracker(store)
+    signals = [_sig(label, trend=1, armed=(i == 0), close=100., low=97. if i == 1 else 99., high=101., stop=98.)
+               for i, label in enumerate(["b59", "b60", "b100"])]
+    t.process_signal("X", "M15", signals[0])
+    restarted = DemaSupertrendTracker(store)
+    events = restarted.process_bars("X", "M15", signals)
+    assert [(kind, tr["exit_time"]) for kind, tr in events] == [("closed", "b60")]
+    assert restarted.last_bar["X|M15"] == "b100"
+    assert DemaSupertrendTracker(store).process_bars("X", "M15", signals) == []
+
+
+def test_iso_cursor_rejects_older_bar_even_when_it_would_stop_open_trade():
+    tracker = DemaSupertrendTracker(JsonStore())
+    tracker.process_signal("X", "M15", _sig("2026-11-27T12:15:00", trend=1, armed=True, close=100., low=99., high=101., stop=98.))
+    assert tracker.process_signal("X", "M15", _sig("2026-11-27T12:00:00", trend=1, armed=False, close=97., low=96., high=100., stop=98.)) == []
+    assert tracker.open["X|M15"]["exit_time"] is None

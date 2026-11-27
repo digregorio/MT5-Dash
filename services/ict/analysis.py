@@ -46,6 +46,7 @@ def lookahead_report(
     *,
     horizon: int = 3,
     min_bars: int = 30,
+    uncapped_extract: Optional[Callable[[list[dict], Any], list[dict]]] = None,
 ) -> dict[str, Any]:
     """Prove that feature extraction on a truncated window matches an extended window.
 
@@ -57,8 +58,11 @@ def lookahead_report(
 
     A causal extractor must produce identical feature rows for the same
     ``setup_id``; any difference is a leak. A setup present in only one window
-    counts as ``dropped_by_cap`` (the ``max_zones`` ranking), never a leak.
+    is a presence mismatch unless an explicit uncapped extraction proves the
+    same identity and snapshot existed in BOTH populations before ranking.
 
+    ``compared`` counts cuts with at least one identifiable common setup, not
+    merely nonempty outputs. No common identities means insufficient evidence.
     Returns ``{"ok", "cuts_checked", "compared", "dropped_by_cap", "mismatches"}``.
     """
     results: dict[str, Any] = {"ok": True, "cuts_checked": 0, "compared": 0,
@@ -81,13 +85,25 @@ def lookahead_report(
         trunc_rows = extract(bars[:t], as_of)
         if not ref_rows and not trunc_rows:
             continue
-        results["compared"] += 1
-        ref_by_id = {s.get("setup_id"): s for s in ref_rows}
-        trunc_by_id = {s.get("setup_id"): s for s in trunc_rows}
+        ref_by_id = {s["setup_id"]: s for s in ref_rows if s.get("setup_id")}
+        trunc_by_id = {s["setup_id"]: s for s in trunc_rows if s.get("setup_id")}
+        if ref_by_id.keys() & trunc_by_id.keys():
+            results["compared"] += 1
+        uncapped_ref, uncapped_trunc = {}, {}
+        if uncapped_extract is not None and ref_by_id.keys() != trunc_by_id.keys():
+            uncapped_ref = {s["setup_id"]: s for s in uncapped_extract(bars[:extended_end], as_of) if s.get("setup_id")}
+            uncapped_trunc = {s["setup_id"]: s for s in uncapped_extract(bars[:t], as_of) if s.get("setup_id")}
         for sid in set(ref_by_id) | set(trunc_by_id):
             r, w = ref_by_id.get(sid), trunc_by_id.get(sid)
             if r is None or w is None:
-                results["dropped_by_cap"] += 1
+                ur, ut = uncapped_ref.get(sid), uncapped_trunc.get(sid)
+                if (ur is not None and ut is not None and _feature_json(ur) == _feature_json(ut)
+                        and _feature_json(r if r is not None else w) == _feature_json(ur)):
+                    results["dropped_by_cap"] += 1
+                else:
+                    results["ok"] = False
+                    results["mismatches"].append({"cut": t, "setup_id": sid, "keys": ["presence"],
+                                                  "as_of": as_of, "extended": r is not None, "truncated": w is not None})
                 continue
             # P1-09: compare score/tier/bias too, not features alone.
             diff_keys = _compare_two(r.get("features") or {}, w.get("features") or {})
@@ -120,6 +136,11 @@ def engine_extract(
     same rule live and ``backfill.replay_symbol`` follow. Without HTF bars the
     timeframe biases itself. Either way the extract MUST produce setups, or the
     harness compares nothing and the gate is vacuous.
+
+    ``as_of`` identifies the last available LTF bar. The engine analyzes all
+    bars it receives (``now`` is not a historical cutoff), so this adapter must
+    bound its input explicitly. The gate tests this snapshot boundary, not
+    invariance of a latest-bar analysis after the market has moved forward.
     """
     cfg = engine._cfg(config)
     htf_minutes = idea_lib.TF_MINUTES.get(htf, 240)
@@ -137,18 +158,22 @@ def engine_extract(
         return res.get("bias") if res.get("status") == "ok" else None
 
     def _extract(window: list[dict], as_of: Any) -> list[dict]:
-        # Find the exact bar that closes as_of — this is the LTF close we are on.
-        target_bar = None
-        for b in reversed(window):
-            if b.get("time") == as_of:
-                target_bar = b
+        # Resolve the requested bar BEFORE calling the latest-snapshot engine.
+        # Passing future bars and merely filtering detected_bar_time afterwards
+        # discards every extended-side row: that stamp is always bars[-1].time.
+        target_index = None
+        for i in range(len(window) - 1, -1, -1):
+            if window[i].get("time") == as_of:
+                target_index = i
                 break
-        if target_bar is None:
+        if target_index is None:
             return []
+        closed_window = window[:target_index + 1]
+        target_bar = closed_window[-1]
         as_of_dt = naive(parse_time(as_of))
         bias = _htf_bias_for(as_of_dt)
         res = engine.analyze_timeframe(
-            symbol, tf, window, bias=bias,
+            symbol, tf, closed_window, bias=bias,
             config=cfg, now=target_bar.get("time"),
             context={"server_utc_offset_hours": 2.0, "quality": "analysis"},
             self_bias=bias is None,
@@ -189,7 +214,7 @@ def walk_forward_report(
     if len(rows) < min_train + step:
         return {"folds": [], "oos_brier": None, "insample_brier": None, "stable": False, "reason": "few_rows"}
 
-    rows = sorted(rows, key=lambda r: str(r.get("detected_at") or ""))
+    rows = sorted(rows, key=lambda r: calibration._time(r.get("detected_at")) or datetime.min.replace(tzinfo=UTC))
     train_kwargs = dict(kind=kind, min_train=min_train, folds=3, min_samples=10, min_skill=-1.0)
     outcome_key = calibration.LABEL_KEYS[kind][0]   # "outcome" (m5) / "limit_outcome" (limit)
 
@@ -197,7 +222,13 @@ def walk_forward_report(
     oos_pairs: list[tuple[float, int]] = []
     ins_pairs: list[tuple[float, int]] = []
     for cut in range(3 * min_train, len(rows) - step + 1, step):
-        model = calibration.train(rows[:cut], **train_kwargs)
+        # Purge BEFORE train(): its full fit AND empirical fallback groups must
+        # see only labels available at this origin, not just its inner folds.
+        train_rows = [r for r in rows[:cut]
+                      if calibration.label_available_before(r, kind, rows[cut].get("detected_at"))]
+        if len(train_rows) < min_train:
+            continue
+        model = calibration.train(train_rows, **train_kwargs)
         oos_preds: list[tuple[float, int]] = []
         ins_preds: list[tuple[float, int]] = []
         # P1-09: only rows with a DECIDED outcome (alvo/stop) count; timeouts
@@ -209,7 +240,7 @@ def walk_forward_report(
             if oc == "stop":
                 return 0
             return None
-        for row in rows[:cut]:
+        for row in train_rows:
             y = _y(row)
             if y is None:
                 continue
@@ -230,7 +261,7 @@ def walk_forward_report(
         ins = sum((p - y) ** 2 for p, y in ins_preds) / len(ins_preds) if ins_preds else None
         if ins is not None:
             ins_pairs.append((ins, len(ins_preds)))
-        folds.append({"cut": cut, "n_train": cut, "n_test": len(oos_preds),
+        folds.append({"cut": cut, "n_train": len(train_rows), "n_test": len(oos_preds),
                       "brier": round(oos, 4), "insample_brier": round(ins, 4) if ins is not None else None})
 
     if not folds:

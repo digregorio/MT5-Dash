@@ -82,6 +82,7 @@
 .ict-timeline time{flex:none;width:88px;color:#8d9ba4;font:11px ui-monospace,Consolas,monospace}
 .ict-tl-ok::before{background:var(--green)!important}.ict-tl-bad::before{background:var(--red)!important}.ict-tl-warn::before{background:#f2c879!important}.ict-tl-info::before{background:var(--blue)!important}
 .ict-record-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.ict-record-grid > *{min-width:0}
 .ict-model{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-top:12px;font-size:.76rem}
 .ict-reliability{display:flex;align-items:flex-end;gap:3px;height:46px;padding:0 4px;border-bottom:1px solid var(--line)}
 .ict-reliability div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:16px;height:100%}

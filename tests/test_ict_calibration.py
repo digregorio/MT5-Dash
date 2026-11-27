@@ -1,5 +1,5 @@
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
@@ -7,12 +7,16 @@ from services.ict import calibration
 
 
 def _idea(k, score, tf, disp_fvg, rr, win):
+    detected = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=k)
     return {
         "idea_id": f"r:{k}", "timeframe": tf, "direction": "long" if k % 2 else "short", "score": score,
-        "detected_at": (datetime(2026, 1, 1) + timedelta(hours=k)).isoformat(),
+        "detected_at": detected.isoformat(),
         "features": {"rr": rr, "disp": True, "disp_fvg": disp_fvg, "in_ote": k % 3 == 0, "zone_kind": "OB" if k % 2 else "FVG",
                      "pool_class": "session", "mss_type": "CHOCH", "target_class": "equal", "hour_ny": k % 24, "htf_bias_source": "htf"},
-        "limit_outcome": "alvo" if win else "stop", "limit_r": rr if win else -1.0, "limit_trade": {"rr": rr},
+        # Limit labels become known independently of the M5 arm, within the
+        # hourly observation interval and strictly before the next fold origin.
+        "limit_outcome": "alvo" if win else "stop", "limit_r": rr if win else -1.0,
+        "limit_trade": {"rr": rr, "at": (detected + timedelta(minutes=20)).isoformat()},
     }
 
 
@@ -98,15 +102,19 @@ def test_labelled_separates_limit_and_m5_outcomes():
     # Need enough samples for both models to ship (min 30 per group, typically ~100+ total)
     ideas = []
     for k in range(400):
+        detected = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=k)
         direction = "long" if k % 2 == 0 else "short"
         limit_win = (k % 3 != 0)   # 2/3 win rate for limit
         m5_win = (k % 5 != 0)      # 4/5 win rate for m5
         ideas.append({
             "idea_id": f"i{k}", "timeframe": "H1", "direction": direction, "score": 75 + (k % 10),
-            "detected_at": f"2026-01-01T{k:02d}:00:00",
+            # timedelta rolls into following days instead of inventing hours >=24.
+            "detected_at": detected.isoformat(),
+            "resolved_at": (detected + timedelta(minutes=40)).isoformat(),
             "features": {"rr": 2.0, "disp_fvg": k % 2 == 0, "in_ote": k % 3 == 0, "zone_kind": "OB" if k % 2 else "FVG", "pool_class": "session",
                          "mss_type": "CHOCH" if k % 2 else "BOS", "target_class": "equal", "hour_ny": k % 24, "htf_bias_source": "htf"},
-            "limit_outcome": "alvo" if limit_win else "stop", "limit_r": 2.0 if limit_win else -1.0, "limit_trade": {"rr": 2.0},
+            "limit_outcome": "alvo" if limit_win else "stop", "limit_r": 2.0 if limit_win else -1.0,
+            "limit_trade": {"rr": 2.0, "at": (detected + timedelta(minutes=20)).isoformat()},
             "outcome": "alvo" if m5_win else "stop", "result_r": 2.0 if m5_win else -1.0, "trade": {"rr": 2.0},
         })
 

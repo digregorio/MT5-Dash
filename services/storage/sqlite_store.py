@@ -23,13 +23,14 @@ import sqlite3
 from contextlib import closing
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 11
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -89,9 +90,6 @@ _MIGRATIONS: dict[int, str] = {
         payload TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_alerts_key ON alerts(alert_key, created_at);
-    -- P1-07: alert_key must be unique for idempotent outbox retries.
-    DELETE FROM alerts WHERE id NOT IN (SELECT MIN(id) FROM alerts GROUP BY alert_key);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_key_unique ON alerts(alert_key);
     CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at);
     CREATE TABLE IF NOT EXISTS commands_audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,6 +221,25 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_ict_outbox_idea ON ict_outbox(idea_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_ict_outbox_status ON ict_outbox(status, created_at);
     """,
+    10: """
+    -- Upgrade existing installations too; never rewrite an applied migration.
+    -- Structural/price alerts can recur after cooldown. Only idea transitions
+    -- have a permanently unique event key.
+    DROP INDEX IF EXISTS idx_alerts_key_unique;
+    DELETE FROM alerts WHERE type GLOB 'IDEA_*' AND id NOT IN
+        (SELECT MIN(id) FROM alerts WHERE type GLOB 'IDEA_*' GROUP BY alert_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_key_unique ON alerts(alert_key)
+        WHERE type GLOB 'IDEA_*';
+    """,
+    11: """
+    -- Count/filter on narrow covering indexes rather than the payload table.
+    CREATE INDEX IF NOT EXISTS idx_alerts_feed_ideas ON alerts(id) WHERE type GLOB 'IDEA_*';
+    CREATE INDEX IF NOT EXISTS idx_alerts_feed_structure ON alerts(id)
+        WHERE type NOT GLOB 'IDEA_*';
+    CREATE INDEX IF NOT EXISTS idx_alerts_feed_type ON alerts(type, id);
+    CREATE INDEX IF NOT EXISTS idx_alerts_feed_symbol ON alerts(symbol, id);
+    CREATE INDEX IF NOT EXISTS idx_alerts_feed_canonical ON alerts(canonical_symbol, id);
+    """,
 }
 
 
@@ -335,12 +352,12 @@ class SQLiteStore:
         migrated["ledger_schema_version"] = 2
         conn.execute("UPDATE kv SET value=?, updated_at=? WHERE key=?", (_dumps(migrated), now, "dst_trades_state"))
 
-    def _write(self, sql: str, params: Iterable[Any] = ()) -> None:
+    def _write(self, sql: str, params: Iterable[Any] = ()) -> int:
         for attempt in range(5):
             try:
                 with self._lock, closing(self._connect()) as conn:
-                    conn.execute(sql, tuple(params))
-                return
+                    affected = conn.execute(sql, tuple(params)).rowcount
+                return affected
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() and attempt < 4:
                     time.sleep(0.1 * (attempt + 1))
@@ -389,7 +406,7 @@ class SQLiteStore:
         for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
-                "size_bytes": self.path.stat().st_size if self.path.exists() else 0}
+                "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
     def append_snapshot(self, snapshot: dict[str, Any], keep: int = 10000) -> None:
@@ -614,47 +631,71 @@ class SQLiteStore:
                      "probability", "detected_at", "resolved_at", "outcome", "result_r", "limit_outcome", "limit_r", "engine_version")
 
     def upsert_ideas(self, ideas: list[dict[str, Any]]) -> int:
-        """Insert or replace ideas; ``created_at`` is kept from the first write."""
-        now = _now()
-        rows = []
-        for idea in ideas:
-            if not idea.get("idea_id"):
-                continue
-            idea = dict(idea)
-            # Payload-level final-state protection (readers parse payload).
+        """Upsert under a writer lock; indexed columns and payload stay consistent."""
+        valid = [idea for idea in ideas if idea.get("idea_id")]
+        if not valid:
+            return 0
+        for attempt in range(5):
             try:
-                existing = self.get_idea(str(idea["idea_id"]))
-            except Exception:
-                existing = None
-            if existing and existing.get("state") in ("alvo", "stop", "tempo", "expirada", "invalidada", "descartada", "sem_m5"):
-                # Keep the FINAL state itself always; outcome/result/resolved
-                # only fill gaps (explicit later values still win).
-                idea["state"] = existing["state"]
-                if existing.get("outcome") is not None and idea.get("outcome") is None:
-                    idea["outcome"] = existing.get("outcome")
-                if existing.get("result_r") is not None and idea.get("result_r") is None:
-                    idea["result_r"] = existing.get("result_r")
-                if existing.get("resolved_at") is not None and idea.get("resolved_at") is None:
-                    idea["resolved_at"] = existing.get("resolved_at")
-            values = [idea.get(column) for column in self._IDEA_COLUMNS]
-            values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
-            score = idea.get("score")
-            values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
-            probability = idea.get("probability")
-            values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
-            rows.append((*values, now, now, _dumps(idea)))
+                with self._lock, closing(self._connect()) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        for idea in valid:
+                            self._upsert_idea(conn, idea, _now())
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                return len(valid)
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < 4:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise
+        return 0
+
+    def _upsert_idea(self, conn: sqlite3.Connection, idea: dict[str, Any], now: str) -> None:
+        """Merge monotonic lifecycle fields inside the same transaction as the write."""
+        idea = dict(idea)
+        row = conn.execute("SELECT payload FROM ict_ideas WHERE idea_id=?", (idea["idea_id"],)).fetchone()
+        existing = (_loads(row["payload"]) or {}) if row else {}
+        final_states = {"alvo", "stop", "tempo", "expirada", "invalidada", "descartada", "sem_m5"}
+        stages = {"armada": 0, "na_zona": 1, "confirmada": 2, **{state: 3 for state in final_states}}
+        stale = (stages.get(existing.get("state"), -1) > stages.get(idea.get("state"), -1)
+                 or len(existing.get("events") or []) > len(idea.get("events") or []))
+        if existing.get("state") in final_states or stale:
+            # Protect the complete published M5 lifecycle, not just the SQL
+            # state column. The independent limit arm may still complete.
+            for key in ("state", "state_reason", "events", "zone_entry", "confirmation", "trade",
+                        "outcome", "result_r", "resolved_at", "m5_coverage", "window"):
+                if key in existing:
+                    idea[key] = existing[key]
+            if stale:
+                for key in ("limit_trade", "limit_outcome", "limit_r", "tracking"):
+                    if key in existing:
+                        idea[key] = existing[key]
+            else:
+                idea["tracking"] = bool(existing.get("tracking") and (idea.get("limit_trade") or {}).get("status") == "open")
+        # The parallel limit arm is monotonic independently of the M5 state.
+        if existing.get("limit_outcome") in {"alvo", "stop", "tempo"}:
+            for key in ("limit_trade", "limit_outcome", "limit_r"):
+                idea[key] = existing.get(key)
+        # A stale writer must not erase delivery acknowledgements.
+        if existing.get("notified"):
+            idea["notified"] = list(dict.fromkeys([*existing["notified"], *(idea.get("notified") or [])]))
+        values = [idea.get(column) for column in self._IDEA_COLUMNS]
+        values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
+        score = idea.get("score")
+        values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
+        probability = idea.get("probability")
+        values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
         columns = ", ".join(self._IDEA_COLUMNS)
-        # Never regress a final state: alvo/stop/tempo/expirada/etc. are sticky.
-        _FINAL = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
         updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
-        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL} THEN ict_ideas.state ELSE excluded.state END")
-        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
-        self._write_many(
+        conn.execute(
             f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
             f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
-            rows,
+            (*values, now, now, _dumps(idea)),
         )
-        return len(rows)
 
     @staticmethod
     def _idea_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -670,7 +711,7 @@ class SQLiteStore:
     def list_ideas(self, source: Optional[str] = "live", states: Optional[Iterable[str]] = None, symbol: Optional[str] = None,
                    timeframe: Optional[str] = None, tracking: Optional[bool] = None, since: Optional[str] = None,
                    until: Optional[str] = None, min_score: int = 0, limit: int = 500, ascending: bool = False,
-                   resolved_since: Optional[str] = None) -> list[dict[str, Any]]:
+                   resolved_since: Optional[str] = None, board_order: Optional[str] = None) -> list[dict[str, Any]]:
         clauses, params = [], []
         if source:
             clauses.append("source = ?"); params.append(source)
@@ -693,7 +734,16 @@ class SQLiteStore:
             clauses.append("score >= ?"); params.append(int(min_score))
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         order = "ASC" if ascending else "DESC"
-        rows = self._rows(f"SELECT payload, created_at, updated_at FROM ict_ideas {where} ORDER BY detected_at {order}, idea_id LIMIT ?",
+        ordering = f"detected_at {order}, idea_id"
+        if board_order == "active":
+            ordering = ("CASE state WHEN 'confirmada' THEN 0 WHEN 'na_zona' THEN 1 WHEN 'armada' THEN 2 ELSE 9 END, "
+                        "COALESCE(json_extract(payload, '$.eligible'), 0) DESC, COALESCE(score, 0) DESC, "
+                        "COALESCE(json_extract(payload, '$.probability.exp_r'), -9) DESC, detected_at DESC, idea_id")
+        elif board_order == "resolved":
+            ordering = "COALESCE(resolved_at, detected_at) DESC, idea_id"
+        elif board_order is not None:
+            raise ValueError("unknown board ordering")
+        rows = self._rows(f"SELECT payload, created_at, updated_at FROM ict_ideas {where} ORDER BY {ordering} LIMIT ?",
                           (*params, int(limit)))
         return [self._idea_row(r) for r in rows]
 
@@ -721,7 +771,7 @@ class SQLiteStore:
             "SELECT idea_id, source, canonical_symbol, timeframe, direction, score, detected_at, resolved_at, "
             "outcome, result_r, limit_outcome, limit_r, "
             "json_extract(payload, '$.features') AS features, json_extract(payload, '$.trade.rr') AS trade_rr, "
-            "json_extract(payload, '$.limit_trade.rr') AS limit_rr, json_array_length(payload, '$.confluent') AS confluent "
+            "json_extract(payload, '$.limit_trade') AS limit_trade, json_array_length(payload, '$.confluent') AS confluent "
             f"FROM ict_ideas WHERE source IN ({', '.join('?' * len(sources))}) AND (outcome IS NOT NULL OR limit_outcome IS NOT NULL) "
             "ORDER BY detected_at", sources)
         out = []
@@ -731,8 +781,52 @@ class SQLiteStore:
                         "score": r["score"], "detected_at": r["detected_at"], "resolved_at": r["resolved_at"],
                         "outcome": r["outcome"], "result_r": r["result_r"],
                         "limit_outcome": r["limit_outcome"], "limit_r": r["limit_r"], "features": _loads(r["features"]) or {},
-                        "trade": {"rr": r["trade_rr"]}, "limit_trade": {"rr": r["limit_rr"]}, "confluent": [None] * int(r["confluent"] or 0)})
+                        "trade": {"rr": r["trade_rr"]}, "limit_trade": _loads(r["limit_trade"]) or {}, "confluent": [None] * int(r["confluent"] or 0)})
         return out
+
+    def replace_replay_ideas(self, symbol: str, ideas: list[dict[str, Any]]) -> int:
+        """Replace one validated replay dataset atomically, without live stickiness.
+
+        A replay is a recomputation, not a series of operational transitions.
+        Delete+insert in one transaction permits corrected outcomes while keeping
+        the previous complete dataset visible if any insert fails.
+        """
+        if not isinstance(ideas, list) or not ideas:
+            raise ValueError("replay must contain a non-empty list of ideas")
+        seen: set[str] = set()
+        states = {"armada", "na_zona", "confirmada", "alvo", "stop", "tempo", "expirada", "invalidada", "descartada", "sem_m5"}
+        for idea in ideas:
+            if not isinstance(idea, dict):
+                raise ValueError("replay idea must be an object")
+            iid = idea.get("idea_id")
+            if not isinstance(iid, str) or not iid.strip() or iid in seen:
+                raise ValueError("replay idea_id must be non-empty and unique")
+            seen.add(iid)
+            if idea.get("source") != "replay" or idea.get("symbol") != symbol:
+                raise ValueError("replay source/symbol mismatch")
+            if idea.get("timeframe") not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1"} or idea.get("direction") not in {"long", "short"} or idea.get("state") not in states:
+                raise ValueError("invalid replay timeframe/direction/state")
+            try:
+                datetime.fromisoformat(idea.get("detected_at") or "")
+            except (ValueError, TypeError) as exc:
+                raise ValueError("invalid replay detected_at") from exc
+            _dumps(idea)  # reject serialization errors before deleting anything
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for iid in seen:
+                    row = conn.execute("SELECT source, symbol FROM ict_ideas WHERE idea_id=?", (iid,)).fetchone()
+                    if row and (row["source"] != "replay" or row["symbol"] != symbol):
+                        raise ValueError("replay idea_id collides with another dataset")
+                conn.execute("DELETE FROM ict_ideas WHERE source='replay' AND symbol=?", (symbol,))
+                now = _now()
+                for idea in ideas:
+                    self._upsert_idea(conn, idea, now)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return len(ideas)
 
     def delete_ideas(self, source: str, symbol: Optional[str] = None) -> int:
         """Remove the ideas of one source (the backfill rebuilds ``replay`` from scratch)."""
@@ -1018,14 +1112,15 @@ class SQLiteStore:
                     logger.warning("Corrupt last_alert_at timestamp %r — treating cooldown as expired", last)
         created = alert.get("created_at") or _now()
         alert = {**alert, "created_at": created}
-        self._write(
+        inserted = self._write(
             "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (key, alert.get("type"), alert.get("severity"), alert.get("symbol"), alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
              int(alert.get("score") or 0), created, _dumps(alert)),
         )
-        return True
+        return inserted > 0
 
-    def list_alerts(self, since: Optional[str] = None, limit: int = 200, symbol: Optional[str] = None, alert_type: Optional[str] = None, min_score: int = 0) -> list[dict[str, Any]]:
+    @staticmethod
+    def _alert_filter(since=None, symbol=None, alert_type=None, min_score=0, category="all", snapshot_id=None):
         clauses, params = [], []
         if since:
             clauses.append("created_at > ?"); params.append(since)
@@ -1035,14 +1130,62 @@ class SQLiteStore:
             clauses.append("type = ?"); params.append(alert_type)
         if min_score:
             clauses.append("score >= ?"); params.append(int(min_score))
+        if category == "ideas":
+            clauses.append("type GLOB 'IDEA_*'")
+        elif category == "structure":
+            clauses.append("type NOT GLOB 'IDEA_*'")
+        elif category != "all":
+            raise ValueError("invalid alert category")
+        if snapshot_id is not None:
+            clauses.append("id <= ?"); params.append(int(snapshot_id))
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where, params
+
+    @staticmethod
+    def _alert_payloads(rows):
+        return [{**(_loads(r["payload"]) or {}), "id": r["id"]} for r in rows]
+
+    @staticmethod
+    def _alert_source(category="all", symbol=None, alert_type=None, **_):
+        # A type-range index sorts by type before ID. For whole-category pages
+        # the partial ID index avoids that temporary sort and table-wide counts.
+        if not symbol and not alert_type and category in {"ideas", "structure"}:
+            return f"alerts INDEXED BY idx_alerts_feed_{category}"
+        return "alerts"
+
+    def list_alerts(self, since: Optional[str] = None, limit: int = 200, symbol: Optional[str] = None, alert_type: Optional[str] = None, min_score: int = 0) -> list[dict[str, Any]]:
+        where, params = self._alert_filter(since, symbol, alert_type, min_score)
         rows = self._rows(f"SELECT id, payload FROM alerts {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
-        out = []
-        for r in rows:
-            payload = _loads(r["payload"]) or {}
-            payload["id"] = r["id"]
-            out.append(payload)
-        return out
+        return self._alert_payloads(rows)
+
+    def alerts_page(self, *, since=None, limit=50, offset=0, symbol=None, alert_type=None,
+                    min_score=0, category="all", snapshot_id=None) -> dict[str, Any]:
+        """Anchored newest-first page. Retention/deletion can still shrink the set.
+
+        Count and rows share one SQLite snapshot; new IDs do not shift later
+        pages when the caller retains snapshot_id. Existing list callers stay lists.
+        """
+        limit, offset = int(limit), int(offset)
+        if limit < 1 or offset < 0 or (snapshot_id is not None and int(snapshot_id) < 0):
+            raise ValueError("invalid alert pagination")
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN")
+            try:
+                if snapshot_id is None:
+                    snapshot_id = conn.execute("SELECT COALESCE(MAX(id),0) FROM alerts").fetchone()[0]
+                snapshot_id = int(snapshot_id)
+                where, params = self._alert_filter(since, symbol, alert_type, min_score, category, snapshot_id)
+                source = self._alert_source(category=category, symbol=symbol, alert_type=alert_type)
+                total = conn.execute(f"SELECT COUNT(*) FROM {source} {where}", params).fetchone()[0]
+                rows = conn.execute(f"SELECT id, payload FROM {source} {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                                    (*params, limit, offset)).fetchall()
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        items = self._alert_payloads(rows)
+        return {"items": items, "total": total, "limit": limit, "offset": offset,
+                "snapshot_id": snapshot_id, "has_more": offset + len(items) < total}
 
     # ----------------------------------------------------------------- audit
     def append_audit(self, entry: dict[str, Any]) -> None:
@@ -1089,65 +1232,10 @@ class SQLiteStore:
     # ------------------------------------------------------------------ outbox
     def commit_idea_event(self, idea: dict[str, Any], alert: Optional[dict[str, Any]] = None,
                           outbox: Optional[dict[str, Any]] = None) -> bool:
-        """Atomically: upsert da ideia + insert do alerta + insert do outbox.
+        """Single-event form of the same atomic, idempotent batch contract."""
+        return self.commit_idea_batch(idea, [(alert, outbox)] if alert is not None or outbox is not None else [])
 
-        Na falha (ex.: disco/lock), nada é persistido — o chamador NÃO deve
-        disparar o push externo. `idea`/`alert`/`outbox` são os payloads já
-        montados pelo chamador; o outbox é ignorado quando ausente.
-        """
-        if not idea.get("idea_id"):
-            return False
-        now = _now()
-        values = [idea.get(column) for column in self._IDEA_COLUMNS]
-        values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
-        score = idea.get("score")
-        values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
-        probability = idea.get("probability")
-        values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
-        columns = ", ".join(self._IDEA_COLUMNS)
-        updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
-        _FINAL_C = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
-        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL_C} THEN ict_ideas.state ELSE excluded.state END")
-        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
-        for attempt in range(5):
-            try:
-                with self._lock, closing(self._connect()) as conn:
-                    conn.execute("BEGIN IMMEDIATE")
-                    try:
-                        conn.execute(
-                            f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
-                            f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
-                            (*values, now, now, _dumps(idea)),
-                        )
-                        if alert is not None:
-                            alert = {**alert, "created_at": alert.get("created_at") or now}
-                            conn.execute(
-                                "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                                (str(alert.get("alert_key") or ""), alert.get("type"), alert.get("severity"), alert.get("symbol"),
-                                 alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
-                                 int(alert.get("score") or 0), alert["created_at"], _dumps(alert)),
-                            )
-                        if outbox is not None:
-                            conn.execute(
-                                "INSERT OR IGNORE INTO ict_outbox(id, idea_id, transition_key, state, mode, status, pushed, created_at, updated_at, payload) "
-                                "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                                (str(outbox.get("id") or ""), idea.get("idea_id"), str(outbox.get("transition_key") or ""),
-                                 str(outbox.get("state") or ""), str(outbox.get("mode") or "live"),
-                                 str(outbox.get("status") or "pending"), outbox.get("pushed"), now, now, _dumps(outbox)),
-                            )
-                        conn.execute("COMMIT")
-                    except Exception:
-                        conn.execute("ROLLBACK")
-                        raise
-                return True
-            except sqlite3.OperationalError as exc:
-                if "locked" in str(exc).lower() and attempt < 4:
-                    time.sleep(0.1 * (attempt + 1))
-                    continue
-                raise
-        return False
-
-    def commit_idea_batch(self, idea: dict[str, Any], pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> bool:
+    def commit_idea_batch(self, idea: dict[str, Any], pairs: list[tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]]) -> bool:
         """Atomically: upsert da ideia + N alertas + N outboxes (P0-01).
 
         Toda a transicao deve durar ou nada dura: nunca persistir eventos
@@ -1156,43 +1244,38 @@ class SQLiteStore:
         if not idea.get("idea_id"):
             return False
         now = _now()
-        values = [idea.get(column) for column in self._IDEA_COLUMNS]
-        values[self._IDEA_COLUMNS.index("tracking")] = 1 if idea.get("tracking") else 0
-        score = idea.get("score")
-        values[self._IDEA_COLUMNS.index("score")] = int(score) if score is not None else None
-        probability = idea.get("probability")
-        values[self._IDEA_COLUMNS.index("probability")] = (probability or {}).get("p") if isinstance(probability, dict) else probability
-        columns = ", ".join(self._IDEA_COLUMNS)
-        updates = ", ".join(f"{c}=excluded.{c}" for c in self._IDEA_COLUMNS if c != "idea_id")
-        _FINAL_C = "('alvo','stop','tempo','expirada','invalidada','descartada','sem_m5')"
-        updates = updates.replace("state=excluded.state", f"state=CASE WHEN ict_ideas.state IN {_FINAL_C} THEN ict_ideas.state ELSE excluded.state END")
-        updates = updates.replace("resolved_at=excluded.resolved_at", "resolved_at=CASE WHEN excluded.resolved_at IS NULL AND ict_ideas.resolved_at IS NOT NULL THEN ict_ideas.resolved_at ELSE excluded.resolved_at END")
         for attempt in range(5):
             try:
                 with self._lock, closing(self._connect()) as conn:
                     conn.execute("BEGIN IMMEDIATE")
                     try:
-                        conn.execute(
-                            f"INSERT INTO ict_ideas({columns}, created_at, updated_at, payload) VALUES ({', '.join('?' * (len(self._IDEA_COLUMNS) + 3))}) "
-                            f"ON CONFLICT(idea_id) DO UPDATE SET {updates}, updated_at=excluded.updated_at, payload=excluded.payload",
-                            (*values, now, now, _dumps(idea)),
-                        )
+                        self._upsert_idea(conn, idea, now)
                         for alert, outbox in pairs:
+                            if outbox is not None:
+                                oid = str(outbox.get("id") or "")
+                                key = str(outbox.get("transition_key") or "")
+                                owner = conn.execute("SELECT idea_id, transition_key FROM ict_outbox WHERE id=?", (oid,)).fetchone()
+                                if not oid or not key or (owner and (owner["idea_id"], owner["transition_key"]) != (idea["idea_id"], key)):
+                                    conn.execute("ROLLBACK")
+                                    return False
+                                previous = conn.execute("SELECT 1 FROM ict_outbox WHERE idea_id=? AND transition_key=?", (idea["idea_id"], key)).fetchone()
+                                if previous:
+                                    continue  # claim the transition BEFORE inserting its alert
+                                outbox = {**outbox, "idea_id": idea["idea_id"]}
+                                conn.execute(
+                                    "INSERT INTO ict_outbox(id, idea_id, transition_key, state, mode, status, pushed, created_at, updated_at, payload) "
+                                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                    (oid, idea["idea_id"], key, str(outbox.get("state") or ""), str(outbox.get("mode") or "live"),
+                                     str(outbox.get("status") or "pending"), outbox.get("pushed"), now, now, _dumps(outbox)),
+                                )
                             if alert is not None:
                                 alert = {**alert, "created_at": alert.get("created_at") or now}
                                 conn.execute(
-                                    "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                    "INSERT INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?) "
+                                    "ON CONFLICT DO NOTHING",
                                     (str(alert.get("alert_key") or ""), alert.get("type"), alert.get("severity"), alert.get("symbol"),
                                      alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
                                      int(alert.get("score") or 0), alert["created_at"], _dumps(alert)),
-                                )
-                            if outbox is not None:
-                                conn.execute(
-                                    "INSERT OR IGNORE INTO ict_outbox(id, idea_id, transition_key, state, mode, status, pushed, created_at, updated_at, payload) "
-                                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                                    (str(outbox.get("id") or ""), idea.get("idea_id"), str(outbox.get("transition_key") or ""),
-                                     str(outbox.get("state") or ""), str(outbox.get("mode") or "live"),
-                                     str(outbox.get("status") or "pending"), outbox.get("pushed"), now, now, _dumps(outbox)),
                                 )
                         conn.execute("COMMIT")
                     except Exception:
@@ -1206,14 +1289,105 @@ class SQLiteStore:
                 raise
         return False
 
-    def update_outbox(self, idea_id: str, transition_key: str, status: str, pushed: Optional[bool] = None) -> None:
-        rows = self._rows("SELECT payload, status, pushed FROM ict_outbox WHERE idea_id=? AND transition_key=?", (idea_id, transition_key))
-        payload = (_loads(rows[0]["payload"]) or {}) if rows else {}
-        # Preserve explicitly: omitted pushed must not nullify a delivered mark.
-        effective_pushed = pushed if pushed is not None else (payload.get("pushed") if isinstance(payload.get("pushed"), bool) else (bool(rows[0]["pushed"]) if rows and rows[0]["pushed"] is not None else None))
-        payload.update({"status": status, "pushed": effective_pushed})
-        self._write("UPDATE ict_outbox SET status=?, pushed=?, updated_at=?, payload=? WHERE idea_id=? AND transition_key=?",
-                    (status, None if effective_pushed is None else (1 if effective_pushed else 0), _now(), _dumps(payload), idea_id, transition_key))
+    def update_outbox(self, idea_id: str, transition_key: str, status: str, pushed: Optional[bool] = None,
+                      *, delivery: Optional[dict[str, Any]] = None, claim_token: Optional[str] = None) -> None:
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute("SELECT payload, status, pushed FROM ict_outbox WHERE idea_id=? AND transition_key=?", (idea_id, transition_key)).fetchone()
+                if row:
+                    payload = _loads(row["payload"]) or {}
+                    if claim_token is not None and payload.get("claim_token") != claim_token:
+                        conn.execute("COMMIT")
+                        return  # an expired owner cannot release or ACK a newer claim
+                    if row["status"] == "delivered":
+                        status, pushed = "delivered", True
+                    elif pushed is None:
+                        pushed = bool(row["pushed"]) if row["pushed"] is not None else None
+                    payload.update({"status": status, "pushed": pushed, "lease_until": 0})
+                    if delivery is not None and row["status"] != "delivered":
+                        payload["delivery"] = delivery
+                    conn.execute("UPDATE ict_outbox SET status=?, pushed=?, updated_at=?, payload=? WHERE idea_id=? AND transition_key=?",
+                                 (status, None if pushed is None else int(pushed), _now(), _dumps(payload), idea_id, transition_key))
+                    if status == "delivered":
+                        idea_row = conn.execute("SELECT payload FROM ict_ideas WHERE idea_id=?", (idea_id,)).fetchone()
+                        if idea_row:
+                            idea = _loads(idea_row["payload"]) or {}
+                            idea["notified"] = list(dict.fromkeys([*(idea.get("notified") or []), payload["state"]]))
+                            self._upsert_idea(conn, idea, _now())
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def claim_outbox(self, idea_id: str, transition_key: str, *, now: Optional[float] = None, lease_seconds: float = 300) -> Optional[dict[str, Any]]:
+        """One sender owns a pending event; a crash releases it after the lease."""
+        now = time.time() if now is None else now
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute("SELECT payload, status FROM ict_outbox WHERE idea_id=? AND transition_key=?", (idea_id, transition_key)).fetchone()
+                payload = (_loads(row["payload"]) or {}) if row else {}
+                if not row or row["status"] not in {"pending", "sending"} or float(payload.get("lease_until") or 0) > now:
+                    conn.execute("COMMIT")
+                    return None
+                payload.update({"status": "sending", "lease_until": now + lease_seconds,
+                                "attempts": int(payload.get("attempts") or 0) + 1, "claim_token": uuid.uuid4().hex})
+                conn.execute("UPDATE ict_outbox SET status='sending', updated_at=?, payload=? WHERE idea_id=? AND transition_key=?",
+                             (_now(), _dumps(payload), idea_id, transition_key))
+                conn.execute("COMMIT")
+                return payload
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def pending_outbox(self, limit: int = 200) -> list[dict[str, Any]]:
+        return [_loads(r["payload"]) for r in self._rows(
+            "SELECT payload FROM ict_outbox WHERE status IN ('pending','sending') ORDER BY created_at, rowid LIMIT ?", (int(limit),))]
+
+    def pending_notification_states(self, idea_id: str) -> set[str]:
+        """Durable delivery intentions/ACKs, including dependencies from earlier batches."""
+        return {r["state"] for r in self._rows(
+            "SELECT state FROM ict_outbox WHERE idea_id=? AND mode='live' "
+            "AND status IN ('pending','sending','delivery_unknown','delivered') AND json_extract(payload, '$.notify')=1", (idea_id,))}
+
+    def outbox_summary(self) -> dict[str, Any]:
+        # One read snapshot, one alias per row; aggregate inside SQLite rather
+        # than loading the entire outbox's payloads into worker memory.
+        rows = self._rows("""
+            WITH safe AS (
+                SELECT status, CASE WHEN json_valid(payload) THEN payload ELSE '{}' END AS doc FROM ict_outbox
+            ), receipts AS (
+                SELECT status, CASE
+                    WHEN json_type(doc,'$.delivery.channel_status')='object' THEN json_extract(doc,'$.delivery.channel_status')
+                    WHEN json_type(doc,'$.delivery.channel_receipts')='object' THEN json_extract(doc,'$.delivery.channel_receipts')
+                    ELSE '{}' END AS channels FROM safe
+            ), observed AS (
+                SELECT j.key AS channel, CASE WHEN j.type='object' THEN
+                    CASE WHEN json_type(j.value,'$.status')='text' AND json_extract(j.value,'$.status')<>''
+                    THEN json_extract(j.value,'$.status') ELSE 'unknown' END ELSE 'unknown' END AS state
+                FROM receipts, json_each(receipts.channels) j
+            )
+            SELECT 'status' AS kind, status AS name, '' AS state, COUNT(*) AS n FROM receipts GROUP BY status
+            UNION ALL
+            SELECT 'channel', channel, state, COUNT(*) FROM observed GROUP BY channel,state
+            UNION ALL
+            SELECT 'missing', 'unknown', 'unknown', COUNT(*) FROM receipts
+                WHERE NOT EXISTS (SELECT 1 FROM json_each(receipts.channels))
+        """)
+        by_status, by_channel, missing = {}, {}, 0
+        for row in rows:
+            if row["kind"] == "status":
+                by_status[row["name"]] = row["n"]
+            elif row["kind"] == "channel":
+                by_channel.setdefault(row["name"], {})[row["state"]] = row["n"]
+            else:
+                missing = row["n"]
+        if missing:
+            unknown = by_channel.setdefault("unknown", {})
+            unknown["unknown"] = unknown.get("unknown", 0) + missing
+        return {"total": sum(by_status.values()), "by_status": by_status,
+                "by_channel": by_channel, "without_channel_receipts": missing}
 
     def list_outbox(self, limit: int = 200) -> list[dict[str, Any]]:
         out = []

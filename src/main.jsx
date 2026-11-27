@@ -1,19 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
 import { api, Badge, money, Panel, Table } from './lib.jsx';
 import { springDefault } from './motion.js';
 import AutomationConsole from './components/AutomationConsole.jsx';
 import ProfitChart from './components/ProfitChart.jsx';
-import Analysis from './pages/Analysis.jsx';
-import IctAlerts from './pages/IctAlerts.jsx';
-import Strategies from './pages/Strategies.jsx';
-import Context from './pages/Context.jsx';
-import NewsCalendar from './pages/NewsCalendar.jsx';
-import SoundSettings from './pages/SoundSettings.jsx';
-import AiCommand from './pages/AiCommand.jsx';
 import './tokens.css';
 import './styles.css';
+
+const Analysis = lazy(() => import('./pages/Analysis.jsx'));
+const IctAlerts = lazy(() => import('./pages/IctAlerts.jsx'));
+const Strategies = lazy(() => import('./pages/Strategies.jsx'));
+const Context = lazy(() => import('./pages/Context.jsx'));
+const NewsCalendar = lazy(() => import('./pages/NewsCalendar.jsx'));
+const SoundSettings = lazy(() => import('./pages/SoundSettings.jsx'));
+const AiCommand = lazy(() => import('./pages/AiCommand.jsx'));
 
 const GREEN = '#62e2a2';
 const RED = '#ff7777';
@@ -29,7 +30,10 @@ class TabErrorBoundary extends React.Component {
         <div className="error" role="alert">
           <b>Esta página encontrou um erro:</b> {String(this.state.error?.message || this.state.error)}
           <div style={{ marginTop: 8 }}>
-            <button onClick={() => this.setState({ error: null })}>↻ Tentar novamente</button>
+            {/* React.lazy caches rejected imports; resetting this boundary is
+                insufficient after a chunk/network failure. Preserve the hash
+                and explicitly reload the document to retry the module graph. */}
+            <button onClick={() => window.location.reload()}>↻ Recarregar página</button>
           </div>
         </div>
       );
@@ -205,7 +209,11 @@ function App() {
           transition={springDefault}
           style={{ transformOrigin: 'top center', willChange: 'transform, opacity' }}
         >
-          <TabErrorBoundary key={tab}>{renderTab()}</TabErrorBoundary>
+          <TabErrorBoundary key={tab}>
+            <Suspense fallback={<div role="status" aria-live="polite" className="empty">Carregando página…</div>}>
+              {renderTab()}
+            </Suspense>
+          </TabErrorBoundary>
         </motion.div>
       </AnimatePresence>
       <DayBriefingModal />

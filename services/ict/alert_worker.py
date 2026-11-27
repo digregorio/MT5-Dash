@@ -41,6 +41,7 @@ from services.ict.notifier import IctNotifier
 from services.ict import pairlist
 from services.ict.protections import ProtectionManager
 from services.ict import watermark as watermark_mod
+from services.ict.sessions import classify_row as classify_watermark_row
 from services.instrument_identity import canonical_symbol, resolve_broker_symbols
 from services.operational_bridge import OperationalBridge
 from services.storage.sqlite_store import SQLiteStore, get_store
@@ -211,10 +212,19 @@ def minutes_to_next_event(events: list[dict[str, Any]], currencies: Optional[set
 
 
 def train_models(store: SQLiteStore) -> dict[str, Any]:
-    """Fit both calibration models on every resolved idea (replay + live) and persist them."""
-    rows = store.ideas_for_training()
-    models = {"limit": calibration.train(rows, kind="limit"),
-              "m5": calibration.train([r for r in rows if r.get("outcome")], kind="m5")}
+    """Fit operational models on live only; retain replay research separately."""
+    live = store.ideas_for_training(sources=("live",))
+    replay = store.ideas_for_training(sources=("replay",))
+    models = {"limit": calibration.train(live, kind="limit"),
+              "m5": calibration.train([r for r in live if r.get("outcome")], kind="m5")}
+    descriptive = {"source": "replay", "descriptive": True, "n": len(replay), "ship": False, "gate_ready": False}
+    for kind in ("limit", "m5"):
+        rows = replay if kind == "limit" else [r for r in replay if r.get("outcome")]
+        # Keep validation/group metrics useful to tester without letting even a
+        # statistically strong replay model become an operational candidate.
+        descriptive[kind] = {**calibration.train(rows, kind=kind), "source": "replay",
+                             "descriptive": True, "ship": False, "gate_ready": False}
+    models["replay"] = descriptive
     store.set_value("ict_calibration_models", models)
     logger.info("calibration: limit n=%s ship=%s (%s) · m5 n=%s ship=%s", models["limit"]["n"], models["limit"]["ship"],
                 models["limit"].get("reason") or (models["limit"].get("validation") or {}).get("skill"), models["m5"]["n"], models["m5"]["ship"])
@@ -632,18 +642,35 @@ class IctAlertWorker:
                 # The API converts server times with this offset: publish it at once, not after the first full sweep.
                 self.publish_status("RUNNING" if self.worker_mode() == "full" else "DEGRADED")
         offset = self.offset()
-        result = engine.analyze_symbol(symbol, bars_by_tf, htf=self.htf, config=self.engine_config, now=server_now_from_offset(offset),
-                                       context={**self._context_for(canonical, context), "server_utc_offset_hours": offset})
+        analysis_context = {**self._context_for(canonical, context), "server_utc_offset_hours": offset}
+        analysis_now = server_now_from_offset(offset)
+        results = {}
+        for tf, bars in bars_by_tf.items():
+            # GET_RATES buffers are closed individually, not an atomic snapshot.
+            # Cut BEFORE HTF analysis so bias, trend AND day/week references all
+            # come from closes available to this TF, never from a later buffer.
+            windows = {tf: bars}
+            if tf != self.htf:
+                cutoff = watermark_mod.broker_close_epoch(bars[-1].get("time"), tf, offset) if bars else None
+                windows[self.htf] = [bar for bar in bars_by_tf.get(self.htf, [])
+                                     if cutoff is not None
+                                     and (close := watermark_mod.broker_close_epoch(bar.get("time"), self.htf, offset)) is not None
+                                     and close <= cutoff]
+            snapshot = engine.analyze_symbol(symbol, windows, htf=self.htf, config=self.engine_config,
+                                             now=analysis_now, context=analysis_context)
+            results[tf] = snapshot["timeframes"][tf]
+        result = {"timeframes": results, "bias": results.get(self.htf, {}).get("bias"),
+                  "best_score": max((s["score"] for r in results.values() for s in r.get("setups", [])), default=0)}
         # Higher timeframes first: an H4 setup and an M15 setup at the same close become one H4 idea (as in the replay).
         for tf, tf_result in sorted(result["timeframes"].items(), key=lambda item: -TIMEFRAME_SECONDS.get(item[0], 0)):
             if tf not in due:
                 continue
-            self._persist_timeframe(symbol, canonical, tf, tf_result, result["bias"], bars_by_tf.get(tf, []))
+            self._persist_timeframe(symbol, canonical, tf, tf_result, tf_result.get("bias"), bars_by_tf.get(tf, []), bars_by_tf=bars_by_tf)
         # Materialize the latest market-context snapshot per broker symbol (bounded read,
         # merged per-TF, idempotent on identical content). Never consumes extra GET_RATES:
         # it reuses the bars already fetched for this cycle.
         if config.ICT_CONTEXT_ENABLED:
-            self._materialize_context_kv(symbol, canonical, bars_by_tf, offset)
+            self._materialize_context_kv(symbol, canonical, bars_by_tf, offset, results=result["timeframes"])
         self.store.set_ict_health(symbol, {"symbol": symbol, "canonical_symbol": canonical, "status": "mapped", "bias": result["bias"], "best_score": result["best_score"],
                                            "last_bar_time": {tf: r.get("last_bar_time") for tf, r in result["timeframes"].items()},
                                            "bars": {tf: r.get("bars_analyzed") for tf, r in result["timeframes"].items()}, "analyzed_at": datetime.now().isoformat(timespec="seconds"),
@@ -698,13 +725,18 @@ class IctAlertWorker:
         sweeps = tf_result.get("sweeps") or []
         last_sweep_idx = sweeps[-1].get("index") if sweeps else None
         last_mss_idx = last_event.get("index") if last_event else None
+        event = None
+        if last_event and last_event.get("type") in {"BOS", "CHOCH"}:
+            event = "MSS"
+        if isinstance(last_sweep_idx, int) and (not isinstance(last_mss_idx, int) or last_sweep_idx > last_mss_idx):
+            event = "SWEEP"
         return {
             "bias": bias,
-            "event": last_event.get("type") if last_event else None,
+            "event": event,
             "last_swing_high": last_high.get("price") if last_high else None,
             "last_swing_low": last_low.get("price") if last_low else None,
-            "bars_since_sweep": (n - 1 - last_sweep_idx) if isinstance(last_sweep_idx, int) and last_sweep_idx < n else None,
-            "bars_since_mss": (n - 1 - last_mss_idx) if isinstance(last_mss_idx, int) and last_mss_idx < n else None,
+            "bars_since_sweep": (n - 1 - last_sweep_idx) if isinstance(last_sweep_idx, int) and 0 <= last_sweep_idx < n else None,
+            "bars_since_mss": (n - 1 - last_mss_idx) if isinstance(last_mss_idx, int) and 0 <= last_mss_idx < n else None,
         }
 
     @staticmethod
@@ -732,7 +764,7 @@ class IctAlertWorker:
 
     def _materialize_context_kv(self, symbol: str, canonical: str,
                                 bars_by_tf: dict[str, list[dict[str, Any]]],
-                                offset: float) -> None:
+                                offset: float, *, results: Optional[dict[str, Any]] = None) -> None:
         """Write ``ict_market_context_latest:<broker_symbol>`` in kv, merged per-TF.
 
         Idempotent: identical content (same bar close) does not rewrite, even
@@ -741,6 +773,10 @@ class IctAlertWorker:
         keep their existing snapshots (read-merge-write, one bounded kv read).
         """
         key = f"ict_market_context_latest:{symbol}"
+        if results is None:
+            results = engine.analyze_symbol(symbol, bars_by_tf, htf=self.htf, config=self.engine_config,
+                                            now=server_now_from_offset(offset),
+                                            context={"server_utc_offset_hours": offset})["timeframes"]
         try:
             existing = self.store.get_value(key) or {}
         except Exception:
@@ -750,7 +786,7 @@ class IctAlertWorker:
         context_states: dict[str, str] = {}
         for tf in sorted(bars_by_tf, key=lambda t: -TIMEFRAME_SECONDS.get(t, 0)):
             ctx_tf = self._context_snapshot(symbol, canonical, tf, bars_by_tf.get(tf, []),
-                                            {}, offset)
+                                            results.get(tf, {}), offset)
             if ctx_tf:
                 timeframes[tf] = ctx_tf
                 # state_code is derived at serialization time, never stored in
@@ -804,7 +840,8 @@ class IctAlertWorker:
                 out[tf] = entry
         return out
 
-    def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str], bars: list[dict[str, Any]]) -> None:
+    def _persist_timeframe(self, symbol: str, canonical: str, tf: str, result: dict[str, Any], bias: Optional[str], bars: list[dict[str, Any]],
+                           *, bars_by_tf: Optional[dict[str, list[dict[str, Any]]]] = None) -> None:
         seen = self.seen.setdefault((symbol, tf), {"event_times": set(), "sweep_times": set(), "initialized": False})
         if result.get("status") != "ok":
             return
@@ -815,54 +852,38 @@ class IctAlertWorker:
         # A setup whose detected_bar_time precedes the current bar (bootstrap /
         # replay of older setups) gets the context of ITS OWN detection close:
         # a bars prefix up to that bar, never the latest snapshot (E3 discipline).
-        base_ctx = self._context_snapshot(symbol, canonical, tf, bars, result, self.offset()) if config.ICT_CONTEXT_ENABLED else None
-        last_close_t = None
-        if bars:
-            try:
-                last_close_t = parse_time(bars[-1]["time"])
-            except (TypeError, ValueError, AttributeError):
-                last_close_t = None
+        # Recompute all engine inputs at the detection close, including HTF bias
+        # and confirmed swings. Truncating only OHLC while reusing `result` leaks.
+        snapshots: dict[str, tuple[Any, Any]] = {}
         for setup in setups:
             features = setup.setdefault("features", {})
-            if base_ctx is not None and "context" not in features:
-                detected_t = None
+            stamp = str(setup.get("detected_bar_time") or "")
+            if stamp not in snapshots:
+                ctx, adapted = None, {}
                 try:
-                    detected_t = parse_time(setup.get("detected_bar_time"))
-                except (TypeError, ValueError, AttributeError):
-                    detected_t = None
-                detected_close = detected_t + timedelta(minutes=TIMEFRAME_SECONDS.get(tf, 0) / 60.0) if (detected_t is not None and tf in TIMEFRAME_SECONDS) else None
-                if last_close_t is not None and detected_close is not None and detected_close < last_close_t:
-                    prefix_end = 0
-                    for i, b in enumerate(bars):
-                        bt = None
-                        try:
-                            bt = parse_time(b["time"])
-                        except (TypeError, ValueError, AttributeError):
-                            bt = None
-                        if bt is None:
-                            continue
-                        close_t = bt + timedelta(minutes=TIMEFRAME_SECONDS.get(tf, 0) / 60.0)
-                        if close_t <= detected_close:
-                            prefix_end = i + 1
-                    prefix = bars[:prefix_end]
-                    setup_ctx = (self._context_snapshot(symbol, canonical, tf, prefix, result, self.offset())
-                                 if len(prefix) >= 2 else None)
-                    if setup_ctx is not None and setup_ctx["time"] <= detected_close.isoformat(timespec="seconds"):
-                        features["context"] = deepcopy(setup_ctx)
-                        continue
-                features["context"] = deepcopy(base_ctx)
-            # Bars since last sweep/MSS: canonical event indices, not alert-table
-            # queries or notification timestamps. None when no observable event.
-            last_ev = None
-            for ev in reversed(result.get("sweeps", [])):
-                if ev.get("type") == "SWEEP_DETECTED":
-                    last_ev = ev.get("time"); break
-            last_mss = None
-            for ev in reversed(result.get("events", [])):
-                if ev.get("type") == "MSS_CONFIRMED":
-                    last_mss = ev.get("time"); break
-            setup["bars_since_sweep"] = self._bars_since(bars, last_ev)
-            setup["bars_since_mss"] = self._bars_since(bars, last_mss)
+                    detected = parse_time(stamp)
+                    if detected is not None:
+                        close = detected + timedelta(seconds=TIMEFRAME_SECONDS[tf])
+                        cutoff = watermark_mod.broker_close_epoch(stamp, tf, self.offset())
+                        windows = {frame: [b for b in values if cutoff is not None
+                                   and (bar_close := watermark_mod.broker_close_epoch(b.get("time"), frame, self.offset())) is not None
+                                   and bar_close <= cutoff]
+                                   for frame, values in (bars_by_tf or {tf: bars}).items()}
+                        prefix = windows.get(tf, [])
+                        if prefix:
+                            historical = engine.analyze_symbol(symbol, windows, htf=self.htf, config=self.engine_config,
+                                                               now=close, context={"server_utc_offset_hours": self.offset()})["timeframes"].get(tf, {})
+                            adapted = self._adapt_structure(historical, prefix)
+                            if config.ICT_CONTEXT_ENABLED:
+                                ctx = self._context_snapshot(symbol, canonical, tf, prefix, historical, self.offset())
+                except Exception as exc:  # context must not block the underlying idea
+                    self.errors.append(f"market_context({symbol},{tf}): {exc}")
+                snapshots[stamp] = ctx, adapted
+            ctx, adapted = snapshots[stamp]
+            if ctx is not None and "context" not in features:
+                features["context"] = deepcopy(ctx)
+            setup["bars_since_sweep"] = adapted.get("bars_since_sweep")
+            setup["bars_since_mss"] = adapted.get("bars_since_mss")
         self.store.upsert_zones(zones)
         current_ids = {z["zone_id"] for z in zones}
         retired_ids = set(result.get("retired_zone_ids", []))
@@ -952,6 +973,7 @@ class IctAlertWorker:
         ideas near or inside their zone, at most one symbol without M5 cache per call, none while
         the MT5 worker's snapshot is not fresh, and a back-off after a failure.
         """
+        self._retry_pending()
         symbols = sorted(self.tracker.symbols_to_watch())
         if not symbols:
             return
@@ -1198,6 +1220,103 @@ class IctAlertWorker:
         return result
 
     # ---------------------------------------------------- DEMA Supertrend
+    def _dst_ledger(self):
+        from services.dema_supertrend_tracker import DemaSupertrendTracker
+        if getattr(self, "_dst_tracker", None) is None:
+            self._dst_tracker = DemaSupertrendTracker(self.store)
+        return self._dst_tracker
+
+    def _retry_dst_intents(self) -> None:
+        """Recover only durable intentions; no universe, bars or MT5 required.
+
+        A write-ahead unknown state prevents blind resubmission after a crash
+        during notify. Known failures can retry; ambiguous receipts require
+        reconciliation, not an automatic second push.
+        """
+        from services.ai import drex_adapter
+        tracker = self._dst_ledger()
+        attempted = getattr(self, "_dst_attempted_in_cycle", None)
+        if attempted is None:
+            attempted = set()
+        for event_id in list(tracker.intents):
+            event = tracker.intents[event_id]
+            if event.get("status") not in {"pending", "pending_gate"} or event_id in attempted:
+                continue
+            attempted.add(event_id)
+            try:
+                trade, signal, inputs = event["trade"], event["signal"], event.get("inputs") or {}
+                symbol, tf = trade["symbol"], trade["timeframe"]
+                opened = event["kind"] == "opened"
+                if opened and event.get("gate") is None:
+                    mode = inputs.get("mode", "shadow")
+                    if inputs.get("enabled"):
+                        try:
+                            gate = drex_adapter.dst_risk_gate(symbol, tf, signal, risk=inputs.get("risk"),
+                                minutes_to_event=inputs.get("minutes_to_event"), timeout=15.0,
+                                market_context=inputs.get("market_context"))
+                        except Exception as exc:
+                            # Preserve the documented model fail-open policy, but
+                            # persist that decision BEFORE any external delivery.
+                            gate = {"action": "GO", "status": "error", "reasons": [str(exc)]}
+                        gate = {**gate, "mode": mode}
+                    else:
+                        gate = {"action": "GO", "status": "disabled", "mode": mode}
+                    status = "vetoed" if mode == "enforce" and gate.get("action") == "NO_GO" else "pending"
+                    tracker.update_intent(event_id, gate=gate, status=status)
+                    if status == "vetoed":
+                        continue
+                event = tracker.intents[event_id]
+                canonical = (getattr(self, "symbols", None) or {}).get(symbol, canonical_symbol(symbol))
+                protections = getattr(self, "prot_mgr", None)
+                muted = protections is not None and protections.is_muted(canonical, tf)
+                if opened:
+                    close = naive(parse_time(trade["entry_time"])) + timedelta(seconds=TIMEFRAME_SECONDS.get(tf, 900))
+                    now = server_now_from_offset(self.offset())
+                    current_trade = tracker._find(str(trade["id"])) or trade
+                    if not inputs.get("actionable", True) or current_trade.get("exit_time") is not None or not (
+                        close <= now <= close + timedelta(seconds=TIMEFRAME_SECONDS.get(tf, 900) + 120)
+                    ):
+                        tracker.update_intent(event_id, status="expired")
+                        continue
+                if muted:
+                    tracker.update_intent(event_id, status="suppressed", reason="muted")
+                    continue
+                side = "COMPRA" if signal.get("trend") == 1 else "VENDA"
+                if opened:
+                    kind, feed_kind = "dst_signal", "DST_SIGNAL"
+                    title = f"📈 DEMA Supertrend {side} — {symbol} {tf}"
+                    lines = [f"Entrada {side} @ {trade['entry_price']}", f"Stop: {trade['stop']}",
+                             f"Saída: {(signal.get('plan') or {}).get('exit')}"]
+                else:
+                    kind, feed_kind = "dst_closed", "DST_TRADE_CLOSED"
+                    title = f"DEMA Supertrend encerrada — {symbol} {tf}"
+                    lines = [f"{trade['direction']} aberto em {trade['entry_price']}",
+                             f"Saída ({trade['exit_reason']}) em {trade['exit_price']}",
+                             f"Resultado: {trade['profit_r']:+.2f}R"]
+                if not event.get("recorded"):
+                    self._alert(feed_kind, symbol, canonical, tf,
+                        zone={"zone_id": f"dst:{event_id}", "kind": "dema_supertrend", "bias": None, "score": 0},
+                        message=title, explanation=lines)
+                    tracker.update_intent(event_id, recorded=True)
+                tracker.update_intent(event_id, status="delivery_unknown", delivery={"receipt": "unconfirmed", "reason": "notify_in_progress"})
+                result = self.notifier.notify(kind, title, lines, tag=f"dst-{event_id}",
+                    url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies")
+                result = result if isinstance(result, dict) else {"sent": False, "receipt": "unconfirmed"}
+                receipt = result.get("receipt")
+                if receipt == "dry_run":
+                    status = "simulated"
+                elif receipt == "unconfirmed" or result.get("reason") == "receipt_pending":
+                    status = "delivery_unknown"
+                elif result.get("sent") and receipt in {None, "windows_toast_submitted", "ntfy_http_accepted"}:
+                    status = "delivered"
+                else:
+                    status = "pending"
+                tracker.update_intent(event_id, status=status, delivery=result,
+                                      pushed=status == "delivered", delivered=status == "delivered",
+                                      delivery_confirmed=False)
+            except Exception as exc:
+                logger.warning("DST intention %s recovery failed: %s", event_id, exc, exc_info=True)
+
     def _dema_supertrend_alerts(self) -> None:
         """Desktop alert + live ledger for the DEMA Supertrend strategy.
 
@@ -1208,7 +1327,9 @@ class IctAlertWorker:
         (symbol, timeframe, bar time): the same signal never re-toasts on
         later polls, and a restart cannot replay it.
         """
-        from services.dema_supertrend_tracker import DemaSupertrendTracker
+        if getattr(self, "_retry_done_in_cycle", None) is None:
+            self._dst_attempted_in_cycle = set()
+        self._retry_dst_intents()
         symbols = [s for s in (getattr(config, "DST_ALERT_SYMBOLS", None) or []) if s]
         if not symbols:
             return
@@ -1221,10 +1342,6 @@ class IctAlertWorker:
             from services.dema_supertrend_indicators import signal_series
         except Exception:  # noqa: BLE001 - import must never kill the loop
             return
-        if getattr(self, "_dst_tracker", None) is None:
-            self._dst_tracker = DemaSupertrendTracker(self.store)
-        seen = self.store.get_value("dst_last_signal", {}) or {}
-        dirty = False
         board_records: dict[str, dict] = {}
         short_history: set[str] = getattr(self, "_dst_short_history", set())
         self._dst_short_history = short_history
@@ -1240,128 +1357,36 @@ class IctAlertWorker:
                 sig = sigs[-1] if sigs else {"ready": False}
                 if sig.get("ready"):
                     board_records[symbol] = sig
-                events = self._dst_tracker.process_bars(symbol, tf, sigs)
-                for kind, trade in events:
-                    if kind == "closed":
-                        emoji = "✅" if trade["profit_r"] > 0 else "🛑"
-                        self._alert("DST_TRADE_CLOSED", symbol, canonical_symbol(symbol), tf,
-                                    zone={"zone_id": f"dst-close:{trade['id']}", "kind": "dema_supertrend", "bias": None, "score": 0},
-                                    message=f"DEMA Supertrend trade closed: {trade['direction']} {symbol} {trade['profit_r']:+.2f}R ({trade['exit_reason']})",
-                                    explanation=[f"Entrada {trade['entry_price']} · saída {trade['exit_price']} · {trade['exit_reason']}"])
-                        self.notifier.notify(
-                            "dst_closed",
-                            f"{emoji} DEMA Supertrend encerrada — {symbol} {tf}",
-                            [f"{trade['direction']} aberto em {trade['entry_price']}",
-                             f"Saída ({trade['exit_reason']}) em {trade['exit_price']}",
-                             f"Resultado: {trade['profit_r']:+.2f}R"],
-                            tag=f"dst-close-{trade['id']}",
-                            url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
-                        )
-                # ---- DEMA Supertrend risk gate (Task 10) ----
-                # P1-14: each opened trade is gated with ITS OWN prefix context
-                # (bars[:i+1], sigs[:i+1]), never the full series (lookahead).
-                # The veto applies even if annotate() fails — persist pending
-                # gate and never emit enforce alerts without the veto path.
-                gate_result = None
-                opened_trade = None
-                opened_prefix: Optional[tuple[int, list]] = None
-                for kind, trade in events:
-                    if kind == "opened":
-                        opened_trade = trade
-                        # Find this trade's bar index in sigs (first match).
-                        for _i, _s in enumerate(sigs):
-                            if str(_s.get("time") or "") == str(trade.get("entry_time") or ""):
-                                opened_prefix = (_i, (_s,))
-                                break
-                key = f"{symbol}|{tf}|{sig.get('time')}"
-                armed = bool(sig.get("ready") and sig.get("entry_armed"))
-                first_sighting = armed and not seen.get(key)
-                if first_sighting:
-                    seen[key] = datetime.now(tz=UTC).isoformat(timespec="seconds")
-                    seen = dict(list(seen.items())[-200:])
-                    dirty = True
-
-                if config.DST_DREX_RISK_GATE and (opened_trade is not None or first_sighting):
-                    try:
-                        from services.dema_supertrend_indicators import dst_risk_context
-                        from services.ai import drex_adapter
-
-                        # Prefix context: bars/sigs up to the opening bar only.
-                        if opened_prefix is not None:
-                            _pi = opened_prefix[0]
-                            risk = dst_risk_context(bars[:_pi + 1], sigs[:_pi + 1], dema_length=config.DST_DEMA_LENGTH)
-                            gate_sig = sigs[_pi]
-                            gate_bars = bars[:_pi + 1]
-                        else:
-                            risk = dst_risk_context(bars, sigs, dema_length=config.DST_DEMA_LENGTH)
-                            gate_sig = sig
-                            gate_bars = bars
-                        minutes_to_event: Optional[int] = None
+                def intent_inputs(open_sig):
+                    from services.dema_supertrend_indicators import dst_risk_context
+                    index = next(i for i, value in enumerate(sigs) if value["time"] == open_sig["time"])
+                    prefix = [b for b in bars if str(b.get("time") or "") <= str(open_sig["time"])]
+                    offset = self.offset()
+                    seconds = TIMEFRAME_SECONDS.get(tf, 900)
+                    close = watermark_mod.broker_close_epoch(open_sig["time"], tf, offset)
+                    current = watermark_mod.broker_close_epoch(server_now_from_offset(offset), tf, offset) - seconds
+                    actionable = (str(open_sig["time"]) == str(sigs[-1].get("time"))
+                                  and close is not None and close <= current <= close + seconds + 120)
+                    # Freeze current news only for an actionable opening. Historical
+                    # prefixes have no reliable news snapshot; retry reads this input,
+                    # never the contract's newer events.
+                    minutes_to_event = None
+                    if actionable:
                         try:
-                            canonical = self.symbols.get(symbol, canonical_symbol(symbol))
-                            ctx = self.contracts.context()
-                            currencies = relevant_currencies(canonical)
-                            minutes_to_event = minutes_to_next_event(
-                                ctx.get("events", []), currencies, after_min=config.ICT_NEWS_BLACKOUT_AFTER_MIN
-                            ) if ctx.get("status") in {"live", "delayed"} else None
-                        except Exception as exc:  # noqa: BLE001 - news context is optional
-                            logger.debug("dst news context unavailable for %s: %s", symbol, exc)
-
-                        gate_result = drex_adapter.dst_risk_gate(
-                            symbol, tf, gate_sig, risk=risk, minutes_to_event=minutes_to_event, timeout=15.0,
-                            market_context=self._dst_market_context(symbol, tf, gate_bars),
-                        )
-
-                        mode = str(getattr(config, "DST_DREX_RISK_GATE_MODE", "shadow"))
-                        gate_veto = mode == "enforce" and gate_result.get("action") == "NO_GO"
-                        if opened_trade is not None:
-                            try:
-                                self._dst_tracker.annotate(
-                                    str(opened_trade["id"]),
-                                    gate={
-                                        "action": gate_result.get("action"),
-                                        "status": gate_result.get("status"),
-                                        "reasons": gate_result.get("reasons", []),
-                                        "mode": mode,
-                                    },
-                                )
-                            except Exception:  # noqa: BLE001 - veto must not be skipped by persist failure
-                                logger.error("DST gate annotate failed; veto preserved for %s", opened_trade.get("id"), exc_info=True)
-                        if gate_veto:
-                            logger.warning(
-                                "DST risk gate vetoed alert for %s (mode=enforce): %s",
-                                symbol,
-                                "; ".join(gate_result.get("reasons", [])),
-                            )
-                            continue
-                    except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
-                        logger.warning("DST risk gate check failed for %s (fail-open): %s", symbol, exc)
-
-                if not armed or not first_sighting:
-                    continue
-
-                side = "COMPRA" if sig.get("trend") == 1 else "VENDA"
-                # P1-14: mute must silence the DST push too (protections).
-                _symbols = getattr(self, "symbols", None) or {}
-                _canon = _symbols.get(symbol, canonical_symbol(symbol))
-                if getattr(self, "protections", None) is not None and self.protections.is_muted(_canon, tf):
-                    logger.debug("protection muted DST signal for %s %s", _canon, tf)
-                    continue
-                self._alert("DST_SIGNAL", symbol, canonical_symbol(symbol), tf,
-                            zone={"zone_id": f"dst:{key}", "kind": "dema_supertrend", "bias": None, "score": 0},
-                            message=f"DEMA Supertrend {side} {symbol} {tf}",
-                            explanation=[f"DEMA Supertrend {side} acionado"])
-                self.notifier.notify(
-                    "dst_signal", f"📈 DEMA Supertrend {side} — {symbol} {tf}",
-                    [f"Entrada {side} @ {sig.get('close')}", f"Stop: {sig['plan'].get('stop')}",
-                     f"Saída: {sig['plan'].get('exit')}"],
-                    tag=f"dst-{symbol}-{tf}-{sig.get('time')}",
-                    url=f"{getattr(config, 'ICT_DASHBOARD_URL', 'http://127.0.0.1:5173')}/#strategies",
-                )
+                            canonical = getattr(self, "symbols", {}).get(symbol, canonical_symbol(symbol))
+                            minutes_to_event = self._context_for(canonical, self.contracts.context()).get("minutes_to_high_impact_event")
+                        except Exception as exc:  # optional news must never roll back the ledger
+                            logger.debug("DST news snapshot unavailable for %s: %s", symbol, exc)
+                    return {"enabled": bool(config.DST_DREX_RISK_GATE),
+                            "mode": str(config.DST_DREX_RISK_GATE_MODE),
+                            "actionable": actionable,
+                            "risk": dst_risk_context(prefix, sigs[:index + 1], dema_length=config.DST_DEMA_LENGTH),
+                            "market_context": self._dst_market_context(symbol, tf, prefix),
+                            "minutes_to_event": minutes_to_event}
+                self._dst_ledger().process_bars(symbol, tf, sigs, intent_factory=intent_inputs)
             except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
                 logger.warning("dema supertrend alert failed for %s: %s", symbol, exc, exc_info=True)
-        if dirty:
-            self.store.set_value("dst_last_signal", seen)
+        self._retry_dst_intents()
         # Persist the per-asset snapshot for the UI board (single kv write/cycle;
         # written only after the full loop so a crash keeps the last good board).
         # Open trades not covered by the latest signals (insufficient bars, outage,
@@ -1497,13 +1522,9 @@ class IctAlertWorker:
         _now_epoch = time.time()
         _wm_rows = []
         for (_sym, _tf), _wm in self._watermarks.items():
-            # P1-12: progress judged on broker bar clock when available.
-            _rows_status = watermark_mod.classify(
-                watermark_mod.parse_epoch(_wm.get("last_success")),
-                market_open=market_open, tf=_tf, now_epoch=_now_epoch,
-                last_closed_bar_epoch=watermark_mod.parse_epoch(_wm.get("last_closed_bar")),
-                expected_open_at=None)
-            _wm_rows.append({**_wm, "status": _rows_status})
+            _wm_rows.append(classify_watermark_row(
+                _wm, market_open=market_open, now_epoch=_now_epoch, offset=self.offset(),
+                sessions=config.ICT_MARKET_SESSIONS, canonical_symbol=self.symbols.get(_sym)))
         _wm_summary = watermark_mod.summary(_wm_rows, market_open=market_open, now_epoch=_now_epoch)
         try:
             from services.ict import drift as _drift
@@ -1517,7 +1538,8 @@ class IctAlertWorker:
         except Exception:  # noqa: BLE001 - drift nunca quebra o status
             _drift_summary = {"groups": 0, "kill_candidates": [], "rule_enabled": bool(getattr(config, "ICT_PROT_DRIFT_ENABLED", False))}
         self.store.set_value("ict_worker_status", {
-            "state": state, "mode": mode, "pid": os.getpid(), "updated_at": datetime.now().isoformat(timespec="seconds"), "cycles": self.cycles, "timeframes": self.timeframes, "htf": self.htf,
+            "state": state, "mode": mode, "pid": os.getpid(), "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "heartbeat_at": watermark_mod.utc_now_iso(), "cycles": self.cycles, "timeframes": self.timeframes, "htf": self.htf,
             "server_utc_offset_hours": self.offset(), "engine_version": engine.ENGINE_VERSION,
             "universe": {"mapped": len(self.symbols), "unmapped": sum(1 for i in self.mapping.values() if i["status"] == "unmapped"), "total": len(self.mapping),
                          "desired": self.universe_desired_count, "catalog_symbols": self.universe_catalog_count,
@@ -1543,6 +1565,32 @@ class IctAlertWorker:
 
     # ----------------------------------------------------------------- loop
     def run_cycle(self, force: bool = False) -> None:
+        self._retry_done_in_cycle = False
+        self._dst_attempted_in_cycle = set()
+        try:
+            self._run_cycle(force=force)
+        finally:
+            self._retry_done_in_cycle = None
+            self._dst_attempted_in_cycle = None
+
+    def _retry_pending(self) -> None:
+        """Delivery recovery is independent of active ideas, MT5 and the universe."""
+        if getattr(self, "_retry_done_in_cycle", None) is True:
+            return
+        if getattr(self, "_retry_done_in_cycle", None) is False:
+            self._retry_done_in_cycle = True
+        try:
+            self.tracker.retry_pending(now=server_now_from_offset(self.offset()))
+        except Exception as exc:
+            self.errors.append(f"pending delivery: {exc}")
+            logger.warning("pending delivery recovery failed: %s", exc)
+        try:
+            self._retry_dst_intents()
+        except Exception as exc:
+            self.errors.append(f"DST pending delivery: {exc}")
+            logger.warning("DST pending delivery recovery failed: %s", exc)
+
+    def _run_cycle(self, force: bool = False) -> None:
         # `recent_errors` must describe this attempt, not every outage since the process started.
         self.errors = []
         # Protections recompute from the idea store every cycle (~20 s): a cooldown
@@ -1555,6 +1603,7 @@ class IctAlertWorker:
             self.prot_mgr.reset()
             self.errors.append(f"protections: {exc}")
             logger.warning("protection refresh failed: %s", exc, exc_info=True)
+        self._retry_pending()
         # Killzone time is calendar-based, not market-data-based. Keep its
         # desktop schedule alive while MT5 is temporarily unavailable, using
         # the last known broker offset (or the configured fallback).
