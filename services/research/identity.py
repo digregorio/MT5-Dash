@@ -70,7 +70,7 @@ def freeze_asset_classes(version: str, entries: Mapping[tuple[str, str], str]) -
 def paths_overlap(path: Path, other: Path) -> bool:
     a, b = path.resolve(), other.resolve()
     aa, bb = os.path.normcase(str(a)), os.path.normcase(str(b))
-    if aa == bb or aa.startswith(bb + os.sep):
+    if Path(aa).is_relative_to(Path(bb)):
         return True
     try:
         return a.exists() and b.exists() and a.samefile(b)

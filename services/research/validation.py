@@ -16,7 +16,9 @@ def validate_bar(bar: Bar) -> None:
         raise ResearchError('ohlc_envelope')
     if any(type(v) is not int or v < 0 for v in (bar.tick_volume, bar.real_volume)):
         raise ResearchError('invalid_volume')
-    if bar.spread_points is not None and (not math.isfinite(bar.spread_points) or bar.spread_points < 0):
+    if bar.spread_points is not None and (
+            not isinstance(bar.spread_points, (int, float)) or isinstance(bar.spread_points, bool)
+            or not math.isfinite(bar.spread_points) or bar.spread_points < 0):
         raise ResearchError('invalid_spread')
 
 

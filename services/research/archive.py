@@ -59,6 +59,16 @@ class HistoryArchive:
         # SQLite and the OS lock must not follow pre-existing aliases to live files.
         for suffix in ('-wal', '-shm', '-journal', '.lock'):
             assert_research_path(Path(str(self.path) + suffix), root=self.root, forbidden=self.forbidden)
+        # Path resolution cannot unify hardlinks, whose distinct names would
+        # create independent locks and WALs for the same physical database.
+        for suffix in ('', '-wal', '-shm', '-journal', '.lock'):
+            candidate = Path(str(self.path) + suffix)
+            try:
+                links = candidate.stat().st_nlink
+            except FileNotFoundError:
+                continue
+            if links > 1:
+                raise ResearchError('archive_hardlink', 'archive files require a single physical name')
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = _WriterLock(Path(str(self.path) + '.lock'))
         self._db = None

@@ -8,6 +8,15 @@ from services.research.validation import audit_coverage
 from .helpers import START, bar, descriptor, request
 
 
+@pytest.mark.parametrize('spread', ['broken', True, False, {}, -1, -0.5, float('nan'), float('inf'), -float('inf')])
+def test_invalid_spread_is_audited_without_certifying_bar(spread):
+    report = audit([replace(bar(), spread_points=spread)], end=START + 300)
+    assert report.status == 'error'
+    assert report.bars == 0
+    assert report.errors == ('invalid_bar:invalid_spread:1577836800',)
+    assert [(gap.interval, gap.kind) for gap in report.gaps] == [(TimeRange(START, START + 300), 'unexpected')]
+
+
 def audit(bars, *, calendar=None, start=START, end=START + 900, closed=None):
     req = request(start=start, end=end)
     return audit_coverage(req.series, bars, req.requested, calendar=calendar or descriptor().calendar,

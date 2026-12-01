@@ -162,6 +162,45 @@ def test_error_of_one_symbol_keeps_other_symbol_complete(tmp_path):
     archive.close()
 
 
+@pytest.mark.parametrize('spread', ['broken', True])
+def test_invalid_spread_preserves_checkpoint_and_continues_next_instrument(tmp_path, spread):
+    desc = descriptor()
+    key = InstrumentKey(desc.source.source_uid, 'BAD')
+    bad = replace(desc, instrument_key=key)
+    good = replace(desc, instrument_key=replace(key, broker_symbol='GOLD'))
+    s = replace(spec_for(bad, end=START + 300, max_attempts=1),
+                series=(SeriesKey(key.source_uid, 'BAD', 'M5'), SeriesKey(key.source_uid, 'GOLD', 'M5')),
+                descriptors=(bad, good))
+    malformed = replace(bar(), spread_points=spread)
+    p = Provider([FetchResult((malformed,)), FetchResult((bar(),))])
+    archive = open_archive(tmp_path)
+    try:
+        result = acquire(s, p, archive, sleep=lambda _: None)
+        assert result.status == 'partial'
+        assert [r.status for r in result.reports] == ['error', 'complete']
+        assert result.errors == ('invalid_bar:invalid_spread:1577836800',)
+        assert [req.series.broker_symbol for req in p.calls] == ['BAD', 'GOLD']
+        assert archive.watermark() == 2
+    finally:
+        archive.close()
+    reopened = open_archive(tmp_path)
+    try:
+        with reopened.snapshot() as snap:
+            audit = snap.series_audit(s.series[0], s.requested)
+            assert len(audit.checkpoints) == 1
+            assert audit.unresolved_errors == ('invalid_bar:invalid_spread:1577836800',)
+            assert len(audit.attempts) == 1
+            assert audit.attempts[0].diagnostics['quarantine'] == (
+                {'time': START, 'code': 'invalid_spread', 'payload_repr': repr(malformed)},)
+            assert tuple(snap.read_series(s.series[0], s.requested)) == ()
+            assert tuple(snap.read_series(s.series[1], s.requested)) == (bar(),)
+        resumed = acquire(s, Provider([]), reopened, sleep=lambda _: None)
+        assert resumed.errors == result.errors
+        assert [r.status for r in resumed.reports] == ['error', 'complete']
+    finally:
+        reopened.close()
+
+
 def test_multiple_symbols_require_explicit_descriptor_binding_before_fetch(tmp_path):
     s = spec_for()
     s = replace(s, series=(s.series[0], replace(s.series[0], broker_symbol='OTHER')))

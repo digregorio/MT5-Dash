@@ -169,3 +169,51 @@ def test_archive_rejects_ops_hardlink_and_protected_sidecars(tmp_path):
     with pytest.raises(ResearchError, match='unsafe_path'):
         archive_at_root = HistoryArchive(tmp_path / 'archive.sqlite', root=tmp_path, forbidden=[protected])
     assert protected.read_bytes() == b''
+
+
+def test_hardlink_archive_alias_is_rejected_before_second_writer(tmp_path):
+    original = archive_at(tmp_path)
+    alias = tmp_path / 'archive-alias.sqlite'
+    second = None
+    try:
+        commit(original)
+        alias.hardlink_to(original.path)
+        assert alias.samefile(original.path)
+        try:
+            with pytest.raises(ResearchError, match='archive_hardlink'):
+                second = HistoryArchive(alias, root=tmp_path, forbidden=[])
+        finally:
+            if second is not None:
+                second.close()
+        assert not Path(str(alias) + '.lock').exists()
+        assert original.watermark() == 1
+        alias.unlink()
+        req = request(start=START + 600, end=START + 900, chunk_id='c3')
+        commit(original, req, [bar(START + 600)])
+    finally:
+        original.close()
+    reopened = archive_at(tmp_path)
+    try:
+        with reopened.snapshot() as snap:
+            assert snap.watermark == 2
+            assert [b.open_time_utc for b in snap.read_series(request().series, TimeRange(START, START + 900))] == [START, START + 600]
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize('suffix', ['-wal', '-shm', '-journal', '.lock'])
+def test_archive_rejects_unprotected_hardlink_sidecars_without_modifying_them(tmp_path, suffix):
+    target = tmp_path / 'other-research-file'
+    payload = b'research fixture must stay unchanged'
+    target.write_bytes(payload)
+    sidecar = tmp_path / ('archive.sqlite' + suffix)
+    sidecar.hardlink_to(target)
+    archive = None
+    try:
+        with pytest.raises(ResearchError, match='archive_hardlink'):
+            archive = archive_at(tmp_path)
+    finally:
+        if archive is not None:
+            archive.close()
+    assert target.read_bytes() == payload
+    assert not (tmp_path / 'archive.sqlite').exists()

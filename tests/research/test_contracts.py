@@ -3,6 +3,7 @@ from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timezone, timedelta
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from services.research.contracts import (
 )
 from services.research.clock import utc_second, event_in_range
 from services.research.identity import (
-    source_uid, freeze_aliases, freeze_asset_classes, assert_research_path,
+    source_uid, freeze_aliases, freeze_asset_classes, assert_research_path, paths_overlap,
 )
 from services.research.validation import validate_bar
 
@@ -128,3 +129,48 @@ def test_symlink_escape_is_resolved(tmp_path):
         pytest.skip("host requires symlink privilege; hardlink test still exercises file identity")
     with pytest.raises(ResearchError, match="unsafe_path"):
         assert_research_path(root / "link" / "a", root=root, forbidden=[])
+
+
+@pytest.mark.parametrize('child,parent,want', [
+    ('research', 'research', True),
+    ('research/child/archive.sqlite', 'research', True),
+    ('research-extra/archive.sqlite', 'research', False),
+    ('research', 'research/child', False),
+])
+def test_path_overlap_respects_component_boundaries(tmp_path, child, parent, want):
+    assert paths_overlap(tmp_path / child, tmp_path / parent) is want
+
+
+def test_volume_root_exclusion_blocks_research_storage(tmp_path):
+    volume_root = Path(tmp_path.anchor)
+    assert paths_overlap(tmp_path / 'archive.sqlite', volume_root)
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        assert_research_path(tmp_path / 'archive.sqlite', root=tmp_path, forbidden=[volume_root])
+    assert not (tmp_path / 'archive.sqlite').exists()
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='distinct drive letters require Windows')
+def test_paths_on_distinct_windows_volumes_do_not_overlap(tmp_path):
+    drive = 'Z:' if tmp_path.drive.upper() != 'Z:' else 'Y:'
+    other = Path(drive + '/__research_disjoint_volume_fixture__/archive.sqlite')
+    assert not paths_overlap(tmp_path / 'archive.sqlite', other)
+    assert not paths_overlap(other, tmp_path)
+
+
+@pytest.mark.parametrize('spread', ['broken', True, False, {}, -1, -0.5, float('nan'), float('inf'), -float('inf')])
+def test_invalid_spread_returns_domain_error_not_type_error(spread):
+    sample = Bar(0, 100, 110, 90, 100, 1, spread, 0, 0)
+    with pytest.raises(ResearchError, match='invalid_spread'):
+        validate_bar(sample)
+
+
+@pytest.mark.parametrize('spread', [None, 0, 0.0, 1, 0.5])
+def test_optional_nonnegative_numeric_spread_is_valid(spread):
+    assert validate_bar(Bar(0, 100, 110, 90, 100, 1, spread, 0, 0)) is None
+
+
+def test_decoded_bar_cannot_bypass_spread_validation():
+    payload = to_jsonable(Bar(0, 100, 110, 90, 100, 1, None, 0, 0))
+    payload['spread_points'] = 'broken'
+    with pytest.raises(ResearchError, match='invalid_spread'):
+        validate_bar(from_dict(Bar, payload))

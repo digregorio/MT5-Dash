@@ -15,6 +15,11 @@ _FIELDS = frozenset({'executable', 'expected_data_directory', 'forbidden_executa
                      'forbidden_data_directories', 'exclusive_research_ack',
                      'policy_exception_reference', 'provisioning_approval_reference'})
 
+# SDK connection state is backend-global, not provider-local. The retained
+# owner also keeps the backend alive, so an active key cannot be recycled.
+_BACKEND_LEASES = {}
+_LEASE_LOCK = threading.Lock()
+
 
 def _path(value):
     if not isinstance(value, (str, Path)) or not str(value).strip():
@@ -69,13 +74,16 @@ class MT5HistoricalProvider:
             except ImportError as exc:
                 raise ResearchError('mt5_sdk_unavailable') from exc
             self._sdk = MetaTrader5
+        with _LEASE_LOCK:
+            if id(self._sdk) in _BACKEND_LEASES:
+                raise ResearchError('mt5_backend_in_use')
+            _BACKEND_LEASES[id(self._sdk)] = self
         self._owner = threading.get_ident()
-        if not self._sdk.initialize(str(exe)):
-            error = self._sdk.last_error()
-            self._owner = None
-            raise ResearchError('mt5_initialize_failed', str(error))
-        self._owns = True
         try:
+            if not self._sdk.initialize(str(exe)):
+                error = self._sdk.last_error()
+                raise ResearchError('mt5_initialize_failed', str(error))
+            self._owns = True
             info = self._sdk.terminal_info()
             if info is None:
                 error = self._sdk.last_error()
@@ -93,8 +101,17 @@ class MT5HistoricalProvider:
             if getattr(account, 'server', None) != self.source.broker_server:
                 raise ResearchError('source_server_mismatch')
         except BaseException:
-            self.close()
+            if self._owns:
+                self.close()
+            else:
+                self._owner = None
+                self._release_backend()
             raise
+
+    def _release_backend(self):
+        with _LEASE_LOCK:
+            if _BACKEND_LEASES.get(id(self._sdk)) is self:
+                del _BACKEND_LEASES[id(self._sdk)]
 
     def _check_owner(self):
         if not self._owns:
@@ -157,3 +174,4 @@ class MT5HistoricalProvider:
                 self._sdk.shutdown()
             finally:
                 self._owns, self._owner = False, None
+                self._release_backend()

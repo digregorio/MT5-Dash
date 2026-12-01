@@ -133,6 +133,13 @@ def test_rejects_operational_data_alias_before_initialize(case):
     assert names(case) == []
 
 
+def test_volume_root_exclusion_blocks_sdk_before_initialize(case):
+    root = str(Path(case.terminal['executable']).anchor)
+    with pytest.raises(ResearchError, match='unsafe_terminal'):
+        provider(case, forbidden_data_directories=[root]).connect(allow_mt5=True)
+    assert names(case) == []
+
+
 def test_wrong_runtime_directory_is_detected_only_after_initialize(case):
     case.sdk.terminal.data_path = str(case.live)
     p = provider(case)
@@ -234,3 +241,104 @@ def test_unconnected_fetch_and_foreign_source_are_rejected(case):
         p.fetch(request(descriptor('Other')))
     assert len(case.sdk.calls) == before
     p.close()
+
+
+def test_shared_sdk_refuses_second_provider_before_initialize_or_shutdown(case):
+    a, b = provider(case), provider(case)
+    a.connect(allow_mt5=True)
+    try:
+        with pytest.raises(ResearchError, match='mt5_backend_in_use'):
+            b.connect(allow_mt5=True)
+        b.close()
+        assert names(case) == ['initialize', 'terminal_info', 'account_info']
+        assert a.fetch(request()).bars == ()
+    finally:
+        b.close()
+        a.close()
+    b.connect(allow_mt5=True)
+    b.close()
+    assert names(case).count('initialize') == 2
+    assert names(case).count('shutdown') == 2
+
+
+def test_shared_sdk_lease_is_held_during_initialize_on_another_thread(case):
+    entered, release = threading.Event(), threading.Event()
+    initialize = case.sdk.initialize
+
+    def blocking_initialize(*args):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(10), 'test did not release initialization'
+        return initialize(*args)
+
+    case.sdk.initialize = blocking_initialize
+    a, b = provider(case), provider(case)
+
+    def own_backend():
+        try:
+            a.connect(allow_mt5=True)
+            return a.fetch(request()).bars
+        finally:
+            a.close()
+
+    with ThreadPoolExecutor(1) as executor:
+        future = executor.submit(own_backend)
+        try:
+            assert entered.wait(10), 'owner did not enter initialization'
+            with pytest.raises(ResearchError, match='mt5_backend_in_use'):
+                b.connect(allow_mt5=True)
+            b.close()
+            assert names(case) == []
+        finally:
+            b.close()
+            release.set()
+            assert future.result(timeout=10) == ()
+    assert names(case).count('initialize') == 1
+    assert names(case).count('shutdown') == 1
+
+
+@pytest.mark.parametrize('failure', ['initialize_false', 'initialize_raise', 'runtime_mismatch', 'shutdown_raise'])
+def test_shared_sdk_lease_released_after_failure(case, failure):
+    a, b = provider(case), provider(case)
+    a.connect(allow_mt5=True)
+    try:
+        with pytest.raises(ResearchError, match='mt5_backend_in_use'):
+            b.connect(allow_mt5=True)
+    finally:
+        b.close()
+        a.close()
+
+    def fail(*args):
+        raise RuntimeError('fixture SDK failure')
+
+    if failure == 'initialize_false':
+        case.sdk.init_ok = False
+        with pytest.raises(ResearchError, match='mt5_initialize_failed'):
+            a.connect(allow_mt5=True)
+        case.sdk.init_ok = True
+    elif failure == 'initialize_raise':
+        initialize = case.sdk.initialize
+        case.sdk.initialize = fail
+        with pytest.raises(RuntimeError, match='fixture SDK failure'):
+            a.connect(allow_mt5=True)
+        case.sdk.initialize = initialize
+    elif failure == 'runtime_mismatch':
+        case.sdk.terminal.data_path = str(case.live)
+        with pytest.raises(ResearchError, match='unsafe_terminal'):
+            a.connect(allow_mt5=True)
+        case.sdk.terminal.data_path = case.terminal['expected_data_directory']
+    else:
+        a.connect(allow_mt5=True)
+        shutdown = case.sdk.shutdown
+        case.sdk.shutdown = fail
+        with pytest.raises(RuntimeError, match='fixture SDK failure'):
+            a.close()
+        case.sdk.shutdown = shutdown
+    before = len(case.sdk.calls)
+    a.close()
+    assert len(case.sdk.calls) == before
+    b.connect(allow_mt5=True)
+    try:
+        assert b.fetch(request()).bars == ()
+    finally:
+        b.close()
