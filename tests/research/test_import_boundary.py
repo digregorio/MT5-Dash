@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.parametrize("module", ["services.research", "services.research.contracts",
     "services.research.identity", "services.research.clock", "services.research.validation",
     "services.research.providers.base", "services.research.providers.mt5", "services.research.archive",
-    "services.research.adapters.base"])
+    "services.research.adapters.base", "services.research.acquisition", "services.research.datasets"])
 def test_offline_import_does_not_load_mt5(module):
     code = '''
 import importlib, importlib.abc, sys
