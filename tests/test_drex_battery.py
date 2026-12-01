@@ -162,8 +162,14 @@ def test_battery_missing_answer_is_tolerated(monkeypatch, tmp_path, with_key):
     assert result["factors"]["sweep_quality"] == 3.0
 
 
-# --------------------------------------- unlimited drex budget (Phase D)
-def test_unlimited_drex_budget_bypasses_hourly_cap(monkeypatch, with_key):
+# The former unlimited switch no longer bypasses the durable shared budget.
+def _spend_hour_slot():
+    from services.storage.sqlite_store import get_store
+    get_store().reserve_ai_attempt(arm="drex-max-finance", model="drex-max-finance", base_url="offline", source="test",
+                                   daily_limit=100, hourly_limit=1, per_arm_limit=100, now_epoch=time.time())
+
+
+def test_legacy_unlimited_drex_flag_cannot_bypass_hourly_cap(monkeypatch, with_key):
     monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
@@ -175,10 +181,9 @@ def test_unlimited_drex_budget_bypasses_hourly_cap(monkeypatch, with_key):
                             "conviction": {"type": "score", "score": 2.0}}})
     store = FakeStore()
     reviewer = AiReviewer(store=store, client=FakeClient([]))
-    reviewer.hour_marks.append(time.time())  # shared hourly cap already spent
+    _spend_hour_slot()
     first = reviewer.review_idea(make_idea(), model="drex-max-finance")
-    # the Drex call itself is NOT rate limited (adapter _systemone mocked above)
-    assert first["status"] == "valid"
+    assert first["status"] == "rate_limited"
 
 
 def test_unlimited_drex_budget_does_not_free_llm_budget(monkeypatch, with_key):
@@ -187,40 +192,37 @@ def test_unlimited_drex_budget_does_not_free_llm_budget(monkeypatch, with_key):
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
     store = FakeStore()
     reviewer = AiReviewer(store=store, client=FakeClient([VALID_REPLY]))
-    reviewer.hour_marks.append(time.time())
+    _spend_hour_slot()
     first = reviewer.review_idea(make_idea())
     assert first["status"] == "rate_limited"  # LLM arms still respect the shared cap
 
 
-def test_unlimited_drex_reviews_leave_llm_budget_intact(monkeypatch, with_key):
-    """A Drex review under DREX_BUDGET_UNLIMITED must NOT consume the shared
-    hourly cap: hour_marks stays untouched and the next LLM review still passes."""
+def test_drex_attempt_consumes_shared_llm_budget(monkeypatch, with_key):
     monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", True)
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
     import services.ai.drex_adapter as adapter
-    monkeypatch.setattr(adapter, "_systemone",
-                        lambda state, questions, api_key: {"answers": {
-                            "verdict": {"type": "choice", "choice": "operar",
-                                        "probabilities": {"operar": 0.8, "aguardar": 0.15, "descartar": 0.05}},
-                            "conviction": {"type": "score", "score": 2.0}}})
-    store = FakeStore()
+    import io
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(
+        b'{"answers":{"verdict":{"choice":"operar"},"conviction":{"score":2}}}'))
+    from services.storage.sqlite_store import get_store
+    store = get_store()
     reviewer = AiReviewer(store=store, client=FakeClient([VALID_REPLY]))
     first = reviewer.review_idea(make_idea(), model="drex-max-finance")
     assert first["status"] == "valid"
-    assert reviewer.hour_marks == [], "unlimited Drex review must not spend LLM budget"
+    assert store.ai_budget_snapshot(now_epoch=time.time())["calls_last_hour"] == 1
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-4.1-flash-1017"])
     second = reviewer.review_idea(make_idea())
-    assert second["status"] == "valid", "LLM arm must still have its full budget"
+    assert second["status"] == "rate_limited"
 
 
-def test_limited_drex_budget_counts_marks(monkeypatch, with_key):
+def test_limited_drex_budget_uses_persistent_attempts(monkeypatch, with_key):
     monkeypatch.setattr(config, "DREX_BUDGET_UNLIMITED", False)
     monkeypatch.setattr(config, "ICT_AI_MAX_PER_HOUR", 1)
     monkeypatch.setattr(config, "ICT_AI_MODELS", ["drex-max-finance"])
     store = FakeStore()
     reviewer = AiReviewer(store=store, client=FakeClient([]))
-    reviewer.hour_marks.append(time.time())
+    _spend_hour_slot()
     first = reviewer.review_idea(make_idea(), model="drex-max-finance")
     assert first["status"] == "rate_limited"  # legacy behavior when opted out
 

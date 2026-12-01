@@ -15,8 +15,7 @@ const MODEL_SHORT = name => {
   try {
     const n = String(name || '?');
     if (n.includes('minimax')) return 'MiniMax';
-    if (n.includes('kimi') || n.includes('moonshot')) return 'Kimi';
-    if (n.includes('stepfun') || n.includes('step-')) return 'StepFun';
+    if (n.startsWith('drex-')) return 'Drex';
     if (n.includes('hy4')) return 'HY4';
     // GPT arms share the family name — keep the variant (terra/sol/luna) so
     // they are distinguishable in the technical-health ranking.
@@ -29,47 +28,47 @@ const MODEL_SHORT = name => {
 };
 
 function BudgetGauge({ budget }) {
-  const used = Number(budget?.client_calls_today || 0);
-  const limit = Number(budget?.daily_limit || 1);
-  const ratio = Math.min(1, used / limit);
-  const tone = ratio > 0.9 ? 'var(--red, #ff7777)' : ratio > 0.7 ? 'var(--yellow, #ffcc66)' : 'var(--green, #62e2a2)';
+  const used = budget?.client_calls_today;
+  const limit = budget?.daily_limit;
+  const known = used != null && limit != null;
+  const ratio = known && limit > 0 ? Math.min(1, used / limit) : 0;
+  const tone = !known ? 'var(--muted)' : ratio > 0.9 ? 'var(--red, #ff7777)' : ratio > 0.7 ? 'var(--yellow, #ffcc66)' : 'var(--blue, #76b7ff)';
   return (
     <div className="aic-gauge">
-      <div className="aic-gauge-head"><span>Budget do dia</span><b>{num(used, 0)} / {num(limit, 0)} chamadas</b></div>
+      <div className="aic-gauge-head"><span>Dia UTC</span><b>{known ? `${num(used, 0)} / ${limit > 0 ? num(limit, 0) : 'sem limite'}` : 'desconhecido'} tentativas</b></div>
       <div className="aic-gauge-track"><div className="aic-gauge-fill" style={{ width: `${ratio * 100}%`, background: tone }} /></div>
-      <small>{num(budget?.reviews_today || 0, 0)} revisões gravadas · cap de {num(budget?.max_per_hour || 0, 0)}/h</small>
+      <small>{budget?.reviews_today == null ? '—' : num(budget.reviews_today, 0)} revisões gravadas · {budget?.calls_last_hour ?? '—'} / {budget?.max_per_hour ?? '—'} tentativas/h</small>
+      <small>Cobertura do ledger desde {budget?.coverage_started_at || 'desconhecido'} · até {budget?.per_arm_limit ?? '—'} tentativas/dia por braço</small>
     </div>
   );
 }
 
-function ModelCard({ arm, leader }) {
+function ModelCard({ arm }) {
   const h = HEALTH[arm.health] || HEALTH['sem amostra'];
-  const op = arm.operate || {};
-  const exp = op.exp_r;
-  const isLeader = leader === arm.model;
+  const groups = arm.financial_groups || [];
   return (
     <div className={`aic-model aic-${arm.health}`}>
       <div className="aic-model-head">
         <b>{MODEL_SHORT(arm.model)}</b>
         <span className="aic-model-sub">{arm.model}</span>
         <Badge tone={h.tone}>{h.label}</Badge>
-        {isLeader && <span className="aic-leader" title="Melhor E[R] dos 'operar' com n ≥ 10">★ líder</span>}
       </div>
       <div className="aic-model-metric">
-        <small>E[R] dos “operar” {op.score != null && <span className="muted">(score {op.score > 0 ? '+' : ''}{op.score.toFixed(2).replace('.', ',')})</span>}</small>
-        <strong className={exp == null ? '' : exp > 0 ? 'positive' : 'negative'}>
-          {exp == null ? '—' : `${exp > 0 ? '+' : ''}${exp.toFixed(2).replace('.', ',')}R`}
-        </strong>
-        {op.ci95 && <small className="muted">IC95 [{op.ci95[0].toFixed(2).replace('.', ',')}, {op.ci95[1].toFixed(2).replace('.', ',')}] · n {op.n} · acerto {op.hit_rate != null ? `${(op.hit_rate * 100).toFixed(0)}%` : '—'}</small>}
-        {!op.ci95 && <small className="muted">aguardando rotulagem (n {op.n || 0})</small>}
+        <small>Evidência financeira por prompt / estágio / coorte</small>
+        {!groups.length && <span className="muted">Sem amostra elegível</span>}
+        {groups.map(g => <div key={`${g.prompt_version}|${g.review_stage}|${g.cohort_id}`}>
+          <small>{g.prompt_version} · {g.review_stage} · {g.cohort_id}</small>
+          <b>E[R] operar: {g.operate?.exp_r == null ? '—' : `${num(g.operate.exp_r, 2)}R`}</b>
+          <small className="muted">n={g.operate?.n ?? 0} ideias únicas operar · n={g.skip?.n ?? 0} aguardar/descartar · IC95 {g.operate?.ci95 ? `[${g.operate.ci95.map(v => num(v, 2)).join('; ')}]` : 'indisponível'}</small>
+        </div>)}
       </div>
       <div className="aic-model-grid">
         <div><small>Revisões válidas</small><b>{num(arm.valid, 0)}</b></div>
-        <div><small>Operar / Aguardar</small><b>{op.n || 0} / {arm.skip?.n || 0}</b></div>
-        <div><small>Inválidas</small><b>{num(arm.invalid, 0)} <em className="muted">({num((arm.invalid_rate || 0) * 100, 1)}%)</em></b></div>
+        <div><small>Tentativas (7d)</small><b>{num(arm.attempts, 0)}</b></div>
+        <div><small>Inválidas</small><b>{num(arm.invalid, 0)} <em className="muted">({arm.invalid_rate == null ? '—' : `${num(arm.invalid_rate * 100, 1)}%`})</em></b></div>
         <div><small>Falhas</small><b className={arm.failed ? 'negative' : ''}>{num(arm.failed, 0)}</b></div>
-        <div><small>Skips E[R]</small><b className={arm.skip?.exp_r == null ? '' : arm.skip.exp_r <= 0 ? 'positive' : 'negative'} title="Média R das ideias puladas: negativo = bom filtro">{arm.skip?.exp_r != null ? `${arm.skip.exp_r > 0 ? '+' : ''}${arm.skip.exp_r.toFixed(2).replace('.', ',')}R` : '—'}</b></div>
-        <div><small>Brier</small><b title="Calibração da conviction (menor = melhor)">{op.brier != null ? op.brier.toFixed(2).replace('.', ',') : '—'}</b></div>
+        <div><small>Revisões (7d)</small><b>{num(arm.review_total, 0)}</b></div>
+        <div><small>Latências válidas (n)</small><b>{arm.latency_n ?? '—'}</b></div>
         <div><small>Latência média</small><b>{arm.latency_ms_avg != null ? `${num(arm.latency_ms_avg, 0)} ms` : '—'}</b></div>
         <div><small>Tokens (7d)</small><b>{num(arm.tokens, 0)}</b></div>
       </div>
@@ -105,36 +104,39 @@ export default function AiCommand() {
 
   useEffect(() => {
     let active = true;
+    let sequence = 0;
     const load = async () => {
+      const request = ++sequence;
       try {
         const payload = await api('/api/ict/ai/command');
-        if (active) { setData(payload); setError(''); }
-      } catch (e) { if (active) setError(e.message); }
+        if (active && request === sequence) { setData(payload); setError(''); }
+      } catch (e) { if (active && request === sequence) setError(e.message); }
     };
     load();
     const timer = setInterval(load, 10000);
     return () => { active = false; clearInterval(timer); };
   }, []);
 
-  if (error) return <div className="error" role="alert">{error}</div>;
+  if (error && !data) return <div className="error" role="alert">{error}</div>;
   if (!data) return <div className="empty small">Carregando centro de comando…</div>;
   const r = data.reviewer || {};
-  const labelled = data?.gate?.labelled_total || 0;
-  const gateRatio = Math.min(1, labelled / (data?.gate?.min_labelled || 100));
+  const labelled = data?.gate?.labelled_total;
+  const gateRatio = labelled == null ? 0 : Math.min(1, labelled / (data?.gate?.min_labelled || 100));
 
   return (
     <div className="aic">
+      {error && <div className="error" role="alert">Falha na atualização: {error}. Dados anteriores mantidos; podem estar desatualizados.</div>}
       <div className="aic-topline">
         <Panel title="Estado do revisor" className="aic-panel">
           <div className="aic-state-row">
-            <Badge tone={r.state === 'running' ? 'ok' : r.state === 'error' ? 'bad' : 'muted'}>{r.state || '—'}</Badge>
+            <Badge tone={r.state === 'error' ? 'bad' : 'muted'}>{r.state || 'desconhecido'}</Badge>
             <span className="muted">
               {(() => {
                 const br = r.breaker || {};
                 const open = Object.values(br).filter(b => b?.open);
-                return open.length > 0
-                  ? `breaker aberto (${open.length} provedor${open.length > 1 ? 'es' : ''})`
-                  : 'breakers fechados';
+                return !Object.keys(br).length ? 'circuitos: desconhecido' : open.length > 0
+                  ? `circuito aberto (${open.length} braço(s))`
+                  : 'nenhum circuito aberto observado';
               })()}
             </span>
             <span className="muted">prompt {r.prompt?.version}{r.prompt?.ab?.paused_for_model_race ? ' · A/B de prompt pausado (corrida de modelos)' : ''}</span>
@@ -145,23 +147,33 @@ export default function AiCommand() {
           )}
         </Panel>
         <Panel title="Budget compartilhado" className="aic-panel"><BudgetGauge budget={data.budget} /></Panel>
-        <Panel title="Rumo ao gate" className="aic-panel">
+        <Panel title="Evidência para aprovação humana" className="aic-panel">
           <div className="aic-gauge">
-            <div className="aic-gauge-head"><span>Rotuladas p/ decidir o vencedor</span><b>{num(labelled, 0)} / {data?.gate?.min_labelled || 100}</b></div>
+            <div className="aic-gauge-head"><span>ideias únicas rotuladas</span><b>{labelled ?? 'desconhecido'} / {data?.gate?.min_labelled ?? '—'}</b></div>
             <div className="aic-gauge-track"><div className="aic-gauge-fill" style={{ width: `${gateRatio * 100}%`, background: 'var(--blue, #76b7ff)' }} /></div>
-            <small>Gate de filtragem {data.gate?.enabled ? 'ligado' : 'desligado (modo sombra)'} · vencedor: E[R] dos “operar” com IC95 superior, n ≥ 100</small>
+            <small>Mínimo amostral não basta: cada grupo exige critérios financeiros, IC e aprovação humana.</small>
           </div>
         </Panel>
       </div>
 
-      <Panel title="Corrida de modelos — resultados parciais (modo sombra)" className="aic-panel">
+      <Panel title="Contexto e permissões (somente leitura)" className="aic-panel">
+        <div className="aic-state-row">
+          <Badge tone={data.context?.usable ? 'ok' : 'muted'}>Contexto externo: {data.context?.usable ? 'utilizável' : data.context ? 'indisponível' : 'desconhecido'}</Badge>
+          <span className="muted">{data.context?.reason || data.context?.status || 'sem diagnóstico'} · idade {age(data.context?.age_seconds)}</span>
+          <span>Gate IA: {flag(data.execution?.ai_gate)}</span>
+          <span>Comandos operacionais: {flag(data.execution?.operational_allow_commands)}</span>
+          <span>Sinais: {flag(data.execution?.enable_signals)}</span>
+        </div>
+        <p className="helper">Gate IA e permissão de comandos são controles distintos. Esta tela não altera nenhum deles.</p>
+      </Panel>
+
+      <Panel title="Modelos — evidência por grupo (modo sombra)" className="aic-panel">
         <div className="aic-models">
-          {(data.models || []).map(arm => <ModelCard key={arm.model} arm={arm} leader={data.leader} />)}
+          {(data.models || []).map(arm => <ModelCard key={arm.model} arm={arm} />)}
         </div>
         <p className="helper">
-          Cada braço avalia os mesmos payloads de forma independente; o resultado de cada ideia (alvo/stop/tempo) rotula os vereditos.
-          Líder provisório: <b>{data.leader ? MODEL_SHORT(data.leader) : 'nenhum ainda (n < 10 ou amostra insuficiente)'}</b>.
-          A decisão final exige n ≥ 100 por braço e IC95 do E[R] estritamente acima dos demais.
+          Braços independentes; MiniMax e Drex usam contratos próprios. Não há ranking financeiro entre populações distintas.
+          Coorte ativa: {data.windows?.financial?.cohort_id || 'desconhecido'} · unidade: ideias únicas por grupo.
         </p>
       </Panel>
 
@@ -171,12 +183,19 @@ export default function AiCommand() {
             {data.promotion?.ready_for_human_approval ? 'pronto p/ aprovação humana' : 'aguardando evidência'}
           </Badge>
           <span className="muted">critérios: {data.promotion?.criteria || '—'}</span>
-          <span className="muted">{data.shadow?.labelled ?? 0} rotuladas</span>
-          <span className="muted">pares v2×v3: {data.paired_v2v3?.pairs ?? 0}</span>
+          <span className="muted">{data.shadow?.labelled ?? '—'} ideias únicas rotuladas</span>
+          <span className="muted">pares MiniMax v2×v3: {data.paired_v2v3?.pairs ?? '—'} · Drex: não aplicável</span>
         </div>
         {(data.promotion?.reasons || []).length > 0 && (
           <ul className="aic-errors">{data.promotion.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
         )}
+        <Table h={['Modelo / prompt', 'Estágio / coorte', 'Pareamento v2×v3', 'Promoção / motivos']}
+          r={(data.promotion?.groups || []).map(g => [
+            `${MODEL_SHORT(g.model)} / ${g.prompt_version || '—'}`,
+            `${g.review_stage || '—'} / ${g.cohort_id || '—'}`,
+            g.pairing === 'not_applicable' ? 'não aplicável' : 'exigido',
+            g.ready_for_human_approval ? 'Elegível para aprovação humana' : (g.reasons || []).join('; ') || 'aguardando evidência',
+          ])} empty="Sem grupos financeiros elegíveis." />
         <p className="helper">
           Promoção nunca é automática: mesmo pronto, o gate só liga por decisão humana explícita.
           {data.paired_v2v3?.pairs > 0 && ` Concordância v2×v3: ${Math.round((data.paired_v2v3.agreement_rate || 0) * 100)}% dos pares; ΔE[R] (v3−v2) dos “operar”: ${data.paired_v2v3.exp_r_diff_v3_minus_v2 ?? '—'}R.`}
@@ -188,6 +207,7 @@ export default function AiCommand() {
         <p className="helper">
           Mostra a última condição observada e a taxa de sucesso com denominador explícito. Uma recuperação por
           fallback é saudável agora, mas continua documentada no histórico técnico.
+          Janela UTC: {data.windows?.current?.since || 'desconhecido'} até {data.windows?.current?.until || 'desconhecido'}.
         </p>
       </Panel>
 
@@ -196,13 +216,17 @@ export default function AiCommand() {
         <p className="helper">
           Histórico de diagnóstico, não um alarme atual. Timeout = sem resposta no limite; vazio = resposta sem
           conteúdo; JSON ruim = resposta fora do contrato. P50/P95 expõem cauda de latência sem esconder os casos lentos.
+          Latência: somente revisões válidas com medição, não tentativas de transporte.
+          Janela UTC: {data.windows?.technical?.since || 'desconhecido'} até {data.windows?.technical?.until || 'desconhecido'}.
+          Cobertura: {data.windows?.technical?.complete ? 'consulta completa dos registros armazenados' : 'desconhecido'};
+          timestamps desconhecidos excluídos: {data.windows?.technical?.unknown_timestamps_excluded ?? '—'}.
         </p>
       </Panel>
 
       <div className="aic-split">
         <Panel title="Concordância entre modelos (7 dias)" className="aic-panel">
           <AgreementMatrix agreement={data.agreement || {}} models={data.models || []} />
-          <p className="helper">Concordância alta (acima de 80%) = os modelos veem o mesmo; baixa (abaixo de 60%) = discordância informativa — as células de discordância tendem a ter E[R] distintos e podem virar sinal da calibração.</p>
+          <p className="helper">Somente mesma ideia, estágio, coorte e snapshot. Concordância não prova ganho financeiro incremental.</p>
         </Panel>
         <Panel title="Revisões recentes" className="aic-panel">
           <Table
@@ -262,6 +286,7 @@ const TECH = {
   degradado: { tone: 'warn', label: 'Degradado' },
   falhando: { tone: 'bad', label: 'Falhando' },
   pausado: { tone: 'bad', label: 'Pausado' },
+  'sem amostra': { tone: 'muted', label: 'Sem amostra' },
 };
 
 const CURRENT = {
@@ -281,7 +306,7 @@ function age(seconds) {
 function CurrentHealth({ rows }) {
   if (!rows.length) return <div className="empty small">Sem tentativas nas últimas 24 horas.</div>;
   return <Table
-    h={['Estado atual', 'Modelo', 'Provedor', 'Sucesso (24h)', 'Tentativas', 'Última resposta', 'Classe / recuperação']}
+    h={['Estado atual', 'Modelo', 'Provedor', 'Sucesso / revisões (24h)', 'Tentativas / revisões', 'Última resposta', 'Classe / recuperação']}
     r={rows.map(a => {
       const t = CURRENT[a.status] || CURRENT['sem amostra'];
       const rate = a.success_rate == null ? '—' : `${(a.success_rate * 100).toFixed(0)}%`;
@@ -289,8 +314,8 @@ function CurrentHealth({ rows }) {
         <Badge tone={t.tone}>{t.label}</Badge>,
         <b title={a.model}>{MODEL_SHORT(a.model)}</b>,
         <span className="muted">{a.provider}</span>,
-        <span>{rate} <small className="muted">{a.valid_24h}/{a.attempts_24h}</small></span>,
-        <span>{a.attempts_24h} <small className="muted">vál. {a.valid_24h} · inv. {a.invalid_24h} · falhas {a.failed_24h}</small></span>,
+        <span>{rate} <small className="muted">{a.valid_24h ?? '—'}/{a.reviews_24h ?? '—'}</small></span>,
+        <span>{a.attempts_24h ?? '—'} tentativas · {a.reviews_24h ?? '—'} revisões <small className="muted">vál. {a.valid_24h} · inv. {a.invalid_24h} · falhas {a.failed_24h}</small></span>,
         <span className="muted" title={a.last_review_at || ''}>{a.last_review_at ? `${age(a.age_seconds)} atrás` : 'nunca'}</span>,
         a.fallback_recovered
           ? <Badge tone="ok">↺ recuperado via fallback</Badge>
@@ -311,7 +336,7 @@ function TechHealth({ ranking, providers }) {
         {providers.map(p => (
           <span key={p.base_url} className={`aic-provider ${p.breaker_open ? 'down' : ''}`}
                 title={`${p.base_url} · fallback disponível para ${p.fallback_models} braço(s)`}>
-            {p.breaker_open ? '⛔' : '🟢'} {p.provider}
+            {p.breaker_open ? 'Circuito aberto · ' : p.breaker_open === false ? 'Sem circuito aberto · ' : 'Circuito desconhecido · '}{p.provider}
             <small className="muted"> {p.fail_total} falhas · {p.models.length} braço(s)</small>
           </span>
         ))}
@@ -319,12 +344,12 @@ function TechHealth({ ranking, providers }) {
       <Table
         h={['Estado', 'Modelo', 'Provedor', 'Sucesso (7d)', 'Timeout', 'Vazio', 'JSON ruim', 'Falhas', 'P50 / P95', 'Último erro']}
         r={ranking.map(a => {
-          const t = TECH[a.tech_status] || TECH.ok;
+          const t = TECH[a.tech_status] || TECH['sem amostra'];
           return [
             <Badge tone={t.tone}>{t.label}</Badge>,
             <b title={a.model}>{MODEL_SHORT(a.model)}</b>,
             <span className="muted">{a.provider}</span>,
-            <span>{a.success_rate != null ? `${(a.success_rate * 100).toFixed(0)}%` : '—'} <small className="muted">{a.valid}/{a.attempts}</small></span>,
+            <span>{a.success_rate != null ? `${(a.success_rate * 100).toFixed(0)}%` : '—'} <small className="muted">{a.valid ?? '—'}/{a.review_total ?? '—'} revisões</small></span>,
             a.timeout ? <b className="negative">{a.timeout}</b> : <span className="muted">0</span>,
             a.empty_content ? <b className="negative">{a.empty_content}</b> : <span className="muted">0</span>,
             a.bad_json ? <b className="negative">{a.bad_json}</b> : <span className="muted">0</span>,
@@ -344,3 +369,5 @@ const short = v => {
   try { return v ? new Date(String(v).replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; }
   catch { return '—'; }
 };
+
+const flag = value => value === true ? 'ligado' : value === false ? 'desligado' : 'desconhecido';

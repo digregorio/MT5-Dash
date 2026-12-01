@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from '../src/ict/format.js';
 
-const page = fs.readFileSync('src/pages/IctAlerts.jsx', 'utf8');
-const chart = fs.readFileSync('src/ict/IctChart.jsx', 'utf8');
+const page = fs.readFileSync('src/pages/IctAlerts.jsx', 'utf8').replace(/\r\n/g, '\n');
+const chart = fs.readFileSync('src/ict/IctChart.jsx', 'utf8').replace(/\r\n/g, '\n');
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 // Persistent hook slots and dependency cleanup execute the page's real parent

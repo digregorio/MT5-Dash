@@ -30,7 +30,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 15
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -240,6 +240,52 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_alerts_feed_symbol ON alerts(symbol, id);
     CREATE INDEX IF NOT EXISTS idx_alerts_feed_canonical ON alerts(canonical_symbol, id);
     """,
+    12: """
+    CREATE TABLE IF NOT EXISTS ict_ai_model_tombstones (
+        model TEXT PRIMARY KEY COLLATE NOCASE,
+        removed_at TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS ict_ai_reviews_removed_insert
+    BEFORE INSERT ON ict_ai_reviews
+    WHEN EXISTS (SELECT 1 FROM ict_ai_model_tombstones WHERE model = trim(NEW.model) COLLATE NOCASE)
+    BEGIN SELECT RAISE(ABORT, 'removed model'); END;
+    CREATE TRIGGER IF NOT EXISTS ict_ai_reviews_removed_update
+    BEFORE UPDATE OF model ON ict_ai_reviews
+    WHEN EXISTS (SELECT 1 FROM ict_ai_model_tombstones WHERE model = trim(NEW.model) COLLATE NOCASE)
+    BEGIN SELECT RAISE(ABORT, 'removed model'); END;
+    """,
+    13: """
+    CREATE TABLE ai_call_attempts (
+        attempt_id TEXT PRIMARY KEY,
+        arm TEXT NOT NULL, model TEXT NOT NULL, base_url TEXT NOT NULL,
+        source TEXT NOT NULL, started_at_epoch REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'started', finished_at_epoch REAL,
+        tokens INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER
+    );
+    CREATE INDEX idx_ai_attempts_time ON ai_call_attempts(started_at_epoch);
+    CREATE INDEX idx_ai_attempts_arm ON ai_call_attempts(arm, started_at_epoch);
+    CREATE TABLE ai_runtime_metadata (key TEXT PRIMARY KEY, value REAL NOT NULL);
+    INSERT INTO ai_runtime_metadata VALUES ('coverage_started_at', CAST(strftime('%s','now') AS REAL));
+    CREATE TABLE ai_circuits (
+        base_url TEXT NOT NULL, model TEXT NOT NULL,
+        failures INTEGER NOT NULL DEFAULT 0, open_until REAL,
+        probe_until REAL, PRIMARY KEY(base_url, model)
+    );
+    """,
+    14: """
+    ALTER TABLE ict_ai_reviews ADD COLUMN cohort_id TEXT NOT NULL DEFAULT 'legacy';
+    ALTER TABLE ict_ai_reviews ADD COLUMN review_stage TEXT NOT NULL DEFAULT 'legacy';
+    ALTER TABLE ict_ai_reviews ADD COLUMN comparison_id TEXT;
+    ALTER TABLE ict_ai_reviews ADD COLUMN created_at_epoch REAL;
+    ALTER TABLE ict_ai_reviews ADD COLUMN snapshot_hash TEXT;
+    ALTER TABLE ict_ai_reviews ADD COLUMN comparison_eligible INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX idx_ai_reviews_cohort ON ict_ai_reviews(cohort_id, model, created_at_epoch);
+    CREATE INDEX idx_ai_reviews_epoch ON ict_ai_reviews(created_at_epoch);
+    """,
+    15: """
+    ALTER TABLE ict_ai_reviews ADD COLUMN dispatch_started_at_epoch REAL;
+    ALTER TABLE ict_ai_reviews ADD COLUMN prospective_eligible INTEGER NOT NULL DEFAULT 0;
+    """,
 }
 
 
@@ -306,8 +352,49 @@ class SQLiteStore:
             for version in sorted(_MIGRATIONS):
                 if version in applied:
                     continue
-                # executescript manages its own transaction boundaries; every
-                # statement is IF NOT EXISTS, so a partial run is safely re-applied.
+                if version == 13:
+                    # Older runners committed individual DDL statements before
+                    # the marker. Recover their prefixes without replacing any
+                    # attempts, circuits or the original coverage timestamp.
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        if not conn.execute("SELECT 1 FROM schema_migrations WHERE version=13").fetchone():
+                            for statement in _MIGRATIONS[13].split(";"):
+                                if not statement.strip():
+                                    continue
+                                statement = statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+                                statement = statement.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+                                statement = statement.replace("INSERT INTO ai_runtime_metadata ", "INSERT OR IGNORE INTO ai_runtime_metadata ", 1)
+                                conn.execute(statement)
+                            conn.execute("INSERT INTO schema_migrations VALUES (13,?)", (_now(),))
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                    continue
+                if version in (14, 15):
+                    # The review producer used _now(): local naive wall time,
+                    # never the MT5/server-clock timestamps in idea payloads.
+                    # Python's local timestamp conversion honors local DST.
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        if not conn.execute("SELECT 1 FROM schema_migrations WHERE version=?", (version,)).fetchone():
+                            for statement in _MIGRATIONS[version].split(";"):
+                                if statement.strip():
+                                    conn.execute(statement)
+                            if version == 14:
+                                for row in conn.execute("SELECT review_id,created_at FROM ict_ai_reviews").fetchall():
+                                    epoch = self._review_epoch(row["created_at"])
+                                    conn.execute("UPDATE ict_ai_reviews SET created_at_epoch=? WHERE review_id=?",
+                                                 (epoch, row["review_id"]))
+                            conn.execute("INSERT INTO schema_migrations VALUES (?,?)", (version, _now()))
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                    continue
+                # Preserve the legacy migration path; runtime/cohort migrations
+                # above explicitly encompass both DDL and marker in one lock.
                 conn.executescript(_MIGRATIONS[version])
                 conn.execute("INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES (?, ?)", (version, _now()))
                 logger.info("SQLite migration %s applied (%s)", version, self.path)
@@ -840,10 +927,106 @@ class SQLiteStore:
         self._write(f"DELETE FROM ict_ideas WHERE {where}", params)
         return int(rows[0]["n"]) if rows else 0
 
+    # ------------------------------------------- persistent transport policy
+    def reserve_ai_attempt(self, *, arm: str, model: str, base_url: str, source: str,
+                           daily_limit: int, hourly_limit: int, per_arm_limit: int,
+                           now_epoch: Optional[float] = None, probe_seconds: float = 900) -> str:
+        """Reserve before dispatch; uncompleted reservations still consume budget.
+
+        BEGIN IMMEDIATE serializes the check/insert AND half-open probe claim
+        across connections/processes, not merely threads sharing this instance.
+        """
+        base_url = base_url.rstrip('/')
+        attempt_id = uuid.uuid4().hex
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                # The clock must be sampled after waiting for competing writers.
+                # Explicit instants support deterministic callers/tests, but even
+                # an older instant must not hide already-committed reservations.
+                now = time.time() if now_epoch is None else float(now_epoch)
+                day = (now // 86400) * 86400
+                circuit = conn.execute("SELECT * FROM ai_circuits WHERE base_url=? AND model=?",
+                                       (base_url, model)).fetchone()
+                if circuit and ((circuit['open_until'] or 0) > now or (circuit['probe_until'] or 0) > now):
+                    raise ValueError('circuit_open')
+                daily = conn.execute("SELECT COUNT(*) FROM ai_call_attempts WHERE started_at_epoch>=?", (day,)).fetchone()[0]
+                hourly = conn.execute("SELECT COUNT(*) FROM ai_call_attempts WHERE started_at_epoch>?", (now - 3600,)).fetchone()[0]
+                per_arm = conn.execute("SELECT COUNT(*) FROM ai_call_attempts WHERE arm=? AND started_at_epoch>=?", (arm, day)).fetchone()[0]
+                for code, count, limit in (("daily_limit", daily, daily_limit), ("hourly_limit", hourly, hourly_limit), ("arm_daily_limit", per_arm, per_arm_limit)):
+                    if limit and count >= int(limit):
+                        raise ValueError(code)
+                if circuit and circuit['open_until'] is not None:
+                    conn.execute("UPDATE ai_circuits SET probe_until=? WHERE base_url=? AND model=?",
+                                 (now + max(1, probe_seconds), base_url, model))
+                conn.execute("INSERT INTO ai_call_attempts(attempt_id,arm,model,base_url,source,started_at_epoch) VALUES (?,?,?,?,?,?)",
+                             (attempt_id, arm, model, base_url, source, now))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return attempt_id
+
+    def finish_ai_attempt(self, attempt_id: str, *, status: str, latency_ms: int, tokens: int = 0,
+                          breaker_threshold: int = 5, breaker_cooldown: int = 900,
+                          now_epoch: Optional[float] = None) -> None:
+        now = time.time() if now_epoch is None else float(now_epoch)
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                attempt = conn.execute("SELECT * FROM ai_call_attempts WHERE attempt_id=?", (attempt_id,)).fetchone()
+                if not attempt:
+                    raise ValueError('unknown_attempt')
+                if attempt['status'] == 'started':
+                    conn.execute("UPDATE ai_call_attempts SET status=?,finished_at_epoch=?,tokens=?,latency_ms=? WHERE attempt_id=?",
+                                 (status, now, max(0, int(tokens)), max(0, int(latency_ms)), attempt_id))
+                    key = (attempt['base_url'], attempt['model'])
+                    row = conn.execute("SELECT failures FROM ai_circuits WHERE base_url=? AND model=?", key).fetchone()
+                    failures = 0 if status == 'success' else int(row['failures'] if row else 0) + 1
+                    until = now + breaker_cooldown if failures >= breaker_threshold else None
+                    conn.execute("INSERT INTO ai_circuits(base_url,model,failures,open_until,probe_until) VALUES (?,?,?,?,NULL) "
+                                 "ON CONFLICT(base_url,model) DO UPDATE SET failures=excluded.failures,open_until=excluded.open_until,probe_until=NULL",
+                                 (*key, failures, until))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def ai_circuit_state(self, base_url: str, model: str, *, now_epoch: float) -> dict[str, Any]:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM ai_circuits WHERE base_url=? AND model=?", (base_url.rstrip('/'), model)).fetchone()
+        state = dict(row) if row else {'failures': 0, 'open_until': None, 'probe_until': None}
+        state['open'] = bool((state['open_until'] or 0) > now_epoch or (state['probe_until'] or 0) > now_epoch)
+        return state
+
+    def ai_budget_snapshot(self, *, now_epoch: float) -> dict[str, Any]:
+        now = float(now_epoch)
+        day = (now // 86400) * 86400
+        with closing(self._connect()) as conn:
+            # One read transaction: all fields describe the same snapshot.
+            conn.execute('BEGIN')
+            daily = conn.execute("SELECT arm,COUNT(*) n FROM ai_call_attempts WHERE started_at_epoch>=? AND started_at_epoch<=? GROUP BY arm", (day, now)).fetchall()
+            hourly = conn.execute("SELECT COUNT(*) FROM ai_call_attempts WHERE started_at_epoch>? AND started_at_epoch<=?", (now - 3600, now)).fetchone()[0]
+            coverage = conn.execute("SELECT value FROM ai_runtime_metadata WHERE key='coverage_started_at'").fetchone()[0]
+            conn.execute('COMMIT')
+        by_arm = {row['arm']: row['n'] for row in daily}
+        return {'client_calls_today': sum(by_arm.values()), 'calls_last_hour': hourly,
+                'calls_by_arm': by_arm, 'coverage_started_at': coverage, 'timezone': 'UTC'}
+
     # ------------------------------------------------------------- ai reviews
     _REVIEW_COLUMNS = ("review_id", "idea_id", "prompt_version", "model", "input_hash", "verdict", "conviction",
                        "reasons", "risks", "wait_for", "invalidation", "target", "missing", "summary",
-                       "status", "error", "source", "tokens", "latency_ms", "via_fallback")
+                       "status", "error", "source", "tokens", "latency_ms", "via_fallback",
+                       "cohort_id", "review_stage", "comparison_id", "created_at_epoch", "snapshot_hash", "comparison_eligible",
+                       "dispatch_started_at_epoch", "prospective_eligible")
+
+    @staticmethod
+    def _review_epoch(value: Any) -> Optional[float]:
+        """Reviews only: legacy naive values are the producer's local time."""
+        try:
+            return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        except (ValueError, TypeError, OverflowError, OSError):
+            return None
 
     def insert_ai_review(self, review: dict[str, Any]) -> str:
         """One review row. ``review_id`` defaults to
@@ -856,16 +1039,41 @@ class SQLiteStore:
         """
         slug = re.sub(r"[^A-Za-z0-9]+", "-", str(review.get("model") or "")).strip("-").lower()[:32] or "default"
         review_id = review.get("review_id") or f"{review['idea_id']}:{review['input_hash'][:12]}:{slug}"
+        if not review.get("review_id") and review.get("cohort_id"):
+            import hashlib
+            identity = [review.get(k) for k in ("model", "cohort_id", "review_stage", "prompt_version", "comparison_id")]
+            review_id += ":" + hashlib.sha256(_dumps(identity).encode()).hexdigest()[:16]
+        created = review.get("created_at") or _now()
+        review = {"source": "worker", "cohort_id": "legacy", "review_stage": "legacy",
+                  "comparison_eligible": False, **review}
+        # Unknown historical dispatch provenance never becomes prospective.
+        review["prospective_eligible"] = False
+        review["created_at_epoch"] = review.get("created_at_epoch") if review.get("created_at_epoch") is not None else self._review_epoch(created)
         values = [review.get(column) for column in self._REVIEW_COLUMNS]
         values[self._REVIEW_COLUMNS.index("review_id")] = review_id
         values[self._REVIEW_COLUMNS.index("reasons")] = _dumps(review.get("reasons") or [])
         values[self._REVIEW_COLUMNS.index("risks")] = _dumps(review.get("risks") or [])
         values[self._REVIEW_COLUMNS.index("missing")] = _dumps(review.get("missing") or [])
-        self._write_many(
-            f"INSERT OR REPLACE INTO ict_ai_reviews({', '.join(self._REVIEW_COLUMNS)}, created_at) "
-            f"VALUES ({', '.join('?' * (len(self._REVIEW_COLUMNS) + 1))})",
-            [(*values, _now())],
-        )
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                dispatch = review.get("dispatch_started_at_epoch")
+                if isinstance(dispatch, (int, float)) and not isinstance(dispatch, bool) and 0 < dispatch <= time.time():
+                    current = conn.execute("SELECT state,outcome,resolved_at FROM ict_ideas WHERE idea_id=?",
+                                           (review["idea_id"],)).fetchone()
+                    # Conservative completion rule: resolution or a stage change
+                    # during transport excludes the row from financial evidence.
+                    values[self._REVIEW_COLUMNS.index("prospective_eligible")] = bool(
+                        current and current["state"] == review["review_stage"]
+                        and current["state"] in ("armada", "na_zona")
+                        and not current["outcome"] and not current["resolved_at"])
+                conn.execute(
+                    f"INSERT OR REPLACE INTO ict_ai_reviews({', '.join(self._REVIEW_COLUMNS)}, created_at) "
+                    f"VALUES ({', '.join('?' * (len(self._REVIEW_COLUMNS) + 1))})", (*values, created))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
         return review_id
 
     @staticmethod
@@ -880,18 +1088,86 @@ class SQLiteStore:
             "status": row["status"], "error": row["error"], "source": row["source"],
             "tokens": row["tokens"], "latency_ms": row["latency_ms"], "created_at": row["created_at"],
             "via_fallback": bool(row["via_fallback"]) if "via_fallback" in row.keys() else False,
+            **{key: row[key] for key in ("cohort_id", "review_stage", "comparison_id", "created_at_epoch", "snapshot_hash", "comparison_eligible",
+                                       "dispatch_started_at_epoch", "prospective_eligible")},
         }
 
-    def latest_ai_reviews(self, limit: int = 500, since: Optional[str] = None, status: Optional[str] = None) -> list[dict[str, Any]]:
+    def ai_review_window(self, *, since_epoch: float, until_epoch: float, models: Iterable[str]) -> dict[str, Any]:
+        """Complete stored-review window; no feed LIMIT can truncate a total.
+
+        Latencies describe valid reviews only, not transport attempts. Unknown
+        timestamps are excluded explicitly. All queries share one read snapshot.
+        """
+        names = sorted(set(models))
+        if not names:
+            return {"models": {}, "agreement_rows": [], "unknown_timestamps": 0}
+        marks = ','.join('?' for _ in names)
+        where = f"model IN ({marks}) AND created_at_epoch>=? AND created_at_epoch<=?"
+        params = (*names, float(since_epoch), float(until_epoch))
+        with closing(self._connect()) as conn:
+            conn.execute('BEGIN')
+            totals = conn.execute(f"""SELECT model, COUNT(*) review_total,
+                SUM(status='valid') valid, SUM(status='invalid') invalid,
+                SUM(status LIKE 'error%') failed, SUM(COALESCE(tokens,0)) tokens,
+                SUM(COALESCE(via_fallback,0)) fallback_count,
+                MIN(created_at_epoch) coverage_first_epoch
+                FROM ict_ai_reviews WHERE {where} GROUP BY model""", params).fetchall()
+            arms = {r['model']: dict(r) for r in totals}
+            latest = conn.execute(f"""SELECT * FROM (
+                SELECT *, ROW_NUMBER() OVER(PARTITION BY model ORDER BY created_at_epoch DESC, review_id DESC) rn
+                FROM ict_ai_reviews WHERE {where}) WHERE rn=1""", params).fetchall()
+            historical = conn.execute(f"""SELECT * FROM (
+                SELECT *, ROW_NUMBER() OVER(PARTITION BY model ORDER BY created_at_epoch DESC, review_id DESC) rn
+                FROM ict_ai_reviews WHERE {where} AND status!='valid') WHERE rn=1""", params).fetchall()
+            latencies = conn.execute(f"""SELECT model, COUNT(*) latency_n, AVG(latency_ms) latency_ms_avg,
+                MAX(CASE WHEN rn=(n+1)/2 THEN latency_ms END) latency_ms_p50,
+                MAX(CASE WHEN rn=MIN(n,CAST(n*0.95 AS INTEGER)+1) THEN latency_ms END) latency_ms_p95
+                FROM (SELECT model, latency_ms,
+                    ROW_NUMBER() OVER(PARTITION BY model ORDER BY latency_ms,review_id) rn,
+                    COUNT(*) OVER(PARTITION BY model) n FROM ict_ai_reviews
+                    WHERE {where} AND status='valid' AND latency_ms IS NOT NULL) GROUP BY model""", params).fetchall()
+            errors = conn.execute(f"""SELECT model,status,COUNT(*) n FROM ict_ai_reviews
+                WHERE {where} AND status LIKE 'error%' GROUP BY model,status""", params).fetchall()
+            attempts = conn.execute(f"""SELECT arm,COUNT(*) n FROM ai_call_attempts
+                WHERE arm IN ({marks}) AND started_at_epoch>=? AND started_at_epoch<=? GROUP BY arm""", params).fetchall()
+            comparable = conn.execute(f"""SELECT * FROM (
+                SELECT *,ROW_NUMBER() OVER(PARTITION BY idea_id,model,cohort_id,review_stage
+                    ORDER BY created_at_epoch DESC,review_id DESC) rn
+                FROM ict_ai_reviews WHERE {where} AND status='valid')
+                WHERE rn=1 AND snapshot_hash IS NOT NULL AND snapshot_hash!=''
+                    AND review_stage IN ('armada','na_zona') AND cohort_id NOT IN ('','legacy')""", params).fetchall()
+            unknown = conn.execute(f"SELECT COUNT(*) FROM ict_ai_reviews WHERE model IN ({marks}) AND created_at_epoch IS NULL", names).fetchone()[0]
+            conn.execute('COMMIT')
+        for row in latest:
+            arms[row['model']]['latest'] = self._review_row(row)
+        for row in historical:
+            arms[row['model']]['historical_error'] = self._review_row(row)
+        for row in latencies:
+            arms[row['model']].update(dict(row))
+        for row in errors:
+            arms[row['model']].setdefault('errors', {})[row['status'].split(':', 1)[-1]] = row['n']
+        for row in attempts:
+            arms.setdefault(row['arm'], {'model': row['arm']})['attempts'] = row['n']
+        return {'models': arms, 'agreement_rows': [self._review_row(r) for r in comparable],
+                'unknown_timestamps': unknown}
+
+    def latest_ai_reviews(self, limit: int = 500, since: Optional[str] = None, status: Optional[str] = None,
+                          models: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
         """Newest reviews; joined with ideas by the API, not here. P2-04: status filtered before LIMIT."""
         where, params = [], []
         if since:
-            where.append("created_at >= ?")
-            params.append(since)
+            where.append("created_at_epoch >= ?")
+            params.append(self._review_epoch(since))
         if status:
             where.append("status = ?")
             params.append(status)
-        sql = f"SELECT * FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, review_id LIMIT ?"
+        if models is not None:
+            names = sorted(set(models))
+            if not names:
+                return []
+            where.append(f"model IN ({','.join('?' for _ in names)})")
+            params.extend(names)
+        sql = f"SELECT * FROM ict_ai_reviews {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at_epoch DESC, review_id DESC LIMIT ?"
         return [self._review_row(r) for r in self._rows(sql, (*params, int(limit)))]
 
     def latest_ai_review_for_idea(self, idea_id: str) -> Optional[dict[str, Any]]:
@@ -938,25 +1214,36 @@ class SQLiteStore:
                f"WHERE {' AND '.join(where)} GROUP BY model, status ORDER BY n DESC")
         return [dict(r) for r in self._rows(sql, (*params,))]
 
-    def retire_ai_review_models(self, models: Iterable[str], *, normalize_verdicts: bool = True) -> dict[str, int]:
+    def retire_ai_review_models(self, models: Iterable[str], *, normalize_verdicts: bool = True,
+                                dry_run: bool = False) -> dict[str, Any]:
         """Delete rows only for an explicit non-empty list of retired arms.
 
         Race data is operational evidence, so cleanup is an opt-in maintenance
         task rather than an automatic migration. ``guardar`` was a short-lived
         Drex spelling and is normalized without deleting its valid decisions.
         """
-        names = sorted({str(name).strip() for name in models if str(name).strip()})
+        names = sorted({str(name).strip().lower() for name in models if str(name).strip()})
         if not names:
             raise ValueError("at least one explicit retired model is required")
         with self._lock, closing(self._connect()) as conn:
-            normalized = 0
-            if normalize_verdicts:
-                cur = conn.execute("UPDATE ict_ai_reviews SET verdict = 'aguardar' WHERE verdict = 'guardar'")
-                normalized = int(cur.rowcount or 0)
-            marks = ", ".join("?" * len(names))
-            cur = conn.execute(f"DELETE FROM ict_ai_reviews WHERE model IN ({marks})", names)
-            deleted = int(cur.rowcount or 0)
-        return {"deleted": deleted, "normalized_guardar": normalized}
+            conn.execute("BEGIN IMMEDIATE" if not dry_run else "BEGIN")
+            try:
+                marks = ", ".join("?" * len(names))
+                inventory = {r["model"]: r["n"] for r in conn.execute(
+                    f"SELECT model, COUNT(*) AS n FROM ict_ai_reviews WHERE lower(trim(model)) IN ({marks}) GROUP BY model", names)}
+                deleted = sum(inventory.values())
+                normalized = int(conn.execute("SELECT COUNT(*) FROM ict_ai_reviews WHERE verdict='guardar'").fetchone()[0]) if normalize_verdicts else 0
+                if not dry_run:
+                    conn.executemany("INSERT OR IGNORE INTO ict_ai_model_tombstones(model,removed_at) VALUES (?,?)", [(n, _now()) for n in names])
+                    if normalize_verdicts:
+                        conn.execute("UPDATE ict_ai_reviews SET verdict='aguardar' WHERE verdict='guardar'")
+                    conn.execute(f"DELETE FROM ict_ai_reviews WHERE lower(trim(model)) IN ({marks})", names)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return {"deleted": deleted, "normalized_guardar": normalized, "dry_run": dry_run,
+                "models": names, "tables": {"ict_ai_reviews": inventory}}
 
     def insert_drex_decision(self, decision: dict[str, Any]) -> str:
         """Persist one Drex call decision (state, questions, answers).
@@ -1035,13 +1322,50 @@ class SQLiteStore:
             "conviction": row["conviction"], "created_at": row["created_at"],
         }
 
-    def ai_reviews_for_training(self, limit: int = 2000) -> list[dict[str, Any]]:
+    def confirm_ai_comparison(self, comparison_id: str, *, idea_id: str, review_stage: str) -> bool:
+        """Commit eligibility for both new rows atomically, before resolution only."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            idea = conn.execute("SELECT state,outcome,resolved_at FROM ict_ideas WHERE idea_id=?", (idea_id,)).fetchone()
+            rows = conn.execute("SELECT * FROM ict_ai_reviews WHERE comparison_id=?", (comparison_id,)).fetchall()
+            eligible = bool(idea and idea["state"] == review_stage and review_stage in ("armada", "na_zona")
+                            and not idea["outcome"] and not idea["resolved_at"] and len(rows) == 2
+                            and {r["prompt_version"] for r in rows} == {"ict-review-v2", "ict-review-v3"}
+                            and all(r["status"] == "valid" and r["prospective_eligible"] and r["idea_id"] == idea_id
+                                    and r["review_stage"] == review_stage for r in rows)
+                            and len({(r["model"], r["cohort_id"], r["snapshot_hash"]) for r in rows}) == 1
+                            and all(r["snapshot_hash"] for r in rows))
+            if eligible:
+                conn.execute("UPDATE ict_ai_reviews SET comparison_eligible=1 WHERE comparison_id=?", (comparison_id,))
+            conn.commit()
+            return eligible
+
+    def ai_reviews_for_training(self, limit: Optional[int] = 2000, *, models=None, cohort_id=None, since_epoch=None) -> list[dict[str, Any]]:
         """Valid reviews joined with the idea outcome, for the shadow comparison (§3.5)."""
-        rows = self._rows(
-            "SELECT r.idea_id, r.verdict, r.conviction, r.created_at, r.model, r.prompt_version, "
+        clauses, params = ["r.status = 'valid'"], []
+        if models is not None:
+            names = sorted(set(models))
+            if not names:
+                return []
+            clauses.append(f"r.model IN ({','.join('?' for _ in names)})")
+            params.extend(names)
+        if cohort_id is not None:
+            clauses.append("r.cohort_id = ?")
+            params.append(cohort_id)
+        if since_epoch is not None:
+            clauses.append("r.created_at_epoch >= ?")
+            params.append(float(since_epoch))
+        sql = (
+            "SELECT r.review_id,r.idea_id,r.input_hash,r.status,r.cohort_id,r.review_stage,r.comparison_id, "
+            "r.created_at_epoch,r.snapshot_hash,r.comparison_eligible,r.dispatch_started_at_epoch,r.prospective_eligible, "
+            "r.verdict, r.conviction, r.created_at, r.model, r.prompt_version, "
             "i.outcome, i.result_r, i.limit_outcome, i.limit_r, i.resolved_at "
             "FROM ict_ai_reviews r LEFT JOIN ict_ideas i ON i.idea_id = r.idea_id "
-            "WHERE r.status = 'valid' ORDER BY r.created_at DESC LIMIT ?", (int(limit),))
+            f"WHERE {' AND '.join(clauses)} ORDER BY r.created_at_epoch DESC, r.created_at DESC, r.review_id DESC")
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        rows = self._rows(sql, params)
         return [dict(r) for r in rows]
 
     def bar_symbols(self, timeframe: str) -> list[str]:

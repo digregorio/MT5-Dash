@@ -21,6 +21,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite_store_mod, "get_store", lambda path=None: store)
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
+    monkeypatch.setattr(main.config, "ICT_AI_MODELS", ["deepseek-v4.1"])
     vyce = pytest.importorskip("services.ai.vyce_client")
     vyce.reset_state()
     yield TestClient(main.app), store
@@ -113,13 +114,18 @@ def test_idea_view_carries_ai_review(client):
 
 
 def test_shadow_comparison_gate_needs_100_labelled(client):
+    import time
     api_client, store = client
     idea = {"idea_id": "i1", "source": "live", "symbol": "EURUSD", "timeframe": "M15",
             "state": "alvo", "outcome": "alvo", "result_r": 1.9, "limit_r": 1.9}
-    store.upsert_ideas([idea])
+    store.upsert_ideas([{**idea, "state": "armada", "outcome": None, "result_r": None}])
     store.insert_ai_review({"idea_id": "i1", "input_hash": "h1", "status": "valid", "verdict": "operar",
                             "conviction": "alta", "reasons": [], "risks": [], "missing": [],
-                            "prompt_version": "v1", "model": "m", "source": "worker", "tokens": 1, "latency_ms": 1})
+                            "prompt_version": "ict-review-v2", "model": "deepseek-v4.1",
+                             "cohort_id": main.config.ICT_AI_COHORT_ID, "review_stage": "armada",
+                             "dispatch_started_at_epoch": time.time(),
+                             "source": "worker", "tokens": 1, "latency_ms": 1})
+    store.upsert_ideas([idea])
     body = api_client.get("/api/ict/ai/status").json()
     assert body["shadow"]["labelled"] == 1 and body["shadow"]["gate_ready"] is False
 

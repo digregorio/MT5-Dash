@@ -137,28 +137,14 @@ class ContractReader:
         return [str(item.get("symbol")).upper() for item in payload.get("items", []) if item.get("symbol")]
 
     def context(self) -> dict[str, Any]:
-        # E0: filter by per-score quality, not just top-level status.
-        # A stale/mislabeled live-with-fixture-scores contract must not feed ICT.
-        payload = self._load("context.v1.json")
-        if not payload:
-            return {"status": "unavailable", "scores": {}, "events": []}
-        age = self._age(payload)
-        status = payload.get("status", "unknown")
-        if status not in {"live", "delayed", "mixed"} or age is None or age > self.max_age:
-            stale_label = "stale" if status in {"live", "delayed", "mixed"} else status
-            return {"status": stale_label, "scores": {}, "events": [], "age_seconds": age}
-        raw_scores = payload.get("scores", []) or []
-        live_scores = {str(s.get("symbol")).upper(): s for s in raw_scores
-                       if s.get("symbol") and str(s.get("quality") or "live").lower() in {"live", "delayed"}}
-        suppressed = len(raw_scores) - len(live_scores)
-        if not live_scores:
-            return {"status": "fixture", "scores": {}, "events": [], "age_seconds": age,
-                    "suppressed_fixture": suppressed}
-        effective = "mixed" if suppressed else ("live" if status == "mixed" and not suppressed else status)
-        if effective == "mixed" and not suppressed:
-            effective = "live"
-        return {"status": effective, "scores": live_scores, "events": payload.get("high_impact_events", []),
-                "age_seconds": age, "suppressed_fixture": suppressed}
+        from services.context.shared_contract import context_status
+        state = context_status(self.directory, self.max_age)
+        payload = state["payload"] or {}
+        return {key: value for key, value in state.items() if key not in {"payload", "live_items"}} | {
+            "scores": {s["symbol"].upper(): s for s in state["live_items"] if s.get("symbol")},
+            "events": payload.get("high_impact_events", []) if state["usable"] else [],
+            "suppressed_fixture": state["coverage"]["suppressed"],
+        }
 
 
 def relevant_currencies(canonical: str) -> Optional[set[str]]:
