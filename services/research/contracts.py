@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, field, is_dataclass
 import hashlib
 import json
+from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType, UnionType
 from typing import Any, Literal, Protocol, TypeAlias, Union, get_args, get_origin, get_type_hints
@@ -92,12 +93,17 @@ def _decode(annotation, value):
     return value
 
 
+@lru_cache(maxsize=None)
+def _model_hints(model):
+    return get_type_hints(model)
+
+
 def from_dict(model, value: Mapping):
     allowed = {f.name for f in fields(model)}
     unknown = set(value) - allowed
     if unknown:
         raise ResearchError('unknown_fields', ', '.join(sorted(unknown)))
-    hints = get_type_hints(model)
+    hints = _model_hints(model)
     try:
         return model(**{k: _decode(hints[k], v) for k, v in value.items()})
     except (TypeError, ValueError) as exc:
