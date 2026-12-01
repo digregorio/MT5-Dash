@@ -1,22 +1,33 @@
 # Comparação nominal da suíte geral offline
 
-Execução concluída em 2 de dezembro de 2026. Comparação da base aprovada
-`15bb796614e10c74b12a97e7f1a5bbcef58a29df` com o lote
-`5ca92e8ac796a0459e1b2cb1899a2cc1600abc23`, sem SDK MT5 real ou conexões
-de socket. Os dois comandos terminaram com exit code 1; **a suíte geral
-não está verde**.
+Execuções concluídas em 2 de dezembro de 2026. Comparação da base aprovada
+`15bb796614e10c74b12a97e7f1a5bbcef58a29df`, do lote pré-correções
+`5ca92e8ac796a0459e1b2cb1899a2cc1600abc23` e do alvo pós-correções
+`cfa94b2f5ad88db7f64c6dafbeec11d5028177af`, sem SDK MT5 real ou conexões
+de socket. Os três comandos terminaram com exit code 1; **a suíte geral
+não está verde**. Commits documentais posteriores não alteram o código
+verificado.
 
 | Execução | Failed | Passed | Skipped | Warnings | Errors | Segundos |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Base | 87 | 1206 | 3 | 15 | 6 | 497,34 |
-| Lote | 87 | 1301 | 4 | 13 | 6 | 440,19 |
+| Lote pré-correções | 87 | 1301 | 4 | 13 | 6 | 440,19 |
+| Pós-correções | 87 | 1345 | 4 | 12 | 6 | 543,60 |
 
-Foram comparados os node IDs completos e os arquivos com erro de coleta:
-zero falhas novas/resolvidas e zero erros de coleta novos/resolvidos. O
-delta de aprovados/ignorados é +95/+1. Não se atribui à implementação a
-diferença de warnings ou de duração. O bloqueio de sockets também impede
-self-pipes locais do asyncio no Windows; o resultado não é uma certificação
-de integração com o ambiente real.
+Foram comparados os node IDs completos e os arquivos com erro de coleta
+nas três execuções: zero falhas novas/resolvidas e zero erros de coleta
+novos/resolvidos. O delta pós-correções contra a base é **+139 passed e
++1 skipped**; contra o lote pré-correções, **+44 passed e zero skipped**.
+Os warnings variaram em −3 contra a base e −1 contra o lote; não se atribui
+à implementação essa diferença nem a de duração. O bloqueio de sockets
+também impede self-pipes locais do asyncio no Windows; igualdade nominal
+não prova correção global nem certifica integração com o ambiente real.
+
+Comando comum às três execuções:
+
+```powershell
+py -3.14 -B .superpowers/sdd/2026-12-01-historical-research/offline_pytest.py --continue-on-collection-errors -q
+```
 
 ## Integridade dos logs locais
 
@@ -26,12 +37,24 @@ Diretório: `.superpowers/sdd/2026-12-01-historical-research/`.
 | --- | --- |
 | `baseline-complete.log` | `0327289c764facf91ec580d3685492ba8d4e9a30ea5cf87d0570350110c200de` |
 | `final-general.log` | `74f454a0f27f5df4e3308dfdf3449f7ba3c3e544e29a5efe71ac8b91f7550c52` |
+| `postfix-general.log` | `583d3e221d63ff2057338c3c66fedf0c7737cb707077f8847de00af44d3efa2e` |
 
-O JSON local `general-comparison.json` contém os dois inventários completos,
-as contagens e os conjuntos de diferenças vazios. A lista comum abaixo fica
-versionada para não depender exclusivamente de artefatos ignorados.
+O JSON local `general-comparison.json` preserva a comparação original;
+`postfix-general-comparison.json` contém os três inventários completos,
+contagens, hashes e conjuntos de diferenças vazios contra base e pré-correções.
+`postfix-general.exitcode.txt` registra 1; `postfix-verification-target.txt`
+identifica `cfa94b2`. O parser local reúne cabeçalhos `ERROR collecting` e
+linhas finais `ERROR` sem duplicar arquivos; foi conferido contra os dois
+logs anteriores antes da consolidação final.
 
-## Falhas comuns às duas execuções — 87 node IDs
+`postfix-source-verification.json` confirma **522 fontes aprovados, zero
+alterados e zero ausentes**. `postfix-evidence-sha256.csv` registra os
+hashes dos artefatos locais concluídos; logs anteriores foram preservados.
+A lista comum abaixo fica versionada para não depender exclusivamente de
+artefatos ignorados. Os logs integrais continuam locais, não incorporados
+a este relatório.
+
+## Falhas comuns às três execuções — 87 node IDs
 
 ```text
 tests/test_api_contract.py::test_runtime_command_batch_filters
