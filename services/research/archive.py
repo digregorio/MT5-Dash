@@ -109,6 +109,10 @@ class HistoryArchive:
             raise ResearchError('coverage_identity_mismatch')
         if descriptor.source.source_uid != request.series.source_uid:
             raise ResearchError('source_identity_mismatch')
+        if descriptor.instrument_key is not None and (
+                descriptor.instrument_key.source_uid, descriptor.instrument_key.broker_symbol) != (
+                    request.series.source_uid, request.series.broker_symbol):
+            raise ResearchError('descriptor_instrument_mismatch')
         if any(a.chunk_id != request.chunk_id for a in attempts):
             raise ResearchError('attempt_identity_mismatch')
         with self._db:

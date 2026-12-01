@@ -275,6 +275,7 @@ class SourceDescriptor(Model):
     aliases: Config
     asset_classes: AssetClassMap
     evidence: tuple[str, ...] = ()
+    instrument_key: InstrumentKey | None = None
 
     @property
     def descriptor_hash(self) -> str:

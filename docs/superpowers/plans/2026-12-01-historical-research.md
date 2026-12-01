@@ -112,7 +112,7 @@ Definir os modelos abaixo na tarefa 1 para impedir divergências entre tarefas. 
 | `AcquisitionSpec` | `source`, `series`, `requested`, `closed_at_utc`, perfis, metadados, `refresh=False`, política de chunks/retries e configuração de terminal separada dos dados públicos |
 | `ChunkRequest` | `chunk_id`, `series`, `requested:TimeRange`, `closed_at_utc`, `policy_hash` |
 | `FetchResult` | `bars:tuple[Bar,...]`, `error_code:Optional[str]`, `error_message:Optional[str]`, metadados de origem; vazio sem erro é representável |
-| `SourceDescriptor`, `AttemptRecord` | Descritor congelado do spec §5 com hash; tentativa com chunk, ordinal, status, erro e contagens, sem segredos |
+| `SourceDescriptor`, `AttemptRecord` | Descritor congelado do spec §5 com hash e `instrument_key` opcional; ao adquirir vários instrumentos, a vinculação física é obrigatória (não escolher metadados por posição na lista). Tentativa com chunk, ordinal, status, erro e contagens, sem segredos |
 | `SeriesAudit` | `key`, `requested`, `watermark`, `descriptors`, `checkpoints`, `attempts`, `unresolved_errors`, `effective_segments`; inclui erros sem barras e distingue histórico auditável de qualidade efetiva |
 | `CoverageReport` | Contagens, segmentos/lacunas tipadas, status `complete/partial/unknown/error` e motivos; o schema é o mesmo para aquisição e manifesto |
 | `AcquisitionResult` | Status, checkpoint IDs, relatórios por série e erros; `dry_run` nunca contém dados inventados |
