@@ -13,7 +13,7 @@ import pytest
 from services.research.clock import ICTClockPolicy
 from services.research.contracts import (
     CalendarProfile, ClockProfile, OffsetPeriod, ResearchError, TimeRange,
-    WeeklyOpenInterval, to_jsonable,
+    WeeklyOpenInterval, from_dict, to_jsonable,
 )
 
 MODES = ('native_input_parity', 'historical_verified')
@@ -120,6 +120,28 @@ def test_clock_requires_calendar_evidence(utc_zero_policy):
 
 
 @pytest.mark.parametrize('mode', MODES)
+@pytest.mark.parametrize('field_name', ['tzdata_fingerprint', 'timezone'])
+@pytest.mark.parametrize('value', [None, 7, True, [], {}])
+def test_clock_deserialized_invalid_metadata_is_a_controlled_refusal(mode, field_name, value):
+    base = make_policy(mode)
+    if field_name == 'tzdata_fingerprint':
+        raw = to_jsonable(base.profile)
+        raw[field_name] = value
+        policy = replace(base, profile=from_dict(ClockProfile, raw))
+    else:
+        raw = to_jsonable(base.calendar)
+        raw[field_name] = value
+        policy = replace(base, calendar=from_dict(CalendarProfile, raw))
+    assessment = policy.validate(TimeRange(0, 86400))
+    assert assessment.historical_fidelity == 'unsupported'
+    assert assessment.evidence['code'] == 'unsupported_clock'
+    for action in (lambda: policy.to_engine(0), lambda: policy.from_engine(datetime(1970, 1, 1)),
+                   lambda: policy.offset_for_engine(datetime(1970, 1, 1))):
+        with pytest.raises(ResearchError, match='unsupported_clock'):
+            action()
+
+
+@pytest.mark.parametrize('mode', MODES)
 @pytest.mark.parametrize('segments', [
     (), ((1, 100, 0),), ((0, 99, 0),),
     ((0, 40, 0), (41, 100, 0)), ((0, 60, 0), (50, 100, 0)),
@@ -182,6 +204,30 @@ def test_clock_bridge_is_strict_and_host_independent():
     assert policy.offset_for_engine(datetime(1969, 12, 31, 23, 59, 59)) == 5.5
     with pytest.raises(ResearchError, match='invalid_utc_second'):
         make_policy('native_input_parity', start=10**30, end=10**30 + 2).to_engine(10**30)
+
+
+@pytest.mark.parametrize('mode', MODES)
+@pytest.mark.parametrize('start,end,supported', [
+    (-62135596800, -62135596798, True),   # First two datetime seconds.
+    (253402300798, 253402300800, True),   # Exclusive end is not itself consumed.
+    (-62135596802, -62135596800, False),
+    (253402300800, 253402300802, False),
+    (-62135596801, -62135596799, False),  # Context crosses the lower bound.
+    (253402300799, 253402300801, False),  # Tail crosses the upper bound.
+    (1790000000000, 1790000000002, False),  # Milliseconds supplied as seconds.
+    (10**30, 10**30 + 2, False),
+])
+def test_clock_assessment_rejects_unrepresentable_consumed_seconds(mode, start, end, supported):
+    policy = make_policy(mode, start=start, end=end)
+    assessment = policy.validate(TimeRange(start, end))
+    if supported:
+        assert assessment.historical_fidelity == ('pass' if mode == 'historical_verified' else 'unverified')
+        for instant in (start, end - 1):
+            assert policy.from_engine(policy.to_engine(instant)) == instant
+    else:
+        assert assessment.historical_fidelity == 'unsupported'
+        assert assessment.evidence['code'] == 'unsupported_clock'
+        assert 'datetime' in assessment.evidence['reason']
 
 
 def test_clock_rejects_unknown_mode():

@@ -49,12 +49,19 @@ class ICTClockPolicy:
         return bool(evidence) and all(isinstance(item, str) and item.strip() for item in evidence)
 
     def _reason(self, interval: TimeRange) -> str | None:
+        try:
+            _ENGINE_EPOCH + timedelta(seconds=interval.start)
+            _ENGINE_EPOCH + timedelta(seconds=interval.end - 1)
+        except OverflowError:
+            return 'consumed UTC interval is outside the datetime bridge range'
         profile, calendar = self.profile, self.calendar
         if profile.source_epoch_basis != 'UTC':
             return 'explicit UTC source epochs are required'
-        if not self._documented(profile.evidence) or not profile.tzdata_fingerprint.strip():
+        if (not self._documented(profile.evidence) or not isinstance(profile.tzdata_fingerprint, str)
+                or not profile.tzdata_fingerprint.strip()):
             return 'clock evidence and a frozen timezone resource identifier are required'
-        if not self._documented(calendar.evidence) or not calendar.timezone.strip():
+        if (not self._documented(calendar.evidence) or not isinstance(calendar.timezone, str)
+                or not calendar.timezone.strip()):
             return 'an evidenced calendar with an explicit timezone is required'
         if self.mode == 'historical_verified' and calendar.timezone != 'UTC':
             return 'historical mode supports only a UTC calendar'
