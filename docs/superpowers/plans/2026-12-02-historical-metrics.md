@@ -63,5 +63,5 @@ would violate the approved normalized-record design.
 - [x] Re-grade findings; Critical/Important enter one material TDD fix pass; minors are documented and deferred.
 - [x] Execute full research and general suites with the inherited guarded launcher, preserving complete logs; compare named general failures/collection errors to preserved baselines. A matching red inventory is not a green project or causal proof.
 - [x] Publish the review, results, exhaustive rulings and deferred minors; seal a new evidence receipt without overwriting old evidence.
-- [ ] Check origin and both worktrees before integration. Never force-push or discard concurrent changes. Push the research branch, merge into the confirmed destination and push that destination only after its verification.
-- [ ] Preserve evidence and other worktrees; remove only explicitly enumerated disposable artifacts created by this task. Verify final Git state and remote commit IDs.
+- [x] Check origin and both worktrees before integration. Never force-push or discard concurrent changes. Push the research branch, merge into the confirmed destination and push that destination only after its verification.
+- [x] Preserve evidence and other worktrees; remove only explicitly enumerated disposable artifacts created by this task. Verify final Git state and remote commit IDs.
