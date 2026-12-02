@@ -33,13 +33,16 @@ def registry(factory=FixtureAdapter):
     return reg
 
 
-def frozen_case(tmp_path,*,symbols=('GOLD',),sources=('A',),parameters=None,variants=1,partial=False):
+def frozen_case(tmp_path,*,symbols=('GOLD',),sources=('A',),parameters=None,variants=1,partial=False,
+                metadata_note=None):
     keys = []
     end = MON+1800
     archive=HistoryArchive(tmp_path/'archive.sqlite',root=tmp_path,forbidden=[])
     try:
         for source in sources:
             desc = descriptor(server=source)
+            if metadata_note is not None:
+                desc = replace(desc,instrument=replace(desc.instrument,historical_assumption=metadata_note))
             for symbol in symbols:
                 req = request(desc,start=MON,end=end,symbol=symbol,timeframe='M15',chunk_id=source+symbol)
                 bars = tuple(Bar(t,100,101,99,100,1,None,0,t) for t in (MON,MON+900))

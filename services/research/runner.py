@@ -21,13 +21,15 @@ from .contracts import (
 from .costs import apply_costs, _validate_profile
 from .datasets import load_series, open_dataset
 from .fingerprints import (
-    capture_code, job_fingerprint, run_fingerprint, verify_code, verify_implementation,
+    capture_code, job_fingerprint, resource_guard, run_fingerprint, verify_code, verify_implementation,
 )
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 # Public repository resources observed by the conservative approved superset.
 # No environment, credentials, recent-bar cache or operational database is read.
-_RESOURCES = tuple(_REPOSITORY/n for n in ('README.md','.env.example','shared-contracts/instrument_aliases.v1.json')
+_RESOURCES = tuple(_REPOSITORY/n for n in ('README.md','.env.example','shared-contracts/instrument_aliases.v1.json',
+                   '.opencode/skills/ui-ux-pro-max/scripts/tests/fixtures/catalogs/google-existing.csv',
+                   '.opencode/skills/ui-ux-pro-max/scripts/tests/fixtures/catalogs/icons-curated.csv')
                    if (_REPOSITORY/n).is_file())
 
 
@@ -186,7 +188,8 @@ def _job(spec,dataset,adapter,requirements,code,job,*,budget,estimate):
                 spec.evaluation,selection.closed_at_utc,configurations=variant.parameters,aliases=aliases)
             verify_code(code)
             tick=time.perf_counter()
-            native=adapter.run(data,variant.parameters)
+            with resource_guard(code):
+                native=adapter.run(data,variant.parameters)
             replay_seconds+=time.perf_counter()-tick
             counters['replays']+=1
             verify_code(code)
@@ -300,7 +303,7 @@ def _worker(payload):
     job=from_dict(JobCoverage,data['job'])
     expected=from_dict(CodeFingerprint,data['code'])
     try:
-        code=capture_code(spec.code_baseline,repository=_REPOSITORY,resources=_RESOURCES)
+        code=capture_code(spec.code_baseline,repository=_REPOSITORY,resources=data['resources'])
         if code!=expected:
             raise ResearchError('code_changed_during_run')
         dataset=open_dataset(Path(data['dataset_path']),verify=False)
@@ -308,10 +311,12 @@ def _worker(payload):
             raise ResearchError('dataset_id_mismatch')
         from .registry import AdapterRegistry
         registry=AdapterRegistry()
-        registry.register(spec.strategy_id,_resolve_factory(data['factory']))
-        adapter=registry.create(spec.strategy_id)
-        verify_implementation(code,adapter.implementation_files())
-        requirements=_requirements(adapter,spec)
+        with resource_guard(code):
+            registry.register(spec.strategy_id,_resolve_factory(data['factory']),resources=data['resources'])
+            adapter=registry.create(spec.strategy_id)
+            implementation=adapter.implementation_files()
+            requirements=_requirements(adapter,spec)
+        verify_implementation(code,implementation)
         selection=from_dict(DatasetSpec,dataset.manifest.semantic['spec'])
         if job not in _inventory(spec,selection,requirements,code):
             raise ResearchError('worker_job_identity_mismatch')
@@ -340,7 +345,8 @@ def _parallel(spec,dataset,requirements,code,pending,factory,budget,publish):
                     break
                 queue.pop(0)
                 payload=canonical_json({'spec':spec,'dataset_path':dataset.path,'code':code,
-                    'job':job,'factory':factory,'budget':estimate,'estimate':estimate})
+                    'job':job,'factory':factory,'budget':estimate,'estimate':estimate,
+                    'resources':tuple(n for n in code.resources if not n.startswith('tzdata:'))})
                 try:
                     future=pool.submit(_worker,payload)
                 except Exception as exc:
@@ -375,6 +381,15 @@ def _parallel(spec,dataset,requirements,code,pending,factory,budget,publish):
                 except Exception as exc:
                     result=_failed_job(job,'worker_failure',evidence={'exception_type':type(exc).__name__})
                     broken=True
+                # A reservation is an estimate, not a stricter worker budget.
+                # The worker has returned (and released its loaded data), so a
+                # larger attempt can be admitted under aggregate accounting.
+                growth=next((q.evidence.get('estimated_job_bytes')
+                    for q in result.quality.issues if q.code=='memory_budget_exceeded'
+                    and q.evidence.get('stage')=='after_load'),None)
+                if type(growth) is int and estimate<growth<=budget:
+                    queue.append((job,growth))
+                    continue
                 publish(result)
     return peak_reserved,peak_jobs
 
@@ -399,11 +414,14 @@ def run_research(spec,dataset,registry,*,checkpoint=None):
     selection=from_dict(DatasetSpec,dataset.manifest.semantic['spec'])
     if spec.evaluation.start<selection.evaluation.start or spec.evaluation.end>selection.evaluation.end:
         raise ResearchError('evaluation_outside_dataset')
-    code=capture_code(spec.code_baseline,repository=_REPOSITORY,resources=_RESOURCES)
-    adapter=registry.create(spec.strategy_id)
-    verify_implementation(code,adapter.implementation_files())
+    resources=(*_RESOURCES,*registry.resources(spec.strategy_id))
+    code=capture_code(spec.code_baseline,repository=_REPOSITORY,resources=resources)
+    with resource_guard(code):
+        adapter=registry.create(spec.strategy_id)
+        implementation=adapter.implementation_files()
+        requirements=_requirements(adapter,spec)
+    verify_implementation(code,implementation)
     verify_code(code)
-    requirements=_requirements(adapter,spec)
     inventory=_inventory(spec,selection,requirements,code)
     jobs={}
     pending=[]

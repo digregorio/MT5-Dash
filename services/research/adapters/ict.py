@@ -17,7 +17,7 @@ from ..contracts import (
     AdapterResult, DataRequirements, EventTime, QualityIssue, QualityScope,
     ResearchError, TIMEFRAME_SECONDS, TimeRange, TradeRecord, fingerprint, to_jsonable,
 )
-from ..validation import validate_bar
+from ..validation import audit_coverage, validate_bar
 
 
 def _positive(value, *, zero=False):
@@ -136,15 +136,34 @@ class ICTAdapter:
                 if observed < resolved['window']:
                     raise ResearchError('insufficient_context', details={
                         'timeframe':tf, 'required':resolved['window'], 'observed':observed})
-                if series.bars[0].open_time_utc > data.evaluation.start-requirements.context_seconds:
+                reference = audit_coverage(series.key,series.bars,
+                    TimeRange(data.evaluation.start-max(requirements.context_seconds,
+                        requirements.min_context_bars[tf]*duration),data.evaluation.start),
+                    calendar=series.calendar,closed_at_utc=data.data_end_utc)
+                if reference.status != 'complete':
                     quality.append(QualityIssue('incomplete_reference_context','blocking',
-                        {'required_seconds':requirements.context_seconds},replace(scope,series=series.key)))
+                        {'required_seconds':requirements.context_seconds,'audit':reference},
+                        replace(scope,series=series.key)))
+                tail = audit_coverage(series.key,series.bars,
+                    TimeRange(data.evaluation.end,data.evaluation.end+requirements.tail_seconds),
+                    calendar=series.calendar,closed_at_utc=data.data_end_utc)
+                if tail.status != 'complete':
+                    quality.append(QualityIssue('insufficient_tail','blocking',
+                        {'required_seconds':requirements.tail_seconds,'audit':tail,
+                         'policy':'tracking horizon is not liquidation; trading minutes still required'},
+                        replace(scope,series=series.key)))
             coverage = series.coverage
+            dependency = TimeRange(data.evaluation.start-max(requirements.context_seconds,
+                requirements.min_context_bars[tf]*duration),
+                data.evaluation.end+requirements.tail_seconds)
+            audit = audit_coverage(series.key,series.bars,dependency,
+                calendar=series.calendar,closed_at_utc=data.data_end_utc)
             if (coverage.status != 'complete' or coverage.requested.start > series.bars[0].open_time_utc
                     or coverage.requested.end < series.bars[-1].open_time_utc+duration
-                    or coverage.closed_at_utc < series.bars[-1].open_time_utc+duration):
+                    or coverage.closed_at_utc < series.bars[-1].open_time_utc+duration
+                    or coverage.errors or coverage.reasons or audit.status != 'complete'):
                 quality.append(QualityIssue('incomplete_m5' if tf == 'M5' else 'incomplete_coverage',
-                    'blocking', {'status':coverage.status,'report':coverage,
+                    'blocking', {'status':coverage.status,'report':coverage,'audit':audit,
                     'dependent_paths':('limit','m5')},replace(scope,series=series.key)))
         if data.evaluation.end > data.data_end_utc:
             raise ResearchError('invalid_data_end')
@@ -167,10 +186,6 @@ class ICTAdapter:
             quality.append(QualityIssue('missing_m5','blocking',
                 {'dependent_paths':('m5',),'limit_policy':'native coarse bars remain available'},
                 replace(scope,path='m5')))
-        if data.data_end_utc < data.evaluation.end+requirements.tail_seconds:
-            quality.append(QualityIssue('insufficient_tail','blocking',
-                {'required_seconds':requirements.tail_seconds,'observed_end':data.data_end_utc,
-                 'policy':'tracking horizon is not liquidation; trading minutes still required'},scope))
         records = tuple(r for idea in native['ideas'] for r in self._normalize(idea,data,primary,rows))
         missing_context = sum(not (i.get('features') or {}).get('context') for i in native['ideas'])
         if resolved['include_context'] and missing_context:

@@ -2,7 +2,11 @@
 from dataclasses import replace
 import importlib
 import importlib.util
+import json
+import os
 from pathlib import Path
+import py_compile
+import subprocess
 import sys
 import types
 
@@ -184,3 +188,133 @@ def test_new_local_shadow_is_checked_again_at_verification(tmp_path):
     (tmp_path/'newly_local.py').write_text('x=1\n',encoding='utf-8')
     with pytest.raises(ResearchError,match='code_changed_during_run'):
         f.verify_code(code)
+
+
+@pytest.mark.parametrize('expression',[
+    'RESOURCE',
+    'Path(__file__).with_name("weights.json")',
+    'Path(__file__).parent / "weights.json"',
+    'Path(__file__).parent.joinpath("weights.json")',
+])
+def test_named_and_computed_resources_require_hashes(tmp_path,expression):
+    f=api()
+    base=project(tmp_path)
+    (tmp_path/'adapter.py').write_text('from pathlib import Path\n'
+        'RESOURCE = Path(__file__).with_name("weights.json")\n'
+        f'def value():\n return ({expression}).read_text()\n',encoding='utf-8')
+    resource=tmp_path/'weights.json'
+    resource.write_text('one',encoding='utf-8')
+    with pytest.raises(ResearchError,match='unfingerprinted_dependency'):
+        f.capture_code(base,repository=tmp_path)
+    code=f.capture_code(base,repository=tmp_path,resources=('weights.json',))
+    resource.write_text('two',encoding='utf-8')
+    with pytest.raises(ResearchError,match='code_changed_during_run'):
+        f.verify_code(code)
+    assert fingerprint(code)!=fingerprint(f.capture_code(base,repository=tmp_path,resources=('weights.json',)))
+
+
+def test_dynamic_strategy_read_is_fail_closed_but_declared_read_works(tmp_path):
+    f=api()
+    base=project(tmp_path)
+    resource=tmp_path/'weights.json'
+    resource.write_text('one',encoding='utf-8')
+    code=f.capture_code(base,repository=tmp_path)
+    assert hasattr(f,'resource_guard'), 'unresolved resource reads need an execution barrier'
+    with pytest.raises(ResearchError,match='unfingerprinted_dependency'):
+        with f.resource_guard(code):
+            resource.read_text(encoding='utf-8')
+    code=f.capture_code(base,repository=tmp_path,resources=('weights.json',))
+    with f.resource_guard(code):
+        assert resource.read_text(encoding='utf-8')=='one'
+    # Legitimate caller dataset/checkpoint I/O is not within this pure boundary.
+    (tmp_path/'checkpoint.json').write_text('{}',encoding='utf-8')
+
+
+def load_helper(path,name,monkeypatch):
+    spec=importlib.util.spec_from_file_location(name,path)
+    module=importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules,name,module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_imported_before_edit_is_rejected_while_fresh_source_is_verifiable(tmp_path,monkeypatch):
+    f=api()
+    base=project(tmp_path)
+    helper=tmp_path/'helper.py'
+    helper.write_text('VERSION = 1\n',encoding='utf-8')
+    loaded=load_helper(helper,'attested_helper',monkeypatch)
+    helper.write_text('VERSION = 222\n',encoding='utf-8')
+    assert loaded.VERSION==1
+    with pytest.raises(ResearchError,match='stale_implementation|unverifiable_implementation'):
+        f.capture_code(base,repository=tmp_path)
+    # A real fresh interpreter must not inherit the parent's old module.
+    script='''
+import importlib.util, json, sys
+from services.research.contracts import CodeBaseline, fingerprint
+from services.research.fingerprints import capture_code, verify_implementation
+from pathlib import Path
+root=Path(sys.argv[1])
+spec=importlib.util.spec_from_file_location('fresh_helper',root/'helper.py')
+module=importlib.util.module_from_spec(spec)
+sys.modules[spec.name]=module
+spec.loader.exec_module(module)
+code=capture_code(CodeBaseline('same-head',{n:'approved-scope' for n in ('adapter.py','engine.py','helper.py')},(),'fixture'),repository=root)
+verify_implementation(code,(root/'helper.py',))
+print(json.dumps({'version':module.VERSION,'identity':fingerprint(code)}))
+'''
+    fresh=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path)],text=True,capture_output=True,check=True)
+    assert json.loads(fresh.stdout)['version']==222
+
+
+def test_preloaded_module_without_import_evidence_is_rejected(tmp_path):
+    project(tmp_path)
+    script='''
+import importlib.util,sys
+from pathlib import Path
+root=Path(sys.argv[1])
+spec=importlib.util.spec_from_file_location('preloaded_helper',root/'helper.py')
+module=importlib.util.module_from_spec(spec)
+sys.modules[spec.name]=module
+spec.loader.exec_module(module)
+from services.research.contracts import CodeBaseline,ResearchError
+from services.research.fingerprints import capture_code
+try:
+ capture_code(CodeBaseline('x',{n:'approved' for n in ('adapter.py','engine.py','helper.py')},(),'fixture'),repository=root)
+except ResearchError as exc:
+ print(exc.code)
+else:
+ print('ACCEPTED_UNVERIFIED')
+'''
+    result=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path)],text=True,capture_output=True,check=True)
+    assert result.stdout.strip()=='unverifiable_implementation'
+
+
+def test_timestamp_valid_but_stale_bytecode_cannot_be_attested(tmp_path,monkeypatch):
+    f=api()
+    base=project(tmp_path)
+    helper=tmp_path/'helper.py'
+    helper.write_text('VERSION = 1\n',encoding='utf-8')
+    stamp=helper.stat()
+    py_compile.compile(str(helper),doraise=True)
+    helper.write_text('VERSION = 2\n',encoding='utf-8')
+    os.utime(helper,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+    loaded=load_helper(helper,'stale_bytecode_helper',monkeypatch)
+    assert loaded.VERSION==1, 'exercise the real timestamp-valid stale pyc path'
+    with pytest.raises(ResearchError,match='stale_implementation|unverifiable_implementation'):
+        f.capture_code(base,repository=tmp_path)
+
+
+def test_rewritten_code_without_source_attestation_is_not_silently_accepted(tmp_path,monkeypatch,pytestconfig):
+    from _pytest.assertion.rewrite import _rewrite_test
+    f=api()
+    base=project(tmp_path)
+    helper=tmp_path/'helper.py'
+    helper.write_text('VERSION = 1\nassert VERSION == 1\n',encoding='utf-8')
+    _,rewritten=_rewrite_test(helper,pytestconfig)
+    module=types.ModuleType('rewritten_helper')
+    module.__file__=str(helper)
+    monkeypatch.setitem(sys.modules,module.__name__,module)
+    exec(rewritten,module.__dict__)
+    with pytest.raises(ResearchError,match='unverifiable_implementation'):
+        f.capture_code(base,repository=tmp_path)

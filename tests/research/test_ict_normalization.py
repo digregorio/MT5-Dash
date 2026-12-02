@@ -169,3 +169,50 @@ def test_htf_close_at_cut_is_available_but_not_one_second_earlier():
     results = [(cut-timedelta(hours=4),'bearish'),(cut,'bullish'),(cut+timedelta(hours=4),'bearish')]
     assert _htf_bias_at_time([],cut,results) == 'bullish'
     assert _htf_bias_at_time([],cut-timedelta(seconds=1),results) == 'bearish'
+
+
+def test_late_watermark_cannot_certify_absent_tail(ict_input, ict_config):
+    # A closed-data watermark is not supplied history (I3).
+    data = replace(ict_input, data_end_utc=ict_input.evaluation.end+10000000)
+    result = ICTAdapter().run(data, ict_config)
+    issue = next((i for i in result.quality if i.code == 'insufficient_tail'), None)
+    assert issue is not None, 'zero supplied tail must remain blocking'
+    assert issue.severity == 'blocking'
+    assert result.records, 'retain descriptive native replay despite missing history'
+
+
+def test_short_complete_m5_report_does_not_certify_dependency(ict_input, ict_config):
+    s = ict_input.series['M15']
+    b = s.bars[-1]
+    key = replace(s.key, timeframe='M5')
+    m5 = replace(s, key=key, bars=(b,), coverage=replace(s.coverage, key=key,
+        requested=TimeRange(b.open_time_utc,b.open_time_utc+300), bars=1,
+        first_utc=b.open_time_utc,last_utc=b.open_time_utc))
+    result = ICTAdapter().run(replace(ict_input, series={'M15':s,'M5':m5},
+        data_end_utc=ict_input.evaluation.end+10000000), ict_config)
+    issues = [i for i in result.quality if i.code == 'incomplete_m5']
+    assert issues, 'complete subwindow is not the whole M5 dependency'
+    assert issues[0].severity == 'blocking' and issues[0].scope.path is None
+    assert set(issues[0].evidence['dependent_paths']) == {'limit','m5'}
+
+
+def test_complete_report_cannot_hide_missing_evaluation_bar(ict_input, ict_config):
+    s = ict_input.series['M15']
+    # Remove an interior evaluation bar, leaving endpoints and report unchanged.
+    s = replace(s, bars=s.bars[:70]+s.bars[71:])
+    result = ICTAdapter().run(replace(ict_input,series={'M15':s}),ict_config)
+    issues = [i for i in result.quality if i.code == 'incomplete_coverage']
+    assert issues, 'audit actual observations, not the report status'
+    assert 'unexpected' in issues[0].evidence['audit'].reasons
+
+
+def test_declared_closures_are_not_missing_reference_or_tail(ict_input, ict_config):
+    s = ict_input.series['M15']
+    # No observation is expected before this synthetic listing or after closure.
+    calendar = replace(s.calendar, dated_closures=(
+        TimeRange(ict_input.evaluation.start-14*86400,s.bars[0].open_time_utc),
+        TimeRange(ict_input.evaluation.end,ict_input.evaluation.end+792000)))
+    result = ICTAdapter().run(replace(ict_input,series={'M15':replace(s,calendar=calendar)},
+        data_end_utc=ict_input.evaluation.end+10000000),ict_config)
+    codes = {i.code for i in result.quality}
+    assert not codes & {'incomplete_reference_context','insufficient_tail','incomplete_coverage'}

@@ -15,13 +15,19 @@ def _dst():
 class AdapterRegistry:
     def __init__(self):
         self._factories = {}
+        self._resources = {}
 
-    def register(self,strategy_id,factory):
+    def register(self,strategy_id,factory,*,resources=()):
         if not isinstance(strategy_id,str) or not strategy_id or not callable(factory):
             raise ResearchError('invalid_adapter_registration')
         if strategy_id in self._factories:
             raise ResearchError('duplicate_strategy',strategy_id)
         self._factories[strategy_id] = factory
+        self._resources[strategy_id] = tuple(resources)
+
+    def resources(self,strategy_id):
+        self.factory(strategy_id)  # Preserve the unknown-strategy contract.
+        return self._resources[strategy_id]
 
     def factory(self,strategy_id):
         try:
