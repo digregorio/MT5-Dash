@@ -16,6 +16,8 @@
 
 ## Global Constraints
 
+**Continuação restrita de 02/12/2026:** após o handoff G1, o usuário pediu “Prossiga para a proxima etapa”. O avanço será limitado à próxima unidade, **tarefa 6 (DST somente offline)**, no mesmo worktree/base de pesquisa, com TDD e commits restritos. Não há autorização integral das tarefas 7+, aprovação de domínio/modo ICT, aquisição real, instalação, campanha, push, merge ou limpeza das evidências anteriores. O handoff G1 permanece como registro histórico do lote entregue.
+
 - Não alterar comportamento, configurações, treinamento, execução, filas, alertas ou persistência do live.
 - Não escrever, migrar ou aplicar retenção em `data/ops.sqlite` ou em qualquer armazenamento operacional.
 - Não usar o cache recente como substituto do histórico solicitado e não fabricar dados quando faltar histórico.
