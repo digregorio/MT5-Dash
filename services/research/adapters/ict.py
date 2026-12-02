@@ -2,9 +2,11 @@
 
 Uses the extracted pure replay, without config/store/AI definitions or effects.
 """
+from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime
 import math
 from pathlib import Path
 
@@ -12,7 +14,8 @@ from services.ict import replay, engine, ideas
 
 from ..clock import ICTClockPolicy
 from ..contracts import (
-    AdapterResult, ResearchError, TIMEFRAME_SECONDS, TimeRange, to_jsonable,
+    AdapterResult, DataRequirements, EventTime, QualityIssue, QualityScope,
+    ResearchError, TIMEFRAME_SECONDS, TimeRange, TradeRecord, fingerprint, to_jsonable,
 )
 from ..validation import validate_bar
 
@@ -78,12 +81,24 @@ class ICTAdapter:
     def implementation_files(self):
         return tuple(Path(m.__file__).resolve() for m in (replay, engine, ideas)) + (Path(__file__).resolve(),)
 
+    def requirements(self, config):
+        c = self.resolve_config(config)
+        required = c['timeframes']
+        horizons = [sum(ideas.WINDOWS.get(tf, ideas.WINDOWS['H1'])) * 60 * ideas.HORIZON_SLACK
+                    + ideas.HORIZON_EXTRA.total_seconds() for tf in required]
+        return DataRequirements(required, () if 'M5' in required else ('M5',),
+            {**{tf:c['window'] for tf in required}, 'M5':max(40,c['window']) if 'M5' in required else 40},
+            14*86400, int(max(horizons)), ('limit','m5'))
+
     def run(self, data, config):
         resolved = self.resolve_config(config)
         required = resolved['timeframes']
         if any(tf not in data.series for tf in required):
             raise ResearchError('missing_series', 'no recent-cache or timeframe fallback')
         rows, assessments, policies = {}, {}, {}
+        quality = []
+        scope = QualityScope(strategy_id=self.strategy_id, variant_id=data.variant_id)
+        requirements = self.requirements(resolved)
         for tf in tuple(dict.fromkeys((*required, 'M5'))):
             series = data.series.get(tf)
             if series is None:
@@ -116,6 +131,21 @@ class ICTAdapter:
                                         low=bar.low, close=bar.close, volume=bar.tick_volume))
                 previous = t
             rows[tf] = native_rows
+            if tf in required:
+                observed = sum(b.open_time_utc + duration <= data.evaluation.start for b in series.bars)
+                if observed < resolved['window']:
+                    raise ResearchError('insufficient_context', details={
+                        'timeframe':tf, 'required':resolved['window'], 'observed':observed})
+                if series.bars[0].open_time_utc > data.evaluation.start-requirements.context_seconds:
+                    quality.append(QualityIssue('incomplete_reference_context','blocking',
+                        {'required_seconds':requirements.context_seconds},replace(scope,series=series.key)))
+            coverage = series.coverage
+            if (coverage.status != 'complete' or coverage.requested.start > series.bars[0].open_time_utc
+                    or coverage.requested.end < series.bars[-1].open_time_utc+duration
+                    or coverage.closed_at_utc < series.bars[-1].open_time_utc+duration):
+                quality.append(QualityIssue('incomplete_m5' if tf == 'M5' else 'incomplete_coverage',
+                    'blocking', {'status':coverage.status,'report':coverage,
+                    'dependent_paths':('limit','m5')},replace(scope,series=series.key)))
         if data.evaluation.end > data.data_end_utc:
             raise ResearchError('invalid_data_end')
         primary = policies[resolved['htf']]
@@ -130,8 +160,96 @@ class ICTAdapter:
             min_rr_confirmed=resolved['min_rr_confirmed'], offset_for=primary.offset_for_engine,
             include_context=resolved['include_context'])
         assessment = replace(assessments[resolved['htf']], native_parity='pass')
-        return AdapterResult((), {'resolved_config': resolved,
+        if assessment.historical_fidelity != 'pass':
+            quality.append(QualityIssue('historical_clock_approximation','blocking',
+                assessment.evidence,scope))
+        if 'M5' not in rows:
+            quality.append(QualityIssue('missing_m5','blocking',
+                {'dependent_paths':('m5',),'limit_policy':'native coarse bars remain available'},
+                replace(scope,path='m5')))
+        if data.data_end_utc < data.evaluation.end+requirements.tail_seconds:
+            quality.append(QualityIssue('insufficient_tail','blocking',
+                {'required_seconds':requirements.tail_seconds,'observed_end':data.data_end_utc,
+                 'policy':'tracking horizon is not liquidation; trading minutes still required'},scope))
+        records = tuple(r for idea in native['ideas'] for r in self._normalize(idea,data,primary,rows))
+        missing_context = sum(not (i.get('features') or {}).get('context') for i in native['ideas'])
+        if resolved['include_context'] and missing_context:
+            quality.append(QualityIssue('missing_context','warning',{'ideas':missing_context},scope))
+        counters = Counter(dict(ideas=len(native['ideas']),records=len(records),missing_context=missing_context))
+        for record in records:
+            counters[record.status] += 1
+        return AdapterResult(records, {'resolved_config': resolved,
             'native': {k: v for k, v in native.items() if k != 'seconds'},
             'clock_by_series': assessments, 'continuous_replay': True,
             'native_parity_basis': 'same-input native function; regression-tested nonempty fixture'},
-            {'ideas': len(native['ideas'])}, (), assessment)
+            dict(counters), tuple(quality), assessment)
+
+    def _normalize(self, idea, data, policy, rows):
+        """Translate labels without asserting unobserved intrabar execution order."""
+        tf = idea['timeframe']
+        key = data.series[tf].key
+        decode = lambda label: policy.from_engine(datetime.fromisoformat(label))
+        decision = decode(idea['detected_at'])
+        opportunity = fingerprint(['ict-opportunity-v1',key,idea['idea_id']])
+        levels = idea.get('levels') or {}
+        result = []
+        for path in ('limit','m5'):
+            trade = idea.get('limit_trade' if path == 'limit' else 'trade') or {}
+            native_status = trade.get('status') or idea['state']
+            entry_event = exit_event = None
+            entry = trade.get('entry')
+            stop = levels.get('stop')
+            if trade:
+                if path == 'limit':
+                    zone = idea['zone_entry']
+                    t = decode(zone['at'])
+                    entry_event = EventTime(t,t+int(zone['bar_minutes']*60))
+                else:
+                    t = decode((idea.get('confirmation') or {})['at'])
+                    entry_event = EventTime(t,t)
+            status = ('closed' if native_status in ideas.TRADE_STATES else 'open') if trade else 'not_entered'
+            reason = idea.get('state_reason')
+            if not trade and path == 'm5' and (not rows.get('M5') or idea.get('m5_coverage') is False):
+                status,reason = 'no_data','missing_or_incomplete_m5'
+            elif not trade and idea['state'] in ideas.ACTIVE_STATES:
+                status,reason = 'censored','unfinished_lifecycle'
+            gross = trade.get('r') if status == 'closed' else None
+            exit_price = None
+            if status == 'closed':
+                t = decode(trade['at'])
+                if native_status == 'tempo':
+                    exit_event = EventTime(t,t)
+                else:
+                    since = datetime.fromisoformat(idea['detected_at']) if path == 'limit' else datetime.fromisoformat(idea['confirmation']['at'])
+                    merged = ideas._merge(ideas._series(rows.get('M5',[]),'M5'),ideas._series(rows[tf],tf),since)
+                    matched = [b for b in merged if decode(ideas._iso(b[0]))+b[4]*60 == t]
+                    width = matched[-1][4]*60 if matched else TIMEFRAME_SECONDS[tf]
+                    exit_event = EventTime(t-width,t)
+                if (type(entry) in (int,float) and type(stop) in (int,float)
+                        and type(gross) in (int,float) and all(math.isfinite(v) for v in (entry,stop,gross))
+                        and abs(entry-stop)>0):
+                    exit_price = entry + (1 if idea['direction']=='long' else -1)*gross*abs(entry-stop)
+                else:
+                    status,reason,gross = 'invalid','invalid_risk_or_result',None
+            if decision < data.evaluation.start:
+                sample = 'outside' if exit_event and exit_event.upper_utc < data.evaluation.start else 'carry_in'
+            elif decision >= data.evaluation.end:
+                sample = 'outside'
+            elif entry_event and (entry_event.lower_utc < data.evaluation.start or entry_event.upper_utc >= data.evaluation.end):
+                sample,reason = 'censored','boundary_crossing'
+            else:
+                sample = 'eligible'
+            exact = lambda e: e.lower_utc if e and e.lower_utc == e.upper_utc else None
+            result.append(TradeRecord(record_id=fingerprint(['ict-record-v1',key,opportunity,data.variant_id,path]),
+                opportunity_id=opportunity,strategy_id=self.strategy_id,variant_id=data.variant_id,path=path,
+                series=key,direction=idea['direction'],decision_time_utc=decision,
+                entry_time_utc=exact(entry_event),exit_time_utc=exact(exit_event),
+                decision_event=EventTime(decision,decision),entry_event=entry_event,exit_event=exit_event,
+                entry=entry,initial_stop=stop,exit=exit_price,status=status,native_status=native_status,
+                sample_status=sample,reason=reason,gross_r=gross,
+                tags={'killzone':idea.get('killzone') or 'unknown',
+                      'session':(idea.get('features') or {}).get('session') or 'unknown',
+                      'tracking':bool(idea.get('tracking')),
+                      'exit_price_source':'derived_from_native_r' if exit_price is not None else None},
+                native_reference=idea['idea_id']))
+        return tuple(result)
