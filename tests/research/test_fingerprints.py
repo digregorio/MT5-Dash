@@ -143,3 +143,28 @@ def test_explicit_public_env_example_is_not_a_secret_file(tmp_path):
     (tmp_path/'adapter.py').write_text('open(".env.example")\n',encoding='utf-8')
     code = f.capture_code(base,repository=tmp_path,resources=(example,))
     assert '.env.example' in code.resources
+
+
+def test_duplicate_imports_do_not_repeat_filesystem_resolution(tmp_path,monkeypatch):
+    f=api()
+    base=project(tmp_path)
+    (tmp_path/'adapter.py').write_text('import engine\n'*50,encoding='utf-8')
+    calls=[]
+    real=Path.is_file
+    def counted(path,*args,**kwargs):
+        if path.is_relative_to(tmp_path) and path.suffix=='.py':
+            calls.append(path)
+        return real(path,*args,**kwargs)
+    monkeypatch.setattr(Path,'is_file',counted)
+    f.capture_code(base,repository=tmp_path,resources=())
+    assert len(calls)<30
+
+
+def test_new_local_shadow_is_checked_again_at_verification(tmp_path):
+    f=api()
+    base=project(tmp_path)
+    (tmp_path/'engine.py').write_text('import newly_local\n',encoding='utf-8')
+    code=f.capture_code(base,repository=tmp_path,resources=())
+    (tmp_path/'newly_local.py').write_text('x=1\n',encoding='utf-8')
+    with pytest.raises(ResearchError,match='code_changed_during_run'):
+        f.verify_code(code)

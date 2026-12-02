@@ -9,6 +9,7 @@ from functools import lru_cache
 import hashlib
 from importlib import metadata, resources as package_resources
 import json
+import os
 from pathlib import Path, PurePosixPath
 import platform
 import sys
@@ -77,17 +78,17 @@ def _imports_and_resources(name,source):
     return tuple(imports),tuple(reads)
 
 
-def _local_paths(module,root,parent):
+def _local_paths(module,parent,inventory):
     if not module or module.startswith('.'):
         return ()
     parts = module.split('.')
     found = set()
-    for base in (root,parent):
+    for base in ('',parent):
         for n in range(1,len(parts)+1):
-            partial = base.joinpath(*parts[:n])
-            for candidate in (partial.with_suffix('.py'),partial/'__init__.py'):
-                if candidate.is_file():
-                    found.add(_relative(candidate,root))
+            partial = (base+'/' if base else '')+'/'.join(parts[:n])
+            for name in (partial+'.py',partial+'/__init__.py'):
+                if name in inventory:
+                    found.add(name)
     return found
 
 
@@ -136,9 +137,22 @@ def capture_code(baseline,*,repository,resources=()):
         p = _source_path(name,root)
         sources[name] = _hash(p)
         parsed[name] = _imports_and_resources(name,p.read_text(encoding='utf-8-sig'))
+    # Fresh per capture: new/shadowing local dependencies must still be detected.
+    # One directory inventory replaces tens of thousands of repeated path stats.
+    inventory=set()
+    for directory,dirs,files in os.walk(root,followlinks=False):
+        dirs[:]=[d for d in dirs if d not in ('.git','__pycache__')]
+        for filename in files:
+            if filename.endswith('.py'):
+                inventory.add((Path(directory)/filename).relative_to(root).as_posix())
+    resolved={}
     for name,(imports,reads) in parsed.items():
         for module in imports:
-            for local in _local_paths(module,root,(root/name).parent):
+            parent=name.rpartition('/')[0]
+            key=(module,parent)
+            if key not in resolved:
+                resolved[key]=_local_paths(module,parent,inventory)
+            for local in resolved[key]:
                 if local not in sources:
                     raise ResearchError('unfingerprinted_dependency',local)
         for resource in reads:
