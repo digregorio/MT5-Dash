@@ -3,6 +3,7 @@ from dataclasses import replace
 import importlib
 import importlib.util
 import json
+import math
 import subprocess
 import sys
 
@@ -374,3 +375,74 @@ assert summarize([], group_by=('strategy', 'variant_id', 'scenario', 'path')).gr
 '''
     result = subprocess.run([sys.executable, '-B', '-c', source], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def restored_cost(row):
+    return from_dict(CostedTrade, json.loads(canonical_json(row)))
+
+
+@pytest.mark.parametrize('kind,reason', [
+    ('bad_net', 'inconsistent_net_r'),
+    ('blank_evidence', 'incomplete_cost_provenance'),
+    ('blank_rule', 'incomplete_cost_provenance'),
+    ('padded_rule', 'incomplete_cost_provenance'),
+    ('blank_instrument', 'incomplete_cost_provenance'),
+    ('padded_instrument', 'incomplete_cost_provenance'),
+    ('missing_provenance', 'incomplete_cost_provenance'),
+    ('blank_provenance', 'incomplete_cost_provenance'),
+    ('padded_provenance', 'incomplete_cost_provenance'),
+])
+@pytest.mark.parametrize('pooled', [False, True])
+def test_invalid_cost_integrity_blocks_whole_cohort(kind, reason, pooled):
+    from services.research.costs import apply_costs
+    from .cost_fixture import instrument, profile
+    good = apply_costs(trade(), profile(), instrument(), mode='net_scenarios', scenario='baseline')
+    rule = good.resolved_rule
+    rules = {
+        'blank_evidence': ResolvedCostRule('', 'baseline', 'entry_locked', '', {}),
+        'blank_rule': replace(rule, rule_id=''),
+        'padded_rule': replace(rule, rule_id=' '),
+        'blank_instrument': replace(rule, instrument_hash=''),
+        'padded_instrument': replace(rule, instrument_hash=' '),
+        'missing_provenance': replace(rule, rates={}),
+        'blank_provenance': replace(rule, rates={**rule.rates, 'provenance': ''}),
+        'padded_provenance': replace(rule, rates={**rule.rates, 'provenance': ' '}),
+    }
+    bad = replace(good, net_r=200) if kind == 'bad_net' else replace(good, resolved_rule=rules[kind])
+    bad = replace(bad, trade=replace(bad.trade, record_id='bad', opportunity_id='bad-opportunity'))
+    if pooled:
+        bad = replace(bad, trade=replace(bad.trade, series=SeriesKey('feed-b', 'OTHER', 'M15')))
+    report = summarize([restored_cost(good), restored_cost(bad)])
+    group = (report.groups['pooled_trade_diagnostic'][0] if pooled else report.groups['by_symbol'][0])
+    assert group['cost_coverage']['complete'] is False
+    assert group['cost_coverage']['known_closed'] == 1
+    assert group['cost_coverage']['closed'] == 2
+    assert group['cost_coverage']['reasons'] == {reason: 1}
+    assert group['gross']['expectancy_r'] == 2
+    assert group['net']['observed_count'] == 1
+    assert group['net']['closed_count'] == 2
+    for name in ('expectancy_r', 'total_r', 'win_rate', 'profit_factor', 'payoff', 'max_drawdown_r'):
+        assert group['net'][name] is None
+        assert group['net']['undefined_reasons'][name] == 'incomplete_cost_coverage'
+    canonical_json(report)
+
+
+@pytest.mark.parametrize('gross,net', [(1e-15, 2e-15), (1e15, 1e15+1000)])
+def test_cost_consistency_does_not_use_a_loose_absolute_or_relative_floor(gross, net):
+    row = replace(record(r=gross), net_r=net)
+    group = only([restored_cost(row)])
+    assert group['cost_coverage']['complete'] is False
+    assert group['cost_coverage']['reasons'] == {'inconsistent_net_r': 1}
+
+
+def test_genuine_cost_output_and_one_ulp_roundoff_remain_supported():
+    from services.research.costs import apply_costs
+    from .cost_fixture import instrument, profile
+    good = apply_costs(trade(), profile(), instrument(), mode='net_scenarios', scenario='baseline')
+    rounded = replace(good, net_r=math.nextafter(good.net_r, math.inf))
+    for row in (good, rounded):
+        report = summarize([restored_cost(row)])
+        group = report.groups['by_symbol'][0]
+        assert group['cost_coverage']['complete'] is True
+        assert group['net']['expectancy_r'] == pytest.approx(1.95)
+        canonical_json(report)

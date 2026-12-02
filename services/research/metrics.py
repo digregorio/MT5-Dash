@@ -96,6 +96,17 @@ def _cost_reason(row):
     rule = row.resolved_rule
     if rule is None or rule.scenario != row.scenario or rule.policy != 'entry_locked':
         return 'unverified_cost_rule'
+    if any(not isinstance(v, str) or not v.strip()
+           for v in (rule.rule_id, rule.instrument_hash, rule.rates.get('provenance'))):
+        return 'incomplete_cost_provenance'
+    # Stored gross/cost/net are independently rounded floats. Bound the error
+    # by their operand ULPs, without a loose absolute or relative floor. Exact
+    # fractions avoid overflow/cancellation while checking extreme finite R.
+    gross, cost, net = (Fraction(str(v)) for v in (row.trade.gross_r, row.cost_r, row.net_r))
+    tolerance = 4*sum(Fraction.from_float(math.ulp(v))
+                      for v in (row.trade.gross_r, row.cost_r, row.net_r))
+    if abs(gross-cost-net) > tolerance:
+        return 'inconsistent_net_r'
     return None
 
 
