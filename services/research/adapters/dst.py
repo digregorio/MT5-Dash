@@ -121,11 +121,30 @@ class DSTAdapter:
         for record in records:
             counters[record.status] += 1
             counters[record.sample_status] += 1
+        coverage = series.coverage
+        replay_start = series.bars[0].open_time_utc
+        replay_end = series.bars[-1].open_time_utc + duration
+        # Completeness is scoped to the report, not a newer input watermark.
+        # Every consumed context/tail bar can influence the continuous replay.
+        dependency_errors = []
+        if (coverage.requested.start > data.evaluation.start
+                or coverage.requested.end < data.evaluation.end):
+            dependency_errors.append('evaluation_outside_coverage')
+        if coverage.requested.start > replay_start or coverage.requested.end < replay_end:
+            dependency_errors.append('replay_outside_coverage')
+        if coverage.closed_at_utc < data.evaluation.end:
+            dependency_errors.append('evaluation_beyond_closed_at')
+        if coverage.closed_at_utc < replay_end:
+            dependency_errors.append('replay_beyond_closed_at')
         quality = ()
-        if series.coverage.status != 'complete':
+        if coverage.status != 'complete' or dependency_errors:
             quality = (QualityIssue('incomplete_coverage', 'blocking',
-                {'status': series.coverage.status, 'reasons': series.coverage.reasons,
-                 'errors': series.coverage.errors},
+                {'status': coverage.status, 'reasons': coverage.reasons,
+                 'errors': coverage.errors, 'dependency_errors': tuple(dependency_errors),
+                 'coverage_requested': coverage.requested,
+                 'coverage_closed_at_utc': coverage.closed_at_utc,
+                 'evaluation': data.evaluation,
+                 'replay_start_utc': replay_start, 'replay_end_utc': replay_end},
                 QualityScope(series=series.key, strategy_id=self.strategy_id,
                              variant_id=data.variant_id, path='native')),)
         return AdapterResult(records, {

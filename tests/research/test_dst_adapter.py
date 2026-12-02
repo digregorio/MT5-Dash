@@ -315,6 +315,62 @@ def test_incomplete_coverage_is_blocking_scoped_quality_not_silent_success():
     assert issue.interval is None  # no unproved causal bound
 
 
+@pytest.mark.parametrize('defect, expected_errors', [
+    ('old_window', ('evaluation_outside_coverage', 'evaluation_beyond_closed_at')),
+    ('evaluation_end', ('evaluation_outside_coverage',)),
+    ('context', ('replay_outside_coverage',)),
+    ('tail', ('replay_outside_coverage',)),
+    ('replay_watermark', ('replay_beyond_closed_at',)),
+    ('evaluation_watermark', ('evaluation_beyond_closed_at',)),
+])
+def test_complete_coverage_cannot_certify_unaudited_dependencies(defect, expected_errors):
+    # Break caught: trusting status='complete' for a different interval/closure
+    # evidence. Keep the report legitimate for its own interval and replay real.
+    data = _input()
+    series = data.series['M15']
+    coverage = series.coverage
+    end = coverage.requested.end
+    if defect == 'old_window':
+        data = replace(data, evaluation=TimeRange(end+STEP, end+10*STEP),
+                       data_end_utc=end+10*STEP)
+    elif defect == 'evaluation_end':
+        data = replace(data, evaluation=TimeRange(data.evaluation.start, end+1),
+                       data_end_utc=end+1)
+        coverage = replace(coverage, closed_at_utc=end+1)
+    elif defect == 'context':
+        coverage = replace(coverage, requested=TimeRange(START+STEP, end))
+    elif defect == 'tail':
+        data = replace(data, evaluation=TimeRange(data.evaluation.start, START+459*STEP))
+        coverage = replace(coverage, requested=TimeRange(START, START+459*STEP))
+    elif defect == 'replay_watermark':
+        data = replace(data, evaluation=TimeRange(data.evaluation.start, START+459*STEP))
+        coverage = replace(coverage, closed_at_utc=end-1)
+    else:
+        data = replace(data, evaluation=TimeRange(data.evaluation.start, end+STEP),
+                       data_end_utc=end+STEP)
+        coverage = replace(coverage, requested=TimeRange(START, end+STEP))
+    data = replace(data, series={'M15': replace(series, coverage=coverage)})
+
+    result = _adapter().run(data, CONFIG)
+
+    assert len(result.records) == 4  # retain native replay for audit, not scoring
+    issue, = result.quality
+    assert issue.code == 'incomplete_coverage' and issue.severity == 'blocking'
+    assert issue.evidence['status'] == 'complete'  # never rewrite upstream evidence
+    assert issue.evidence['dependency_errors'] == expected_errors
+    assert issue.scope.series == series.key and issue.scope.path == 'native'
+    assert issue.scope.variant_id == 'v1' and issue.scope.strategy_id == 'dst'
+    assert issue.interval is None  # initialization/tail influence is job-wide
+    canonical_json(result)
+
+
+def test_later_input_watermark_does_not_invalidate_fully_audited_dependencies():
+    data = _input()
+    data = replace(data, data_end_utc=data.data_end_utc+10*STEP)
+    result = _adapter().run(data, CONFIG)
+    assert len(result.records) == 4 and result.quality == ()
+
+
 def test_dst_import_has_no_operational_dependencies():
     code = '''
 import importlib.abc, sys
