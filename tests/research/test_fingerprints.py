@@ -70,6 +70,22 @@ def test_loaded_local_module_is_second_barrier(tmp_path,monkeypatch):
         f.verify_code(expected)
 
 
+def test_spawn_main_alias_does_not_bypass_loaded_dependency_barrier(tmp_path,monkeypatch):
+    f=api()
+    base=project(tmp_path)
+    main=types.ModuleType('__main__')
+    main.__file__=str(tmp_path/'verification_launcher.py')
+    monkeypatch.setitem(sys.modules,'__main__',main)
+    monkeypatch.setitem(sys.modules,'__mp_main__',main)
+    f.capture_code(base,repository=tmp_path,resources=())
+    # Only the actual entrypoint alias is exempt, not any module with that name.
+    other=types.ModuleType('__mp_main__')
+    other.__file__=str(tmp_path/'undeclared.py')
+    monkeypatch.setitem(sys.modules,'__mp_main__',other)
+    with pytest.raises(ResearchError,match='unfingerprinted_dependency'):
+        f.capture_code(base,repository=tmp_path,resources=())
+
+
 def test_absolute_root_does_not_change_identity(tmp_path):
     f = api()
     a,b = tmp_path/'a', tmp_path/'b'

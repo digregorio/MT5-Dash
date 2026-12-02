@@ -161,7 +161,7 @@ def capture_code(baseline,*,repository,resources=()):
                 raise ResearchError('unfingerprinted_dependency','resource: '+resource)
     for module_name,module in tuple(sys.modules.items()):
         filename = getattr(module,'__file__',None)
-        if module_name == '__main__' or not filename:
+        if module_name == '__main__' or module is sys.modules.get('__main__') or not filename:
             continue
         p = Path(filename).resolve()
         if p.suffix == '.py' and p.is_relative_to(root) and p.relative_to(root).as_posix() not in sources:
