@@ -1,8 +1,10 @@
 """Explicit scenario costs; instrument units and native fills are never overridden."""
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
+import math
 
 from .contracts import (
-    CostProfile, EventTime, InstrumentSpec, ResearchError, ResolvedCostRule,
+    CostMode, CostedTrade, CostProfile, EventTime, InstrumentSpec, ResearchError, ResolvedCostRule,
     TradeRecord, fingerprint,
 )
 
@@ -82,3 +84,51 @@ def resolve_cost_rule(trade: TradeRecord, profile: CostProfile, instrument: Inst
         {**{name:getattr(rule,name) for name in _RATES},'point_size':instrument.point_size,
          'price_basis':instrument.price_basis,'provenance':rule.provenance,
          'effective_range':rule.effective_range})
+
+
+def apply_costs(trade: TradeRecord, profile: CostProfile | None, instrument: InstrumentSpec,
+                *, mode: CostMode, scenario: str) -> CostedTrade:
+    """Apply one explicit post-fill sensitivity scenario, never a live cost proxy."""
+    unknown = lambda reason: CostedTrade(trade,scenario,None,None,reason,None)
+    if mode == 'gross_only':
+        if scenario != 'gross_only':
+            raise ResearchError('invalid_cost_mode','gross_only requires its explicit scenario')
+        return unknown('gross_only')
+    if mode != 'net_scenarios' or scenario == 'gross_only' or not scenario:
+        raise ResearchError('invalid_cost_mode')
+    # Configuration errors remain blocking even for jobs with open/no trades.
+    if profile is not None:
+        _validate_profile(profile)
+    if trade.status != 'closed':
+        return unknown('trade_not_closed')
+    if (type(trade.entry) not in (float,int) or type(trade.initial_stop) not in (float,int)
+            or not all(math.isfinite(v) for v in (trade.entry,trade.initial_stop))
+            or trade.entry == trade.initial_stop):
+        return unknown('invalid_initial_risk')
+    if type(trade.gross_r) not in (float,int) or not math.isfinite(trade.gross_r):
+        return unknown('unknown_gross_r')
+    if profile is None:
+        return unknown('missing_cost_profile')
+    try:
+        resolved = resolve_cost_rule(trade,profile,instrument,scenario=scenario)
+        entry, exit_ = _event(trade,'entry'), _event(trade,'exit')
+    except ResearchError as exc:
+        if exc.code in ('overlapping_cost_rules','invalid_cost_config'):
+            raise
+        return unknown(exc.code)
+    days = Decimal(exit_.upper_utc-entry.lower_utc)/Decimal(86400)
+    rates = resolved.rates
+    risk = abs(Decimal(str(trade.entry))-Decimal(str(trade.initial_stop)))
+    points = (Decimal(str(rates['spread_roundtrip_points']))
+              + 2*Decimal(str(rates['slippage_side_points']))
+              + Decimal(str(rates['commission_roundtrip_points']))
+              + Decimal(str(rates['financing_points_per_day']))*days)
+    cost = Decimal(str(instrument.point_size))*points/risk
+    net = Decimal(str(trade.gross_r))-cost
+    if not all(math.isfinite(float(v)) for v in (cost,net)):
+        return unknown('unrepresentable_cost')
+    resolved = replace(resolved,rates={**rates,'duration_days':float(days),
+        'duration_policy':('exact_elapsed_utc' if entry.lower_utc == entry.upper_utc
+            and exit_.lower_utc == exit_.upper_utc else 'duration_interval_upper_bound'),
+        'financing_convention':'elapsed-day proxy; no rollover, triple swap or credit'})
+    return CostedTrade(trade,scenario,float(cost),float(net),None,resolved)
