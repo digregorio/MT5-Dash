@@ -39,11 +39,11 @@ The user explicitly accepted G3 in the conversation after the 11A–11C submissi
 
 **Interfaces:** `FileCheckpointStore(root: Path)` implements `CheckpointStore`; `execute_run(spec, dataset, registry, root) -> ArtifactPaths`; `render_report(run, metrics, evaluation) -> str`; `regenerate_report(run_directory) -> Path`.
 
-- [ ] Write identity/publication/checkpoint/campaign/report tests specified by original task 12, plus Review Focus 1–3 cases.
-- [ ] Run `py -3.14 -B -m pytest tests/research/test_artifacts.py tests/research/test_reporting.py -q`; expected RED for absent modules.
-- [ ] Implement immutable campaign protocol and attempt-before-replay, hash-checked checkpoint envelopes, runner integration, strict hashed artifact bundles and deterministic report regeneration without replay/dataset/MT5.
-- [ ] Repeat suites; expected GREEN, full quality and explicit partial status, all variants/scenarios retained.
-- [ ] Commit task 12 with restricted paths and record result.
+- [x] Write identity/publication/checkpoint/campaign/report tests specified by original task 12, plus Review Focus 1–3 cases.
+- [x] Run `py -3.14 -B -m pytest tests/research/test_artifacts.py tests/research/test_reporting.py -q`; expected RED for absent modules.
+- [x] Implement immutable campaign protocol and attempt-before-replay, hash-checked checkpoint envelopes, runner integration, strict hashed artifact bundles and deterministic report regeneration without replay/dataset/MT5.
+- [x] Repeat suites; expected GREEN, full quality and explicit partial status, all variants/scenarios retained.
+- [x] Commit task 12 with restricted paths and record result.
 
 ### Task 13: Offline-first CLI and examples
 
@@ -51,11 +51,11 @@ The user explicitly accepted G3 in the conversation after the 11A–11C submissi
 
 **Interfaces:** `load_config(path: Path, *, kind: str) -> Config`; `main(argv=None) -> int`; five subcommands exactly as original task 13.
 
-- [ ] Write subprocess tests with blocked MT5, safe dry-run, TOML errors, exit codes 0/2/3/4, explicit modes and unapproved acquisition; parse examples using the same schemas (Review Focus 4).
-- [ ] Run `py -3.14 -B -m pytest tests/research/test_cli.py -q`; expected RED.
-- [ ] Implement strict configs and lazy authorized provider import; document usage, uncertainty, G5 approvals and illustrative non-approved examples.
-- [ ] Repeat tests and `py -3.14 -B -m services.research --help`; expected GREEN, no runtime writes/SDK on help.
-- [ ] Commit task 13 with restricted paths and record result.
+- [x] Write subprocess tests with blocked MT5, safe dry-run, TOML errors, exit codes 0/2/3/4, explicit modes and unapproved acquisition; parse examples using the same schemas (Review Focus 4).
+- [x] Run `py -3.14 -B -m pytest tests/research/test_cli.py -q`; expected RED.
+- [x] Implement strict configs and lazy authorized provider import; document usage, uncertainty, G5 approvals and illustrative non-approved examples.
+- [x] Repeat tests and `py -3.14 -B -m services.research --help`; expected GREEN, no runtime writes/SDK on help.
+- [x] Commit task 13 with restricted paths and record result.
 
 ### Task 14: Integrated acceptance and measured offline scaling
 
@@ -63,11 +63,11 @@ The user explicitly accepted G3 in the conversation after the 11A–11C submissi
 
 **Interfaces:** benchmark arguments `--strategy {dst,ict} --bars N --workers N --memory-budget-mb N --output PATH`; fixture-only JSON phases/counts/hashes/footprint. Existing APIs remain unchanged.
 
-- [ ] Write nonempty fake-provider multi-instrument/multi-timeframe/revision E2E tests for DST and both ICT modes, partial data/tails, deterministic resume, third registry strategy and benchmark validation (Review Focus 5).
-- [ ] Run `py -3.14 -B -m pytest tests/research/test_end_to_end.py -q`; expected RED for incomplete benchmark integration.
-- [ ] Complete integration/benchmark only, measuring acquisition/read/replay/cost/report and artifact bytes; never truncate or split chronology to fit memory.
-- [ ] Run research suite, original task 14 regression selections, whole-project suite, and benchmark DST 10k/20k/40k and ICT 2k/4k/8k within budget. Preserve logs and distinguish inherited failures by nodeid from regressions; never claim causal equivalence from nominal equality.
-- [ ] Commit implementation and evidence, obtain one fresh whole-lot review, address Important/Critical findings with RED→GREEN in one pass, verify final tree and push authorized branch. Present G4 and stop, without claiming G4 human acceptance or G5.
+- [x] Write nonempty fake-provider multi-instrument/multi-timeframe/revision E2E tests for DST and both ICT modes, partial data/tails, deterministic resume, third registry strategy and benchmark validation (Review Focus 5).
+- [x] Run `py -3.14 -B -m pytest tests/research/test_end_to_end.py -q`; expected RED for incomplete benchmark integration.
+- [x] Complete integration/benchmark only, measuring acquisition/read/replay/cost/report and artifact bytes; never truncate or split chronology to fit memory.
+- [x] Run research suite, original task 14 regression selections, whole-project suite, and benchmark DST 10k/20k/40k and ICT 2k/4k/8k within budget. Preserve logs and distinguish inherited failures by nodeid from regressions; never claim causal equivalence from nominal equality. Post-review suites are recorded additively; historic benchmarks were not relabeled or repeated.
+- [x] Commit additive final documentation/evidence, run preservation seal, and push the authorized branch fast-forward only. Present G4 as pending human acceptance; do not claim G4 acceptance or G5.
 
 ## Execution record
 

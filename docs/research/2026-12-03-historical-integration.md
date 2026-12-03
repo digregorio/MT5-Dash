@@ -139,3 +139,46 @@ classificação histórica. Amostra pequena/qualidade insuficiente continuam
 arquitetural formal, terminal/data directory exclusivos e provisionados antes da
 conexão, além de aprovação explícita de fonte/universo/datas/relógios/calendário,
 custos/splits/baseline e orçamento. Nem push nem aceite offline substituem G5.
+
+## Correcao apos revisao independente (aditivo)
+
+A revisao independente do intervalo original `a732c6b..8e04324` foi registrada
+sem alteracao dos resultados historicos. Tres findings Important foram corrigidos
+em `561f8b9`, cada um com regressao RED->GREEN:
+
+1. `research_path` agora rejeita componentes Win32 com ponto/espaco final,
+Alternate Data Streams e nomes protegidos, verificando antes e depois de resolver.
+Os 21 testes de aliases/path passaram; nenhum arquivo operacional real foi usado.
+2. A verificacao de chaves sensiveis separa camelCase/pontuacao, e a validacao
+de `requirements`/implementacao do adaptador acontece antes de criar tentativa,
+sem deslocar o registro `started` para depois do replay. Chaves invalidas nao
+criam raiz/campanha; o fluxo de tentativa antes do replay permanece.
+3. `read_bundle` expoe `job_diagnostics` separado; publicacao e regeneracao
+incluem contadores e clock assessment nos parciais, mantendo `run.jobs` vazio e
+suprimindo artefatos/valores de trades e metricas.
+
+Verificacao pos-correcao, sob novas fontes, logs e recibos em
+`.superpowers/sdd/2026-12-03-historical-integration/review-corrections-post-*`:
+
+| Verificacao | Resultado observado |
+| --- | --- |
+| Artefatos/relatorios focados | 53 passed in 298.67s |
+| Pesquisa completa | 725 passed, 1 skipped in 1586.81s |
+| Regressoes A | 35 passed in 15.73s |
+| Regressoes B | 20 passed in 14.90s |
+| Projeto completo | **87 failed, 1931 passed, 4 skipped, 16 warnings, 6 collection errors in 3406.70s; exit 1** |
+
+O projeto continua vermelho. Os 87 failed nodeids sao nominalmente os mesmos
+do recibo anterior; isso nao demonstra equivalencia causal. A suite de pesquisa
+passou. Os seis erros de coleta e falhas de legado permanecem fora deste lote.
+As fontes Python comparadas ficaram inalteradas durante cada execucao pos-fix.
+
+Os seis benchmarks historicos nao foram repetidos: seus tempos/artefatos foram
+medidos antes das correcoes e continuam rotulados como tal, nao como medicao
+pos-fix. A correcao nao amplia afirmacoes de escala, operacao real, feed,
+lucratividade, fidelidade live ou memoria. Findings menores foram adiados:
+path ICT ilustrativo impossivel e quatro minors herdados listados na revisao.
+As limitacoes e rulings completos estao no relatorio independente e no ledger.
+
+G4 e somente submetido; aceite humano permanece pendente. Sem merge, sem
+force-push, sem campanha/aquisicao real e sem autorizacao G5.
