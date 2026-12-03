@@ -173,6 +173,22 @@ def _closed_reason(row):
     return _cost_reason(row)
 
 
+def _weekly_number(value, reasons):
+    """Do not discard residuals before later week/series cancellation.
+
+    Contracts store finite JSON numbers, not exact rational totals. If their
+    decimal roundtrip loses part of an exact intermediate, fail closed instead
+    of letting a later aggregation manufacture the opposite sign.
+    """
+    number = _number(value)
+    if number is None:
+        reasons.add('numeric_overflow')
+    elif Fraction(str(number)) != value:
+        reasons.add('numeric_precision_loss')
+        number = None
+    return number
+
+
 def _make_leaf(rows, weeks):
     closed = [row for row in rows if row.trade.status == 'closed']
     counts, observed = [0]*len(weeks), [0]*len(weeks)
@@ -194,9 +210,7 @@ def _make_leaf(rows, weeks):
             sums[index] += Fraction(str(row.net_r))
     net_sums = []
     for count, known, value in zip(counts, observed, sums, strict=True):
-        number = _number(value)
-        if number is None:
-            reasons.add('numeric_overflow')
+        number = _weekly_number(value, reasons)
         net_sums.append(number if known == count else None)
     return dict(closed_count=len(closed), assigned_count=sum(counts),
                 nonempty_weeks=sum(c > 0 for c in counts), counts=counts,
@@ -212,10 +226,8 @@ def _pool_leaves(leaves, width):
     sums = []
     for i in range(width):
         values = [leaf['net_sums_r'][i] for leaf in leaves]
-        number = None if any(v is None for v in values) else _number(sum(
-            (Fraction(str(v)) for v in values), Fraction(0)))
-        if number is None and all(v is not None for v in values):
-            reasons.add('numeric_overflow')
+        number = None if any(v is None for v in values) else _weekly_number(sum(
+            (Fraction(str(v)) for v in values), Fraction(0)), reasons)
         sums.append(number)
     return dict(closed_count=sum(leaf['closed_count'] for leaf in leaves),
                 assigned_count=sum(counts), nonempty_weeks=sum(c > 0 for c in counts),
@@ -456,6 +468,11 @@ def _validate_quality(quality):
                 paths = issue.evidence['dependent_paths']
                 if not isinstance(paths, (tuple, list)) or not paths or any(not _text(p) for p in paths):
                     raise ResearchError('invalid_quality_index')
+            if scope.job_id not in (None, '*'):
+                job = jobs[scope.job_id]
+                if ((scope.path not in (None, '*') and scope.path not in job.paths)
+                        or any(p != '*' and p not in job.paths for p in issue.evidence.get('dependent_paths', ()))):
+                    raise ResearchError('invalid_quality_index')
             canonical_json(issue)
         return jobs
     except (TypeError, ValueError, AttributeError, KeyError, ResearchError) as exc:
@@ -486,7 +503,11 @@ def _expected(quality, cohort):
 
 
 def _issue_for_job(issue, job):
-    return _wild(issue.scope.job_id, job.job_id) and (issue.scope.series is None or issue.scope.series in job.dependencies)
+    paths = issue.evidence.get('dependent_paths')
+    return (_wild(issue.scope.job_id, job.job_id)
+            and (issue.scope.series is None or issue.scope.series in job.dependencies)
+            and (issue.scope.path in (None, '*') or issue.scope.path in job.paths)
+            and (paths is None or any(p == '*' or p in job.paths for p in paths)))
 
 
 def _issue_for_cohort(issue, cohort, jobs):

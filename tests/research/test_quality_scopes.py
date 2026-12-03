@@ -67,6 +67,26 @@ def test_partial_job_requires_explanatory_scoped_issues():
     assert codes(scoped(QualityIndex(jobs, (explained,)), cohort(variant='other', path='m5'))) == {'defect'}
 
 
+@pytest.mark.parametrize('scope,evidence', [
+    (dict(job_id='a', path='nonexistent'), {}),
+    (dict(job_id='a'), {'dependent_paths': ['nonexistent']}),
+])
+def test_impossible_job_path_references_are_rejected(scope, evidence):
+    quality = QualityIndex((job('a', status='partial'),), (issue(evidence=evidence, **scope),))
+    with pytest.raises(ResearchError) as exc:
+        scoped(quality)
+    assert exc.value.code == 'invalid_quality_index'
+
+
+@pytest.mark.parametrize('scope,evidence', [
+    (dict(path='nonexistent'), {}),
+    ({}, {'dependent_paths': ['nonexistent']}),
+])
+def test_global_issue_on_unadvertised_paths_does_not_explain_partial_job(scope, evidence):
+    quality = QualityIndex((job('a', status='partial'),), (issue(evidence=evidence, **scope),))
+    assert 'unexplained_partial_job' in codes(scoped(quality))
+
+
 def test_global_blocking_and_warning_scopes():
     quality = QualityIndex((job('a'),), (issue('global'), issue('notice', severity='warning')))
     assert codes(scoped(quality)) == {'global', 'notice'}

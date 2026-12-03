@@ -5,6 +5,7 @@ import json
 import random
 import subprocess
 import sys
+from fractions import Fraction
 
 import pytest
 
@@ -232,6 +233,45 @@ def test_cross_series_interval_uses_aggregate_draws_not_mean_limits():
     assert r['classification'] == 'unfavorable'
     assert r['scenarios']['baseline']['interval'] == dict(lower_r=-.25, upper_r=-.25, expectancy_r=-.25)
     assert r['scenarios']['baseline']['by_series'][canonical_json(KEY)]['interval']['lower_r'] == 2
+
+
+@pytest.mark.parametrize('sign', [1, -1])
+@pytest.mark.parametrize('split_residual', [False, True])
+def test_lossy_weekly_intermediates_cannot_reverse_either_conclusion(sign, split_residual):
+    third = SeriesKey('third', 'THIRD', 'M15')
+    fourth = SeriesKey('fourth', 'FOURTH', 'M15')
+    values = ([(KEY, -1e16), (KEY, -1), (KEY, 0), (OTHER, 1e16), (third, .5)]
+              if not split_residual else
+              [(KEY, -1e16), (fourth, -1), (KEY, 0), (OTHER, 1e16), (third, .5)])
+    series = (KEY, OTHER, third, fourth) if split_residual else (KEY, OTHER, third)
+    rows = []
+    for week in range(20):
+        for i, (key, net) in enumerate(values):
+            if split_residual:
+                net = net if (i < 3) == (week % 2 == 0) else 0
+            t = START+week*WEEK+10+i
+            for scenario in ('baseline', 'stress'):
+                rows.append(record(f'{week}-{i}', decision=t-1, entry=t, exit=t+1,
+                    series=key, scenario=scenario, gross_r=sign*net, cost_r=0))
+    # Exact decimal total is -0.5/week; a lossy float sum would flip it to +0.5.
+    exact = sum((Fraction(str(r.net_r)) for r in rows if r.scenario == 'baseline'), Fraction(0))/100
+    assert exact == Fraction(-sign, 20 if split_residual else 10)
+    c = cohort(series=series, filters=labels(*((k, str(i)) for i, k in enumerate(series))))
+    r = result(rows, cohorts=(c,), prot=p(primary_series=series),
+               quality=QualityIndex(tuple(job(str(i), k) for i, k in enumerate(series)), ()))
+    assert r['classification'] == 'inconclusive'
+    for scenario in ('baseline', 'stress'):
+        assert r['scenarios'][scenario]['interval'] == dict(lower_r=None, upper_r=None, expectancy_r=None)
+        assert 'numeric_precision_loss' in r['scenarios'][scenario]['reasons']
+        assert r['scenarios'][scenario]['valid'] == 0
+
+
+def test_impossible_path_cannot_explain_partial_job_to_evaluator():
+    q = QualityIndex((job('a', status='partial', paths=('main',)),),
+        (QualityIssue('adapter_failure', 'blocking', {}, QualityScope(job_id='a', path='nonexistent')),))
+    with pytest.raises(ResearchError) as exc:
+        result(quality=q)
+    assert exc.value.code == 'invalid_quality_index'
 
 
 def test_annual_unknown_and_predeclared_era_diagnostics():
