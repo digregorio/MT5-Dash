@@ -152,6 +152,75 @@ def test_sensitive_config_is_rejected_before_any_attempt_is_written(tmp_path):
     assert not (tmp_path/'results').exists()
 
 
+@pytest.mark.parametrize('relative', [
+    'ops.sqlite.', 'ops.sqlite ', 'ops.sqlite:review', '.env:review',
+    'ordinary.', 'ordinary ', 'ordinary:review', 'parent./child',
+    'parent /child', 'parent:review/child', 'ops.sqlite-wal./child',
+])
+def test_research_path_rejects_windows_alias_components(tmp_path, relative):
+    # Missing alias normalization must not turn an explicit research write into
+    # a protected-file/stream write, even when the unsafe component is a parent.
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        api().research_path(tmp_path/relative)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('suffix', ['.', ' ', ':review'])
+def test_atomic_rejects_protected_alias_before_touching_sentinel(tmp_path, suffix):
+    sentinel = tmp_path/'ops.sqlite'
+    sentinel.write_bytes(b'fixture operational sentinel')
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        api()._atomic(tmp_path/('ops.sqlite'+suffix), b'forbidden replacement')
+    assert sentinel.read_bytes() == b'fixture operational sentinel'
+    assert [p.name for p in tmp_path.iterdir()] == ['ops.sqlite']
+
+
+def test_research_path_allows_real_drive_and_ordinary_components(tmp_path):
+    assert api().research_path(tmp_path/'ordinary'/'result.json') == (tmp_path/'ordinary'/'result.json').resolve()
+
+
+@pytest.mark.parametrize('key', [
+    'terminalPassword', 'terminal.password', 'apiToken', 'APIToken',
+    'apiTOKEN', 'api/token', 'api token', 'api:token', 'nested-password',
+])
+def test_sensitive_key_spellings_are_rejected_in_nested_artifacts(key):
+    with pytest.raises(ResearchError, match='sensitive_artifact'):
+        api()._safe({'variants':[{'parameters':{key:'DUMMY-NOT-A-CREDENTIAL'}}]})
+
+
+def test_safe_keeps_source_path_checksums_without_exempting_credential_values():
+    manifest = {'source_manifest':{'scripts/html-token-validator.py':'a'*64}}
+    assert api()._safe(manifest) == manifest
+    with pytest.raises(ResearchError, match='sensitive_artifact'):
+        api()._safe({'source_manifest':{'scripts/api-token.py':'DUMMY-NOT-A-CREDENTIAL'}})
+
+
+@pytest.mark.parametrize('key', ['terminalPassword', 'terminal.password', 'apiToken'])
+def test_campaign_begin_rejects_sensitive_protocol_without_artifacts(tmp_path, key):
+    spec, _, _ = frozen_case(tmp_path/'case', parameters={key:'DUMMY-NOT-A-CREDENTIAL'})
+    root = tmp_path/'results'
+    with pytest.raises(ResearchError, match='sensitive_artifact'):
+        api()._begin(root, spec, 'a'*64)
+    assert not root.exists()
+
+
+@pytest.mark.parametrize('parameters,error', [
+    ({'terminalPassword':'DUMMY-NOT-A-CREDENTIAL'}, 'sensitive_artifact'),
+    ({'terminal.password':'DUMMY-NOT-A-CREDENTIAL'}, 'sensitive_artifact'),
+    ({'apiToken':'DUMMY-NOT-A-CREDENTIAL'}, 'sensitive_artifact'),
+    ({'unrecognized_parameter':17}, 'unknown_fields'),
+    ({'dema_length':0}, 'invalid_config'),
+])
+def test_invalid_native_parameters_leave_no_campaign_or_artifacts(tmp_path, parameters, error):
+    from services.research.registry import default_registry
+    spec, dataset, _ = frozen_case(tmp_path/'case', parameters=parameters)
+    spec = replace(spec, strategy_id='dst')
+    root = tmp_path/'results'
+    with pytest.raises(ResearchError, match=error):
+        api().execute_run(spec, dataset, default_registry(), root)
+    assert not root.exists()
+
+
 def test_partial_has_no_publishable_trade_or_metric_files(tmp_path):
     a = api()
     spec, dataset, reg = frozen_case(tmp_path/'case')

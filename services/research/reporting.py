@@ -9,10 +9,12 @@ def _block(value):
     return '```json\n'+json.dumps(to_jsonable(value),ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False)+'\n```\n'
 
 
-def render_report(run,metrics,evaluation)->str:
+def render_report(run,metrics,evaluation,*,job_diagnostics=None)->str:
     publication = run.diagnostics.get('publication',{})
     spec = publication.get('spec',{})
     partial = run.status != 'complete'
+    if job_diagnostics is None:
+        job_diagnostics = {j.fingerprint:{'status':j.status,'diagnostics':j.diagnostics} for j in run.jobs}
     sections = [f'# Offline research — {"PARTIAL — not a complete result" if partial else "complete technical execution"}\n',
         f'Run: `{run.fingerprint}`. Statistical conclusions are separate from technical completion.\n',
         '## Conclusion and all declared cohorts\n',_block(evaluation),
@@ -30,7 +32,8 @@ def render_report(run,metrics,evaluation)->str:
         'historical_verified requires evidenced UTC epochs/calendar and zero broker offset over context/evaluation/tail.\n',
         '## Job diagnostics and execution observations\n',
         _block({'status':run.status,'diagnostics':{k:v for k,v in run.diagnostics.items() if k!='publication'},
-                'jobs':{j.fingerprint:{'status':j.status,'diagnostics':j.diagnostics} for j in run.jobs}}),
+                'jobs':{key:{'status':value['status'],'diagnostics':value['diagnostics']}
+                        for key,value in job_diagnostics.items()}}),
         '## Descriptive results — gross and net R, states and periods\n',
         'Suppressed for a PARTIAL run.\n' if partial else _block(metrics),
         '## Reproducibility — transitive source_manifest and runtime/resources\n',_block(publication.get('code',{})),
@@ -51,7 +54,8 @@ def regenerate_report(run_directory):
     # Lock outside the strict bundle so no new member can escape verification.
     with _lock(directory.parent/f'.{directory.name}.report.lock'):
         bundle = read_bundle(directory,missing_report=True)
-        text = render_report(bundle['run'],bundle['metrics'],bundle['evaluation'])
+        text = render_report(bundle['run'],bundle['metrics'],bundle['evaluation'],
+                             job_diagnostics=bundle['job_diagnostics'])
         if hashlib.sha256(text.encode('utf-8')).hexdigest() != bundle['manifest']['files']['report.md']:
             raise ResearchError('artifact_hash_mismatch')
         _atomic(directory/'report.md',text.encode('utf-8'))

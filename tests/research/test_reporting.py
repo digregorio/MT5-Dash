@@ -2,11 +2,12 @@
 from dataclasses import replace
 import importlib
 import importlib.util
+import json
 import shutil
 
 import pytest
 
-from services.research.contracts import CohortSpec, ResearchError
+from services.research.contracts import CohortSpec, QualityIssue, QualityScope, ResearchError
 from .runner_fixture import frozen_case
 
 
@@ -53,3 +54,53 @@ def test_report_keeps_all_variants_and_scenarios_not_only_best(tmp_path):
     text = (paths.root/'report.md').read_text(encoding='utf-8')
     for expected in ('v0','v1','baseline','stress','gross','net','entry_utc','resamples','code_baseline','source_manifest'):
         assert expected in text
+
+
+@pytest.fixture(scope='module')
+def partial_diagnostic_bundle(tmp_path_factory):
+    from services.research import artifacts as a
+    root = tmp_path_factory.mktemp('partial-diagnostic-report')
+    spec, dataset, reg = frozen_case(root/'case')
+    key = spec.protocol.primary_series[0]
+    spec = replace(spec, cohorts=(CohortSpec('declared', 'fixture', 'v0', 'main', (key,), {}),))
+    complete = a.read_bundle(a.execute_run(spec, dataset, reg, root/'results').root)
+    run = complete['run']
+    job = run.jobs[0]
+    assert job.records, 'fixture must exercise suppression of actual trade records'
+    diagnostics = {'counters':{'bars':17,'replays':1},
+                   'variants':{'v0':{'clock_assessment':{'evidence':'JOB-CLOCK-EVIDENCE-REVIEW'}}}}
+    quality = replace(run.quality, issues=(*run.quality.issues, QualityIssue('partial_fixture', 'blocking', {}, QualityScope(job_id=job.fingerprint))))
+    partial = replace(run, status='partial', quality=quality,
+                      jobs=(replace(job, status='partial', diagnostics=diagnostics),))
+    paths = a._publish(root/'partial', partial, complete['metrics'], complete['evaluation'])
+    shutil.rmtree(dataset.path)
+    return paths, job.fingerprint
+
+
+@pytest.mark.parametrize('view', ['initial', 'regenerated', 'api'])
+def test_partial_job_counters_and_clock_evidence_remain_accessible_without_trades(partial_diagnostic_bundle, view):
+    from services.research import artifacts as a
+    paths, job_id = partial_diagnostic_bundle
+    data = a.read_bundle(paths.root)
+    assert not data['run'].jobs
+    assert not (paths.root/'trades.jsonl').exists()
+    assert not (paths.root/'metrics.json').exists()
+    if view == 'api':
+        assert 'job_diagnostics' in data, 'verified partial diagnostics must be available separately from trades'
+        jobs = data['job_diagnostics']
+        assert jobs[job_id]['diagnostics']['counters'] == {'bars':17,'replays':1}
+        assert 'JOB-CLOCK-EVIDENCE-REVIEW' in json.dumps(jobs)
+        assert 'records' not in json.dumps(jobs)
+    else:
+        if view == 'regenerated':
+            (paths.root/'report.md').unlink()
+            api().regenerate_report(paths.root)
+        text = (paths.root/'report.md').read_text(encoding='utf-8')
+        assert 'JOB-CLOCK-EVIDENCE-REVIEW' in text
+        assert '"bars": 17' in text and '"replays": 1' in text
+        assert 'partial_fixture' in text and 'inconclusive' in text
+        assert 'Suppressed for a PARTIAL run.' in text
+        # Quality/evaluation may legitimately cite record IDs as audit evidence;
+        # no actual CostedTrade payload or descriptive R results may escape.
+        assert '"trade":' not in text
+        assert '"gross_r":' not in text and '"net_r":' not in text

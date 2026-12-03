@@ -19,6 +19,22 @@ def benchmark():
     return importlib.import_module('scripts.benchmark_research')
 
 
+@pytest.mark.parametrize('relative', [
+    'ops.sqlite.', 'ops.sqlite ', 'ops.sqlite:review',
+    'parent./result.json', 'parent /result.json', 'parent:review/result.json',
+])
+def test_benchmark_rejects_output_alias_before_fixture_persistence(tmp_path, monkeypatch, relative):
+    from services.research.contracts import ResearchError
+    b = benchmark()
+    def forbidden(*args, **kwargs):
+        pytest.fail('unsafe output reached expensive fixture construction')
+    monkeypatch.setattr(b, 'build_fixture', forbidden)
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        b.run_benchmark(strategy='dst', bars=576, workers=1, memory_budget_mb=512,
+                        output=tmp_path/relative)
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.fixture(scope='module')
 def integrated_case(tmp_path_factory):
     b = benchmark()

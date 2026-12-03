@@ -22,15 +22,27 @@ from .contracts import (
 )
 from .datasets import _rename_without_overwrite
 from .evaluation import evaluate
-from .fingerprints import capture_code, run_fingerprint, verify_code
+from .fingerprints import capture_code, resource_guard, run_fingerprint, verify_code, verify_implementation
 from .metrics import summarize
-from .runner import _REPOSITORY, _RESOURCES, run_research
+from .runner import _REPOSITORY, _RESOURCES, _requirements, run_research
 
 _DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,95}\Z')
 _RESERVED = {'con','prn','aux','nul',*(f'com{i}' for i in range(10)),*(f'lpt{i}' for i in range(10))}
 _FULL = {'run.json','trades.jsonl','metrics.json','evaluation.json','diagnostics.json','report.md'}
 _PARTIAL = {'run.json','diagnostics.json','report.md'}
+
+
+def _path_components(path):
+    for part in path.parts:
+        # A real Windows drive separator is the sole permitted colon. Split
+        # UNC anchors too, so share/server components get the same checks.
+        if part == path.anchor and re.fullmatch(r'[A-Za-z]:',path.drive):
+            part = part[len(path.drive):]
+        for name in re.split(r'[\\/]+',part):
+            if (name.endswith(('.', ' ')) or ':' in name
+                    or name.casefold() in {'ops.sqlite','ops.sqlite-wal','ops.sqlite-shm','.env'}):
+                raise ResearchError('unsafe_path')
 
 
 def research_path(path):
@@ -41,15 +53,14 @@ def research_path(path):
     is outside the cooperative-writer threat model.
     """
     path = Path(path).absolute()
-    if '..' in path.parts or any(p.name.casefold() in {'ops.sqlite','ops.sqlite-wal','ops.sqlite-shm','.env'}
-                              for p in (path, *path.parents)):
-        raise ResearchError('unsafe_path')
+    _path_components(path)
     for candidate in (path, *path.parents):
         if candidate.is_symlink() or candidate.is_junction():
             raise ResearchError('unsafe_path')
         if candidate.is_file() and candidate.stat().st_nlink != 1:
             raise ResearchError('unsafe_path')
     resolved = path.resolve()
+    _path_components(resolved)
     if resolved.is_relative_to(_REPOSITORY) and not resolved.is_relative_to(_REPOSITORY/'data/research'):
         raise ResearchError('unsafe_path', 'repository writes are restricted to data/research')
     return resolved
@@ -66,8 +77,13 @@ def _safe(value):
     value = to_jsonable(value)
     if isinstance(value,dict):
         for key, item in value.items():
-            words = set(re.split(r'[_-]+',key.casefold())) if re.fullmatch(r'[a-zA-Z0-9_-]+',key) else set()
-            if (words & {'password','passwd','secret','token','credentials','login','terminal'}
+            separated = re.sub(r'([A-Z]+)([A-Z][a-z])',r'\1_\2',key)
+            separated = re.sub(r'([a-z0-9])([A-Z])',r'\1_\2',separated)
+            words = set(re.findall(r'[a-z]+',separated.casefold()))
+            # A Python source path mapped to a SHA-256 is fingerprint evidence,
+            # not a credential field (e.g. scripts/html-token-validator.py).
+            source_hash = '/' in key and key.endswith('.py') and isinstance(item,str) and _DIGEST.fullmatch(item)
+            if ((not source_hash and words & {'password','passwd','secret','token','credentials','login','terminal'})
                     or key.casefold() in {'source_time_raw','tick_volume','real_volume'}
                     or (key.casefold() in {'bars','ohlc','rates'} and isinstance(item,list))):
                 raise ResearchError('sensitive_artifact')
@@ -193,6 +209,7 @@ def _protocol(spec):
 
 
 def _begin(root,spec,run_id):
+    _safe(spec)
     path = root/'campaigns'/f'{spec.campaign_id}.json'
     with _lock(root/'campaigns'/'.catalog.lock'):
         protocol = _protocol(spec)
@@ -262,7 +279,8 @@ def read_bundle(directory,*,missing_report=False):
             run = replace(run,jobs=tuple(replace(j,records=tuple(rows[j.fingerprint])) for j in run.jobs))
             metrics = from_dict(MetricsReport,json.loads((directory/'metrics.json').read_text(encoding='utf-8')))
             evaluation = from_dict(EvaluationResult,json.loads((directory/'evaluation.json').read_text(encoding='utf-8')))
-        return {'run':run,'metrics':metrics,'evaluation':evaluation,'manifest':manifest}
+        return {'run':run,'metrics':metrics,'evaluation':evaluation,'manifest':manifest,
+                'job_diagnostics':diagnostics['jobs']}
     except (OSError,ValueError,KeyError,TypeError,AttributeError,ResearchError) as exc:
         raise ResearchError('artifact_hash_mismatch') from exc
 
@@ -275,11 +293,13 @@ def _publish(destination,run,metrics,evaluation):
     try:
         partial = run.status != 'complete'
         stored = replace(run,jobs=() if partial else tuple(replace(j,records=()) for j in run.jobs))
+        job_diagnostics = {j.fingerprint:{'status':j.status,'diagnostics':j.diagnostics,'quality':j.quality}
+                           for j in run.jobs}
         files = {'run.json':canonical_json(stored)+'\n',
                  'diagnostics.json':canonical_json({'schema_version':1,'evaluation':evaluation,
-                     'jobs':{j.fingerprint:{'status':j.status,'diagnostics':j.diagnostics,'quality':j.quality}
-                             for j in run.jobs}})+'\n',
-                 'report.md':render_report(stored if partial else run,metrics,evaluation)}
+                      'jobs':job_diagnostics})+'\n',
+                 'report.md':render_report(stored if partial else run,metrics,evaluation,
+                                           job_diagnostics=job_diagnostics)}
         if not partial:
             files.update({'trades.jsonl':''.join(canonical_json({'job':j.fingerprint,'record':r})+'\n'
                            for j in run.jobs for r in j.records),
@@ -315,6 +335,14 @@ def execute_run(spec,dataset,registry,root:Path)->ArtifactPaths:
         raise ResearchError('dataset_id_mismatch')
     code = capture_code(spec.code_baseline,repository=_REPOSITORY,
                         resources=(*_RESOURCES,*registry.resources(spec.strategy_id)))
+    # Reuse the runner's attested requirements validation before persistence.
+    # Attempts still precede replay, but malformed parameters are not attempts.
+    with resource_guard(code):
+        adapter = registry.create(spec.strategy_id)
+        implementation = adapter.implementation_files()
+        _requirements(adapter,spec)
+    verify_implementation(code,implementation)
+    verify_code(code)
     run_id = run_fingerprint(spec,code)
     state,ordinal = _begin(root,spec,run_id)
     try:
