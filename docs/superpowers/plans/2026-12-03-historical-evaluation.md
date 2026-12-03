@@ -219,8 +219,17 @@ focused correction GREEN was 157 passed. No second review was performed.
 - [x] Compare named failures/collection errors with preserved original, 7A, 7–9 and metrics inventories. Historical metrics evidence was research `486 passed, 1 skipped`, project `87 failed, 1692 passed, 4 skipped, 11 warnings, 6 errors`; these are past observations, not promised current results. Investigate any nominal addition/removal before concluding; do not incidentally fix legacy failures. Equal names do not prove equal causes or a regression-free project.
 - [x] Verify every inherited source hash and evidence snapshot; ensure source changes are confined to declared new evaluation/test files. Reconcile actual new paths in the additive manifest; run the existing code-fingerprint verification tests. Check final diff/whitespace only for this delivery, without normalizing preserved review files. Confirm other worktrees/target paths unchanged against their snapshots.
 - [x] Publish a new handoff and focused evidence documents with actual commands/results/commit IDs, original review, material fixes, exhaustive rulings, limitations and a new verified receipt. Never invoke old `publish_evidence.py`, `verify_evidence.py compare` or `close_integration.py seal` creation modes. Old closure verification, if needed, is read-only; do not repeat concluded Task 10 test runs for this plan's evidence.
-- [ ] Commit final documentation locally, verify final Git state and enumerate only disposable temporaries from this batch that may be removed after preservation. Do not delete evidence/data, alter other worktrees or integrate remotely without a separate authorization.
-- [ ] Present G3 with technical outcomes, remaining general-suite failures, unsupported/diagnostic ICT limits, deferred issues and the explicit request for human acceptance. **Stop.** Tasks 12–14 and G5 require subsequent authorization; do not infer approval from tests or from this sequence approval.
+- [x] Commit final documentation locally, verify final Git state and enumerate only disposable temporaries from this batch that may be removed after preservation. Do not delete evidence/data, alter other worktrees or integrate remotely without a separate authorization.
+- [x] Present G3 with technical outcomes, remaining general-suite failures, unsupported/diagnostic ICT limits, deferred issues and the explicit request for human acceptance. **Stop.** Tasks 12–14 and G5 require subsequent authorization; do not infer approval from tests or from this sequence approval.
+
+Documentary G3 submission is complete in the committed handoff's explicit request
+for human acceptance; the final response repeats that submission. Documentation
+commit `e97533c478e19e21ad7d2aeb5747684f97fea758` was read back: exactly seven
+documentation/evidence paths, no source/test changes, all 62 inventoried artifacts
+intact, clean index/worktree and fresh preservation verification exit 0.
+This follow-up changes only the mutable plan's factual closing status. No disposable
+temporary has been identified; preserve the branch, worktree and evidence workspace.
+**G3 acceptance is still pending. No push/merge or Tasks 12–14 are authorized.**
 
 ## Planning self-review and execution status
 
@@ -245,12 +254,13 @@ review intact. The ledger text snapshot normalizes one CRLF to LF; its exact pro
 bytes are inventoried, and no textual difference from its capture input exists.
 The plan snapshot matches its capture input exactly. No package was regenerated.
 Receipt SHA-256: `8869967ef4c1433a9f8b9f1b944eecdaec27836c054c3584f8e2648d8cbe03ca`.
-G3 remains pending explicit human acceptance; local documentation commit/read-back
-and the final response are the remaining closing actions at this checkpoint.
+At package capture, documentation commit/read-back and the final response were
+still pending. The documentary submission and commit verification are recorded
+above; G3 remains pending explicit human acceptance.
 
 - [x] Spec coverage mapped: §9→11A; §12 week/quantile requirements→11B; §12 inventory, primaries, sample and strict bounds→11C; §10 net integrity remains inherited; §14→review/G3 stop. Campaign registry/artifacts/CLI/benchmark intentionally remain in 12–14.
 - [x] Type consistency checked against current `contracts.py`: unchanged dataclasses and exact five public signatures; nested Config schemas fixed above. No nonexistent dependency-by-path property is assumed.
 - [x] Review Focus mapped to named tests in owning tasks; native/cost-copy identity, empty weeks, missing jobs, causal filters/aliases and numerical coverage each have explicit assertions.
 - [x] Step/proportion review: tasks carry separate RED/GREEN cycles and local commits; no production implementation body is prescribed where interfaces/tests determine it. Conservative temporal handling and caller-supplied metadata limitations are explicit rather than hidden trust assumptions.
 - [x] Human review of this saved plan confirms it captures the approved sequence: user replied “sim” on December 3, 2026; inline/TDD execution may begin within the stated boundaries.
-- [ ] Implementation/review/verification completed and G3 presented (not started during planning).
+- [x] Implementation/review/verification completed and G3 submission documented; explicit human acceptance remains pending.
