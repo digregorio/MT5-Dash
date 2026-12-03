@@ -114,6 +114,11 @@ Classification applies only to declared strategy/variant/path/cohort:
 
 ## Task 11A: Causal partitions, boundaries and purge
 
+**Completed locally:** `b085d9c` and manifest `76de01f`; task-done 165 passed,
+1 skipped, exit 0. The original step text below remains the approved checklist;
+the execution ledger and final evidence record each completed step. Actual target
+snapshot contained 47 paths, not the historical 46 mentioned in Step 1.
+
 **Files:** Create `services/research/evaluation.py`, `tests/research/evaluation_fixture.py`, `tests/research/test_partitions.py`; begin the new ledger/snapshots and additive manifest for these sources.
 
 **Interfaces:** Consume unchanged `CostedTrade`, `EvaluationProtocol`, `RecordPartitions`, `EventTime`, and `clock.event_in_range`. Produce `partition_records(records: Sequence[CostedTrade], protocol: EvaluationProtocol) -> RecordPartitions`. Fixture helpers: `protocol(**changes) -> EvaluationProtocol` defaults to the B/30-day/one-day-embargo split below; `record(name, *, decision, entry, exit, scenario='baseline', cost_r=0, **trade_changes) -> CostedTrade` wraps `cost_fixture.trade` with explicit matching synthetic provenance and `net_r=gross_r-cost_r`; `job(name, series, *, status='complete', paths=('main',), dependencies=None) -> JobCoverage` uses the series' physical instrument and defaults dependencies to that series; `cohort(name, series, *, strategy='fixture', variant='base', path='main', filters=None) -> CohortSpec` uses the supplied tuple of scored series and an empty filter map by default. Use immutable `replace`, never live resources.
@@ -138,6 +143,9 @@ Classification applies only to declared strategy/variant/path/cohort:
 **Deliverable:** Disjoint causal observation partitions with honest uncertainty and no reset/replay of strategies.
 
 ## Task 11B: Entry-week blocks and common bootstrap
+
+**Completed locally:** `29c2079`; task-done 197 passed, 1 skipped, exit 0.
+Numeric leaf equality is semantic (`4` equals `4.0`), not JSON lexical equality.
 
 **Files:** Modify `services/research/evaluation.py`, `tests/research/evaluation_fixture.py` only as needed; create `tests/research/test_bootstrap.py`; extend only the new source manifest/ledger.
 
@@ -164,6 +172,10 @@ Classification applies only to declared strategy/variant/path/cohort:
 **Deliverable:** Reproducible common-week uncertainty, not evidence that 100 trades/20 weeks guarantees statistical power.
 
 ## Task 11C: Scoped quality and declared-cohort classification
+
+**Completed locally:** `3d14a1a`; task-done 275 passed, 1 skipped, exit 0.
+One material TDD correction pass followed the independent review in `7b1af53`;
+focused correction GREEN was 157 passed. No second review was performed.
 
 **Files:** Modify `services/research/evaluation.py`, fixture and new manifest; create `tests/research/test_quality_scopes.py`, `tests/research/test_evaluation.py`.
 
@@ -201,16 +213,40 @@ Classification applies only to declared strategy/variant/path/cohort:
 
 ## Independent review, final verification and G3 handoff
 
-- [ ] Load `requesting-code-review` and dispatch one new independent read-only reviewer for the recorded BASE→implementation HEAD, using the approved native method. Supply spec/plan, G2 domain, interfaces, logs, changed-file list and prior handoffs as historical constraints. Review 11A–11C and their interaction with costs/runner/metrics, not a reacceptance of Task 10. Reviewer must not modify sources, run acquisition, push or seal old evidence.
-- [ ] Preserve the original review verbatim. Re-grade findings; address Critical/Important findings in one material TDD correction pass, logging RED→GREEN and focused regressions. Record minors/deferred items and every new ruling with its cost if wrong; do not claim a second review if only executor verification occurred. Unresolved material findings block presentation as ready for acceptance.
-- [ ] Load `verification-before-completion`. On the final source state, run `py -3.14 -B .superpowers/sdd/2026-12-02-historical-offline-7-9/spawn_offline_pytest.py tests/research -q` and the same launcher with `-q --continue-on-collection-errors` for the project. Use separate complete logs with command, HEAD/source hashes before/after, exit status and duration. No parallel full-suite runs, weakened sentinels, operational fixture changes or test-result assertions before completion.
-- [ ] Compare named failures/collection errors with preserved original, 7A, 7–9 and metrics inventories. Historical metrics evidence was research `486 passed, 1 skipped`, project `87 failed, 1692 passed, 4 skipped, 11 warnings, 6 errors`; these are past observations, not promised current results. Investigate any nominal addition/removal before concluding; do not incidentally fix legacy failures. Equal names do not prove equal causes or a regression-free project.
-- [ ] Verify every inherited source hash and evidence snapshot; ensure source changes are confined to declared new evaluation/test files. Reconcile actual new paths in the additive manifest; run the existing code-fingerprint verification tests. Check final diff/whitespace only for this delivery, without normalizing preserved review files. Confirm other worktrees/target paths unchanged against their snapshots.
-- [ ] Publish a new handoff and focused evidence documents with actual commands/results/commit IDs, original review, material fixes, exhaustive rulings, limitations and a new verified receipt. Never invoke old `publish_evidence.py`, `verify_evidence.py compare` or `close_integration.py seal` creation modes. Old closure verification, if needed, is read-only; do not repeat concluded Task 10 test runs for this plan's evidence.
+- [x] Load `requesting-code-review` and dispatch one new independent read-only reviewer for the recorded BASE→implementation HEAD, using the approved native method. Supply spec/plan, G2 domain, interfaces, logs, changed-file list and prior handoffs as historical constraints. Review 11A–11C and their interaction with costs/runner/metrics, not a reacceptance of Task 10. Reviewer must not modify sources, run acquisition, push or seal old evidence.
+- [x] Preserve the original review verbatim. Re-grade findings; address Critical/Important findings in one material TDD correction pass, logging RED→GREEN and focused regressions. Record minors/deferred items and every new ruling with its cost if wrong; do not claim a second review if only executor verification occurred. Unresolved material findings block presentation as ready for acceptance.
+- [x] Load `verification-before-completion`. On the final source state, run `py -3.14 -B .superpowers/sdd/2026-12-02-historical-offline-7-9/spawn_offline_pytest.py tests/research -q` and the same launcher with `-q --continue-on-collection-errors` for the project. Use separate complete logs with command, HEAD/source hashes before/after, exit status and duration. No parallel full-suite runs, weakened sentinels, operational fixture changes or test-result assertions before completion.
+- [x] Compare named failures/collection errors with preserved original, 7A, 7–9 and metrics inventories. Historical metrics evidence was research `486 passed, 1 skipped`, project `87 failed, 1692 passed, 4 skipped, 11 warnings, 6 errors`; these are past observations, not promised current results. Investigate any nominal addition/removal before concluding; do not incidentally fix legacy failures. Equal names do not prove equal causes or a regression-free project.
+- [x] Verify every inherited source hash and evidence snapshot; ensure source changes are confined to declared new evaluation/test files. Reconcile actual new paths in the additive manifest; run the existing code-fingerprint verification tests. Check final diff/whitespace only for this delivery, without normalizing preserved review files. Confirm other worktrees/target paths unchanged against their snapshots.
+- [x] Publish a new handoff and focused evidence documents with actual commands/results/commit IDs, original review, material fixes, exhaustive rulings, limitations and a new verified receipt. Never invoke old `publish_evidence.py`, `verify_evidence.py compare` or `close_integration.py seal` creation modes. Old closure verification, if needed, is read-only; do not repeat concluded Task 10 test runs for this plan's evidence.
 - [ ] Commit final documentation locally, verify final Git state and enumerate only disposable temporaries from this batch that may be removed after preservation. Do not delete evidence/data, alter other worktrees or integrate remotely without a separate authorization.
 - [ ] Present G3 with technical outcomes, remaining general-suite failures, unsupported/diagnostic ICT limits, deferred issues and the explicit request for human acceptance. **Stop.** Tasks 12–14 and G5 require subsequent authorization; do not infer approval from tests or from this sequence approval.
 
 ## Planning self-review and execution status
+
+Final source-state verification at `7b1af5372fbbfc6b23a79fc0feef753cb07e40f6`:
+research **643 passed, 1 skipped**, exit 0; project **87 failed, 1849 passed,
+4 skipped, 11 warnings, 6 errors**, exit 1. Four-baseline named inventories are
+equal, with no causal-equivalence or all-regressions-absent claim. The helper-only
+log adapter uses byte-preserving Latin-1 solely for this project log, whose
+inventoried fields are ASCII; inherited reader/log bytes remain unchanged.
+576 source hashes (570 inherited), 230 inherited artifacts, 47 target paths
+and other-worktree HEADs/branches were verified. No suite rerun for publication.
+
+The final package snapshots capture the pre-package checkpoint; packaging,
+documentation-commit and presentation checkboxes below/above are updated only in
+the mutable live plan after their actual results. Those live updates and the future
+documentation commit identity are excluded from the receipt; the immutable snapshots
+remain an honest record of their capture point, not a claim of later G3 acceptance.
+
+Package creation and independent verification are complete: 62 artifact paths,
+byte counts and hashes verified; comparison/receipt/test/manifest links and original
+review intact. The ledger text snapshot normalizes one CRLF to LF; its exact produced
+bytes are inventoried, and no textual difference from its capture input exists.
+The plan snapshot matches its capture input exactly. No package was regenerated.
+Receipt SHA-256: `8869967ef4c1433a9f8b9f1b944eecdaec27836c054c3584f8e2648d8cbe03ca`.
+G3 remains pending explicit human acceptance; local documentation commit/read-back
+and the final response are the remaining closing actions at this checkpoint.
 
 - [x] Spec coverage mapped: §9→11A; §12 week/quantile requirements→11B; §12 inventory, primaries, sample and strict bounds→11C; §10 net integrity remains inherited; §14→review/G3 stop. Campaign registry/artifacts/CLI/benchmark intentionally remain in 12–14.
 - [x] Type consistency checked against current `contracts.py`: unchanged dataclasses and exact five public signatures; nested Config schemas fixed above. No nonexistent dependency-by-path property is assumed.
