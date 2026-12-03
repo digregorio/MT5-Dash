@@ -1,0 +1,35 @@
+schema_version = 1
+root = "../../../data/research/results"
+
+[spec]
+schema_version = 1
+campaign_id = "illustrative-ict"
+dataset_id = "REPLACE-WITH-VERIFIED-DATASET-ID"
+strategy_id = "ict"
+variants = [{variant_id="declared-v1",parameters={clock_mode="native_input_parity"}}]
+evaluation = {start="2020-01-02T00:00:00Z",end="2020-01-02T12:00:00Z"}
+cost_mode = "gross_only"
+cohorts = [{cohort_id="primary",strategy_id="ict",variant_id="declared-v1",path="fast",series=[{source_uid="fixture-example",broker_symbol="GOLD",timeframe="M15"}],causal_filters={}}]
+memory_budget_mb = 512
+workers = 1
+seed = 20261201
+previous_campaigns = []
+
+[spec.code_baseline]
+commit = "ILLUSTRATIVE-NOT-APPROVED"
+source_manifest = {"services/research/adapters/ict.py"="REPLACE-WITH-APPROVED-SHA256-AND-COMPLETE-TRANSITIVE-MANIFEST"}
+approved_patch_hashes = []
+approval_reference = "ILLUSTRATIVE: replace only after human scope/source review"
+
+[spec.protocol]
+development = {start="2020-01-02T00:00:00Z",end="2020-01-02T06:00:00Z"}
+holdout = {start="2020-01-02T06:00:00Z",end="2020-01-02T12:00:00Z"}
+embargo_seconds = 0
+primary_series = [{source_uid="fixture-example",broker_symbol="GOLD",timeframe="M15"}]
+seed = 20261201
+resamples = 2000
+min_valid_resample_fraction = 0.95
+min_closed = 100
+min_nonempty_weeks = 20
+week_assignment = "entry_utc"
+cost_regime_policy = "entry_locked"

@@ -34,8 +34,9 @@ def registry(factory=FixtureAdapter):
 
 
 def frozen_case(tmp_path,*,symbols=('GOLD',),sources=('A',),parameters=None,variants=1,partial=False,
-                metadata_note=None):
+                metadata_note=None,context_bars=0):
     keys = []
+    start = MON-context_bars*900
     end = MON+1800
     archive=HistoryArchive(tmp_path/'archive.sqlite',root=tmp_path,forbidden=[])
     try:
@@ -44,13 +45,14 @@ def frozen_case(tmp_path,*,symbols=('GOLD',),sources=('A',),parameters=None,vari
             if metadata_note is not None:
                 desc = replace(desc,instrument=replace(desc.instrument,historical_assumption=metadata_note))
             for symbol in symbols:
-                req = request(desc,start=MON,end=end,symbol=symbol,timeframe='M15',chunk_id=source+symbol)
-                bars = tuple(Bar(t,100,101,99,100,1,None,0,t) for t in (MON,MON+900))
+                req = request(desc,start=start,end=end,symbol=symbol,timeframe='M15',chunk_id=source+symbol)
+                bars = tuple(Bar(t,100,101,99,100,1,None,0,t) for t in range(start,end,900))
                 if partial:
                     bars=bars[:1]
                 archive.commit_chunk(req,bars,coverage(req,bars=len(bars)),descriptor=desc,attempts=())
                 keys.append(req.series)
-        ds = DatasetSpec(tuple(keys),TimeRange(MON,end),end)
+        ds = DatasetSpec(tuple(keys),TimeRange(MON,end),end,
+                         context=TimeRange(start,MON) if context_bars else None)
         dataset=freeze_dataset(archive,ds,tmp_path/'snapshot',allow_partial=partial)
     finally:
         archive.close()
