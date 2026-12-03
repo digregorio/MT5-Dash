@@ -13,10 +13,11 @@ import numpy as np
 
 from .clock import event_in_range
 from .contracts import (
-    BootstrapResult, CostedTrade, EvaluationProtocol, EventTime, RecordPartitions, ResearchError,
+    BootstrapResult, CohortSpec, CostedTrade, EvaluationProtocol, EvaluationResult, EventTime, InstrumentKey,
+    JobCoverage, QualityIndex, QualityIssue, QualityScope, RecordPartitions, ResearchError,
     SeriesKey, TimeRange, WeeklyBlocks, canonical_json, from_dict, to_jsonable,
 )
-from .metrics import _cost_reason
+from .metrics import _cost_reason, _dimensions, summarize
 
 _PARTITIONS = ('development', 'holdout', 'purged', 'carry_in', 'censored', 'outside')
 
@@ -367,3 +368,319 @@ def bootstrap_expectancy(blocks: WeeklyBlocks, protocol: EvaluationProtocol) -> 
         for target, value in zip(outputs, nested, strict=True):
             target[group_key] = value
     return BootstrapResult(outputs[0], indices, outputs[1], outputs[2], outputs[3])
+
+
+_FILTERS = frozenset(('direction', 'entry_year_utc', 'session', 'killzone', 'canonical_symbol', 'asset_class'))
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _instrument(series):
+    return InstrumentKey(series.source_uid, series.broker_symbol)
+
+
+def _validate_cohort(cohort):
+    """Validate explicit declarations, returning only caller-frozen series labels."""
+    try:
+        if (not isinstance(cohort, CohortSpec)
+                or any(not _text(v) or v.strip().lower() in ('all', '*') for v in
+                       (cohort.cohort_id, cohort.strategy_id, cohort.variant_id, cohort.path))
+                or not cohort.series or any(not isinstance(s, SeriesKey) for s in cohort.series)
+                or len(set(cohort.series)) != len(cohort.series)
+                or not isinstance(cohort.causal_filters, Mapping)
+                or set(cohort.causal_filters)-{'where', 'series_metadata'}):
+            raise ResearchError('invalid_cohort')
+        where = cohort.causal_filters.get('where', {})
+        if not isinstance(where, Mapping) or set(where)-_FILTERS:
+            raise ResearchError('invalid_cohort')
+        for field, values in where.items():
+            if not isinstance(values, (tuple, list)) or not values:
+                raise ResearchError('invalid_cohort')
+            for value in values:
+                if not ((type(value) is int or value == 'unknown') if field == 'entry_year_utc' else _text(value)):
+                    raise ResearchError('invalid_cohort')
+        metadata = cohort.causal_filters.get('series_metadata', ())
+        if not isinstance(metadata, (tuple, list)):
+            raise ResearchError('invalid_cohort')
+        labels = {}
+        for item in metadata:
+            if not isinstance(item, Mapping) or set(item) != {'series', 'canonical_symbol', 'asset_class'}:
+                raise ResearchError('invalid_cohort')
+            series = from_dict(SeriesKey, item['series'])
+            if (series not in cohort.series or series in labels
+                    or not _text(item['canonical_symbol']) or not _text(item['asset_class'])):
+                raise ResearchError('invalid_cohort')
+            labels[series] = {name: item[name] for name in ('canonical_symbol', 'asset_class')}
+        return labels
+    except (TypeError, ValueError, AttributeError, KeyError, ResearchError) as exc:
+        raise ResearchError('invalid_cohort') from exc
+
+
+def _wild(value, actual):
+    return value in (None, '*') or value == actual
+
+
+def _validate_quality(quality):
+    try:
+        if not isinstance(quality, QualityIndex):
+            raise ResearchError('invalid_quality_index')
+        jobs = {}
+        for job in quality.jobs:
+            if (not isinstance(job, JobCoverage) or not _text(job.job_id) or job.job_id == '*'
+                    or job.job_id in jobs or not isinstance(job.instrument, InstrumentKey)
+                    or any(not isinstance(s, SeriesKey) or _instrument(s) != job.instrument for s in job.dependencies)
+                    or len(set(job.dependencies)) != len(job.dependencies)
+                    or any(not _text(p) or p.strip().lower() in ('all', '*') for p in job.paths)
+                    or len(set(job.paths)) != len(job.paths) or not _text(job.status)):
+                raise ResearchError('invalid_quality_index')
+            jobs[job.job_id] = job
+        for issue in quality.issues:
+            if (not isinstance(issue, QualityIssue) or not _text(issue.code)
+                    or issue.severity not in ('blocking', 'warning')
+                    or not isinstance(issue.scope, QualityScope) or not isinstance(issue.evidence, Mapping)
+                    or (issue.interval is not None and not isinstance(issue.interval, TimeRange))):
+                raise ResearchError('invalid_quality_index')
+            scope = issue.scope
+            for field in ('job_id', 'strategy_id', 'variant_id', 'path'):
+                value = getattr(scope, field)
+                if value is not None and not _text(value):
+                    raise ResearchError('invalid_quality_index')
+            if scope.series is not None and not isinstance(scope.series, SeriesKey):
+                raise ResearchError('invalid_quality_index')
+            if scope.job_id not in (None, '*'):
+                if scope.job_id not in jobs or (scope.series is not None and scope.series not in jobs[scope.job_id].dependencies):
+                    raise ResearchError('invalid_quality_index')
+            if 'dependent_paths' in issue.evidence:
+                paths = issue.evidence['dependent_paths']
+                if not isinstance(paths, (tuple, list)) or not paths or any(not _text(p) for p in paths):
+                    raise ResearchError('invalid_quality_index')
+            canonical_json(issue)
+        return jobs
+    except (TypeError, ValueError, AttributeError, KeyError, ResearchError) as exc:
+        raise ResearchError('invalid_quality_index') from exc
+
+
+def _expected(quality, cohort):
+    expected, matched, generated = [], {}, []
+    for series in sorted(cohort.series, key=canonical_json):
+        candidates = sorted((j for j in quality.jobs if j.instrument == _instrument(series)), key=lambda j: j.job_id)
+        matched.update((j.job_id, j) for j in candidates)
+        reason = 'missing_expected_job' if not candidates else 'ambiguous_expected_job' if len(candidates) > 1 else None
+        if reason:
+            expected.append(dict(series=to_jsonable(series), job_id=None, status='missing' if not candidates else 'ambiguous',
+                                 dependencies=[], candidate_job_ids=[j.job_id for j in candidates]))
+            generated.append(QualityIssue(reason, 'blocking', {'candidate_job_ids': [j.job_id for j in candidates]},
+                QualityScope(series=series, strategy_id=cohort.strategy_id, variant_id=cohort.variant_id, path=cohort.path)))
+            continue
+        job = candidates[0]
+        expected.append(dict(series=to_jsonable(series), job_id=job.job_id, status=job.status,
+                             dependencies=to_jsonable(job.dependencies), candidate_job_ids=[job.job_id]))
+        for condition, code in ((series not in job.dependencies, 'missing_job_dependency'),
+                                (cohort.path not in job.paths, 'missing_job_path')):
+            if condition:
+                generated.append(QualityIssue(code, 'blocking', {}, QualityScope(job_id=job.job_id,
+                    series=series, strategy_id=cohort.strategy_id, variant_id=cohort.variant_id, path=cohort.path)))
+    return expected, tuple(matched.values()), generated
+
+
+def _issue_for_job(issue, job):
+    return _wild(issue.scope.job_id, job.job_id) and (issue.scope.series is None or issue.scope.series in job.dependencies)
+
+
+def _issue_for_cohort(issue, cohort, jobs):
+    scope = issue.scope
+    if not _wild(scope.strategy_id, cohort.strategy_id) or not _wild(scope.variant_id, cohort.variant_id):
+        return False
+    paths = issue.evidence.get('dependent_paths')
+    if paths is None:
+        path_match = _wild(scope.path, cohort.path)
+    elif scope.path not in (None, '*') and scope.path not in paths and '*' not in paths:
+        path_match = True  # Contradictory explicit claims cannot certify independence.
+    else:
+        path_match = cohort.path in paths or '*' in paths
+    if not path_match:
+        return False
+    if scope.job_id not in (None, '*') and not any(j.job_id == scope.job_id for j in jobs):
+        return False
+    dependencies = set(cohort.series) | {s for j in jobs for s in j.dependencies}
+    return scope.series is None or scope.series in dependencies
+
+
+def quality_for_cohort(quality: QualityIndex, cohort: CohortSpec,
+                       protocol: EvaluationProtocol) -> tuple[QualityIssue, ...]:
+    """Join complete jobs and conservative dependency scopes, never surviving trades."""
+    _validate_protocol(protocol)
+    _validate_cohort(cohort)
+    _validate_quality(quality)
+    _, jobs, issues = _expected(quality, cohort)
+    issues.extend(i for i in quality.issues if _issue_for_cohort(i, cohort, jobs))
+    for job in jobs:
+        reason = None
+        if job.status not in ('complete', 'partial'):
+            reason = 'failed_expected_job'
+        elif job.status == 'partial' and not any(i.severity == 'blocking' and _issue_for_job(i, job) for i in quality.issues):
+            reason = 'unexplained_partial_job'
+        if reason:
+            issues.append(QualityIssue(reason, 'blocking', {'status': job.status}, QualityScope(
+                job_id=job.job_id, strategy_id=cohort.strategy_id, variant_id=cohort.variant_id, path=cohort.path)))
+    unique = {canonical_json(i): i for i in issues}
+    return tuple(unique[key] for key in sorted(unique))
+
+
+def _matches(row, cohort, metadata):
+    trade = row.trade
+    if (trade.strategy_id != cohort.strategy_id or trade.variant_id != cohort.variant_id
+            or trade.path != cohort.path or trade.series not in cohort.series):
+        return False
+    dimensions = _dimensions(row)
+    dimensions.update(metadata.get(trade.series, dict(canonical_symbol='unknown', asset_class='unknown')))
+    return all(dimensions[field] in values for field, values in cohort.causal_filters.get('where', {}).items())
+
+
+def _primaries_ready(cohort, metadata, protocol):
+    if len(cohort.series) == 1:
+        return True
+    return (len(metadata) == len(cohort.series)
+            and all(s in protocol.primary_series for s in cohort.series)
+            and len({metadata[s]['canonical_symbol'] for s in cohort.series}) == len(cohort.series))
+
+
+def _cohort_blocks(rows, cohort, protocol):
+    """Include every declared member and both named scenarios even without rows."""
+    blocks = weekly_blocks(rows, protocol)
+    groups = to_jsonable(blocks.groups)
+    for scenario in sorted({'baseline', 'stress'} | {r.scenario for r in rows}):
+        key = canonical_json([cohort.strategy_id, cohort.variant_id, cohort.path, scenario])
+        group = groups.setdefault(key, dict(dimensions=dict(zip(_DIMENSIONS,
+            (cohort.strategy_id, cohort.variant_id, cohort.path, scenario))), by_series={}))
+        for series in sorted(cohort.series, key=canonical_json):
+            group['by_series'].setdefault(canonical_json(series),
+                dict(_make_leaf((), blocks.weeks), series=to_jsonable(series)))
+        group['pooled_trade_diagnostic'] = _pool_leaves(group['by_series'].values(), len(blocks.weeks))
+    return WeeklyBlocks(blocks.weeks, groups, blocks.ambiguous_record_ids)
+
+
+def _scenario_report(group, key, bootstrap, protocol, present):
+    def leaf_report(leaf, series_key=None):
+        def value(source):
+            node = source[key]
+            return node['pooled_trade_diagnostic'] if series_key is None else node['by_series'][series_key]
+        interval, valid, invalid, reasons = (value(source) for source in
+            (bootstrap.intervals, bootstrap.valid, bootstrap.invalid, bootstrap.reasons))
+        reasons = set(reasons) | set(leaf['reasons'])
+        if not present:
+            reasons.add('missing_scenario')
+        if leaf['closed_count'] < protocol.min_closed:
+            reasons.add('insufficient_closed')
+        if leaf['nonempty_weeks'] < protocol.min_nonempty_weeks:
+            reasons.add('insufficient_nonempty_weeks')
+        if valid < _minimum_valid(protocol):
+            reasons.add('insufficient_valid_resamples')
+        return dict(to_jsonable(leaf), interval=to_jsonable(interval), valid=valid, invalid=invalid,
+                    reasons=sorted(reasons))
+    result = leaf_report(group['pooled_trade_diagnostic'])
+    result['by_series'] = {s: leaf_report(leaf, s) for s, leaf in sorted(group['by_series'].items())}
+    return result
+
+
+def _native(rows):
+    return {r.trade.record_id: r.trade for r in rows}
+
+
+def _denominators(rows, holdout, expected, scenarios):
+    native, scored = _native(rows), _native(holdout)
+    jobs = {canonical_json(_instrument(from_dict(SeriesKey, j['series']))): j for j in expected}
+    coverage = {}
+    for scenario in scenarios:
+        closed = [r for r in holdout if r.scenario == scenario and r.trade.status == 'closed']
+        known = sum(_closed_reason(r) is None for r in closed)
+        coverage[scenario] = dict(closed=len(closed), known_closed=known, unknown_closed=len(closed)-known,
+                                 complete=bool(closed) and known == len(closed))
+    return dict(expected_jobs=len(jobs), matched_jobs=sum(j['job_id'] is not None for j in jobs.values()),
+        missing_jobs=sum(j['status'] == 'missing' for j in jobs.values()),
+        failed_jobs=sum(j['status'] not in ('complete', 'missing') for j in jobs.values()),
+        native_records=len(native), holdout_native_records=len(scored),
+        statuses=dict(sorted(Counter(t.status for t in native.values()).items())),
+        native_statuses=dict(sorted(Counter(t.native_status for t in native.values()).items())),
+        sample_statuses=dict(sorted(Counter(t.sample_status for t in native.values()).items())),
+        eligible_closed=sum(t.status == 'closed' and t.sample_status == 'eligible' for t in scored.values()),
+        cost_coverage=coverage,
+        by_scenario={s: dict(closed_count=r['closed_count'], nonempty_weeks=r['nonempty_weeks'],
+            ambiguous_week_count=len(r['ambiguous_record_ids']),
+            by_series={k: dict(closed_count=v['closed_count'], nonempty_weeks=v['nonempty_weeks'],
+                ambiguous_week_count=len(v['ambiguous_record_ids'])) for k, v in r['by_series'].items()})
+            for s, r in scenarios.items()})
+
+
+def evaluate(records: Sequence[CostedTrade], protocol: EvaluationProtocol, *,
+             quality: QualityIndex, cohorts: tuple[CohortSpec, ...]) -> EvaluationResult:
+    """Triage declared holdout samples; no campaign, preregistration or live approval.
+
+    Cost copies are observations, not new native trades. Quality and expected jobs
+    are supplied independently, including members that emitted no observations.
+    """
+    _validate_protocol(protocol)
+    _validate_quality(quality)
+    if not isinstance(cohorts, tuple):
+        raise ResearchError('invalid_cohort')
+    metadata = [_validate_cohort(c) for c in cohorts]
+    if len({c.cohort_id for c in cohorts}) != len(cohorts):
+        raise ResearchError('invalid_cohort')
+    parts = partition_records(records, protocol)  # validates ALL native/scenario copies before filtering
+    output = {}
+    for cohort, labels in sorted(zip(cohorts, metadata), key=lambda item: item[0].cohort_id):
+        selected = {name: tuple(r for r in getattr(parts, name) if _matches(r, cohort, labels))
+                    for name in _PARTITIONS}
+        rows = tuple(r for name in _PARTITIONS for r in selected[name])
+        holdout = selected['holdout']
+        issues = quality_for_cohort(quality, cohort, protocol)
+        expected, _, _ = _expected(quality, cohort)
+        blocks = _cohort_blocks(holdout, cohort, protocol)
+        boot = bootstrap_expectancy(blocks, protocol)
+        scenarios = {}
+        for key, group in sorted(blocks.groups.items()):
+            scenario = group['dimensions']['scenario']
+            scenarios[scenario] = _scenario_report(group, key, boot, protocol,
+                any(r.scenario == scenario for r in holdout))
+        baseline, stress = scenarios['baseline'], scenarios['stress']
+        reasons = set()
+        if any(i.severity == 'blocking' for i in issues):
+            reasons.add('blocking_quality')
+        if not _primaries_ready(cohort, labels, protocol):
+            reasons.add('unresolved_primary_series')
+        # Supplied invalid observations cannot be removed to manufacture a clean
+        # original sample, even if a particular bootstrap draw misses their week.
+        if any(_closed_reason(r) is not None for r in holdout if r.trade.status == 'closed'):
+            reasons.add('invalid_original_sample')
+        if blocks.ambiguous_record_ids:
+            reasons.add('ambiguous_entry_week')
+        reasons.update(baseline['reasons'])
+        classification = 'inconclusive'
+        if not reasons:
+            upper, lower = baseline['interval']['upper_r'], baseline['interval']['lower_r']
+            if _finite(upper) and upper < 0:
+                classification = 'unfavorable'
+            else:
+                if {r.trade.record_id for r in holdout if r.scenario == 'baseline'} != {
+                        r.trade.record_id for r in holdout if r.scenario == 'stress'}:
+                    reasons.add('scenario_record_mismatch')
+                reasons.update(stress['reasons'])
+                stress_lower = stress['interval']['lower_r']
+                if not reasons and _finite(lower) and lower > 0 and _finite(stress_lower) and stress_lower > 0:
+                    classification = 'favorable_conditional'
+                elif not reasons:
+                    reasons.add('bounds_not_strictly_decisive')
+        output[cohort.cohort_id] = dict(declaration=to_jsonable(cohort), classification=classification,
+            reasons=sorted(reasons), quality_issues=to_jsonable(issues), expected_jobs=expected,
+            denominators=_denominators(rows, holdout, expected, scenarios),
+            partitions={name: dict(native_count=len(_native(values)), observation_count=len(values),
+                observation_ids=[[r.scenario, r.trade.record_id] for r in values]) for name, values in selected.items()},
+            scenarios=scenarios,
+            descriptive_by_entry_year_utc=to_jsonable(summarize(rows,
+                group_by=('strategy', 'variant_id', 'scenario', 'path', 'entry_year_utc'))),
+            limitations=['scenario_cost_assumptions_not_execution_guarantees', 'not_funded_portfolio_equity',
+                'trade_weighted_r_may_be_concentrated_by_series', 'exploratory_selection_not_authenticated_preregistration',
+                'no_live_authorization'])
+    return EvaluationResult(output)
