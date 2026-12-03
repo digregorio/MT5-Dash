@@ -171,8 +171,17 @@ def test_two_processes_publish_one_verified_result(tmp_path):
     config = tmp_path/'spec.json'
     config.write_text(canonical_json(spec), encoding='utf-8')
     script = '''
-import json,sys
+import importlib.util,json,sys
 from pathlib import Path
+root = Path(sys.argv[4])
+name = 'services.research.provenance'
+module = sys.modules.get(name)
+if module is None:
+    source = importlib.util.spec_from_file_location(name,root/'services/research/provenance.py')
+    module = importlib.util.module_from_spec(source)
+    sys.modules[name] = module
+    source.loader.exec_module(module)
+module.install()
 from services.research.artifacts import execute_run
 from services.research.contracts import RunSpec,from_dict
 from services.research.datasets import open_dataset
@@ -180,7 +189,7 @@ from tests.research.runner_fixture import registry
 p=execute_run(from_dict(RunSpec,json.loads(Path(sys.argv[1]).read_text())),open_dataset(Path(sys.argv[2])),registry(),Path(sys.argv[3]))
 print(p.root)
 '''
-    args = [sys.executable,'-B','-c',script,str(config),str(dataset.path),str(tmp_path/'results')]
+    args = [sys.executable,'-B','-c',script,str(config),str(dataset.path),str(tmp_path/'results'),str(Path(__file__).resolve().parents[2])]
     processes = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
     results = [p.communicate(timeout=90) for p in processes]
     assert [p.returncode for p in processes] == [0,0], results

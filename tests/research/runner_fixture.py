@@ -23,7 +23,7 @@ def baseline():
     names = set(original['source_manifest'])
     for d in ('services/research','tests/research'):
         names.update(p.relative_to(ROOT).as_posix() for p in (ROOT/d).rglob('*.py'))
-    names.add('services/ict/replay.py')
+    names.update(('services/ict/replay.py','scripts/benchmark_research.py'))
     return CodeBaseline(original['commit'],{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in sorted(names)},(), 'synthetic-test-scope-only')
 
 

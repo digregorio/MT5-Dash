@@ -121,3 +121,37 @@ de universo, séries, intervalo, fonte, perfis históricos, custos, splits, base
 de código e orçamento. A conferência de paths/account após initialize é defesa
 adicional, não pode desfazer uma conexão errada; por isso não substitui o preflight.
 Não inserir login/password/tokens no TOML. Sem G5, encerrar offline.
+
+## Benchmark sintético reproduzível
+
+```powershell
+py -3.14 -B scripts/benchmark_research.py --strategy dst --bars 10000 --workers 1 --memory-budget-mb 512 --output data/research/benchmarks/dst-10000.json
+py -3.14 -B scripts/benchmark_research.py --strategy ict --bars 2000 --workers 1 --memory-budget-mb 512 --output data/research/benchmarks/ict-2000.json
+```
+
+Repetir em 2× e 4× barras sem mudar seed/configuração. O script instala atestação
+em filho limpo e usa aquisição fake → archive → freeze → runner/adaptador real →
+custos baseline/stress → métricas/avaliação → publicação. A origem é sempre
+`fixture`: motivos de preço repetidos com timestamps crescentes, sem reiniciar o
+replay, sem trades fabricados e sem conexão MT5. O mínimo de 576 barras contém
+reversões DST e um motivo ICT não vazio; sucesso exige registros e replay real.
+
+O JSON inclui contagens, hashes semânticos repetíveis, bytes de bundle/árvore,
+`perf_counter` por fase e orçamento. `acquisition` inclui construção sintética,
+archive e freeze; `execution` inclui o fluxo de publicação. Leitura/replay vêm da
+telemetria do runner. Custos/relatório são observados por `sys.setprofile` nos
+código-objetos originais, sem substituí-los; há overhead de instrumentação e as
+fases se sobrepõem a `execution`, portanto não se somam como fases exclusivas.
+Somente `workers=1` é aceito para atribuir esses tempos no mesmo processo.
+
+A reserva de memória é **estimada/cooperativa**, não limite RSS imposto pelo SO.
+O pico RSS medido é de todo o processo e inclui construção de fixture/imports,
+não um delta isolado de job; fica identificado separadamente. Orçamento excedido
+ou execução vazia/parcial não produz medição de sucesso. Não há truncamento nem
+divisão de cronologia para fazê-la caber. Output e árvore irmã `*-fixture` devem
+ser novos e permanecem para auditoria; não se sobrescrevem medições anteriores.
+Tempos sintéticos não prometem desempenho de anos de histórico ou vantagem de
+workers paralelos, nem validam custo, feed, fills ou independência estatística.
+
+Medições 1×/2×/4× e limites observados: `2026-12-03-historical-integration.md`.
+Esse handoff submete G4 à revisão humana, sem autorizar G5.

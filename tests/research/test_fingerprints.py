@@ -286,7 +286,10 @@ except ResearchError as exc:
 else:
  print('ACCEPTED_UNVERIFIED')
 '''
-    result=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path)],text=True,capture_output=True,check=True)
+    # This negative case must start WITHOUT a test-suite sitecustomize attestor:
+    # the helper intentionally loads before research installs source provenance.
+    env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+    result=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path)],text=True,capture_output=True,check=True,env=env)
     assert result.stdout.strip()=='unverifiable_implementation'
 
 
