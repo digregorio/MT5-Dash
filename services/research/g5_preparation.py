@@ -9,7 +9,7 @@ import tomllib
 
 from .acquisition import plan_chunks
 from .configuration import load_config
-from .contracts import ResearchError, immutable, to_jsonable
+from .contracts import ResearchError, fingerprint, immutable, to_jsonable
 
 _REQUIRED_FIELDS = frozenset({
     'schema_version', 'acquire_config', 'g4_acceptance_reference',
@@ -175,3 +175,80 @@ def _load_inputs(config_path: Path) -> PreparationInputs:
         acquire_config_sha256=acquire_config_sha256,
         acquire_data=immutable(acquire_data),
     )
+
+
+def prepare(config_path: Path) -> dict[str, object]:
+    """Return the deterministic, redacted structural-preparation receipt."""
+    inputs = _load_inputs(config_path)
+    wrapper = inputs.wrapper
+    spec = inputs.acquire_data['spec']
+    terminal = spec.terminal
+
+    sanitized_wrapper = {
+        key: value for key, value in wrapper.items()
+        if key not in {
+            'acquire_config', 'g4_acceptance_reference', 'human_approval_reference',
+        }
+    }
+    sanitized_wrapper.update({
+        'acquire_config': {
+            'path_sha256': inputs.acquire_path_sha256,
+            'config_sha256': inputs.acquire_config_sha256,
+        },
+        'g4_acceptance_reference': {'present': True, 'valid': True},
+        'human_approval_reference': {'present': True, 'valid': True},
+        'policy_exception_reference': {'present': True, 'valid': True},
+        'provisioning_approval_reference': {'present': True, 'valid': True},
+    })
+    preparation_fingerprint = fingerprint({
+        'schema': 'g5-preparation-v1',
+        'wrapper': sanitized_wrapper,
+        'acquire_config': {
+            'path_sha256': inputs.acquire_path_sha256,
+            'config_sha256': inputs.acquire_config_sha256,
+        },
+    })
+
+    return {
+        'status': 'prepared',
+        'authorization': 'not_granted',
+        'preparation_fingerprint': preparation_fingerprint,
+        'acquire_config': {
+            'path_sha256': inputs.acquire_path_sha256,
+            'config_sha256': inputs.acquire_config_sha256,
+        },
+        'scope': {
+            'source': {
+                'source_uid': spec.source.source_uid,
+                'broker_server': spec.source.broker_server,
+                'feed_label': spec.source.feed_label,
+            },
+            'series': [{
+                'source_uid': item.source_uid,
+                'broker_symbol': item.broker_symbol,
+                'timeframe': item.timeframe,
+            } for item in spec.series],
+            'requested_range': {
+                'start': spec.requested.start,
+                'end': spec.requested.end,
+            },
+            'clock_mode': wrapper['clock_mode'],
+            'cost_mode': wrapper['cost_mode'],
+        },
+        'approvals': {
+            'g4_acceptance_present': True,
+            'policy_exception_present': True,
+            'provisioning_present': True,
+            'human_approval_present': True,
+        },
+        'checks': {
+            'paths_structurally_safe': True,
+            'approval_references_structurally_valid': True,
+            'credentials_absent': True,
+        },
+        'pending_checks': [
+            'filesystem_existence_and_identity',
+            'runtime_terminal_and_data_directory_identity_after_initialize',
+            'external_approval_authenticity',
+        ],
+    }

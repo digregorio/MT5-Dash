@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from services.research.contracts import ResearchError, to_jsonable
+from services.research.contracts import ResearchError, canonical_json, to_jsonable
 from .cli_fixture import config
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -215,3 +215,96 @@ def test_g5_wrapper_rejects_invalid_or_credential_shaped_references(tmp_path):
             _load_inputs(wrapper)
         assert 'DO-NOT-KEEP' not in str(raised.value)
         assert 'SECRET-VALUE-DO-NOT-KEEP' not in str(raised.value)
+
+
+def test_g5_receipt_is_deterministic_redacted_and_bound_to_inputs(tmp_path):
+    wrapper_path, acquire_path, wrapper = _valid_config_files(tmp_path)
+    module = importlib.import_module('services.research.g5_preparation')
+
+    receipt = module.prepare(wrapper_path)
+    reordered_path = config(tmp_path/'g5-reordered.toml', **dict(reversed(tuple(wrapper.items()))))
+    reordered = module.prepare(reordered_path)
+
+    assert canonical_json(receipt) == canonical_json(reordered)
+    assert receipt == {
+        'status': 'prepared',
+        'authorization': 'not_granted',
+        'preparation_fingerprint': receipt['preparation_fingerprint'],
+        'acquire_config': {
+            'path_sha256': receipt['acquire_config']['path_sha256'],
+            'config_sha256': receipt['acquire_config']['config_sha256'],
+        },
+        'scope': {
+            'source': {
+                'source_uid': 'fixture-example',
+                'broker_server': 'EXAMPLE-NOT-APPROVED',
+                'feed_label': 'fixture',
+            },
+            'series': [{
+                'source_uid': 'fixture-example',
+                'broker_symbol': 'GOLD',
+                'timeframe': 'M15',
+            }],
+            'requested_range': {'start': 1577836800, 'end': 1578009600},
+            'clock_mode': 'native_input_parity',
+            'cost_mode': 'gross_only',
+        },
+        'approvals': {
+            'g4_acceptance_present': True,
+            'policy_exception_present': True,
+            'provisioning_present': True,
+            'human_approval_present': True,
+        },
+        'checks': {
+            'paths_structurally_safe': True,
+            'approval_references_structurally_valid': True,
+            'credentials_absent': True,
+        },
+        'pending_checks': [
+            'filesystem_existence_and_identity',
+            'runtime_terminal_and_data_directory_identity_after_initialize',
+            'external_approval_authenticity',
+        ],
+    }
+    for digest in (
+        receipt['preparation_fingerprint'], receipt['acquire_config']['path_sha256'],
+        receipt['acquire_config']['config_sha256'],
+    ):
+        assert len(digest) == 64
+        assert all(character in '0123456789abcdef' for character in digest)
+
+    terminal = module._load_inputs(wrapper_path).acquire_data['spec'].terminal
+    hidden_values = (
+        wrapper['g4_acceptance_reference'], wrapper['human_approval_reference'],
+        terminal['policy_exception_reference'], terminal['provisioning_approval_reference'],
+        terminal['executable'], terminal['expected_data_directory'],
+        *terminal['forbidden_executables'], *terminal['forbidden_data_directories'],
+    )
+    serialized = canonical_json(receipt)
+    assert all(value not in serialized for value in hidden_values)
+
+    different_reference_path = config(
+        tmp_path/'g5-different-reference.toml',
+        **{**wrapper, 'human_approval_reference': 'G5-REVIEW-NEW-2026'},
+    )
+    assert module.prepare(different_reference_path)['preparation_fingerprint'] == receipt['preparation_fingerprint']
+
+    different_metadata_path = config(
+        tmp_path/'g5-different-metadata.toml', **{**wrapper, 'split_id': 'SPLIT-OTHER-2026'},
+    )
+    assert module.prepare(different_metadata_path)['preparation_fingerprint'] != receipt['preparation_fingerprint']
+
+    alternate_directory = tmp_path/'alternate'
+    alternate_directory.mkdir()
+    alternate_acquire = alternate_directory/'acquire.toml'
+    alternate_acquire.write_bytes(acquire_path.read_bytes())
+    different_path_wrapper = config(
+        tmp_path/'g5-different-path.toml',
+        **{**wrapper, 'acquire_config': 'alternate/acquire.toml'},
+    )
+    assert module.prepare(different_path_wrapper)['preparation_fingerprint'] != receipt['preparation_fingerprint']
+
+    acquire_path.write_bytes(acquire_path.read_bytes() + b'\n# content fingerprint change\n')
+    different_content = module.prepare(wrapper_path)
+    assert different_content['acquire_config']['config_sha256'] != receipt['acquire_config']['config_sha256']
+    assert different_content['preparation_fingerprint'] != receipt['preparation_fingerprint']
