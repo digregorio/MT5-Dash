@@ -87,9 +87,15 @@ O resultado é uma aproximação baseada em **tick volume de candles**, distribu
 
 ## 5. Ciclo de vida e semântica congelada
 
+### Navegação e apresentação
+
+- A aba dedicada **Value Profile** (`#vp`) concentra o diagnóstico; **Alertas ICT/SMC** permanece dedicada a ideias, gráfico, resultado medido e feed.
+- Execução/progresso, cobertura, seletores de coorte, comparação primária e conclusão ficam no fluxo principal. **Observações e exclusões**, **diagnósticos secundários** e **execuções anteriores e continuações** começam recolhidos em `<details>`, sem alterar os dados ou o controller.
+- Ao abrir uma observação, a UI navega para `#ict/<idea_id>`. A execução selecionada é preservada em `sessionStorage` sob `ict_vp_run_id` e usada pelo gráfico da ideia em `vp_run_id`, mantendo a camada **VP anterior** correta ao alternar entre abas.
+
 ### Início
 
-Na página **Alertas ICT/SMC**, painel **Diagnóstico Value Profile — Fase A**, clique em **Iniciar diagnóstico**. A UI envia:
+Na aba **Value Profile** (`#vp`), clique em **Iniciar diagnóstico**. A UI envia:
 
 ```json
 {"days": 90, "sources": ["live", "replay"]}

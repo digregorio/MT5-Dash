@@ -63,8 +63,8 @@ function observationFilter(snapshot, status, group) {
   return snapshot.observationStatus === status && snapshot.observationGroup === group;
 }
 
-export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange }) {
-  const [controller] = useState(() => createVpDiagnosticController(api));
+export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange, initialRunId }) {
+  const [controller] = useState(() => createVpDiagnosticController(api, { initialRunId }));
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
 
   useEffect(() => {
@@ -89,6 +89,7 @@ export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange
   const heartbeat = health?.worker_heartbeat || snapshot.workerHeartbeat;
   const workerOffline = heartbeat?.status !== 'fresh';
   const runOptions = snapshot.runs.length ? snapshot.runs : run ? [run] : [];
+  const previousRuns = runOptions.filter(item => item.run_id !== snapshot.selectedRunId);
   const activeObservation = (status, group) => observationFilter(snapshot, status, group);
   const observationProvenance = `${snapshot.selectedRunId || '—'} · status ${snapshot.observationStatus || 'todos'} · grupo ${snapshot.observationGroup || 'todos'}`;
 
@@ -127,16 +128,6 @@ export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange
           <div><dt>Pendentes</dt><dd>{pending}</dd></div>
           <div><dt>Falhas</dt><dd>{failed}</dd></div>
         </dl>
-        <div className="vp-exclusions">
-          <h3>Principais exclusões</h3>
-          {Object.entries(summary?.exclusions || {}).length ? <div className="vp-reason-list">
-            {Object.entries(summary.exclusions).slice(0, 5).map(([reason, count]) => (
-              <button type="button" key={reason} onClick={() => void controller.selectObservations({ status: 'excluded', group: reason })}>
-                {EXCLUSION_LABELS[reason] || reason} <b>{count}</b>
-              </button>
-            ))}
-          </div> : <span className="muted">Nenhuma exclusão registrada.</span>}
-        </div>
       </section>
 
       <section className="vp-cohort" aria-label="Seleção de execução e coorte">
@@ -172,33 +163,6 @@ export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange
         <p className="helper">A diferença usa dentro menos o complemento fora da value area, sem misturar live/replay ou limit/M5. O IC 95% por cluster bootstrap aparece somente no resultado final.</p>
       </section>
 
-      <section className="vp-secondary" aria-label="Diagnósticos secundários e observações">
-        <h3>Diagnósticos secundários <span className="muted">exploratórios; não decidem a conclusão primária</span></h3>
-        <div className="vp-secondary-grid">
-          <DescriptiveTable title="POC em relação ao alvo" groups={comparison?.descriptive?.poc} labels={{ ahead: 'À frente', behind: 'Atrás', at: 'Na zona' }} />
-          <DescriptiveTable title="Nível mais próximo do stop" groups={comparison?.descriptive?.stop} labels={{ poc: 'POC', vah: 'VAH', val: 'VAL' }} />
-          <DescriptiveTable title="Nível mais próximo do sweep" groups={comparison?.descriptive?.sweep} labels={{ poc: 'POC', vah: 'VAH', val: 'VAL' }} />
-        </div>
-        <div className="vp-observation-head">
-          <h3>Observações e exclusões <span className="muted">{snapshot.observationTotal} no filtro · até 50 exibidas</span></h3>
-          <div className="vp-observation-filters" role="group" aria-label="Filtrar observações">
-            <button type="button" aria-pressed={activeObservation('', '')} onClick={() => void controller.selectObservations()}>Todas</button>
-            <button type="button" aria-pressed={activeObservation('included', '')} onClick={() => void controller.selectObservations({ status: 'included' })}>Incluídas</button>
-            <button type="button" aria-pressed={activeObservation('excluded', '')} onClick={() => void controller.selectObservations({ status: 'excluded' })}>Excluídas</button>
-            <button type="button" aria-pressed={activeObservation('included', 'inside')} onClick={() => void controller.selectObservations({ status: 'included', group: 'inside' })}>Dentro da VA</button>
-            <button type="button" aria-pressed={activeObservation('included', 'outside')} onClick={() => void controller.selectObservations({ status: 'included', group: 'outside' })}>Fora da VA</button>
-          </div>
-        </div>
-        {snapshot.observationsStale && <p className="warning" role="status">Exibindo a última resposta válida preservada para {observationProvenance}. A atualização falhou; estes dados não são uma resposta nova do servidor.</p>}
-        <Table h={['Ideia', 'Fonte', 'Status / grupo', 'Detectada', 'Exclusão']} empty="Nenhuma observação neste filtro."
-          r={snapshot.observations.map(item => [
-            <button type="button" className="vp-idea-link" onClick={() => onOpenIdea?.(item.idea_id)} title={`Abrir ideia ${item.idea_id}`}>{item.idea_id}</button>,
-            `${item.source} · ${item.timeframe}`,
-            `${item.status}${item.diagnostics ? item.diagnostics.zone_in_value ? ' · dentro da VA' : ' · fora da VA' : ''}`,
-            local(item.detected_at), item.exclusion_reason ? (EXCLUSION_LABELS[item.exclusion_reason] || item.exclusion_reason) : '—',
-          ])} />
-      </section>
-
       <section className="vp-conclusion" aria-label="Conclusão e continuações">
         <h3>Conclusão</h3>
         <p>{failedPartial ? 'Execução falhou: dados parciais preservados; não há conclusão final nem processamento em andamento.'
@@ -206,13 +170,74 @@ export default function ValueProfileDiagnostic({ health, onOpenIdea, onRunChange
             : partial ? 'Prévia parcial: dados ainda em processamento; não há conclusão final nem promoção.'
             : summary ? CONCLUSION_TEXT[summary.conclusion] || 'Conclusão não informada nesta execução.'
               : 'A conclusão aparecerá após uma execução final.'}</p>
-        <ol className="vp-roadmap">
-          <li><b>Fase A — diagnóstico:</b> {snapshot.roadmap?.phase_a?.status || snapshot.effectiveStatus}.</li>
-          <li><b>Fase B — não implementada:</b> exige revisão humana; nenhuma origem nova de sweep foi ativada.</li>
-          <li><b>Fase C — não implementada:</b> exige aprovação humana explícita; notificações e modelo permanecem inalterados.</li>
-        </ol>
         <p className="helper">Somente leitura sobre ideias existentes. Tick volume proporcional não representa volume real nem liquidez de book.</p>
       </section>
+
+      <section className="vp-secondary" aria-label="Diagnósticos secundários e observações">
+        <details className="vp-details vp-observations">
+          <summary>Observações e exclusões <span className="muted">{snapshot.observationTotal} no filtro · {excluded} excluídas</span></summary>
+          <div className="vp-details-body">
+            <div className="vp-exclusions">
+              <h3>Principais exclusões</h3>
+              {Object.entries(summary?.exclusions || {}).length ? <div className="vp-reason-list">
+                {Object.entries(summary.exclusions).slice(0, 5).map(([reason, count]) => (
+                  <button type="button" key={reason} onClick={() => void controller.selectObservations({ status: 'excluded', group: reason })}>
+                    {EXCLUSION_LABELS[reason] || reason} <b>{count}</b>
+                  </button>
+                ))}
+              </div> : <span className="muted">Nenhuma exclusão registrada.</span>}
+            </div>
+            <div className="vp-observation-head">
+              <h3>Observações <span className="muted">{snapshot.observationTotal} no filtro · até 50 exibidas</span></h3>
+              <div className="vp-observation-filters" role="group" aria-label="Filtrar observações">
+                <button type="button" aria-pressed={activeObservation('', '')} onClick={() => void controller.selectObservations()}>Todas</button>
+                <button type="button" aria-pressed={activeObservation('included', '')} onClick={() => void controller.selectObservations({ status: 'included' })}>Incluídas</button>
+                <button type="button" aria-pressed={activeObservation('excluded', '')} onClick={() => void controller.selectObservations({ status: 'excluded' })}>Excluídas</button>
+                <button type="button" aria-pressed={activeObservation('included', 'inside')} onClick={() => void controller.selectObservations({ status: 'included', group: 'inside' })}>Dentro da VA</button>
+                <button type="button" aria-pressed={activeObservation('included', 'outside')} onClick={() => void controller.selectObservations({ status: 'included', group: 'outside' })}>Fora da VA</button>
+              </div>
+            </div>
+            {snapshot.observationsStale && <p className="warning" role="status">Exibindo a última resposta válida preservada para {observationProvenance}. A atualização falhou; estes dados não são uma resposta nova do servidor.</p>}
+            <Table h={['Ideia', 'Fonte', 'Status / grupo', 'Detectada', 'Exclusão']} empty="Nenhuma observação neste filtro."
+              r={snapshot.observations.map(item => [
+                <button type="button" className="vp-idea-link" onClick={() => onOpenIdea?.(item.idea_id)} title={`Abrir ideia ${item.idea_id}`}>{item.idea_id}</button>,
+                `${item.source} · ${item.timeframe}`,
+                `${item.status}${item.diagnostics ? item.diagnostics.zone_in_value ? ' · dentro da VA' : ' · fora da VA' : ''}`,
+                local(item.detected_at), item.exclusion_reason ? (EXCLUSION_LABELS[item.exclusion_reason] || item.exclusion_reason) : '—',
+              ])} />
+          </div>
+        </details>
+        <details className="vp-details vp-secondary-diagnostics">
+          <summary>Diagnósticos secundários <span className="muted">exploratórios; não decidem a conclusão primária</span></summary>
+          <div className="vp-details-body">
+            <div className="vp-secondary-grid">
+              <DescriptiveTable title="POC em relação ao alvo" groups={comparison?.descriptive?.poc} labels={{ ahead: 'À frente', behind: 'Atrás', at: 'Na zona' }} />
+              <DescriptiveTable title="Nível mais próximo do stop" groups={comparison?.descriptive?.stop} labels={{ poc: 'POC', vah: 'VAH', val: 'VAL' }} />
+              <DescriptiveTable title="Nível mais próximo do sweep" groups={comparison?.descriptive?.sweep} labels={{ poc: 'POC', vah: 'VAH', val: 'VAL' }} />
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <details className="vp-details vp-history">
+        <summary>Execuções anteriores e continuações <span className="muted">{previousRuns.length} {previousRuns.length === 1 ? 'execução anterior' : 'execuções anteriores'}</span></summary>
+        <div className="vp-details-body">
+          <div>
+            <h3>Execuções anteriores</h3>
+            {previousRuns.length ? <ul className="vp-run-history">
+              {previousRuns.map(item => <li key={item.run_id}><code>{item.run_id}</code><span>{item.status}</span></li>)}
+            </ul> : <p className="muted">Nenhuma execução anterior.</p>}
+          </div>
+          <div>
+            <h3>Continuações</h3>
+            <ol className="vp-roadmap">
+              <li><b>Fase A — diagnóstico:</b> {snapshot.roadmap?.phase_a?.status || snapshot.effectiveStatus}.</li>
+              <li><b>Fase B — não implementada:</b> exige revisão humana; nenhuma origem nova de sweep foi ativada.</li>
+              <li><b>Fase C — não implementada:</b> exige aprovação humana explícita; notificações e modelo permanecem inalterados.</li>
+            </ol>
+          </div>
+        </div>
+      </details>
     </Panel>
   );
 }

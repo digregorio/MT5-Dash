@@ -77,7 +77,8 @@ export function cohortRows(summary, source, kind, effectivePartial = Boolean(sum
 
 /**
  * Owns diagnostic requests and polling. The requester has the same signature
- * as src/lib.jsx api(). Optional timers keep Node tests deterministic.
+ * as src/lib.jsx api(). Optional timers keep Node tests deterministic;
+ * initialRunId restores the session selection before the first load/effect.
  */
 export function createVpDiagnosticController(requester, timers = {}) {
   const setTimer = timers.setTimeout || ((fn, delay) => globalThis.setTimeout(fn, delay));
@@ -88,7 +89,7 @@ export function createVpDiagnosticController(requester, timers = {}) {
   let sequence = 0, controller = null, pollTimer = null, destroyed = false;
   let lastSettledObservation = null;
   let snapshot = {
-    selectedRunId: null, source: 'live', kind: 'limit', run: null, runs: [],
+    selectedRunId: timers.initialRunId || null, source: 'live', kind: 'limit', run: null, runs: [],
     summary: null, roadmap: null, effectiveStatus: 'not_started', workerHeartbeat: null,
     observations: [], observationTotal: 0, observationStatus: '', observationGroup: '',
     observationDataKey: null, observationsStale: false,

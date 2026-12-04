@@ -10,6 +10,7 @@ import './styles.css';
 
 const Analysis = lazy(() => import('./pages/Analysis.jsx'));
 const IctAlerts = lazy(() => import('./pages/IctAlerts.jsx'));
+const ValueProfile = lazy(() => import('./pages/ValueProfile.jsx'));
 const Strategies = lazy(() => import('./pages/Strategies.jsx'));
 const Context = lazy(() => import('./pages/Context.jsx'));
 const NewsCalendar = lazy(() => import('./pages/NewsCalendar.jsx'));
@@ -46,6 +47,7 @@ const TABS = {
   operational: { label: 'Console operacional', icon: '⚙' },
   analysis: { label: 'Análise de trades', icon: '📊' },
   ict: { label: 'Alertas ICT/SMC', icon: '🎯' },
+  vp: { label: 'Value Profile', icon: '📊' },
   strategies: { label: 'Estratégias', icon: '📈' },
   ai: { label: 'Centro de comando IA', icon: '🧠' },
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
@@ -157,6 +159,7 @@ function App() {
     switch (tab) {
       case 'analysis': return <Analysis health={health} busy={!health?.worker_alive} />;
       case 'ict': return <IctAlerts health={health} />;
+      case 'vp': return <ValueProfile health={health} />;
       case 'strategies': return <Strategies health={health} />;
       case 'ai': return <AiCommand />;
       case 'context': return <Context watch={watchlist} />;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from '../src/ict/format.js';
 import { valueProfileShapes } from '../src/ict/vpChart.js';
+import { loadVpRunId } from '../src/ict/vpRunSession.js';
 
 const page = fs.readFileSync('src/pages/IctAlerts.jsx', 'utf8').replace(/\r\n/g, '\n');
 const chart = fs.readFileSync('src/ict/IctChart.jsx', 'utf8').replace(/\r\n/g, '\n');
@@ -12,7 +13,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 // Persistent hook slots and dependency cleanup execute the page's real parent
 // callbacks, including re-renders after selection/timeframe changes. The API
 // deliberately ignores abort so late responses exercise the callback guards.
-function detailHarness() {
+function detailHarness(initialVpRunId = null) {
   const slots = [], pending = [], requests = [];
   let index = 0;
   const context = {
@@ -30,10 +31,13 @@ function detailHarness() {
       }
     },
     useMemo: f => f(), useCallback: f => f,
-    ideaFromHash: () => 'A', DEFAULT_LAYERS: {}, ACTIVE: ['armada'], Date, AbortController,
+    ideaFromHash: () => 'A', loadVpRunId: () => initialVpRunId, DEFAULT_LAYERS: {}, ACTIVE: ['armada'], Date, AbortController,
     api(url, options) { return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject })); },
     setInterval: () => 1, clearInterval() {},
-    window: { addEventListener() {}, removeEventListener() {}, history: { replaceState() {} } },
+    window: {
+      addEventListener() {}, removeEventListener() {}, history: { replaceState() {} },
+      sessionStorage: { getItem: key => key === 'ict_vp_run_id' ? initialVpRunId : null },
+    },
   };
   const source = page.slice(page.indexOf('  const [board,'), page.indexOf('\n  return <>', page.indexOf('export default function IctAlerts')));
   const renderPage = vm.runInNewContext(`(function() { ${source}; return { select, setVpRunId, setChartTfForDetail, setLayersForDetail, layersMaps, detailForDisplay, chartForDisplay, chartError }; })`, context);
@@ -124,6 +128,16 @@ test('layer toolbar functional updates preserve the other switches', async () =>
   assert.equal(view.layersMaps.A?.valueProfile, true);
 });
 
+test('chart request restores the session VP run on mount without a setter update', async () => {
+  const h = detailHarness('run / restored');
+  h.render();
+  h.request('/ideas/A').resolve(idea('A'));
+  await flush();
+  h.render();
+  const restored = h.request('vp_run_id=');
+  assert.ok(restored.url.includes(`vp_run_id=${encodeURIComponent('run / restored')}`));
+});
+
 test('chart request follows the selected VP run without retaining a stale run response', async () => {
   const h = detailHarness();
   h.render();
@@ -161,7 +175,7 @@ function pollingHarness() {
     useCallback: f => f,
     useEffect: f => effects.push(f),
     useRef: value => ({ current: value }),
-    ideaFromHash: () => null, DEFAULT_LAYERS: {}, Date, AbortController,
+    ideaFromHash: () => null, loadVpRunId, DEFAULT_LAYERS: {}, Date, AbortController,
     api(url, options) { return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject })); },
     setInterval(f) { timers.push(f); return timers.length; }, clearInterval() {},
     window: { addEventListener() {}, removeEventListener() {} },

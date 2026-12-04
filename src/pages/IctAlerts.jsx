@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table } from '../lib.jsx';
 import IctChart, { LAYERS, DEFAULT_LAYERS } from '../ict/IctChart.jsx';
 import IctFeed from '../ict/IctFeed.jsx';
-import ValueProfileDiagnostic from '../ict/ValueProfileDiagnostic.jsx';
+import { loadVpRunId } from '../ict/vpRunSession.js';
 import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, stateLine } from '../ict/format.js';
 
 const GROUPS = [
@@ -465,7 +465,7 @@ export default function IctAlerts() {
   const [board, setBoard] = useState(null);
   const [health, setHealth] = useState(null);
   const [record, setRecord] = useState(null);
-  const [vpRunId, setVpRunId] = useState(null);
+  const [vpRunId, setVpRunId] = useState(loadVpRunId);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(ideaFromHash);
   const [detail, setDetail] = useState(null);
@@ -602,7 +602,6 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   return <>
     {error && <div className="error" role="alert">{error}</div>}
     <StatusBar health={health} board={board} record={record} />
-    <ValueProfileDiagnostic health={health} onOpenIdea={select} onRunChange={setVpRunId} />
     <DrexQuery symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)} />
     <DrexScan symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)}
       onPick={sym => set('q', String(sym || '').toUpperCase())} />

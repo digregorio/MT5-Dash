@@ -19,10 +19,11 @@ const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ict-browser-'));
 const artifactDirectory = path.resolve('.superpowers/sdd/2026-12-02-ict-value-profile-diagnostic');
 await fs.mkdir(artifactDirectory, { recursive: true });
 const requests = [], exceptions = [], postBodies = [], screenshots = [];
-let failedFeed = false, failedChunk = true;
+let failedFeed = false, failedChunk = true, failedVpChunk = true;
 const fixtureItems = Array.from({ length: 125 }, (_, i) => ({ id: 125 - i, type: 'IDEA_ARMED', created_at: '2026-11-27T10:00:00Z', message: `Fixture ideia ${125 - i}` }));
 
 const VP_RUN_ID = 'vp-fixture';
+const VP_OLD_RUN_ID = 'vp-older';
 let vpPhase = 'empty', holdM5 = false, heldDiagnostic = null;
 let vpFailNextReport = false, vpFailNextObservations = false;
 const vpProfile = {
@@ -38,6 +39,10 @@ const vpObservations = [
   { run_id: VP_RUN_ID, idea_id: 'included-idea', source: 'live', symbol: 'GOLD', canonical_symbol: 'XAUUSD', timeframe: 'M15', direction: 'long', detected_at: '2026-12-01T12:00:00Z', status: 'included', exclusion_reason: null, profile_id: 'profile-included', profile: vpProfile, diagnostics: vpDiagnostics, idea_hash: 'hash-included', outcomes: { limit: { outcome: 'alvo', result_r: 2, trade: { rr: 2 } }, m5: { outcome: null, result_r: null, trade: null } } },
   { run_id: VP_RUN_ID, idea_id: 'excluded-idea', source: 'live', symbol: 'GOLD', canonical_symbol: 'XAUUSD', timeframe: 'M15', direction: 'long', detected_at: '2026-12-01T13:00:00Z', status: 'excluded', exclusion_reason: 'insufficient_coverage', profile_id: null, profile: null, diagnostics: null, idea_hash: 'hash-excluded', outcomes: { limit: { outcome: null, result_r: null, trade: null }, m5: { outcome: null, result_r: null, trade: null } } },
 ];
+const vpOlderObservation = {
+  ...vpObservations[0], run_id: VP_OLD_RUN_ID, idea_id: 'older-idea',
+  profile_id: 'profile-older', idea_hash: 'hash-older',
+};
 const chartBars = Array.from({ length: 109 }, (_, i) => {
   const time = new Date(Date.parse('2026-12-01T20:00:00Z') + i * 900000).toISOString().slice(0, 19);
   const open = 100 + Math.sin(i / 4) * 0.5, close = open + Math.cos(i / 3) * 0.08;
@@ -77,24 +82,27 @@ function vpSummary(partial) {
     conclusion: partial ? 'inconclusive' : 'no_measured_effect',
   };
 }
-function vpRun() {
-  if (vpPhase === 'empty') return null;
-  const completed = vpPhase === 'completed', running = vpPhase === 'running';
+function vpRun(runId = VP_RUN_ID) {
+  const older = runId === VP_OLD_RUN_ID;
+  if (!older && vpPhase === 'empty') return null;
+  const completed = older || vpPhase === 'completed', running = !older && vpPhase === 'running';
   const status = completed ? 'completed' : running ? 'running' : 'queued';
-  const summary = vpPhase === 'queued' ? null : vpSummary(!completed);
+  const summary = !older && vpPhase === 'queued' ? null : vpSummary(!completed);
   return {
-    run_id: VP_RUN_ID, status, created_at: '2026-12-01T10:00:00Z', days: 90, sources: ['live', 'replay'],
-    cutoff_at: '2026-12-01T09:00:00Z', idea_ids: vpObservations.map(item => item.idea_id), total: 10,
+    run_id: runId, status, created_at: older ? '2026-11-30T10:00:00Z' : '2026-12-01T10:00:00Z', days: 90, sources: ['live', 'replay'],
+    cutoff_at: '2026-12-01T09:00:00Z', idea_ids: older ? [vpOlderObservation.idea_id] : vpObservations.map(item => item.idea_id), total: 10,
     processed: completed ? 10 : running ? 4 : 0, included: completed ? 8 : running ? 3 : 0,
     excluded: completed ? 2 : running ? 1 : 0, failed: 0, current_idea_id: running ? 'included-idea' : null,
     heartbeat_at: '2026-12-01T10:05:00Z', summary, error: null,
   };
 }
 function vpReport(url) {
-  const run = vpRun();
+  const run = url.searchParams.get('run_id') === VP_OLD_RUN_ID ? vpRun(VP_OLD_RUN_ID) : vpRun();
+  const current = vpRun();
+  const runs = current ? [current, vpRun(VP_OLD_RUN_ID)] : run ? [run] : [];
   const stale = vpPhase === 'empty' || vpPhase === 'queued';
   return {
-    run, runs: run ? [run] : [], summary: run?.summary || null,
+    run, runs, summary: run?.summary || null,
     roadmap: { phase_a: { status: run?.status || 'not_started', conclusion: run?.summary?.conclusion || null }, phase_b: { implemented: false, requires_human_review: true }, phase_c: { implemented: false, candidate: false, requires_human_approval: true } },
     effective_status: run?.status || 'not_started',
     worker_heartbeat: { status: stale ? 'stale' : 'fresh', at: stale ? null : '2026-12-01T10:05:00Z', age_seconds: stale ? 400 : 2, max_age_seconds: 120 },
@@ -116,6 +124,9 @@ const server = http.createServer(async (req, res) => {
   if (/\/assets\/IctAlerts-/.test(url.pathname) && failedChunk) {
     failedChunk = false; res.writeHead(503); res.end('Synthetic chunk load failure'); return;
   }
+  if (/\/assets\/ValueProfile-/.test(url.pathname) && failedVpChunk) {
+    failedVpChunk = false; res.writeHead(503); res.end('Synthetic VP chunk load failure'); return;
+  }
   if (url.pathname === '/health' || url.pathname.startsWith('/api/')) {
     let value = {};
     if (url.pathname === '/api/ict/vp/diagnostic') {
@@ -133,7 +144,8 @@ const server = http.createServer(async (req, res) => {
         vpFailNextObservations = false;
         res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ detail: 'Synthetic observation refresh failure' })); return;
       }
-      let items = vpPhase === 'completed' ? vpObservations : vpPhase === 'running' ? vpObservations.slice(0, 1) : [];
+      let items = url.searchParams.get('run_id') === VP_OLD_RUN_ID ? [vpOlderObservation]
+        : vpPhase === 'completed' ? vpObservations : vpPhase === 'running' ? vpObservations.slice(0, 1) : [];
       const status = url.searchParams.get('status'), group = url.searchParams.get('group');
       if (status) items = items.filter(item => item.status === status);
       if (group === 'inside') items = items.filter(item => item.diagnostics?.zone_in_value === true);
@@ -143,14 +155,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/ict/ideas/')) {
       const id = decodeURIComponent(url.pathname.slice('/api/ict/ideas/'.length));
-      if (id === 'included-idea' || id === 'excluded-idea') value = chartIdea(id);
+      if (id === 'included-idea' || id === 'excluded-idea' || id === 'older-idea') value = chartIdea(id);
     }
     if (url.pathname === '/api/ict/chart') {
-      const included = url.searchParams.get('idea_id') === 'included-idea' && url.searchParams.get('vp_run_id') === VP_RUN_ID;
+      const ideaId = url.searchParams.get('idea_id'), runId = url.searchParams.get('vp_run_id');
+      const included = (ideaId === 'included-idea' && runId === VP_RUN_ID) || (ideaId === 'older-idea' && runId === VP_OLD_RUN_ID);
       value = {
         symbol: 'GOLD', timeframe: 'M15', bars: chartBars, server_utc_offset_hours: 0, digits: 2, source: 'sqlite_last_good',
         zones: [], killzones: [], intact_liquidity: [], structure: { events: [] }, sweeps: [], ideas: [],
-        value_profile: included ? { ...vpProfile, run_id: VP_RUN_ID, run_status: 'completed', partial: false, diagnostics: vpDiagnostics } : null,
+        value_profile: included ? { ...vpProfile, run_id: runId, run_status: 'completed', partial: false, diagnostics: vpDiagnostics } : null,
       };
     }
     if (url.pathname === '/api/strategy-performance') value = { paired: { n: 0, m5: { n: 0 }, limit: { n: 0 }, delta_m5_minus_limit: { n: 0 } }, funnel: { detected: 0, zone: 0, confirmed: 0, resolved: 0 }, strategies: {} };
@@ -248,6 +261,14 @@ try {
   const target = await send('Target.createTarget', { url: 'about:blank' }, null);
   ({ sessionId } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true }, null));
   await send('Runtime.enable'); await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    window.__vpRunKeyRemovals = 0;
+    const removeItem = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function(key) {
+      if (key === 'ict_vp_run_id' && this === window.sessionStorage) window.__vpRunKeyRemovals += 1;
+      return removeItem.call(this, key);
+    };
+  })();` });
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: base });
   await until(`document.querySelector('.nav-tabs') && [...document.querySelectorAll('button')].some(e => e.textContent.includes('Alertas ICT/SMC'))`);
@@ -258,9 +279,21 @@ try {
   await click('↻ Recarregar página');
   await until(`document.querySelector('.ict-feed') && !document.querySelector('.ict-feed').getAttribute('aria-busy').includes('true')`);
   assert.ok(requests.some(url => /\/assets\/IctAlerts-/.test(url)), 'ICT chunk requested after navigation');
+  assert.equal(await evaluate(`document.querySelector('.vp-diagnostic') === null`), true, 'Alerts ICT stays focused on alerts');
+  assert.ok(!requests.some(url => /\/assets\/ValueProfile-/.test(url)), 'VP chunk stays lazy before direct navigation');
 
+  await send('Page.navigate', { url: 'about:blank' });
+  await until(`location.href === 'about:blank' && document.readyState === 'complete'`);
+  await send('Page.navigate', { url: `${base}/#vp` });
+  await until(`document.body.textContent.includes('Esta página encontrou um erro')`);
+  assert.ok(requests.some(url => /\/assets\/ValueProfile-/.test(url)), 'Direct #vp navigation requests its own lazy chunk');
+  await click('↻ Recarregar página');
   await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('Nenhuma execução')`);
+  assert.equal(await evaluate('location.hash'), '#vp', 'Fresh direct #vp navigation survives lazy-error recovery');
+  assert.ok(requests.filter(url => /\/assets\/ValueProfile-/.test(url)).length >= 2, 'VP lazy chunk is retried by document reload');
   assert.equal(await evaluate(`document.querySelector('.vp-diagnostic .vp-run-actions button').disabled`), false);
+  assert.equal(await evaluate(`(() => { const details = [...document.querySelectorAll('.vp-diagnostic details')]; return details.length === 3 && details.every(item => !item.open); })()`), true, 'Observations, secondary diagnostics and history start as native closed details');
+  assert.equal(await evaluate(`['.vp-run-section', '.vp-coverage', '.vp-cohort', '.vp-primary', '.vp-conclusion'].every(selector => { const item = document.querySelector(selector); return item && !item.closest('details') && item.getBoundingClientRect().height > 0; })`), true, 'Primary workflow stays visible outside details');
   await click('Iniciar diagnóstico');
   await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('Na fila') && document.querySelector('.vp-diagnostic')?.textContent.includes('será retomado quando o heartbeat voltar')`);
   assert.deepEqual(postBodies[0], { days: 90, sources: ['live', 'replay'] });
@@ -271,9 +304,17 @@ try {
   assert.ok(await evaluate(`document.querySelector('.vp-diagnostic').textContent.includes('prévia parcial') && document.querySelector('.vp-run-meta').textContent.includes('included-idea')`));
   vpPhase = 'completed';
   await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('10/10') && document.querySelector('.vp-diagnostic')?.textContent.includes('resultado final')`);
+  assert.equal(await evaluate(`document.querySelector('.vp-observations').open`), false, 'Secondary content remains closed after polling updates');
+  await clickContaining('Observações e exclusões', '.vp-observations > summary');
+  await until(`document.querySelector('.vp-observations')?.open`);
   assert.ok(await evaluate(`document.querySelector('.vp-reason-list').textContent.includes('cobertura insuficiente') && document.querySelector('.vp-reason-list').textContent.includes('2')`));
   assert.ok(await evaluate(`document.querySelector('.vp-delta-chart').getAttribute('aria-label').includes('+0,50R') && document.querySelector('.vp-delta-chart').getAttribute('aria-label').includes('+0,10R')`));
   assert.ok(await evaluate(`document.querySelector('.vp-primary .table').textContent.includes('+0,50R') && document.querySelector('.vp-primary .table').textContent.includes('+0,10R')`));
+  await assertNoOverflow(1440);
+  await clickContaining('Diagnósticos secundários', '.vp-secondary-diagnostics > summary');
+  await clickContaining('Execuções anteriores e continuações', '.vp-history > summary');
+  await until(`[...document.querySelectorAll('.vp-diagnostic details')].every(item => item.open)`);
+  await assertNoOverflow(390);
   await assertNoOverflow(1440);
 
   vpFailNextReport = true;
@@ -309,13 +350,13 @@ try {
   await until(`document.querySelector('.vp-section-heading')?.textContent.includes('live') && document.querySelector('.vp-section-heading')?.textContent.includes('limit')`);
 
   await clickContaining('cobertura insuficiente', '.vp-reason-list button');
-  await until(`document.querySelector('.vp-secondary > .table')?.textContent.includes('excluded-idea') && !document.querySelector('.vp-secondary > .table')?.textContent.includes('included-idea')`);
+  await until(`document.querySelector('.vp-observations .table')?.textContent.includes('excluded-idea') && !document.querySelector('.vp-observations .table')?.textContent.includes('included-idea')`);
   assert.ok(requests.some(url => url.startsWith('/api/ict/vp/diagnostic/observations?') && url.includes('status=excluded') && url.includes('group=insufficient_coverage')));
+  assert.ok(await evaluate(`document.querySelector('.vp-observations .table').textContent.includes('cobertura insuficiente')`), 'Excluded idea retains its exclusion explanation');
   await click('excluded-idea', '.vp-idea-link');
   await until(`location.hash === '#ict/excluded-idea'`);
   await until(`document.querySelector('.ict-detail-title')?.textContent.includes('GOLD') && document.querySelector('.ict-lwc canvas') && !document.querySelector('.ict-chart-empty')`);
   await untilServer(() => requests.some(url => url.startsWith('/api/ict/chart?') && url.includes('idea_id=excluded-idea') && url.includes(`vp_run_id=${VP_RUN_ID}`)), 'excluded chart with selected VP run');
-  assert.ok(await evaluate(`document.querySelector('.vp-secondary > .table').textContent.includes('cobertura insuficiente')`), 'Excluded idea retains its exclusion explanation');
   assert.equal(await evaluate(`document.querySelector('.ict-vp-note') !== null`), false);
   const excludedChartRequests = requests.filter(url => url.startsWith('/api/ict/chart?') && url.includes('idea_id=excluded-idea')).length;
   await click('VP anterior');
@@ -324,18 +365,22 @@ try {
   assert.equal(requests.filter(url => url.startsWith('/api/ict/chart?') && url.includes('idea_id=excluded-idea')).length, excludedChartRequests, 'Layer toggle does not refetch an excluded/no-profile chart');
   assert.equal(await evaluate(`document.querySelectorAll('.ict-lwc').length`), 1);
   assert.equal(await evaluate(`document.querySelector('.ict-vp-note') !== null`), false);
+  await click('📊 Value Profile');
+  await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('resultado final')`);
+  await clickContaining('Observações e exclusões', '.vp-observations > summary');
+  await until(`document.querySelector('.vp-observations')?.open`);
   await click('Todas');
-  await until(`document.querySelector('.vp-secondary > .table')?.textContent.includes('included-idea') && document.querySelector('.vp-secondary > .table')?.textContent.includes('excluded-idea')`);
+  await until(`document.querySelector('.vp-observations .table')?.textContent.includes('included-idea') && document.querySelector('.vp-observations .table')?.textContent.includes('excluded-idea') && !document.querySelector('.vp-run-actions')?.textContent.includes('Atualizando')`);
   vpFailNextObservations = true;
   await click('Fora da VA');
   await until(`document.querySelector('.vp-secondary')?.textContent.includes('última resposta válida preservada') && document.querySelector('.vp-secondary')?.textContent.includes('status todos · grupo todos')`);
-  assert.ok(await evaluate(`document.querySelector('.vp-secondary > .table').textContent.includes('included-idea') && document.querySelector('.vp-secondary > .table').textContent.includes('excluded-idea')`), 'Failed target filter restores the previous valid filter rows');
+  assert.ok(await evaluate(`document.querySelector('.vp-observations .table').textContent.includes('included-idea') && document.querySelector('.vp-observations .table').textContent.includes('excluded-idea')`), 'Failed target filter restores the previous valid filter rows');
   assert.equal(await evaluate(`[...document.querySelectorAll('.vp-observation-filters button')].find(e => e.textContent === 'Todas').getAttribute('aria-pressed')`), 'true');
   assert.equal(await evaluate(`[...document.querySelectorAll('.vp-observation-filters button')].find(e => e.textContent === 'Fora da VA').getAttribute('aria-pressed')`), 'false');
   await click('Tentar novamente', '.vp-run-actions button');
-  await until(`!document.querySelector('.vp-secondary')?.textContent.includes('última resposta válida preservada') && document.querySelector('.vp-secondary > .table')?.textContent.includes('included-idea')`);
+  await until(`!document.querySelector('.vp-secondary')?.textContent.includes('última resposta válida preservada') && document.querySelector('.vp-observations .table')?.textContent.includes('included-idea')`);
   await click('Dentro da VA');
-  await until(`document.querySelector('.vp-secondary > .table')?.textContent.includes('included-idea') && !document.querySelector('.vp-secondary > .table')?.textContent.includes('excluded-idea')`);
+  await until(`document.querySelector('.vp-observations .table')?.textContent.includes('included-idea') && !document.querySelector('.vp-observations .table')?.textContent.includes('excluded-idea')`);
 
   await click('included-idea', '.vp-idea-link');
   await until(`location.hash === '#ict/included-idea'`);
@@ -369,8 +414,43 @@ try {
   await click('Tentar novamente');
   await until(`document.querySelector('.ict-feed').textContent.includes('Fixture estrutura')`);
   await assertNoOverflow(390);
+
+  await click('📊 Value Profile');
+  await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('resultado final') && !document.querySelector('.vp-run-actions')?.textContent.includes('Atualizando')`);
+  await evaluate('window.__vpRunKeyRemovals = 0');
+  await select('select[aria-label="Execução do diagnóstico"]', VP_OLD_RUN_ID);
+  await until(`document.querySelector('select[aria-label="Execução do diagnóstico"]')?.value === '${VP_OLD_RUN_ID}' && !document.querySelector('.vp-run-actions')?.textContent.includes('Atualizando')`);
+  assert.equal(await evaluate('sessionStorage.getItem(\'ict_vp_run_id\')'), VP_OLD_RUN_ID);
+  await clickContaining('Observações e exclusões', '.vp-observations > summary');
+  await until(`document.querySelector('.vp-observations .table')?.textContent.includes('older-idea')`);
+  await click('older-idea', '.vp-idea-link');
+  await until(`location.hash === '#ict/older-idea'`);
+  await until(`document.querySelector('.ict-detail-title')?.textContent.includes('GOLD') && document.querySelector('.ict-lwc canvas') && !document.querySelector('.ict-chart-empty')`);
+  await untilServer(() => requests.some(url => url.startsWith('/api/ict/chart?') && url.includes('idea_id=older-idea') && url.includes(`vp_run_id=${VP_OLD_RUN_ID}`)), 'older observation chart with its selected VP run');
+
+  await evaluate('window.__vpRunKeyRemovals = 0');
+  await click('📊 Value Profile');
+  await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('resultado final') && !document.querySelector('.vp-run-actions')?.textContent.includes('Atualizando')`);
+  assert.deepEqual(await evaluate(`({ selected: document.querySelector('select[aria-label="Execução do diagnóstico"]').value, saved: sessionStorage.getItem('ict_vp_run_id'), removals: window.__vpRunKeyRemovals })`), {
+    selected: VP_OLD_RUN_ID, saved: VP_OLD_RUN_ID, removals: 0,
+  }, 'VP→ICT→VP must restore the older run without a mount-time session deletion');
+
+  await evaluate('window.__vpRunKeyRemovals = 0');
+  const beforeReload = requests.length;
+  await send('Page.reload', { ignoreCache: true });
+  await until(`document.querySelector('.vp-diagnostic')?.textContent.includes('resultado final') && !document.querySelector('.vp-run-actions')?.textContent.includes('Atualizando')`);
+  assert.deepEqual(await evaluate(`({ hash: location.hash, selected: document.querySelector('select[aria-label="Execução do diagnóstico"]').value, saved: sessionStorage.getItem('ict_vp_run_id'), removals: window.__vpRunKeyRemovals })`), {
+    hash: '#vp', selected: VP_OLD_RUN_ID, saved: VP_OLD_RUN_ID, removals: 0,
+  }, 'Reloading #vp must keep the older run and never delete its session key');
+  assert.ok(requests.slice(beforeReload).some(url => url.startsWith('/api/ict/vp/diagnostic?') && url.includes(`run_id=${VP_OLD_RUN_ID}`)), 'Reload requests the restored older run');
+  await clickContaining('Observações e exclusões', '.vp-observations > summary');
+  await clickContaining('Diagnósticos secundários', '.vp-secondary-diagnostics > summary');
+  await clickContaining('Execuções anteriores e continuações', '.vp-history > summary');
+  await until(`[...document.querySelectorAll('.vp-diagnostic details')].every(item => item.open)`);
+  await assertNoOverflow(390);
+
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log(JSON.stringify({ ok: true, browser: executable, fixtures_only: true, assertions: ['lazy-navigation', 'failed-chunk-reload-recovery', 'vp-empty-start-offline-queue', 'vp-active-real-progress', 'vp-completed-exclusions-and-accessible-chart', 'vp-cohort-switching', 'vp-late-response-safety', 'vp-retained-final-effective-partial', 'vp-filter-failure-provenance', 'vp-observation-filters-and-open-idea', 'included-chart-profile-fixture', 'vp-run-forwarding-and-opt-in-overlay', 'vp-excluded-chart-reason-and-no-overlay', 'vp-single-chart-desktop-mobile-captures', 'feed-125-items-3-pages', 'snapshot-query', 'category-filter', 'failure-retry', 'desktop-1440px-no-overflow', 'mobile-390px-no-overflow', 'zero-runtime-exceptions'], api_requests: requests.filter(url => url.startsWith('/api/ict/alerts')), vp_requests: requests.filter(url => url.startsWith('/api/ict/vp/')), vp_post: postBodies, screenshots }, null, 2));
+  console.log(JSON.stringify({ ok: true, browser: executable, fixtures_only: true, assertions: ['lazy-navigation', 'failed-chunk-reload-recovery', 'direct-vp-lazy-error-recovery', 'vp-empty-start-offline-queue', 'vp-secondary-details-start-closed', 'vp-active-real-progress', 'vp-completed-exclusions-and-accessible-chart', 'vp-cohort-switching', 'vp-late-response-safety', 'vp-retained-final-effective-partial', 'vp-filter-failure-provenance', 'vp-observation-filters-and-open-idea', 'included-chart-profile-fixture', 'vp-run-forwarding-and-opt-in-overlay', 'vp-excluded-chart-reason-and-no-overlay', 'vp-single-chart-desktop-mobile-captures', 'feed-125-items-3-pages', 'snapshot-query', 'category-filter', 'failure-retry', 'desktop-1440px-no-overflow', 'mobile-390px-no-overflow', 'vp-mobile-390px-open-details-no-overflow', 'vp-two-run-observation-chart-return-reload-continuity', 'vp-mount-never-deletes-saved-run', 'zero-runtime-exceptions'], api_requests: requests.filter(url => url.startsWith('/api/ict/alerts')), vp_requests: requests.filter(url => url.startsWith('/api/ict/vp/')), vp_post: postBodies, screenshots }, null, 2));
 } finally {
   if (heldDiagnostic) { try { heldDiagnostic.res.end(); } catch { /* already aborted */ } }
   if (socket?.readyState === WebSocket.OPEN) { try { await send('Browser.close', {}, null); } catch { /* owned browser already closed */ } socket.close(); }
