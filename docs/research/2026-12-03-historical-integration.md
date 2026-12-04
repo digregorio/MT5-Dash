@@ -182,3 +182,12 @@ As limitacoes e rulings completos estao no relatorio independente e no ledger.
 
 G4 e somente submetido; aceite humano permanece pendente. Sem merge, sem
 force-push, sem campanha/aquisicao real e sem autorizacao G5.
+
+## Nota aditiva — 2026-12-04
+
+O aceite humano de G4 foi registrado para esta integração histórica. Esse aceite
+é somente um pré-requisito documental: não concede aprovação operacional G5,
+autenticidade de referências, autorização para conexão/download, nem valida
+provisionamento ou identidade runtime. A preparação offline G5 também não concede
+essa autorização; qualquer aquisição ou campanha real permanece sujeita a uma
+decisão G5 separada.

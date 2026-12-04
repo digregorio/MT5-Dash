@@ -26,6 +26,8 @@ def _parser():
     run.add_argument('--config',type=Path,required=True)
     report = sub.add_parser('report',help='regenerate a verified report without replay or dataset')
     report.add_argument('--run',type=Path,required=True)
+    prepare = sub.add_parser('g5-prepare',help='validate inputs offline for later G5 review')
+    prepare.add_argument('--config',type=Path,required=True)
     return parser
 
 
@@ -34,6 +36,10 @@ def _emit(value):
 
 
 def _dispatch(args):
+    if args.command=='g5-prepare':
+        from .g5_preparation import prepare
+        _emit(prepare(args.config))
+        return 0
     from .artifacts import research_path
     if args.command=='report':
         from .reporting import regenerate_report

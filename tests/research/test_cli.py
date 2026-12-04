@@ -22,26 +22,131 @@ def api():
     return importlib.import_module('services.research.cli')
 
 
-def command(tmp_path, *args):
+def command(tmp_path, *args, network_guard=False):
     # This path is inherited by the clean launcher child too: an SDK import is
     # an observable test failure, not a dependency missing on this workstation.
     guard = tmp_path/'guard'
     guard.mkdir(exist_ok=True)
     (guard/'MetaTrader5.py').write_text("raise RuntimeError('SDK_IMPORT_FORBIDDEN')\n", encoding='utf-8')
+    if network_guard:
+        (guard/'sitecustomize.py').write_text(
+            "import sys\n"
+            "def _deny(event, args):\n"
+            "    if event in ('socket.__new__', 'socket.connect', 'socket.getaddrinfo'):\n"
+            "        raise RuntimeError('NETWORK_ACCESS_FORBIDDEN')\n"
+            "    if event == 'import' and args and args[0] in ('MetaTrader5', 'services.research.providers.mt5'):\n"
+            "        raise RuntimeError('PROVIDER_IMPORT_FORBIDDEN')\n"
+            "sys.addaudithook(_deny)\n",
+            encoding='utf-8',
+        )
     env = dict(os.environ, PYTHONPATH=str(guard)+os.pathsep+str(ROOT))
     env.pop('RESEARCH_TEST_ROOT', None)
     return subprocess.run([sys.executable,'-B','-m','services.research',*map(str,args)],
                           cwd=tmp_path, env=env, text=True, capture_output=True, timeout=480)
 
 
+def g5_wrapper(tmp_path, **changes):
+    from services.research.configuration import load_config
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    example = load_config(ROOT/'docs/research/examples/acquire.toml', kind='acquire')
+    spec = to_jsonable(example['spec'])
+    spec['terminal'] = {
+        'executable': str(tmp_path/'missing-terminal'/'terminal64.exe'),
+        'expected_data_directory': str(tmp_path/'missing-research-data'),
+        'forbidden_executables': [str(tmp_path/'operations'/'terminal64.exe')],
+        'forbidden_data_directories': [str(tmp_path/'operations-data')],
+        'exclusive_research_ack': True,
+        'policy_exception_reference': 'POLICY-EXCEPTION-2026',
+        'provisioning_approval_reference': 'PROVISIONING-2026',
+    }
+    config(
+        tmp_path/'acquire.toml', schema_version=1,
+        root=str(tmp_path/'research'), archive=str(tmp_path/'research'/'archive.sqlite'),
+        spec=spec,
+    )
+    wrapper = {
+        'schema_version': 1,
+        'acquire_config': 'acquire.toml',
+        'g4_acceptance_reference': 'G4-ACCEPTANCE-2026',
+        'human_approval_reference': 'G5-HUMAN-REVIEW-2026',
+        'clock_mode': 'native_input_parity',
+        'cost_mode': 'gross_only',
+        'split_id': 'SPLIT-2026',
+        'baseline_id': 'BASELINE-2026',
+        'memory_budget_mb': 512,
+        'workers': 1,
+    }
+    wrapper.update(changes)
+    return config(tmp_path/'g5.toml', **wrapper)
+
+
 def test_help_lists_exact_commands_without_sdk_or_runtime_writes(tmp_path):
     api()
     result = command(tmp_path, '--help')
     assert result.returncode == 0, result.stderr
-    assert '{acquire,audit,freeze,run,report}' in result.stdout
+    assert '{acquire,audit,freeze,run,report,g5-prepare}' in result.stdout
     assert set(p.name for p in tmp_path.iterdir()) == {'guard'}
-    for name in ('acquire','audit','freeze','run','report'):
+    for name in ('acquire','audit','freeze','run','report','g5-prepare'):
         assert command(tmp_path,name,'--help').returncode == 0
+
+
+def test_g5_prepare_cli_emits_one_receipt_and_sanitizes_invalid_input(tmp_path):
+    wrapper = g5_wrapper(tmp_path)
+
+    result = command(tmp_path, 'g5-prepare', '--config', wrapper)
+
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.splitlines()) == 1
+    receipt = json.loads(result.stdout)
+    assert receipt['status'] == 'prepared'
+    assert receipt['authorization'] == 'not_granted'
+    help_result = command(tmp_path, 'g5-prepare', '--help')
+    assert help_result.returncode == 0, help_result.stderr
+    assert '--config CONFIG' in help_result.stdout
+
+    invalid = g5_wrapper(tmp_path/'invalid', human_approval_reference='G5-TOKEN-NEVER-LEAK')
+    denied = command(tmp_path/'invalid', 'g5-prepare', '--config', invalid)
+    assert denied.returncode == 2
+    assert 'G5-TOKEN-NEVER-LEAK' not in denied.stdout + denied.stderr
+    assert str(invalid) not in denied.stdout + denied.stderr
+
+
+def test_g5_prepare_subprocess_is_offline_and_has_no_operational_writes(tmp_path):
+    wrapper = g5_wrapper(tmp_path)
+    acquire_path = tmp_path/'acquire.toml'
+    terminal_targets = (
+        tmp_path/'missing-terminal'/'terminal64.exe',
+        tmp_path/'missing-research-data',
+        tmp_path/'operations'/'terminal64.exe',
+        tmp_path/'operations-data',
+        tmp_path/'research',
+        tmp_path/'research'/'archive.sqlite',
+    )
+    references = (
+        'G4-ACCEPTANCE-2026', 'G5-HUMAN-REVIEW-2026',
+        'POLICY-EXCEPTION-2026', 'PROVISIONING-2026',
+    )
+
+    result = command(tmp_path, 'g5-prepare', '--config', wrapper, network_guard=True)
+
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.splitlines()) == 1
+    receipt = json.loads(result.stdout)
+    assert receipt['status'] == 'prepared'
+    assert receipt['authorization'] == 'not_granted'
+    assert {
+        'filesystem_existence_and_identity',
+        'runtime_terminal_and_data_directory_identity_after_initialize',
+        'external_approval_authenticity',
+    } == set(receipt['pending_checks'])
+    output = result.stdout + result.stderr
+    assert 'NETWORK_ACCESS_FORBIDDEN' not in output
+    assert 'PROVIDER_IMPORT_FORBIDDEN' not in output
+    assert all(reference not in output for reference in references)
+    assert all(str(path) not in output for path in terminal_targets)
+    assert not any(path.exists() for path in terminal_targets)
+    assert acquire_path.exists()
 
 
 def test_examples_parse_through_strict_schemas_and_dry_run_is_read_only(tmp_path):

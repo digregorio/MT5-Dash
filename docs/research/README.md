@@ -5,11 +5,12 @@ recente como substituto de histórico, importa o registry operacional ou treina
 modelos. Não há garantia de retorno, qualidade do feed ou fidelidade de execução.
 As evidências anteriores e seus recibos permanecem imutáveis; este manual é aditivo.
 
-## Cinco comandos
+## Seis comandos
 
 ```powershell
 py -3.14 -B -m services.research --help
 py -3.14 -B -m services.research acquire --config docs/research/examples/acquire.toml --dry-run
+py -3.14 -B -m services.research g5-prepare --config CAMINHO_WRAPPER_G5.toml
 # Somente após aprovação G5 separada, com configuração real revisada:
 py -3.14 -B -m services.research acquire --config CAMINHO_APROVADO.toml --allow-mt5
 py -3.14 -B -m services.research audit --archive data/research/history.sqlite --config docs/research/examples/dataset.toml
@@ -31,6 +32,22 @@ Códigos: **0** execução completa (inclusive conclusão estatística `inconclu
 **4** exceção inesperada. Erros do parser também retornam 2. Um run parcial usa
 3 mesmo quando contém problemas bloqueantes; o relatório preserva esses problemas.
 `report` retorna 0 pela regeneração bem-sucedida, não pela qualidade do run original.
+
+`g5-prepare` lê um wrapper TOML schema 1 com `acquire_config` (relativo ao
+wrapper ou absoluto), referências distintas de G4/avaliação humana, `clock_mode`,
+`cost_mode`, `split_id`, `baseline_id`, `memory_budget_mb` positivo e finito, e
+`workers` igual a 1 ou 2. `cost_profile_id` é obrigatório para `net_scenarios` e
+omitido para `gross_only`. O arquivo referenciado é validado pelo mesmo schema
+estrito de `acquire`; referências são verificadas apenas por presença/estrutura.
+
+O comando é offline e valida caminhos de terminal/dados lexicalmente, sem testar
+existência ou identidade no filesystem. O JSON determinístico contém somente
+hashes de caminho/conteúdo, escopo validado, flags e verificações pendentes; não
+inclui caminhos operacionais nem referências em claro. `status="prepared"` e
+`authorization="not_granted"` significam somente preparação estrutural: existência/
+identidade no filesystem, identidade runtime após `initialize()` e autenticidade
+externa de aprovações continuam pendentes. Preparar não aprova G5 nem autoriza
+`acquire`.
 
 O entrypoint inicia um filho limpo para instalar atestação de fontes antes dos
 imports locais. Imports já ocorridos não são aprovados retroativamente. Help não
