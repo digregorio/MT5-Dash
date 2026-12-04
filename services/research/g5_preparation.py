@@ -21,6 +21,29 @@ _REFERENCE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}\Z')
 _IDENTIFIER = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}\Z')
 _PLACEHOLDERS = ('placeholder', 'example', 'tbd', 'change-me', 'not-approved')
 _CREDENTIAL_WORD = re.compile(r'password|passwd|secret|token|credential|account|login', re.I)
+_CREDENTIAL_KEY = re.compile(
+    r'password|passwd|secret|token|credential|account|login|'
+    r'api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|'
+    r'auth(?:entication)?[_-]?token',
+    re.I,
+)
+_NON_PUBLIC_PATH_FIELDS = frozenset({
+    'acquire_config', 'root', 'archive', 'destination', 'executable',
+    'expected_data_directory', 'forbidden_executables', 'forbidden_data_directories',
+})
+_CREDENTIAL_VALUE = re.compile(
+    r'\b(?:sk|pk|rk|api|access|secret|token)[_-](?:live|test|prod|production)[_-][A-Za-z0-9_-]{12,}\b'
+    r'|\bAKIA[0-9A-Z]{16}\b'
+    r'|\bgh[pousr]_[A-Za-z0-9]{20,}\b'
+    r'|\bxox[baprs]-[A-Za-z0-9-]{20,}\b'
+    r'|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b'
+    r'|\b\d{8,}\b',
+    re.I,
+)
+
+
+def _sensitive_string(value):
+    return bool(_CREDENTIAL_WORD.search(value) or _CREDENTIAL_VALUE.search(value))
 
 
 @dataclass(frozen=True)
@@ -35,7 +58,7 @@ class PreparationInputs:
 def _reference(value):
     if (type(value) is not str or not _REFERENCE.fullmatch(value)
             or any(marker in value.casefold() for marker in _PLACEHOLDERS)
-            or _CREDENTIAL_WORD.search(value)):
+            or _sensitive_string(value)):
         raise ResearchError('invalid_preparation_config')
     return value
 
@@ -43,7 +66,7 @@ def _reference(value):
 def _identifier(value):
     if (type(value) is not str or not _IDENTIFIER.fullmatch(value)
             or any(marker in value.casefold() for marker in _PLACEHOLDERS)
-            or _CREDENTIAL_WORD.search(value)):
+            or _sensitive_string(value)):
         raise ResearchError('invalid_preparation_config')
     return value
 
@@ -51,13 +74,15 @@ def _identifier(value):
 def _scan_credentials(value):
     if isinstance(value, dict):
         for key, item in value.items():
-            if _CREDENTIAL_WORD.search(key):
+            if _CREDENTIAL_KEY.search(key):
                 raise ResearchError('invalid_preparation_config')
+            if key in _NON_PUBLIC_PATH_FIELDS:
+                continue
             _scan_credentials(item)
     elif isinstance(value, (list, tuple)):
         for item in value:
             _scan_credentials(item)
-    elif isinstance(value, str) and _CREDENTIAL_WORD.search(value):
+    elif isinstance(value, str) and _sensitive_string(value):
         raise ResearchError('invalid_preparation_config')
 
 
@@ -123,7 +148,8 @@ def _load_inputs(config_path: Path) -> PreparationInputs:
     if wrapper['cost_mode'] not in ('net_scenarios', 'gross_only'):
         raise ResearchError('invalid_preparation_config')
     if (type(wrapper['memory_budget_mb']) not in (int, float)
-            or not math.isfinite(wrapper['memory_budget_mb'])
+            or (type(wrapper['memory_budget_mb']) is float
+                and not math.isfinite(wrapper['memory_budget_mb']))
             or wrapper['memory_budget_mb'] <= 0):
         raise ResearchError('invalid_preparation_config')
     if type(wrapper['workers']) is not int or wrapper['workers'] not in (1, 2):
@@ -150,7 +176,7 @@ def _load_inputs(config_path: Path) -> PreparationInputs:
             str(acquire_path).replace('\\', '/').casefold().encode('utf-8')
         ).hexdigest()
         acquire_config_sha256 = hashlib.sha256(acquire_bytes).hexdigest()
-        acquire_data = load_config(acquire_path, kind='acquire')
+        acquire_data = load_config(acquire_path, kind='acquire', contents=acquire_bytes)
         plan_chunks(acquire_data['spec'])
     except ResearchError as exc:
         raise ResearchError(exc.code) from None

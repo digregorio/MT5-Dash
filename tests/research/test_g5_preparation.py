@@ -1,4 +1,5 @@
 """Offline G5 preparation rejects malformed inputs before producing a receipt."""
+import hashlib
 import importlib
 from pathlib import Path
 
@@ -56,6 +57,14 @@ def _valid_config_files(
 def _load_inputs(path):
     module = importlib.import_module('services.research.g5_preparation')
     return module._load_inputs(path)
+
+
+def _replace_value(value, old, new):
+    if isinstance(value, dict):
+        return {key: _replace_value(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_value(item, old, new) for item in value]
+    return new if value == old else value
 
 
 def test_g5_wrapper_reuses_strict_acquisition_validation(tmp_path):
@@ -148,6 +157,9 @@ def test_g5_wrapper_rejects_invalid_memory_budget_and_workers(tmp_path, budget):
     valid, _, _ = _valid_config_files(tmp_path/'valid', memory_budget_mb=1000000, workers=2)
     assert _load_inputs(valid).wrapper['memory_budget_mb'] == 1000000
 
+    large_finite, _, _ = _valid_config_files(tmp_path/'large-finite', memory_budget_mb=10**400)
+    assert _load_inputs(large_finite).wrapper['memory_budget_mb'] == 10**400
+
     for workers in (0, 3, -1, True):
         invalid, _, _ = _valid_config_files(tmp_path/f'workers-{workers}', workers=workers)
         with pytest.raises(ResearchError):
@@ -159,6 +171,16 @@ def test_g5_paths_are_lexical_and_reject_unsafe_or_overlapping_targets(tmp_path)
     inputs = _load_inputs(safe)
     assert not Path(inputs.acquire_data['spec'].terminal['executable']).exists()
     assert not Path(inputs.acquire_data['spec'].terminal['expected_data_directory']).exists()
+
+    account_path, _, _ = _valid_config_files(
+        tmp_path/'account-path',
+        acquisition_changes={
+            'expected_data_directory': str(tmp_path/'account-path'/'account-research-data'),
+        },
+    )
+    assert _load_inputs(account_path).acquire_data['spec'].terminal[
+        'expected_data_directory'
+    ].endswith('account-research-data')
 
     unsafe_terminals = [
         {'executable': 'relative/terminal64.exe'},
@@ -190,6 +212,7 @@ def test_g5_wrapper_rejects_invalid_or_credential_shaped_references(tmp_path):
         {'g4_acceptance_reference': 'EXAMPLE-ACCEPTANCE'},
         {'human_approval_reference': 'G5-TOKEN-DO-NOT-KEEP'},
         {'human_approval_reference': 'G4-ACCEPTANCE-2026'},
+        {'human_approval_reference': 'sk-live-ABCDEFGHIJKLMNOPQRSTUVWX123456'},
         {'split_id': 'password-1234'},
         {'baseline_id': 'placeholder-baseline'},
         {'access_token': 'value-that-must-not-leak'},
@@ -215,6 +238,71 @@ def test_g5_wrapper_rejects_invalid_or_credential_shaped_references(tmp_path):
             _load_inputs(wrapper)
         assert 'DO-NOT-KEEP' not in str(raised.value)
         assert 'SECRET-VALUE-DO-NOT-KEEP' not in str(raised.value)
+
+
+@pytest.mark.parametrize('field,value', [
+    ('source.broker_server', 'sk-live-ABCDEFGHIJKLMNOPQRSTUVWX123456'),
+    ('source.source_uid', '123456789'),
+])
+def test_g5_rejects_sensitive_values_that_would_be_emitted_in_scope(tmp_path, field, value):
+    configuration = importlib.import_module('services.research.configuration')
+    example = configuration.load_config(ROOT/'docs/research/examples/acquire.toml', kind='acquire')
+    spec = to_jsonable(example['spec'])
+    old_value = (
+        spec['source']['source_uid'] if field == 'source.source_uid'
+        else spec['source']['broker_server']
+    )
+    spec = _replace_value(spec, old_value, value)
+    wrapper_path, _, _ = _valid_config_files(
+        tmp_path,
+        acquisition_spec_changes={key: item for key, item in spec.items() if key != 'terminal'},
+    )
+
+    with pytest.raises(ResearchError) as raised:
+        _load_inputs(wrapper_path)
+
+    assert raised.value.code == 'invalid_preparation_config'
+    assert value not in str(raised.value)
+
+
+def test_g5_rejects_credential_shaped_keys_in_acquisition_metadata(tmp_path):
+    tmp_path = tmp_path.parent/'neutral-fixture'
+    configuration = importlib.import_module('services.research.configuration')
+    example = configuration.load_config(ROOT/'docs/research/examples/acquire.toml', kind='acquire')
+    spec = to_jsonable(example['spec'])
+    spec['descriptors'][0]['aliases']['api_key'] = 'fixture-only-value'
+    wrapper_path, _, _ = _valid_config_files(
+        tmp_path, acquisition_spec_changes={'descriptors': spec['descriptors']}
+    )
+
+    with pytest.raises(ResearchError) as raised:
+        _load_inputs(wrapper_path)
+
+    assert raised.value.code == 'invalid_preparation_config'
+    assert 'fixture-only-value' not in str(raised.value)
+
+
+def test_g5_acquisition_hash_and_validation_use_one_byte_snapshot(tmp_path, monkeypatch):
+    wrapper_path, acquire_path, _ = _valid_config_files(tmp_path)
+    original_bytes = acquire_path.read_bytes()
+    changed_bytes = original_bytes.replace(b'EXAMPLE-NOT-APPROVED', b'BROKER-CHANGED-2026')
+    assert changed_bytes != original_bytes
+    module = importlib.import_module('services.research.g5_preparation')
+    original_loader = module.load_config
+
+    def change_file_before_validation(path, *, kind, contents=None):
+        path.write_bytes(changed_bytes)
+        if contents is None:
+            return original_loader(path, kind=kind)
+        return original_loader(path, kind=kind, contents=contents)
+
+    monkeypatch.setattr(module, 'load_config', change_file_before_validation)
+
+    inputs = _load_inputs(wrapper_path)
+
+    assert inputs.acquire_config_sha256 == hashlib.sha256(original_bytes).hexdigest()
+    assert inputs.acquire_data['spec'].source.broker_server == 'EXAMPLE-NOT-APPROVED'
+    assert acquire_path.read_bytes() == changed_bytes
 
 
 def test_g5_receipt_is_deterministic_redacted_and_bound_to_inputs(tmp_path):

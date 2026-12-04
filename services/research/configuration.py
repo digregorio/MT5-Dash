@@ -80,12 +80,16 @@ def _decode(annotation,value,field=''):
     _fail()
 
 
-def load_config(path:Path,*,kind:str)->Config:
+def load_config(path:Path,*,kind:str,contents:bytes|None=None)->Config:
     models = {'acquire':AcquisitionSpec,'dataset':DatasetSpec,'run':RunSpec}
     if kind not in models: _fail()
     try:
         path = Path(path).absolute()
-        with path.open('rb') as stream: raw = tomllib.load(stream)
+        if contents is None:
+            with path.open('rb') as stream: raw = tomllib.load(stream)
+        else:
+            if type(contents) is not bytes: _fail()
+            raw = tomllib.loads(contents.decode('utf-8'))
     except (OSError,ValueError): raise ResearchError('invalid_config_file') from None
     required = {'schema_version','root','spec'} | ({'archive'} if kind=='acquire' else {'destination'} if kind=='dataset' else set())
     if set(raw) != required: raise ResearchError('unknown_or_missing_fields')
