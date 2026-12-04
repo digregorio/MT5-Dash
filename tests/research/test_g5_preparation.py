@@ -1,0 +1,217 @@
+"""Offline G5 preparation rejects malformed inputs before producing a receipt."""
+import importlib
+from pathlib import Path
+
+import pytest
+
+from services.research.contracts import ResearchError, to_jsonable
+from .cli_fixture import config
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _valid_config_files(
+    tmp_path, *, acquisition_changes=None, acquisition_spec_changes=None,
+    omit_wrapper_fields=(), **wrapper_changes,
+):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    configuration = importlib.import_module('services.research.configuration')
+    example = configuration.load_config(ROOT/'docs/research/examples/acquire.toml', kind='acquire')
+    spec = to_jsonable(example['spec'])
+    spec['terminal'] = {
+        'executable': str(tmp_path/'missing-terminal'/'terminal64.exe'),
+        'expected_data_directory': str(tmp_path/'missing-research-data'),
+        'forbidden_executables': [str(tmp_path/'operations'/'terminal64.exe')],
+        'forbidden_data_directories': [str(tmp_path/'operations-data')],
+        'exclusive_research_ack': True,
+        'policy_exception_reference': 'POLICY-EXCEPTION-2026',
+        'provisioning_approval_reference': 'PROVISIONING-2026',
+    }
+    spec['terminal'].update(acquisition_changes or {})
+    spec.update(acquisition_spec_changes or {})
+    acquire_path = config(
+        tmp_path/'acquire.toml', schema_version=1,
+        root=str(tmp_path/'research'), archive=str(tmp_path/'research'/'archive.sqlite'),
+        spec=spec,
+    )
+    wrapper = {
+        'schema_version': 1,
+        'acquire_config': 'acquire.toml',
+        'g4_acceptance_reference': 'G4-ACCEPTANCE-2026',
+        'human_approval_reference': 'G5-HUMAN-REVIEW-2026',
+        'clock_mode': 'native_input_parity',
+        'cost_mode': 'gross_only',
+        'split_id': 'SPLIT-2026',
+        'baseline_id': 'BASELINE-2026',
+        'memory_budget_mb': 512,
+        'workers': 1,
+    }
+    wrapper.update(wrapper_changes)
+    for field in omit_wrapper_fields:
+        wrapper.pop(field, None)
+    wrapper_path = config(tmp_path/'g5.toml', **wrapper)
+    return wrapper_path, acquire_path, wrapper
+
+
+def _load_inputs(path):
+    module = importlib.import_module('services.research.g5_preparation')
+    return module._load_inputs(path)
+
+
+def test_g5_wrapper_reuses_strict_acquisition_validation(tmp_path):
+    wrapper_path, acquire_path, wrapper = _valid_config_files(tmp_path)
+
+    inputs = _load_inputs(wrapper_path)
+
+    assert inputs.wrapper == wrapper
+    assert inputs.acquire_path == acquire_path.absolute()
+    assert len(inputs.acquire_data['spec'].series) == 1
+
+
+def test_g5_preparation_inputs_are_deeply_immutable(tmp_path):
+    wrapper_path, _, _ = _valid_config_files(tmp_path)
+
+    inputs = _load_inputs(wrapper_path)
+
+    with pytest.raises(TypeError):
+        inputs.wrapper['workers'] = 2
+    with pytest.raises(TypeError):
+        inputs.acquire_data['root'] = tmp_path/'changed'
+
+
+@pytest.mark.parametrize('change', [
+    {'unexpected': 'field'},
+    {'schema_version': 2},
+    {'clock_mode': 'local_time'},
+    {'cost_mode': 'net_scenarios'},
+    {'workers': True},
+    {'memory_budget_mb': '512'},
+    {'split_id': ''},
+    {'g4_acceptance_reference': ''},
+])
+def test_g5_wrapper_rejects_unknown_fields_and_invalid_types_or_modes(tmp_path, change):
+    wrapper, _, _ = _valid_config_files(tmp_path, **change)
+
+    with pytest.raises(ResearchError):
+        _load_inputs(wrapper)
+
+
+def test_g5_wrapper_rejects_missing_fields_and_invalid_acquisition_contracts(tmp_path):
+    missing, _, _ = _valid_config_files(tmp_path/'missing', omit_wrapper_fields=('baseline_id',))
+    with pytest.raises(ResearchError):
+        _load_inputs(missing)
+
+    invalid_acquisitions = [
+        {'spec': {'unexpected': 'field'}},
+        {'spec': {'descriptors': []}},
+        {'spec': {'requested': {'start': '2021-01-02T00:00:00Z', 'end': '2021-01-01T00:00:00Z'}}},
+    ]
+    for index, changes in enumerate(invalid_acquisitions):
+        invalid, _, _ = _valid_config_files(
+            tmp_path/f'invalid-acquisition-{index}', acquisition_spec_changes=changes
+        )
+        with pytest.raises(ResearchError):
+            _load_inputs(invalid)
+
+
+def test_g5_wrapper_requires_cost_profile_only_for_net_scenarios(tmp_path):
+    gross, _, _ = _valid_config_files(tmp_path)
+    assert _load_inputs(gross).wrapper['cost_mode'] == 'gross_only'
+
+    net, _, _ = _valid_config_files(
+        tmp_path/'net', cost_mode='net_scenarios', cost_profile_id='COST-PROFILE-2026'
+    )
+    assert _load_inputs(net).wrapper['cost_profile_id'] == 'COST-PROFILE-2026'
+
+    missing, _, _ = _valid_config_files(tmp_path/'missing', cost_mode='net_scenarios')
+    with pytest.raises(ResearchError):
+        _load_inputs(missing)
+
+    unexpected, _, _ = _valid_config_files(tmp_path/'unexpected', cost_profile_id='COST-PROFILE-2026')
+    with pytest.raises(ResearchError):
+        _load_inputs(unexpected)
+
+
+@pytest.mark.parametrize('budget', [True, 0, -1, 'nan', 'inf', '-inf'])
+def test_g5_wrapper_rejects_invalid_memory_budget_and_workers(tmp_path, budget):
+    encoded_budget = 512 if budget in ('nan', 'inf', '-inf') else budget
+    wrapper, _, _ = _valid_config_files(tmp_path, memory_budget_mb=encoded_budget)
+    if isinstance(budget, str):
+        text = wrapper.read_text(encoding='utf-8').replace(
+            f'"memory_budget_mb" = {encoded_budget}', f'"memory_budget_mb" = {budget}'
+        )
+        wrapper.write_text(text, encoding='utf-8')
+
+    with pytest.raises(ResearchError):
+        _load_inputs(wrapper)
+
+    valid, _, _ = _valid_config_files(tmp_path/'valid', memory_budget_mb=1000000, workers=2)
+    assert _load_inputs(valid).wrapper['memory_budget_mb'] == 1000000
+
+    for workers in (0, 3, -1, True):
+        invalid, _, _ = _valid_config_files(tmp_path/f'workers-{workers}', workers=workers)
+        with pytest.raises(ResearchError):
+            _load_inputs(invalid)
+
+
+def test_g5_paths_are_lexical_and_reject_unsafe_or_overlapping_targets(tmp_path):
+    safe, _, _ = _valid_config_files(tmp_path/'safe')
+    inputs = _load_inputs(safe)
+    assert not Path(inputs.acquire_data['spec'].terminal['executable']).exists()
+    assert not Path(inputs.acquire_data['spec'].terminal['expected_data_directory']).exists()
+
+    unsafe_terminals = [
+        {'executable': 'relative/terminal64.exe'},
+        {'executable': 'C:/research/../operations/terminal64.exe'},
+        {'executable': 'C:/research/terminal64.exe:alternate'},
+        {'executable': 'C:/research/terminal64.exe.'},
+        {'expected_data_directory': 'C:/research/data '},
+        None,
+        None,
+        None,
+    ]
+    for index, invalid_terminal in enumerate(unsafe_terminals):
+        case_dir = tmp_path/f'unsafe-{index}'
+        if index == 5:
+            invalid_terminal = {'expected_data_directory': str(case_dir/'missing-terminal')}
+        elif index == 6:
+            invalid_terminal = {'forbidden_executables': [str(case_dir/'missing-terminal'/'terminal64.exe')]}
+        elif index == 7:
+            invalid_terminal = {'forbidden_data_directories': [str(case_dir/'missing-research-data'/'child')]}
+        invalid, _, _ = _valid_config_files(
+            case_dir, acquisition_changes=invalid_terminal
+        )
+        with pytest.raises(ResearchError):
+            _load_inputs(invalid)
+
+
+def test_g5_wrapper_rejects_invalid_or_credential_shaped_references(tmp_path):
+    bad_wrappers = [
+        {'g4_acceptance_reference': 'EXAMPLE-ACCEPTANCE'},
+        {'human_approval_reference': 'G5-TOKEN-DO-NOT-KEEP'},
+        {'human_approval_reference': 'G4-ACCEPTANCE-2026'},
+        {'split_id': 'password-1234'},
+        {'baseline_id': 'placeholder-baseline'},
+        {'access_token': 'value-that-must-not-leak'},
+    ]
+    for index, changes in enumerate(bad_wrappers):
+        wrapper, _, _ = _valid_config_files(tmp_path/f'bad-wrapper-{index}', **changes)
+        with pytest.raises(ResearchError) as raised:
+            _load_inputs(wrapper)
+        assert 'DO-NOT-KEEP' not in str(raised.value)
+        assert 'value-that-must-not-leak' not in str(raised.value)
+
+    bad_acquisition = [
+        {'policy_exception_reference': 'G4-ACCEPTANCE-2026'},
+        {'provisioning_approval_reference': 'not-approved'},
+        {'policy_exception_reference': 'API-TOKEN-DO-NOT-KEEP'},
+        {'credential': 'SECRET-VALUE-DO-NOT-KEEP'},
+    ]
+    for index, changes in enumerate(bad_acquisition):
+        wrapper, _, _ = _valid_config_files(
+            tmp_path/f'bad-acquire-{index}', acquisition_changes=changes
+        )
+        with pytest.raises(ResearchError) as raised:
+            _load_inputs(wrapper)
+        assert 'DO-NOT-KEEP' not in str(raised.value)
+        assert 'SECRET-VALUE-DO-NOT-KEEP' not in str(raised.value)
