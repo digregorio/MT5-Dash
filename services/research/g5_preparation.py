@@ -37,7 +37,8 @@ _CREDENTIAL_VALUE = re.compile(
     r'|\bgh[pousr]_[A-Za-z0-9]{20,}\b'
     r'|\bxox[baprs]-[A-Za-z0-9-]{20,}\b'
     r'|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b'
-    r'|\b\d{8,}\b',
+    r'|\bAIza[0-9A-Za-z_-]{35}\b'
+    r'|(?<!\d)\d{6,}(?!\d)',
     re.I,
 )
 

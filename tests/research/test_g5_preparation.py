@@ -265,6 +265,37 @@ def test_g5_rejects_sensitive_values_that_would_be_emitted_in_scope(tmp_path, fi
     assert value not in str(raised.value)
 
 
+@pytest.mark.parametrize('field', ['source_uid', 'broker_server', 'feed_label', 'broker_symbol'])
+@pytest.mark.parametrize('value', ['1234567', 'ID1234567', 'AIza'+'A'*35])
+def test_g5_receipt_rejects_sensitive_public_identity(tmp_path, capsys, field, value):
+    configuration = importlib.import_module('services.research.configuration')
+    example = configuration.load_config(ROOT/'docs/research/examples/acquire.toml', kind='acquire')
+    spec = to_jsonable(example['spec'])
+    old_value = (
+        spec['series'][0]['broker_symbol'] if field == 'broker_symbol'
+        else spec['source'][field]
+    )
+    spec = _replace_value(spec, old_value, value)
+    if field == 'broker_symbol':
+        for descriptor in spec['descriptors']:
+            descriptor['aliases'][value] = descriptor['aliases'].pop(old_value)
+    wrapper_path, acquire_path, _ = _valid_config_files(
+        tmp_path, acquisition_spec_changes={key: item for key, item in spec.items() if key != 'terminal'},
+    )
+    # These are valid acquisition identities, so only G5's publication boundary
+    # can prevent them appearing in a successful receipt.
+    configuration.load_config(acquire_path, kind='acquire')
+    module = importlib.import_module('services.research.g5_preparation')
+
+    with pytest.raises(ResearchError) as raised:
+        module.prepare(wrapper_path)
+
+    assert raised.value.code == 'invalid_preparation_config'
+    assert value not in str(raised.value)
+    captured = capsys.readouterr()
+    assert captured.out == captured.err == ''
+
+
 def test_g5_rejects_credential_shaped_keys_in_acquisition_metadata(tmp_path):
     tmp_path = tmp_path.parent/'neutral-fixture'
     configuration = importlib.import_module('services.research.configuration')
