@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from '../src/ict/format.js';
+import { valueProfileShapes } from '../src/ict/vpChart.js';
 
-const page = fs.readFileSync('src/pages/IctAlerts.jsx', 'utf8');
-const chart = fs.readFileSync('src/ict/IctChart.jsx', 'utf8');
+const page = fs.readFileSync('src/pages/IctAlerts.jsx', 'utf8').replace(/\r\n/g, '\n');
+const chart = fs.readFileSync('src/ict/IctChart.jsx', 'utf8').replace(/\r\n/g, '\n');
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 // Persistent hook slots and dependency cleanup execute the page's real parent
@@ -35,7 +36,7 @@ function detailHarness() {
     window: { addEventListener() {}, removeEventListener() {}, history: { replaceState() {} } },
   };
   const source = page.slice(page.indexOf('  const [board,'), page.indexOf('\n  return <>', page.indexOf('export default function IctAlerts')));
-  const renderPage = vm.runInNewContext(`(function() { ${source}; return { select, setChartTfForDetail, detailForDisplay, chartForDisplay, chartError }; })`, context);
+  const renderPage = vm.runInNewContext(`(function() { ${source}; return { select, setVpRunId, setChartTfForDetail, setLayersForDetail, layersMaps, detailForDisplay, chartForDisplay, chartError }; })`, context);
   return {
     requests,
     render() { index = 0; const view = renderPage(); while (pending.length) pending.shift()(); return view; },
@@ -107,6 +108,50 @@ test('chart A→B clears the old resource before B detail arrives; current error
   view = h.render();
   assert.equal(view.chartForDisplay, null);
   assert.match(view.chartError, /Sem barras M15.*EURUSD/);
+});
+
+test('layer toolbar functional updates preserve the other switches', async () => {
+  const h = detailHarness();
+  h.render();
+  h.request('/ideas/A').resolve(idea('A'));
+  await flush();
+  let view = h.render();
+  view.setLayersForDetail({ sessions: true, valueProfile: false });
+  view = h.render();
+  view.setLayersForDetail(previous => ({ ...previous, valueProfile: true }));
+  view = h.render();
+  assert.equal(view.layersMaps.A?.sessions, true);
+  assert.equal(view.layersMaps.A?.valueProfile, true);
+});
+
+test('chart request follows the selected VP run without retaining a stale run response', async () => {
+  const h = detailHarness();
+  h.render();
+  h.request('/ideas/A').resolve(idea('A'));
+  await flush();
+  let view = h.render();
+  const withoutRun = h.request('idea_id=A');
+  assert.ok(!withoutRun.url.includes('vp_run_id='));
+  withoutRun.resolve({ version: 'without-run' });
+  await flush();
+  assert.equal(h.render().chartForDisplay.version, 'without-run');
+
+  view.setVpRunId('run / A');
+  view = h.render();
+  assert.equal(view.chartForDisplay, null);
+  assert.equal(withoutRun.options.signal.aborted, true);
+  const withRun = h.request('vp_run_id=');
+  assert.ok(withRun.url.includes(`vp_run_id=${encodeURIComponent('run / A')}`));
+  withRun.resolve({ version: 'with-run' });
+  await flush();
+  assert.equal(h.render().chartForDisplay.version, 'with-run');
+
+  view.setVpRunId(null);
+  view = h.render();
+  assert.equal(view.chartForDisplay, null);
+  assert.equal(withRun.options.signal.aborted, true);
+  const clearedRun = h.request('idea_id=A');
+  assert.ok(!clearedRun.url.includes('vp_run_id='));
 });
 
 function pollingHarness() {
@@ -191,12 +236,13 @@ test('same chart instance draws A, clears null, then draws and re-frames B/H1 wi
   const candles = [], markers = [], overlays = [], frames = [], errors = [];
   const ref = current => ({ current });
   const context = {
-    digitsOf, killzoneName, fmtPrice, serverToEpoch,
+    digitsOf, killzoneName, fmtPrice, serverToEpoch, valueProfileShapes,
     seriesRef: ref({ setData: v => candles.push(v), applyOptions() {} }),
     markersRef: ref({ setMarkers: v => markers.push(v) }),
     overlayRef: ref({ setData: (...v) => overlays.push(v) }),
     chartRef: ref({ timeScale: () => ({ setVisibleLogicalRange: v => frames.push(v) }) }),
     rangeRef: ref(null), framedRef: ref(null), setError: e => errors.push(e),
+    get vpShapes() { return valueProfileShapes(this.data?.value_profile, { serverToEpoch, enabled: Boolean(this.layers.valueProfile) }); },
     useEffect: f => { context.draw = f; },
     layers: { position: true },
   };
@@ -232,5 +278,84 @@ test('same chart instance draws A, clears null, then draws and re-frames B/H1 wi
   assert.ok(overlays.at(-1)[2].boxes.every(b => b.bottom >= 198));
   assert.equal(context.framedRef.current, 'B|H1|B');
   assert.equal(frames.length, 2);
+  assert.ok(errors.every(e => e === ''), errors.join('; '));
+});
+
+test('VP toggle adds only validity-limited value shapes and enabled autoscale prices', () => {
+  const overlays = [], frames = [], errors = [];
+  const ref = current => ({ current });
+  const context = {
+    digitsOf, killzoneName, fmtPrice, serverToEpoch, valueProfileShapes,
+    seriesRef: ref({ setData() {}, applyOptions() {} }),
+    markersRef: ref({ setMarkers() {} }),
+    overlayRef: ref({ setData: (...v) => overlays.push(v) }),
+    chartRef: ref({ timeScale: () => ({ setVisibleLogicalRange: v => frames.push(v) }) }),
+    rangeRef: ref(null), framedRef: ref(null), setError: e => errors.push(e),
+    get vpShapes() { return valueProfileShapes(this.data?.value_profile, { serverToEpoch, enabled: Boolean(this.layers.valueProfile) }); },
+    useEffect: f => { context.draw = f; },
+    layers: { position: true, zones: true, valueProfile: false },
+  };
+  vm.createContext(context);
+  const helpers = chart.slice(chart.indexOf('const UP ='), chart.indexOf('/**\n * Candles with'))
+    .replace('export { LAYER_LABELS as LAYERS, DEFAULT_LAYERS };', '');
+  const start = chart.indexOf('  useEffect(() => {\n    const series = seriesRef.current');
+  const end = chart.indexOf('  }, [data, idea, layers]);', start);
+  const data = {
+    symbol: 'A', timeframe: 'M15', value_profile: null,
+    bars: [{ time: '2026-11-27T12:00:00', open: 200, high: 201, low: 199, close: 200 }],
+    zones: [{ zone_id: 'other-zone', time: '2026-11-27T12:00:00', top: 203, bottom: 202, bias: 'bullish', kind: 'OB', score: 80 }],
+  };
+  context.data = data;
+  context.idea = {
+    ...idea('A'), detected_at: '2026-11-27T12:00:00', direction: 'long',
+    zone: { zone_id: 'focus-zone', time: '2026-11-27T12:00:00', bottom: 199, top: 201 },
+    levels: { entry_ref: 200, stop: 198, target: 204 },
+  };
+  vm.runInContext(helpers + chart.slice(start, end) + '  }, []);', context);
+  context.draw();
+
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const withoutValueShapes = shapes => ({
+    ...shapes,
+    boxes: shapes.boxes.filter(box => box.label !== 'Value area'),
+    lines: shapes.lines.filter(line => !['POC', 'VAH', 'VAL'].includes(line.label)),
+  });
+  const baseline = plain(overlays.at(-1)[2]);
+  const baselineRange = plain(context.rangeRef.current);
+  assert.deepEqual(baselineRange, { min: 198, max: 204 });
+
+  context.layers = { ...context.layers, valueProfile: true };
+  context.data = {
+    ...data,
+    value_profile: {
+      valid_from_utc: '2026-12-01T21:00:00Z', valid_until_utc: '2026-12-02T22:00:00Z',
+      poc: 196, vah: 206, val: 194, run_status: 'completed', partial: false,
+    },
+  };
+  context.draw();
+  const enabled = overlays.at(-1)[2];
+  assert.deepEqual(plain(withoutValueShapes(enabled)), plain(withoutValueShapes(baseline)));
+  const valueBands = enabled.boxes.filter(box => box.label === 'Value area');
+  assert.equal(valueBands.length, 1);
+  assert.deepEqual(plain(enabled.lines.filter(line => ['POC', 'VAH', 'VAL'].includes(line.label)).map(line => ({
+    label: line.label, price: line.price, from: line.from, to: line.to,
+  }))), [
+    { label: 'POC', price: 196, from: Date.parse('2026-12-01T21:00:00Z') / 1000, to: Date.parse('2026-12-02T22:00:00Z') / 1000 },
+    { label: 'VAH', price: 206, from: Date.parse('2026-12-01T21:00:00Z') / 1000, to: Date.parse('2026-12-02T22:00:00Z') / 1000 },
+    { label: 'VAL', price: 194, from: Date.parse('2026-12-01T21:00:00Z') / 1000, to: Date.parse('2026-12-02T22:00:00Z') / 1000 },
+  ]);
+  assert.deepEqual(plain(context.rangeRef.current), { min: 194, max: 206 });
+
+  context.layers = { ...context.layers, valueProfile: false };
+  context.draw();
+  assert.deepEqual(plain(overlays.at(-1)[2]), baseline);
+  assert.deepEqual(plain(context.rangeRef.current), baselineRange);
+
+  context.layers = { ...context.layers, valueProfile: true };
+  context.data = data;
+  context.draw();
+  assert.deepEqual(plain(overlays.at(-1)[2]), baseline, 'enabled layer with no profile leaves every shape unchanged');
+  assert.deepEqual(plain(context.rangeRef.current), baselineRange, 'enabled layer with no profile leaves autoscale unchanged');
+  assert.equal(frames.length, 1, 'VP toggles and run payloads do not re-frame the existing idea');
   assert.ok(errors.every(e => e === ''), errors.join('; '));
 });

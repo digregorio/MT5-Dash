@@ -401,6 +401,48 @@ def test_killzone_schedule_runs_while_mt5_worker_is_unavailable(tmp_path, monkey
     assert [kind for kind, _ in notifier.sent] == ["killzone"]
 
 
+def test_vp_diagnostic_runs_before_worker_ready_early_return(tmp_path, monkeypatch):
+    class DeadBridge(FakeBridge):
+        def read_snapshot(self, max_age=None):
+            return None
+
+    bridge = DeadBridge(_bullish_setup_series(True), tick_time=_server_now_iso(), connected=False)
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    events = []
+    monkeypatch.setattr(config, "ICT_VP_DIAGNOSTIC_ENABLED", True)
+
+    def diagnostic(actual_store, *, max_seconds):
+        events.append(("vp_diagnostic", actual_store, max_seconds))
+        return {"status": "running"}
+
+    monkeypatch.setattr(aw.vp_runner, "run_chunk", diagnostic)
+    monkeypatch.setattr(worker, "worker_ready", lambda: events.append(("worker_ready",)) or False)
+
+    worker.run_cycle()
+
+    assert [event[0] for event in events[:2]] == ["vp_diagnostic", "worker_ready"]
+    assert events[0][1] is store and events[0][2] == config.ICT_VP_DIAGNOSTIC_MAX_SECONDS
+    assert store.get_value("ict_worker_status")["state"] == "WAITING_WORKER"
+    assert bridge.commands == []
+
+
+def test_vp_diagnostic_exception_cannot_break_market_alerts(tmp_path, monkeypatch):
+    bars = _bullish_setup_series(True)
+    bridge = FakeBridge(bars, tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    monkeypatch.setattr(config, "ICT_VP_DIAGNOSTIC_ENABLED", True)
+    monkeypatch.setattr(aw.vp_runner, "run_chunk", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("VP failed")))
+
+    worker.run_cycle(force=True)
+
+    assert any(error.startswith("vp_diagnostic: VP failed") for error in worker.errors)
+    assert store.list_zones(symbol="XAUUSD", timeframe="M15")
+    assert store.list_setups()
+    assert store.list_ideas(source=None)
+    assert store.list_alerts()
+    assert any(action == "GET_RATES" for action, _ in bridge.commands)
+
+
 def test_minutes_to_next_event():
     now = datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc)
     events = [{"currency": "USD", "scheduled_at": "2026-03-02T12:20:00+00:00"}, {"currency": "EUR", "scheduled_at": "2026-03-02T12:05:00+00:00"}]

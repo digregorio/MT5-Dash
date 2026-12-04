@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table } from '../lib.jsx';
 import IctChart, { LAYERS, DEFAULT_LAYERS } from '../ict/IctChart.jsx';
 import IctFeed from '../ict/IctFeed.jsx';
+import ValueProfileDiagnostic from '../ict/ValueProfileDiagnostic.jsx';
 import { ACTIVE, STATE, SIDE, digitsOf, killzoneName, local, pct, price, probabilityText, prosCons, r, stateLine } from '../ict/format.js';
 
 const GROUPS = [
@@ -464,6 +465,7 @@ export default function IctAlerts() {
   const [board, setBoard] = useState(null);
   const [health, setHealth] = useState(null);
   const [record, setRecord] = useState(null);
+  const [vpRunId, setVpRunId] = useState(null);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(ideaFromHash);
   const [detail, setDetail] = useState(null);
@@ -557,7 +559,7 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
 
   const currentTf = detailForDisplay ? chartTfs[detailForDisplay.idea_id] ?? null : null;
   const tfForDetail = currentTf || detailForDisplay?.timeframe;
-  const chartKey = detailForDisplay ? `${detailForDisplay.idea_id}|${tfForDetail}|${detailForDisplay.state}|${stamp}|${ACTIVE.includes(detailForDisplay.state) ? Math.floor(now / 60000) : ''}` : '';
+  const chartKey = detailForDisplay ? `${detailForDisplay.idea_id}|${tfForDetail}|${detailForDisplay.state}|${stamp}|${ACTIVE.includes(detailForDisplay.state) ? Math.floor(now / 60000) : ''}|${vpRunId || ''}` : '';
   useEffect(() => {
     setChart(null);
     setChartError('');
@@ -565,7 +567,8 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
     const ctrl = new AbortController();
     const tf = tfForDetail;
     const reqKey = chartKey;
-    api(`/api/ict/chart?symbol=${encodeURIComponent(detailForDisplay.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detailForDisplay.idea_id)}`, { signal: ctrl.signal })
+    const vpQuery = vpRunId ? `&vp_run_id=${encodeURIComponent(vpRunId)}` : '';
+    api(`/api/ict/chart?symbol=${encodeURIComponent(detailForDisplay.symbol)}&timeframe=${tf}&count=300&idea_id=${encodeURIComponent(detailForDisplay.idea_id)}${vpQuery}`, { signal: ctrl.signal })
       .then(data => { if (!ctrl.signal.aborted) setChart({ ...data, _reqKey: reqKey }); })
       .catch(e => { if (!ctrl.signal.aborted && e.name !== 'AbortError') { setChart(null); setChartError(e.status === 404 ? `Sem barras ${tf} em cache para ${detailForDisplay.symbol}.` : e.message); } });
     return () => ctrl.abort();
@@ -581,7 +584,11 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   const set = (k, v) => setFilters(f => ({ ...f, [k]: v }));
 
   const setChartTfForDetail = useCallback((v) => setChartTfs(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
-  const setLayersForDetail = useCallback((v) => setLayersMaps(m => ({ ...m, [detail?.idea_id ?? selectedId]: v })), [detail, selectedId]);
+  const setLayersForDetail = useCallback((v) => setLayersMaps(m => {
+    const id = detail?.idea_id ?? selectedId;
+    const previous = m[id] ?? defaultLayers;
+    return { ...m, [id]: typeof v === 'function' ? v(previous) : v };
+  }), [detail, selectedId]);
   // Reset nonce per idea: bumping it forces IctChart to re-frame the default
   // view even when timeframe/layers were already at their defaults (the
   // operator's pan/zoom is otherwise sticky and nothing visibly changes).
@@ -595,6 +602,7 @@ const defaultLayers = DEFAULT_LAYERS;   // module scope (layers.js) — the TDZ 
   return <>
     {error && <div className="error" role="alert">{error}</div>}
     <StatusBar health={health} board={board} record={record} />
+    <ValueProfileDiagnostic health={health} onOpenIdea={select} onRunChange={setVpRunId} />
     <DrexQuery symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)} />
     <DrexScan symbols={(health?.symbols || []).filter(s => s.status === 'mapped').map(s => s.symbol)}
       onPick={sym => set('q', String(sym || '').toUpperCase())} />

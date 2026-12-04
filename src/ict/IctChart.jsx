@@ -3,6 +3,7 @@ import { createChart, CandlestickSeries, createSeriesMarkers } from 'lightweight
 import { IctOverlay } from './overlay.js';
 import { digitsOf, killzoneName, price as fmtPrice, serverToEpoch } from './format.js';
 import { DEFAULT_LAYERS, LAYER_LABELS } from './layers.js';
+import { valueProfileShapes } from './vpChart.js';
 
 const UP = '#62e2a2', DOWN = '#ff7777', GOLD = '#f2c879', BLUE = '#76b7ff', TEXT = '#dce6ea';
 const TF_SECONDS = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
@@ -135,6 +136,7 @@ export default function IctChart({ data, idea, layers, height = 480 }) {
   const rangeRef = useRef(null);
   const framedRef = useRef('');
   const [error, setError] = useState('');
+  const vpShapes = valueProfileShapes(data?.value_profile, { serverToEpoch, enabled: Boolean(layers.valueProfile) });
 
   useEffect(() => {
     if (!hostRef.current || chartRef.current) return undefined;
@@ -217,9 +219,12 @@ export default function IctChart({ data, idea, layers, height = 480 }) {
         }
       }
       const shaped = ideaShapes(idea, times, barSeconds, offset, layers, digits);
-      boxes.push(...shaped.boxes);
-      lines.push(...shaped.lines);
-      rangeRef.current = shaped.range;
+      boxes.push(...shaped.boxes, ...vpShapes.bands);
+      lines.push(...shaped.lines, ...vpShapes.lines);
+      if (vpShapes.prices.length) {
+        const prices = [...vpShapes.prices, ...(shaped.range ? [shaped.range.min, shaped.range.max] : [])];
+        rangeRef.current = { min: Math.min(...prices), max: Math.max(...prices) };
+      } else rangeRef.current = shaped.range;
       overlay.setData(times, barSeconds, { bands, boxes, lines, labels: shaped.labels });
 
       const markers = [...shaped.markers];
@@ -280,6 +285,7 @@ export default function IctChart({ data, idea, layers, height = 480 }) {
       <div ref={hostRef} className="ict-lwc" style={{ height }} role="img" aria-label={data ? `Gráfico ${data.symbol} ${data.timeframe}` : 'Gráfico'} />
       {empty && !error && <div className="ict-chart-empty">{empty}</div>}
       {error && <div className="error">{error}</div>}
+      {vpShapes.note && <p className="ict-chart-note ict-vp-note">{vpShapes.note}</p>}
     </div>
   );
 }

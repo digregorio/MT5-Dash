@@ -108,6 +108,13 @@ ICT_BARS = int(os.getenv("ICT_BARS", "400"))
 ICT_PROXIMITY_ATR = float(os.getenv("ICT_PROXIMITY_ATR", "0.5"))
 ICT_ALERT_COOLDOWN_SECONDS = int(os.getenv("ICT_ALERT_COOLDOWN_SECONDS", "1800"))
 ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
+# Previous-session value-profile diagnostic: queued explicitly, processed only
+# from cached bars by the ICT worker in bounded, resumable chunks.
+ICT_VP_DIAGNOSTIC_ENABLED = os.getenv("ICT_VP_DIAGNOSTIC_ENABLED", "true").lower() == "true"
+ICT_VP_DIAGNOSTIC_MAX_SECONDS = float(os.getenv("ICT_VP_DIAGNOSTIC_MAX_SECONDS", "2.0"))
+ICT_VP_MIN_COVERAGE = float(os.getenv("ICT_VP_MIN_COVERAGE", "0.90"))
+ICT_VP_MAX_BINS = int(os.getenv("ICT_VP_MAX_BINS", "512"))
+ICT_VP_SYMBOLS = os.getenv("ICT_VP_SYMBOLS", "{}")
 # A scheduled killzone toast is useful only at its boundary.  This grace covers
 # the normal polling interval, but prevents a worker restart from announcing a
 # session that opened much earlier as if it were new.

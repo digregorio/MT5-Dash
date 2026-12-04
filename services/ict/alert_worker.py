@@ -38,7 +38,7 @@ from services.context.market_context import market_context, state_code
 from copy import deepcopy
 from services.ict.idea_tracker import IdeaTracker
 from services.ict.notifier import IctNotifier
-from services.ict import pairlist
+from services.ict import pairlist, vp_runner
 from services.ict.protections import ProtectionManager
 from services.ict import watermark as watermark_mod
 from services.ict.sessions import classify_row as classify_watermark_row
@@ -1041,6 +1041,20 @@ class IctAlertWorker:
             self.errors.append(f"auto_backfill: {exc}")
             logger.warning("auto backfill failed: %s", exc, exc_info=True)
 
+    def maybe_vp_diagnostic(self) -> Optional[dict]:
+        """Process queued VP work even without MT5; never block market alerts."""
+        if not getattr(config, "ICT_VP_DIAGNOSTIC_ENABLED", True):
+            return None
+        try:
+            return vp_runner.run_chunk(
+                self.store,
+                max_seconds=float(getattr(config, "ICT_VP_DIAGNOSTIC_MAX_SECONDS", 2.0)),
+            )
+        except Exception as exc:  # noqa: BLE001 - diagnostic never breaks the cycle
+            self.errors.append(f"vp_diagnostic: {exc}")
+            logger.warning("value-profile diagnostic failed: %s", exc, exc_info=True)
+            return None
+
     # ------------------------------------------------------- scheduled reports
     def _server_hour(self) -> tuple[int, str]:
         """(server hour, server date) for the report schedules."""
@@ -1613,6 +1627,7 @@ class IctAlertWorker:
         except Exception as exc:  # noqa: BLE001 - schedule must not stop analysis
             self.errors.append(f"killzone schedule: {exc}")
             logger.warning("killzone schedule failed: %s", exc)
+        self.maybe_vp_diagnostic()
         if not self.worker_ready():
             self.publish_status("WAITING_WORKER", "operational worker process unavailable (no snapshot)")
             return

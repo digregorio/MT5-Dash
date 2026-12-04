@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hmac
 from contextlib import asynccontextmanager
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
@@ -58,6 +58,13 @@ class Command(BaseModel):
 
 class WatchlistChange(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
+
+
+class ValueProfileRunRequest(BaseModel):
+    days: int = Field(default=90, gt=0)
+    sources: list[Literal["live", "replay"]] = Field(
+        default_factory=lambda: ["live", "replay"], min_length=1,
+    )
 
 
 class PriceAlertChange(BaseModel):
@@ -1092,6 +1099,64 @@ def diagnostics():
 
 
 # ----------------------------------------------------------------- ICT / SMC (read-only store)
+def _ict_vp_selected_run(run_id: Optional[str]) -> Optional[dict[str, Any]]:
+    run = storage.sql.get_vp_run(run_id) if run_id is not None else storage.sql.latest_vp_run()
+    if run_id is not None and run is None:
+        raise HTTPException(404, "Value-profile diagnostic run not found")
+    return run
+
+
+@app.post("/api/ict/vp/diagnostic/runs", status_code=202)
+def ict_vp_request_run(payload: ValueProfileRunRequest):
+    """Freeze and queue a diagnostic; the ICT worker owns all profile work."""
+    from services.ict.vp_runner import RunConflictError, request_run
+
+    try:
+        return request_run(storage.sql, days=payload.days, sources=tuple(payload.sources))
+    except RunConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/ict/vp/diagnostic")
+def ict_vp_diagnostic(run_id: Optional[str] = None, source: str = "live", kind: str = "limit"):
+    from services.ict import vp_api
+
+    run = _ict_vp_selected_run(run_id)
+    return vp_api.diagnostic_report(
+        run,
+        storage.sql.list_vp_runs(limit=20),
+        storage.sql.get_value("ict_worker_status", {}) or {},
+        source=source,
+        kind=kind,
+        tick_poll_seconds=config.ICT_TICK_POLL_SECONDS,
+        now_epoch=__import__("time").time(),
+    )
+
+
+@app.get("/api/ict/vp/diagnostic/observations")
+def ict_vp_observations(run_id: Optional[str] = None, status: Optional[str] = None,
+                        group: Optional[str] = None, limit: int = Query(50, ge=1, le=500)):
+    run = _ict_vp_selected_run(run_id)
+    if run is None:
+        return {"items": [], "total": 0, "limit": limit}
+    selected_run_id = run["run_id"]
+    return {
+        "items": storage.sql.list_vp_observations(
+            selected_run_id, status=status, group=group, limit=limit,
+        ),
+        "total": storage.sql.count_vp_observations(selected_run_id, status=status, group=group),
+        "limit": limit,
+    }
+
+
+@app.get("/api/ict/vp/diagnostic/observations/{idea_id}")
+def ict_vp_observation(idea_id: str, run_id: Optional[str] = None):
+    observation = storage.sql.latest_vp_observation_for_idea(idea_id, run_id=run_id)
+    if observation is None:
+        raise HTTPException(404, "Value-profile diagnostic observation not found")
+    return observation
+
+
 @app.get("/api/ict/health")
 def ict_health():
     from datetime import datetime
@@ -2381,7 +2446,8 @@ def _intact_pools(bars: list[dict[str, Any]], pools: list[dict[str, Any]]) -> li
 
 
 @app.get("/api/ict/chart")
-def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50, le=1000), idea_id: Optional[str] = None):
+def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50, le=1000),
+              idea_id: Optional[str] = None, vp_run_id: Optional[str] = None):
     """Bars plus the engine's reading of them; with ``idea_id`` the window frames that idea and carries its levels.
 
     Live bars come from the worker; persisted closed bars are the fallback (MT5 down) and the only
@@ -2488,6 +2554,13 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
     if not isinstance(digits, int):
         last_close = bars[-1].get("close") if bars else None
         digits = 2 if (last_close or 0) >= 1000 else 3 if (last_close or 0) >= 10 else 5 if (last_close or 0) >= 1 else 6
+    value_profile = None
+    if idea_id:
+        from services.ict import vp_api
+
+        observation = storage.sql.latest_vp_observation_for_idea(idea_id, run_id=vp_run_id)
+        vp_run = storage.sql.get_vp_run(observation["run_id"]) if observation is not None else None
+        value_profile = vp_api.chart_value_profile(observation, vp_run)
     return {
         "symbol": symbol, "requested_symbol": requested_symbol, "timeframe": timeframe, "bars": bars if window is not None else bars[-count:],
         "forming": data.get("forming") if isinstance(data, dict) else None,
@@ -2499,7 +2572,7 @@ def ict_chart(symbol: str, timeframe: str = "M15", count: int = Query(200, ge=50
         "dealing_range": analysis.get("dealing_range"), "setups": analysis.get("setups", []), "atr": analysis.get("atr"), "bias": analysis.get("bias"),
         "bias_source": analysis.get("bias_source"), "htf_bias": htf_bias, "htf_bias_source": "health" if htf_bias is not None else "structure",
         "killzones": killzones, "idea": idea_overlay, "price": (_ict_prices().get(symbol) or {}).get("price"),
-        "ideas": idea_markers, "digits": digits,
+        "ideas": idea_markers, "digits": digits, "value_profile": value_profile,
     }
 
 

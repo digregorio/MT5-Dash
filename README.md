@@ -62,17 +62,27 @@ Não execute dois workers MT5 para o mesmo diretório de bridge (o lock `worker.
 
 Configuração em `.env` (`ICT_*`). Universo = `shared-contracts/universe.v1.json` ∩ símbolos da corretora (resolvidos por alias) ∪ watchlist. Alertas: `ZONE_CREATED`, `SETUP_READY`, `PRICE_APPROACHING`, `PRICE_IN_ZONE`, `PRICE_AT_CE`, `SWEEP_DETECTED`, `MSS_CONFIRMED`, `ZONE_INVALIDATED`, `KILLZONE_OPEN`; dedupe e cooldown por zona; alertas `PRICE_*` exigem tick fresco e snapshot válido; dados `fixture`/`stale` nunca alimentam alertas. Notificações usam os providers existentes (desktop / ntfy).
 
+## Diagnóstico ICT Value Profile — Fase A
+
+A aba **Alertas ICT/SMC** inclui o painel **Diagnóstico Value Profile — Fase A**, que mede POC/VAH/VAL da sessão NY anterior sobre ideias ICT já existentes. O POST apenas enfileira; o worker ICT processa blocos resumíveis de até 2 s com barras M15 cacheadas, e API/UI leem os artefatos persistidos no schema 16. O progresso, as exclusões e os resultados parciais ficam visíveis; a camada opcional **VP anterior** mostra o perfil histórico no gráfico da ideia.
+
+A Fase A não muda ideias, pools, alvos, scores, modelos, replay ou notificações e não cria rótulo fixo de 2R. `ICT_VP_SYMBOLS={}` é o padrão seguro: sem configuração revisada por ativo, as observações são excluídas explicitamente. Tick volume proporcional não é volume real nem liquidez de book. Fases B/C permanecem não implementadas. Operação, métricas, exclusões e gates completos: `docs/ICT_VALUE_PROFILE_DIAGNOSTIC.md`.
+
 ## Endpoints principais
 
 - `GET /health`, `GET /api/snapshot`, `GET /api/positions`, `POST /api/commands`
 - `GET /api/trade-journal`, `GET /api/trade-history`, `GET /api/trade-analytics`, `GET /api/trade-analytics/filters`, `POST /api/trade-history/sync`, `POST /api/trade-history/export`
 - `GET /api/ict/health`, `GET /api/ict/setups`, `GET /api/ict/zones`, `GET /api/ict/alerts`, `GET /api/ict/ideas`, `GET /api/ict/chart`, `GET /api/ict/hit-rate`
+- `POST /api/ict/vp/diagnostic/runs`, `GET /api/ict/vp/diagnostic`, `GET /api/ict/vp/diagnostic/observations`, `GET /api/ict/vp/diagnostic/observations/{idea_id}`
+- `GET /api/ict/chart?...&vp_run_id=...` aceita o run VP opcional e acrescenta `value_profile` nullable; o relatório GET do diagnóstico também expõe as chaves aditivas `source` e `kind`.
 - `GET /api/ict/ai/status`, `GET /api/ict/ai/command`, `GET /api/ict/ai/reviews`, `POST /api/ict/ai/review/{idea_id}`, `POST /api/ict/ai/drex-query`, `POST /api/ict/ai/drex-scan`
 - `GET /api/context`, `GET /api/storage`
 
 ## Documentação complementar
 
 - `docs/OFFICIAL_SOURCE_OF_TRUTH.md` — regras operacionais e fronteiras arquiteturais canônicas
+- `docs/ICT_VALUE_PROFILE_DIAGNOSTIC.md` — runbook da Fase A, configuração sintética, sessão/cobertura, métricas, exclusões, limitações e gates B/C
+- `docs/forensics/2026-12-02-ict-value-profile-diagnostic-verification.md` — evidência da regressão e aceite operacional pendente
 - `docs/IA.md` — camada de IA revisora (`ict-review-input-v2` / `review_v2.py`), corrida sombra multi-modelo e integração Drex
 - `docs/AI_AGENT_LENS_ANALISE_INTEGRACAO.md` — auditoria forense da arquitetura e plano de integração de contexto técnico determinístico (`market-context.v1` / `ict-review-input-v3`)
 
@@ -106,6 +116,11 @@ ICT_PROT_DRIFT_ENABLED=false     # true ativa a regra `drift` (mute por evidênc
 ICT_AUTO_BACKFILL_ENABLED=false  # true agencia o tester automático (replay causal)
 ICT_SHADOW_MIN_LABELLED=100      # sombra: amostra p/ E[R] operar vs aguardar
 ICT_SHADOW_MIN_PAIRED=30         # paridade v2×v3 mínima p/ promoção
+ICT_VP_DIAGNOSTIC_ENABLED=true   # hook da Fase A; trabalho só após fila explícita
+ICT_VP_DIAGNOSTIC_MAX_SECONDS=2.0 # orçamento cooperativo por bloco
+ICT_VP_MIN_COVERAGE=0.90         # cobertura M15 mínima da sessão anterior
+ICT_VP_MAX_BINS=512              # exclusão explícita acima do limite
+ICT_VP_SYMBOLS={}                # JSON por ativo; exemplos somente no runbook
 OPS_SQLITE_PATH=                        # default: data/ops.sqlite
 ```
 

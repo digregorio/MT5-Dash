@@ -10,8 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main
-from services.ict import ideas
+from services.ict import ideas, value_profile, vp_observations
 from services.storage.sqlite_store import SQLiteStore
+from test_ict_vp_storage import _observation as _vp_observation
+from test_ict_vp_storage import _profile as _vp_profile
+from test_ict_vp_storage import _run as _vp_run
 
 _spec = importlib.util.spec_from_file_location("_ict_ideas_tests", Path(__file__).with_name("test_ict_ideas.py"))
 _t = importlib.util.module_from_spec(_spec)
@@ -127,4 +130,75 @@ def test_chart_frames_a_past_idea_from_cached_bars_without_the_bridge(client):
     assert body["idea"]["levels"]["target"] == 104.0 and body["idea"]["confirmation"]["price"] == pytest.approx(100.85)
     assert body["bars"][0]["time"] <= won["detected_at"] and body["server_utc_offset_hours"] == 3.0
     assert isinstance(body["killzones"], list) and isinstance(body["intact_liquidity"], list)
+    assert body["value_profile"] is None
     assert api.get("/api/ict/chart?symbol=GOLD&timeframe=H1&idea_id=missing").status_code == 404
+
+
+def test_chart_value_profile_uses_selected_or_latest_included_observation(client):
+    api, store = client
+    won, _ = _resolved_and_active(store)
+    chart_url = f"/api/ict/chart?symbol=GOLD&timeframe=M5&idea_id={won['idea_id']}"
+    baseline = api.get(chart_url).json()
+    assert baseline["value_profile"] is None
+
+    old_run = _vp_run("vp-old", created_at="2026-12-01T10:00:00")
+    old_run["summary"] = {"partial": False}
+    latest_run = _vp_run("vp-latest", status="running", created_at="2026-12-02T10:00:00")
+    latest_run["summary"] = {"partial": True}
+    store.create_vp_run(old_run)
+    store.create_vp_run(latest_run)
+    old_observation = _vp_observation("vp-old", won["idea_id"], profile_id="vp-old-profile")
+    latest_observation = _vp_observation("vp-latest", won["idea_id"], profile_id="vp-latest-profile")
+    old_observation["profile"] = _vp_profile(poc=100.75)
+    latest_observation["profile"] = _vp_profile(poc=102.25)
+    store.save_vp_observation(old_observation["profile"], old_observation, {})
+    store.save_vp_observation(latest_observation["profile"], latest_observation, {})
+
+    latest = api.get(chart_url).json()
+    selected = api.get(chart_url + "&vp_run_id=vp-old").json()
+
+    assert latest["value_profile"]["run_id"] == "vp-latest"
+    assert latest["value_profile"]["run_status"] == "running"
+    assert latest["value_profile"]["partial"] is True
+    assert latest["value_profile"]["poc"] == 102.25
+    selected_profile = selected["value_profile"]
+    assert selected_profile["run_id"] == "vp-old"
+    assert selected_profile["run_status"] == "completed"
+    assert selected_profile["partial"] is False
+    assert selected_profile["poc"] == 100.75 and selected_profile["vah"] == 102.0 and selected_profile["val"] == 99.0
+    assert selected_profile["session_start_utc"] == "2026-11-30T22:00:00Z"
+    assert selected_profile["session_end_utc"] == "2026-12-01T21:00:00Z"
+    assert selected_profile["valid_from_utc"] == "2026-12-01T21:00:00Z"
+    assert selected_profile["valid_until_utc"] == "2026-12-02T22:00:00Z"
+    assert selected_profile["diagnostics"] == old_observation["diagnostics"]
+    assert selected_profile["bins"] == old_observation["profile"]["bins"]
+    assert set(baseline).issubset(selected)
+    for key in ("bars", "idea", "zones", "structure", "swings", "liquidity", "source"):
+        assert selected[key] == baseline[key]
+
+
+def test_chart_value_profile_is_null_for_excluded_or_missing_observation(client, monkeypatch):
+    api, store = client
+    won, _ = _resolved_and_active(store)
+    excluded_run = _vp_run("vp-excluded")
+    store.create_vp_run(excluded_run)
+    excluded = _vp_observation(
+        "vp-excluded", won["idea_id"], status="excluded",
+        exclusion_reason="insufficient_coverage", profile_id=None,
+    )
+    store.save_vp_observation(None, excluded, {})
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("chart must not approximate a value profile from current bars")
+
+    monkeypatch.setattr(value_profile, "build_session_profile", forbidden)
+    monkeypatch.setattr(vp_observations, "build_session_profile", forbidden)
+    chart_url = f"/api/ict/chart?symbol=GOLD&timeframe=M5&idea_id={won['idea_id']}"
+
+    excluded_body = api.get(chart_url + "&vp_run_id=vp-excluded").json()
+    missing_body = api.get(chart_url + "&vp_run_id=missing").json()
+    latest_body = api.get(chart_url).json()
+
+    assert excluded_body["bars"] and excluded_body["value_profile"] is None
+    assert missing_body["bars"] and missing_body["value_profile"] is None
+    assert latest_body["bars"] and latest_body["value_profile"] is None
