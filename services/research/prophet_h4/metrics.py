@@ -61,8 +61,14 @@ class CoverageBundle:
         if isinstance(item, (int, float)):
             return float(item)
         if isinstance(item, Mapping):
-            ratios = [float(value.ratio if isinstance(value, Coverage) else value)
-                      for value in item.values()]
+            ratios = []
+            for value in item.values():
+                if isinstance(value, Coverage):
+                    ratios.append(float(value.ratio))
+                elif isinstance(value, Mapping) and "ratio" in value:
+                    ratios.append(float(value["ratio"]))
+                else:
+                    ratios.append(float(value))
             return min(ratios) if ratios else 0.0
         if isinstance(item, Coverage):
             return item.ratio

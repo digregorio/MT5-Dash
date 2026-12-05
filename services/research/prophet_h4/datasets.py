@@ -29,6 +29,11 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _OHLC_FIELDS = ("open", "high", "low", "close")
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    junction = getattr(path, "is_junction", None)
+    return path.is_symlink() or bool(junction and junction())
+
+
 def _utc(value: object, field: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
         raise InvalidDataset(f"{field} must be an ISO-8601 timestamp with timezone")
@@ -72,6 +77,8 @@ def load_registration(path: Path) -> Registration:
     for asset, value in assets_raw.items():
         if not isinstance(asset, str) or not asset.strip():
             raise InvalidDataset("asset names must be non-empty strings")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", asset):
+            raise InvalidDataset("asset name contains unsafe path characters")
         if isinstance(value, str):
             if not value.strip():
                 raise InvalidDataset(f"asset {asset} has an empty unavailability reason")
@@ -196,6 +203,13 @@ def load_partition(reg: Registration, asset: str, phase: str) -> Partition:
     registration_path = Path(reg.path)
     asset_root = registration_path.parent / asset
     slots_path = asset_root / "slots.csv"
+    if _is_link_or_junction(asset_root) or _is_link_or_junction(slots_path):
+        raise InvalidDataset("asset directory and calendar may not be symlinks or junctions")
+    cursor = registration_path.parent.resolve()
+    for part_name in (asset, "slots.csv"):
+        cursor = cursor / part_name
+        if _is_link_or_junction(cursor):
+            raise InvalidDataset("asset directory and calendar may not traverse symlinks")
     slots = _read_slots(slots_path, spec.slots_sha256)
     start = part["start_at"]
     end = part["end_at"]
@@ -204,8 +218,13 @@ def load_partition(reg: Registration, asset: str, phase: str) -> Partition:
     if not expected_slots:
         raise InvalidDataset(f"partition {phase} contains no registered calendar slots")
     path = asset_root / str(part["path"])
-    if path.is_symlink() or not path.resolve().is_relative_to(asset_root.resolve()):
+    if _is_link_or_junction(path) or not path.resolve().is_relative_to(asset_root.resolve()):
         raise InvalidDataset("partition path resolves outside its asset directory")
+    cursor = registration_path.parent.resolve()
+    for part_name in (asset, *Path(str(part["path"])).parts):
+        cursor = cursor / part_name
+        if _is_link_or_junction(cursor):
+            raise InvalidDataset("partition path may not traverse symlinks or junctions")
     try:
         actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as exc:

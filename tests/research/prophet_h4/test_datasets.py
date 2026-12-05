@@ -123,6 +123,15 @@ def test_load_warmup_never_opens_final_part(tmp_path: Path, monkeypatch: pytest.
     assert opened == []
 
 
+def test_registration_asset_name_cannot_escape_package(tmp_path: Path) -> None:
+    path = _dataset(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["assets"]["../outside"] = raw["assets"].pop("NAS100")
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(InvalidDataset, match="asset name"):
+        load_registration(path)
+
+
 def test_cache_inventory_has_no_database_write(tmp_path: Path) -> None:
     db = tmp_path / "snapshot.sqlite"
     with sqlite3.connect(db) as connection:
