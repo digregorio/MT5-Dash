@@ -32,6 +32,8 @@ class PredictionRow:
     training_rows: int | None = None
     max_training_available_at: str | None = None
     training_sha256: str | None = None
+    asset: str = ""
+    regime: str = ""
 
 
 @dataclass(frozen=True)
@@ -166,6 +168,8 @@ def evaluate(ledger: OriginLedger, frozen: Development,
                     for name, predictor in models.items()]
         outcome = ledger.outcomes.get(origin.target.open_at)
         actual = outcome.value if outcome is not None else None
+        origin_level = statistics.median(label.value for label in origin.recent_segment)
+        regime = "high" if origin_level > frozen.regime_threshold else "low"
         rows.extend(PredictionRow(
             model=row.model, phase=row.phase, as_of=row.as_of,
             source_open_at=row.source_open_at, target_open_at=row.target_open_at,
@@ -174,6 +178,7 @@ def evaluate(ledger: OriginLedger, frozen: Development,
             training_rows=row.training_rows,
             max_training_available_at=row.max_training_available_at,
             training_sha256=row.training_sha256,
+            asset=row.asset, regime=regime,
         ) for row in attempts)
         exclusions.extend(f"{row.model}:{origin.target.open_at.isoformat()}:{row.status}:{row.reason}"
                           for row in attempts if row.status != "ok")
