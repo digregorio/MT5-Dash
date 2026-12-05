@@ -19,6 +19,17 @@ def benchmark():
     return importlib.import_module('scripts.benchmark_research')
 
 
+def test_benchmark_synthetic_baseline_captures_current_dependency_closure():
+    # A newly imported local module must be fingerprinted, not exempted from
+    # provenance or discovered only after expensive fixture acquisition.
+    from services.research.fingerprints import capture_code
+    from services.research.runner import _RESOURCES
+    b = benchmark()
+    code = capture_code(b._baseline(),repository=b.ROOT,resources=_RESOURCES)
+    assert {'api/research.py','services/research_dashboard.py'} <= set(code.baseline.source_manifest)
+    assert code.baseline.approval_reference == 'synthetic-test-scope-only; NOT approval for a real campaign'
+
+
 @pytest.mark.parametrize('relative', [
     'ops.sqlite.', 'ops.sqlite ', 'ops.sqlite:review',
     'parent./result.json', 'parent /result.json', 'parent:review/result.json',

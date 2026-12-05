@@ -11,6 +11,7 @@ import './styles.css';
 const Analysis = lazy(() => import('./pages/Analysis.jsx'));
 const IctAlerts = lazy(() => import('./pages/IctAlerts.jsx'));
 const Strategies = lazy(() => import('./pages/Strategies.jsx'));
+const Research = lazy(() => import('./pages/Research.jsx'));
 const Context = lazy(() => import('./pages/Context.jsx'));
 const NewsCalendar = lazy(() => import('./pages/NewsCalendar.jsx'));
 const SoundSettings = lazy(() => import('./pages/SoundSettings.jsx'));
@@ -47,6 +48,7 @@ const TABS = {
   analysis: { label: 'Análise de trades', icon: '📊' },
   ict: { label: 'Alertas ICT/SMC', icon: '🎯' },
   strategies: { label: 'Estratégias', icon: '📈' },
+  research: { label: 'Pesquisa histórica', icon: '◷' },
   ai: { label: 'Centro de comando IA', icon: '🧠' },
   context: { label: 'Contexto EdgeFinder', icon: '🌐' },
   calendar: { label: 'Calendário de notícias', icon: '🗓️' },
@@ -158,6 +160,7 @@ function App() {
       case 'analysis': return <Analysis health={health} busy={!health?.worker_alive} />;
       case 'ict': return <IctAlerts health={health} />;
       case 'strategies': return <Strategies health={health} />;
+      case 'research': return <Research />;
       case 'ai': return <AiCommand />;
       case 'context': return <Context watch={watchlist} />;
       case 'calendar': return <NewsCalendar />;

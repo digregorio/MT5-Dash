@@ -7,6 +7,75 @@ As evidências anteriores e seus recibos permanecem imutáveis; este manual é a
 
 ## Seis comandos
 
+### Área do dashboard: Pesquisa histórica
+
+Abra **Pesquisa histórica** na navegação ou use `#research`. Esta área é separada
+do Backtest em Estratégias: usa arquivos históricos e datasets congelados, não o
+cache operacional. Não conecta ao MT5, não envia ordens e não baixa histórico.
+
+O administrador deve definir `RESEARCH_DASHBOARD_ROOT` no ambiente **antes de
+iniciar a API** (padrão: `data/research`, relativo ao repositório) e preparar as
+entradas no servidor. Não há upload nem edição de TOML pelo navegador:
+
+```text
+data/research/
+  configs/             # wrappers G5 e configurações acquire/dataset/run .toml
+  archives/            # arquivos históricos .sqlite
+  datasets/            # datasets congelados (manifest.json + bars.sqlite)
+  results/             # bundles publicados (manifest.json + run.json)
+```
+
+Os diretórios são exemplos, exceto `configs/`, obrigatório para os TOML
+selecionáveis. Os arquivos de exemplo em `docs/research/examples/` são modelos:
+copie e adapte **no servidor**, sem tratar seus caminhos/baselines como aprovados
+para uma execução real. Caminhos relativos dentro do TOML são relativos à sua
+localização; `root`, `archive`, `destination` e a referência `acquire_config` do
+wrapper G5 devem permanecer dentro de `RESEARCH_DASHBOARD_ROOT`. Caminhos de
+terminal/data do wrapper continuam sujeitos apenas à validação lexical G5, sem
+inspeção ou conexão ao terminal. Não use symlinks, junctions ou hardlinks.
+As restrições de artefatos existentes continuam valendo: dentro do repositório,
+use somente `data/research`; um root customizado deve ficar fora do repositório
+ou sob esse diretório permitido.
+
+Etapas disponíveis: **Preparar G5**, **Planejar aquisição (dry-run)**,
+**Auditar arquivo**, **Congelar dataset**, **Executar pesquisa offline** e
+**Inspecionar relatório verificado**. Escolha o TOML próprio da etapa: wrapper G5,
+acquire, dataset (audit/freeze) ou run. Baselines e demais aprovações continuam
+exigindo revisão explícita fora da tela; não há autoaprovação. O recibo G5 mantém
+`authorization="not_granted"`. Preparar ou concluir uma tarefa não comprova edge.
+
+Endpoints: `GET /api/research/catalog`, `GET /api/research/jobs`,
+`GET /api/research/jobs/{id}`, `POST /api/research/jobs`. O POST aceita somente
+`operation` e seus IDs relativos: `config` (G5/dry-run), `config` + `archive`
+(audit/freeze), `config` + `dataset` (run), ou `bundle` (report). Não aceita
+comandos livres, `--allow-mt5`, aquisição real ou caminhos absolutos do cliente.
+As mutações reutilizam `OPERATIONAL_REQUIRE_AUTH`/`OPERATIONAL_API_TOKEN` e o
+cabeçalho existente `x-api-token` ou `Authorization: Bearer ...`; a tela não
+armazena nem solicita novas credenciais. Use o acesso autenticado administrado
+quando a proteção estiver ativa. Leituras seguem a política existente da API;
+não exponha o console diretamente a redes não confiáveis.
+
+Há **uma tarefa ativa por processo da API**, até 100 tarefas retidas em memória,
+timeout de uma hora e limite de 4 MiB para a resposta estruturada. Use uma única
+instância/worker para a exclusão local de tarefas; não existe fila distribuída.
+Reiniciar a API perde a lista, não os artefatos; não encerre o servidor durante
+uma pesquisa. O catálogo é limitado a 10.000 arquivos e 200 entradas por tipo,
+com `truncated=true` quando limitado. Arquivos são administrados e confiáveis:
+o confinamento não é sandbox contra alterações concorrentes hostis no disco.
+
+Estados reais: `queued`, `running`, `succeeded` (conclusão técnica), `partial`
+(saída 3) e `failed` (inclui validação/bloqueio, saída 2). Diagnósticos JSON de
+execuções bloqueadas podem continuar disponíveis **sem** marcar sucesso. Em
+perda de conexão após enviar, atualize as tarefas antes de reenviar. A página
+consulta a API enquanto visível, sem percentuais fictícios; relatórios são
+verificados e apresentados como texto não executável, sem alterar o bundle.
+Consultas e envios têm prazo de resposta de 15 segundos (não é o timeout da
+pesquisa). Uma consulta travada pode ser substituída por **Reiniciar consulta**.
+Um envio incerto nunca é repetido automaticamente: a página exige reconciliar
+o histórico antes de liberar outra submissão.
+
+### Uso direto pela CLI
+
 ```powershell
 py -3.14 -B -m services.research --help
 py -3.14 -B -m services.research acquire --config docs/research/examples/acquire.toml --dry-run

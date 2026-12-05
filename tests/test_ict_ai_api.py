@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main
+import config
 from services.ai import settings
 from services.ict.ai_reviewer import AiReviewer
 from services.storage.sqlite_store import SQLiteStore
@@ -21,6 +22,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite_store_mod, "get_store", lambda path=None: store)
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
+    # The reviewer selects its arm from config before settings.model(); keep
+    # this offline fixture on the same provider as its synthetic credential.
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1"])
     vyce = pytest.importorskip("services.ai.vyce_client")
     vyce.reset_state()
     yield TestClient(main.app), store

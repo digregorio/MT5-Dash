@@ -337,7 +337,23 @@ def _parallel(spec,dataset,requirements,code,pending,factory,budget,publish):
     active={}
     reserved=peak_reserved=peak_jobs=0
     broken=False
-    with ProcessPoolExecutor(max_workers=spec.workers,mp_context=multiprocessing.get_context('spawn')) as pool:
+    # The initializer must be a builtin: unpickling a project initializer would
+    # import services before it can install evidence. Tasks are unpickled only
+    # after this stdlib-only bootstrap, so their package imports are observed.
+    bootstrap='''
+import importlib.util
+import sys
+name='services.research.provenance'
+module=sys.modules.get(name)
+if module is None:
+    spec=importlib.util.spec_from_file_location(name,PROVENANCE_PATH)
+    module=importlib.util.module_from_spec(spec)
+    sys.modules[name]=module
+    spec.loader.exec_module(module)
+module.install()
+'''.replace('PROVENANCE_PATH',repr(str(_REPOSITORY/'services/research/provenance.py')))
+    with ProcessPoolExecutor(max_workers=spec.workers,mp_context=multiprocessing.get_context('spawn'),
+                             initializer=exec,initargs=(bootstrap,)) as pool:
         while queue or active:
             while queue and not broken and len(active)<spec.workers:
                 job,estimate=queue[0]

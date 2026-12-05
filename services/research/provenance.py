@@ -88,3 +88,9 @@ def source_digest(module):
 
 
 _BOOTSTRAP_CODE=sys._getframe().f_code
+
+# Pytest loads this file as an early plugin, before package initializers and
+# conftest. Share the same attestor with later canonical project imports.
+if __name__=='provenance':
+    sys.modules.setdefault('services.research.provenance',sys.modules[__name__])
+    install()

@@ -20,6 +20,22 @@ def api():
     return importlib.import_module('services.research.fingerprints')
 
 
+@pytest.mark.parametrize('name', [
+    'conftest',
+    'config', 'services', 'services.storage', 'services.storage.sqlite_store',
+    'services.research', 'services.research.contracts',
+])
+def test_pytest_bootstrap_attests_project_imports_before_collection(name):
+    # Root conftest and collection import these before any test body can install
+    # attestation. Evidence must come from their original execution, not a reload.
+    from services.research import provenance
+    import hashlib
+
+    module = importlib.import_module(name)
+    expected = hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+    assert provenance.source_digest(module) == expected
+
+
 def project(tmp_path):
     for name,text in {'adapter.py':'import engine\n','engine.py':'if False:\n import helper\n',
                       'helper.py':'VALUE = 1\n'}.items():
@@ -291,6 +307,34 @@ else:
     env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[2]))
     result=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path)],text=True,capture_output=True,check=True,env=env)
     assert result.stdout.strip()=='unverifiable_implementation'
+
+
+def test_install_does_not_attest_active_caller_after_comment_change(tmp_path):
+    root=Path(__file__).resolve().parents[2]
+    script='''
+import importlib.util,sys,types
+from pathlib import Path
+project=Path(sys.argv[2])
+name='services.research.provenance'
+spec=importlib.util.spec_from_file_location(name,project/'services/research/provenance.py')
+provenance=importlib.util.module_from_spec(spec)
+sys.modules[name]=provenance
+spec.loader.exec_module(provenance)
+path=Path(sys.argv[1])/'caller.py'
+source='import sys\\nsys.modules[__name__].provenance.install()\\nVALUE=1\\n'
+path.write_text(source,encoding='utf-8')
+code=compile(source,str(path),'exec',dont_inherit=True,optimize=sys.flags.optimize)
+path.write_text(source+'# changed after compilation\\n',encoding='utf-8')
+caller=types.ModuleType('active_caller')
+caller.__file__=str(path)
+caller.provenance=provenance
+sys.modules[caller.__name__]=caller
+exec(code,caller.__dict__)
+print('attested' if provenance.source_digest(caller) is not None else 'unattested')
+'''
+    result=subprocess.run([sys.executable,'-B','-c',script,str(tmp_path),str(root)],
+                          text=True,capture_output=True,check=True)
+    assert result.stdout.strip()=='unattested'
 
 
 def test_timestamp_valid_but_stale_bytecode_cannot_be_attested(tmp_path,monkeypatch):

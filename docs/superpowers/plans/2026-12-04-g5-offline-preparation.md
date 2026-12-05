@@ -123,25 +123,25 @@ git commit -m "feat: validate offline G5 preparation wrapper"
 - Consumes: Task 1's `_load_inputs(config_path: Path) -> PreparationInputs` validation path.
 - Produces: `prepare(config_path: Path) -> dict[str, JSONValue]` and the exact receipt contract from the design spec, including `status`, `authorization`, `preparation_fingerprint`, `acquire_config`, `scope`, `approvals`, `checks`, and `pending_checks`.
 
-- [ ] **Step 1: Write failing exact-receipt and fingerprint tests**
+- [x] **Step 1: Write failing exact-receipt and fingerprint tests**
 
 Add `test_g5_receipt_is_deterministic_redacted_and_bound_to_inputs`. Assert all approved public fields and pending checks, lowercase SHA-256 shapes, byte-identical JSON for identical inputs despite wrapper TOML key order, and absence of terminal/data paths and all cleartext approval references. Assert changing acquisition bytes/path or non-reference G5 metadata changes `preparation_fingerprint`; changing one valid opaque reference to another with the same presence/validity does not expose that reference in the receipt.
 
-- [ ] **Step 2: Run the receipt test to confirm it fails**
+- [x] **Step 2: Run the receipt test to confirm it fails**
 
 Run: `py -3.14 -m pytest tests/research/test_g5_preparation.py::test_g5_receipt_is_deterministic_redacted_and_bound_to_inputs -q`
 Expected: FAIL because the complete receipt/fingerprint contract is not implemented.
 
-- [ ] **Step 3: Implement receipt and digest construction**
+- [x] **Step 3: Implement receipt and digest construction**
 
 Build only the approved receipt fields. Use `canonical_json` and `fingerprint` from `services.research.contracts`; hash raw acquisition TOML bytes for `config_sha256`, and hash a normalized absolute config path for `path_sha256`. Bind a canonical sanitized projection of all validated wrapper values and acquisition hashes; replace references with booleans/validity rather than cleartext. Include no timestamps, randomness, filesystem-resolved identities, or path/reference values.
 
-- [ ] **Step 4: Run all focused preparation tests**
+- [x] **Step 4: Run all focused preparation tests**
 
 Run: `py -3.14 -m pytest tests/research/test_g5_preparation.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Commit the receipt unit**
+- [x] **Step 5: Commit the receipt unit**
 
 ```bash
 git add services/research/g5_preparation.py tests/research/test_g5_preparation.py
@@ -160,33 +160,33 @@ git commit -m "feat: emit redacted G5 preparation receipt"
 - Consumes: `prepare(config_path: Path) -> dict[str, JSONValue]` from `services.research.g5_preparation`.
 - CLI: `python -m services.research g5-prepare --config <wrapper.toml>`; valid output is canonical JSON on stdout, sanitized errors remain stderr and code 2.
 
-- [ ] **Step 1: Write failing CLI parser/dispatch tests**
+- [x] **Step 1: Write failing CLI parser/dispatch tests**
 
 Update `test_help_lists_exact_commands_without_sdk_or_runtime_writes` to include `g5-prepare`. Add tests for `g5-prepare --help`, a valid wrapper producing exactly one JSON receipt, invalid input returning code 2 without leaking values, and unchanged existing `acquire --dry-run` behavior.
 
-- [ ] **Step 2: Run CLI tests and confirm they fail**
+- [x] **Step 2: Run CLI tests and confirm they fail**
 
 Run: `py -3.14 -m pytest tests/research/test_cli.py::test_help_lists_exact_commands_without_sdk_or_runtime_writes -q`
 Expected: FAIL because the parser has no `g5-prepare` command.
 
-- [ ] **Step 3: Add lazy CLI wiring**
+- [x] **Step 3: Add lazy CLI wiring**
 
 Add `g5-prepare` with required `--config`. In `_dispatch`, import `prepare` only in that command branch, call it, `_emit` the receipt, and return 0. Keep existing commands, provider construction boundary, and error-code handling unchanged.
 
-- [ ] **Step 4: Add subprocess side-effect tests**
+- [x] **Step 4: Add subprocess side-effect tests**
 
 Add `test_g5_prepare_subprocess_is_offline_and_has_no_operational_writes`. Use the existing SDK-import trap from `command()`, a temporary wrapper/acquisition config, and nonexistent operational target paths. Assert successful JSON output, no SDK/provider initialization, no socket connection (use an isolated subprocess audit hook or equivalent test guard), no campaign/acquisition side effects, and no operational target creation. Ensure cleartext paths/references are absent from stdout/stderr.
 
-- [ ] **Step 5: Run focused CLI and preparation tests**
+- [x] **Step 5: Run focused CLI and preparation tests**
 
 Run: `py -3.14 -m pytest tests/research/test_g5_preparation.py tests/research/test_cli.py -q`
 Expected: PASS.
 
-- [ ] **Step 6: Update user documentation and append G4 acceptance**
+- [x] **Step 6: Update user documentation and append G4 acceptance**
 
 Document the `g5-prepare --config` invocation, wrapper field meanings, deterministic redacted output, lexical-only checks, pending runtime/authenticity checks, and explicit `authorization="not_granted"`. In `2026-12-03-historical-integration.md`, append a dated note that G4 was accepted, while explicitly stating that this does not authorize G5. Do not rewrite the earlier handoff wording or edit sealed evidence.
 
-- [ ] **Step 7: Commit CLI, tests, and additive documentation**
+- [x] **Step 7: Commit CLI, tests, and additive documentation**
 
 ```bash
 git add services/research/cli.py tests/research/test_cli.py docs/research/README.md docs/research/2026-12-03-historical-integration.md
@@ -202,25 +202,64 @@ git commit -m "feat: expose offline G5 preparation command"
 - Consumes: Tasks 1–3 implementation and tests.
 - Produces: fresh test outputs and a preservation record; no edits to historical receipts or other worktrees.
 
-- [ ] **Step 1: Run the focused G5 and neighboring suites**
+- [x] **Step 1: Run the focused G5 and neighboring suites**
 
 Run: `py -3.14 -m pytest tests/research/test_g5_preparation.py tests/research/test_cli.py tests/research/test_import_boundary.py tests/research/test_mt5_provider.py tests/research/test_acquisition.py -q`
 Expected: PASS; report exact counts and any skips.
 
-- [ ] **Step 2: Run the full research suite**
+Actual: 104 passed in 156.10s (0:02:36), including the final-review regressions.
+
+- [x] **Step 2: Run the full research suite**
 
 Run: `py -3.14 -m pytest tests/research -q`
 Expected: report the actual result honestly; do not require historical counts to match and do not relabel pre-existing failures as caused by this change without evidence.
 
-- [ ] **Step 3: Verify public receipt redaction and absence of operational effects**
+Actual after final-review fixes: 41 failed, 720 passed, 1 skipped, 3 errors in 585.03s. The failing cases report `unverifiable_implementation: services/__init__.py`; isolated reproduction and the root test bootstrap show `tests/conftest.py` imports `services.storage.sqlite_store` before research provenance instrumentation is installed. This work does not alter that bootstrap or provenance code.
+
+Follow-up provenance-bootstrap correction (2026-12-04, separate from the G5
+implementation): the first complete rerun recorded **6 failed, 765 passed,
+1 skipped in 2205.01s**. All six failures were spawned scheduling cases; a
+diagnostic confirmed missing child-process import evidence. An initial
+active-caller attestation was rejected during review and removed after a failing
+comment-only source-change regression. The current approach installs provenance
+as an early pytest plugin and a stdlib-only process-pool initializer, without
+attesting callers or reloading modules. Bootstrap/negative regressions: **9
+passed**; full scheduling tests: **20 passed in 579.88s**. A new full research run
+and the project-wide pytest command are in progress; no green integral result is
+claimed yet. Detailed additive evidence is recorded under
+`.superpowers/sdd/2026-12-04-provenance-bootstrap/`.
+
+Completed follow-up results (additive, not a rewrite of capture-time evidence):
+`research-suite-v2.log` finished **772 passed, 1 skipped in 3582.16s**;
+`project-suite.log` finished **19 failed, 2081 passed, 4 skipped in 4229.85s**.
+The full project is not green: 13 scheduling failures, five ICT AI failures and
+one ICT performance failure are retained by exact node ID in that log. The later
+dashboard integration is running fresh integral suites with stable Python
+sources; its pending results are recorded separately under
+`.superpowers/sdd/2026-12-04-research-dashboard/`. No historical evidence,
+approval, baseline or sealed result was changed to obtain these results.
+
+Final follow-up acceptance (2026-12-05, additive): the pending/failing runs above
+are historical investigation records, not the current acceptance state. After
+the synthetic dependency-closure and offline AI/date fixture repairs, full project
+verification completed with **2151 passed, 4 skipped in 3734.46s** and full research
+with **773 passed, 1 skipped in 2782.25s**. Skips are one host symlink-privilege
+limitation and three intentionally disabled live-provider smoke tests. Independent
+reviews found no remaining blocking issues. See
+`docs/superpowers/plans/2026-12-04-project-green.md` for final acceptance and the
+local `.superpowers/sdd/2026-12-04-project-green/` for detailed logs (not versioned).
+Historical baselines, receipts and approval boundaries remain unchanged; offline
+test success does not authorize acquisition or certify live-provider behavior.
+
+- [x] **Step 3: Verify public receipt redaction and absence of operational effects**
 
 Run the CLI subprocess tests again and inspect their output. Confirm receipt values contain no absolute terminal/data paths or approval references, `authorization` remains `not_granted`, and pending checks include filesystem/runtime identity and external approval authenticity.
 
-- [ ] **Step 4: Verify preservation and working-tree scope**
+- [x] **Step 4: Verify preservation and working-tree scope**
 
 Run `git status --short` and inspect the final diff. Confirm no sealed evidence receipt/snapshot, provenance sentinel, operational data path, destination, or other-worktree registration was modified. Leave prior G4 evidence immutable.
 
-- [ ] **Step 5: Commit verification notes only if the project’s additive evidence workflow requires them**
+- [x] **Step 5: Commit verification notes only if the project’s additive evidence workflow requires them**
 
 Do not amend or replace old receipts. If a new verification record is needed, write a new dated additive artifact with exact commands/results and no credentials, cleartext approval references, or absolute terminal/data paths.
 
