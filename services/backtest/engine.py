@@ -201,7 +201,8 @@ class BacktestEngine:
         
         signals_generated = 0
         signals_accepted = 0
-        
+        score_threshold = 60 if min_confluence_score is None else min_confluence_score
+
         # Pre-calculate indicators using Strategy Registry (MTF & Performance Optimization)
         # Avoids O(N^2) indicator calculation inside the loop
         # Note: Imports moved to module top for performance
@@ -372,7 +373,7 @@ class BacktestEngine:
             processed += 1
             if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
-                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signals: {signals_generated} | Trades: {len(trades)}"
+                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signals: {signals_generated} generated | {signals_accepted} accepted"
                 progress_callback(processed, total_candles, msg)
                 
             current_candle = df.iloc[i]
@@ -538,22 +539,22 @@ class BacktestEngine:
                                 df=df_upto_current
                             )
                             
-                            if signal and signal.confluence_score >= (min_confluence_score or 60):
+                            if signal and signal.action in ["BUY", "SELL"]:
                                 signals_generated += 1
-                                signals_accepted += 1
-                                
-                                open_trade = Trade(
-                                    symbol=symbol,
-                                    action=signal.action,
-                                    entry_time=current_time,
-                                    entry_price=signal.entry_price,
-                                    exit_time=None,
-                                    exit_price=None,
-                                    stop_loss=signal.stop_loss,
-                                    take_profit=signal.take_profit,
-                                    volume=validate_volume(signal.volume or volume)
-                                )
-                                equity_curve.append((current_time, equity))
+                                if signal.confluence_score >= score_threshold:
+                                    open_trade = Trade(
+                                        symbol=symbol,
+                                        action=signal.action,
+                                        entry_time=current_time,
+                                        entry_price=signal.entry_price,
+                                        exit_time=None,
+                                        exit_price=None,
+                                        stop_loss=signal.stop_loss,
+                                        take_profit=signal.take_profit,
+                                        volume=validate_volume(signal.volume or volume)
+                                    )
+                                    signals_accepted += 1
+                                    equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
                         continue
@@ -575,10 +576,8 @@ class BacktestEngine:
                         
                         signal = strategy.check_entry(**entry_kwargs)
                         
-                        if signal:
+                        if signal and signal.action in ["BUY", "SELL"]:
                             signals_generated += 1
-                            signals_accepted += 1
-                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -590,6 +589,7 @@ class BacktestEngine:
                                 take_profit=signal.take_profit,
                                 volume=validate_volume(signal.volume or volume)
                             )
+                            signals_accepted += 1
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
@@ -605,10 +605,8 @@ class BacktestEngine:
                             symbol=symbol
                         )
                         
-                        if signal:
+                        if signal and signal.action in ["BUY", "SELL"]:
                             signals_generated += 1
-                            signals_accepted += 1
-                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -620,6 +618,7 @@ class BacktestEngine:
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit
                             )
+                            signals_accepted += 1
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
@@ -686,8 +685,6 @@ class BacktestEngine:
                         
                         if signal and signal.action in ["BUY", "SELL"]:
                             signals_generated += 1
-                            signals_accepted += 1
-                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -699,6 +696,7 @@ class BacktestEngine:
                                 take_profit=signal.take_profit,
                                 volume=validate_volume(volume)
                             )
+                            signals_accepted += 1
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Strategy error: {e}", exc_info=True)
@@ -708,34 +706,38 @@ class BacktestEngine:
                 else: 
                     # SmartMoneyAutomation imported at module top
                     automation = SmartMoneyAutomation(self.smart_money_service, None, None)
-                    automation.min_confluence_score = min_confluence_score or 60
+                    automation.min_confluence_score = score_threshold
                     automation.default_volume = volume
                     
                     try:
                         signal = automation.generate_signal(symbol, timeframe, smart_money_data)
                         
-                        if signal and signal.confluence_score >= (min_confluence_score or 60):
+                        if signal and signal.action in ["BUY", "SELL"]:
                             signals_generated += 1
-                            signals_accepted += 1
-                            
-                            open_trade = Trade(
-                                symbol=symbol,
-                                action=signal.action,
-                                entry_time=current_time,
-                                entry_price=signal.entry_price_smart if signal.entry_price_smart else current_price,
-                                exit_time=None,
-                                exit_price=None,
-                                stop_loss=signal.stop_loss_advanced or signal.stop_loss,
-                                take_profit=signal.take_profit_advanced or signal.take_profit,
-                                volume=validate_volume(signal.volume or volume)
-                            )
-                            equity_curve.append((current_time, equity))
+                            if signal.confluence_score >= score_threshold:
+                                open_trade = Trade(
+                                    symbol=symbol,
+                                    action=signal.action,
+                                    entry_time=current_time,
+                                    entry_price=signal.entry_price_smart if signal.entry_price_smart else current_price,
+                                    exit_time=None,
+                                    exit_price=None,
+                                    stop_loss=signal.stop_loss_advanced or signal.stop_loss,
+                                    take_profit=signal.take_profit_advanced or signal.take_profit,
+                                    volume=validate_volume(signal.volume or volume)
+                                )
+                                signals_accepted += 1
+                                equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError):
                         continue
             
             if i == len(df) - 1:
                 equity_curve.append((current_time, equity))
-                
+
+        if progress_callback:
+            msg = f"Processing {processed}/{total_candles} (100.0%) - Signals: {signals_generated} generated | {signals_accepted} accepted"
+            progress_callback(processed, total_candles, msg)
+
         # Restore service
         self.smart_money_service = original_smart_money_service
         
@@ -774,7 +776,9 @@ class BacktestEngine:
             initial_balance, balance, trades, equity_curve,
             max_drawdown, max_drawdown_pct
         )
-        
+        result.signals_generated = signals_generated
+        result.signals_accepted = signals_accepted
+
         # Alert if zero trades (defensive instrumentation)
         if result.total_trades == 0 and "FAKE_DATA" not in symbol:
             if HAS_DATA_VALIDATOR:

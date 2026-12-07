@@ -43,3 +43,5 @@ class BacktestResult:
     trades: List[Trade]
     equity_curve: List[Tuple[datetime, float]]
     error: Optional[str] = None
+    signals_generated: int = 0
+    signals_accepted: int = 0
