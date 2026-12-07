@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import config
 from services.circuit_breaker import CircuitBreaker, get_mt5_circuit_breaker
@@ -194,6 +194,13 @@ class NotificationService:
                 self._metrics.record_error(f"Notification: {e}")
             self._stop_event.wait(self._check_interval)
 
+    def _run_cycle_step(self, name: str, action: Callable[[], Any]) -> None:
+        """Run one independent cycle stage without hiding its failure."""
+        try:
+            action()
+        except Exception:
+            logger.error("Notification cycle step failed: %s", name, exc_info=True)
+
     def _execute_cycle(self):
         # 1. Connection Check (skip if down)
         if not getattr(self._mt5_service, 'connected', False):
@@ -201,7 +208,10 @@ class NotificationService:
             
         if not self._circuit_breaker.is_available():
             return
-            
+
+        account_info = None
+        current_profit = None
+        positions = None
         try:
             # 2. Update UI Data (Profit/Account)
             # PERF: Get account_info first and extract profit from it
@@ -213,7 +223,6 @@ class NotificationService:
             # (observed: 03:15:32 timeout -> 03:15:35 red at $0.00 ->
             # 03:15:40 new max profit). See _check_profit_cross_zero.
             current_profit = account_info.get('profit') if account_info else None
-            positions = None
             # Validity of THIS cycle's read. Captured next to the call so a
             # later successful read by another thread can never validate the
             # frame this cycle is holding (see _is_valid_positions_snapshot).
@@ -295,7 +304,12 @@ class NotificationService:
                             positions_open=positions is not None and not positions.empty,
                         ):
                             self._last_margin_warning_at = now
-                    self._alert_service.check_financial_alerts(current_profit, float(account_info.get('equity', 0.0) or 0.0))
+                    self._run_cycle_step(
+                        "financial alerts",
+                        lambda: self._alert_service.check_financial_alerts(
+                            current_profit, account_info.get('equity')
+                        ),
+                    )
                 
             # 3. Position transitions (new tickets or flat account).
             # check_new_positions diffs counts against the last valid snapshot;
@@ -328,34 +342,32 @@ class NotificationService:
                     logger.debug("New-position check skipped: %s", exc)
                 # Lembrete de saque: só consulta o MT5 quando a checagem vence.
                 self._check_withdrawal_reminder_safe()
-            self._check_price_alerts_safe()
-            
-            # 4. Check Special Profit Alerts (Cross 0). Only a known reading
-            # may move the latch: a timeout (current_profit is None) skips
-            # the check entirely instead of feeding it a phantom zero.
-            if current_profit is not None:
-                self._check_profit_cross_zero(current_profit, positions=positions)
-            
-            # 5. Check History for Filled TPs (Throttled 5s)
-            self._check_tp_execution()
-            
-            # 6. Background Scanning
-            self._run_signal_scan_safe()
-            self._run_indicator_scan_safe()
-            
-            # 7. Check Economic Calendar (1m interval)
-            self._check_economic_calendar(positions=positions if account_info else None)
-            
-            # 8. Check Session Transitions
-            self._check_session_transitions()
+        except Exception as e:
+            logger.error(f"Notification account/position stage failed: {e}", exc_info=True)
 
-            # 9. Market close / swap warnings for open positions
-            self._check_market_close(positions if account_info else None)
-            
-        except (AttributeError, KeyError, TypeError) as e:
-            logger.error(f"Notification Cycle Error: {e}", exc_info=True)
-            # We rarely trip circuit breaker here to avoid blocking critical safety if this fails?
-            # Actually, if getters fail, they likely fail for everything.
+        # Independent stages run even when the account snapshot or one sibling
+        # stage failed. Their own helpers log the exception with a stack trace.
+        self._run_cycle_step("_check_price_alerts_safe", self._check_price_alerts_safe)
+
+        # Only a known reading may move the cross-zero latch.
+        if current_profit is not None:
+            self._run_cycle_step(
+                "_check_profit_cross_zero",
+                lambda: self._check_profit_cross_zero(current_profit, positions=positions),
+            )
+
+        self._run_cycle_step("_check_tp_execution", self._check_tp_execution)
+        self._run_cycle_step("_run_signal_scan_safe", self._run_signal_scan_safe)
+        self._run_cycle_step("_run_indicator_scan_safe", self._run_indicator_scan_safe)
+        self._run_cycle_step(
+            "_check_economic_calendar",
+            lambda: self._check_economic_calendar(positions=positions if account_info else None),
+        )
+        self._run_cycle_step("_check_session_transitions", self._check_session_transitions)
+        self._run_cycle_step(
+            "_check_market_close",
+            lambda: self._check_market_close(positions if account_info else None),
+        )
 
     def _update_trade_journal(self, account_info, positions, snapshot_valid: Optional[bool] = None) -> Optional[Dict[str, Any]]:
         """Observe positions and return the realized result of closed tickets.
