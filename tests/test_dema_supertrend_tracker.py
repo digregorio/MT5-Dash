@@ -288,3 +288,85 @@ def test_iso_cursor_rejects_older_bar_even_when_it_would_stop_open_trade():
     tracker.process_signal("X", "M15", _sig("2026-11-27T12:15:00", trend=1, armed=True, close=100., low=99., high=101., stop=98.))
     assert tracker.process_signal("X", "M15", _sig("2026-11-27T12:00:00", trend=1, armed=False, close=97., low=96., high=100., stop=98.)) == []
     assert tracker.open["X|M15"]["exit_time"] is None
+
+
+def test_first_seen_seed_logs_ignored_history_without_replay(caplog):
+    tracker = DemaSupertrendTracker(JsonStore())
+    history = [
+        _sig(f"t{i}", trend=1, armed=False, close=100.0, low=99.0, high=101.0, stop=98.0)
+        for i in range(100)
+    ]
+
+    with caplog.at_level(logging.INFO, logger="dema_supertrend_tracker"):
+        events = tracker.process_bars("X", "M15", history)
+
+    assert events == [] and tracker.trades == []
+    assert tracker.last_bar["X|M15"] == "t99"
+    record = next(record for record in caplog.records if record.getMessage() == "dst_seed")
+    assert (record.symbol, record.timeframe) == ("X", "M15")
+    assert record.received_bars == 100
+    assert record.ignored_bars == 99
+    assert record.processed_bars == 1
+
+
+def test_seed_write_failure_has_no_success_log_or_advanced_cursor(caplog):
+    class FailingStore(JsonStore):
+        def set_value(self, key, value):
+            raise OSError("injected write failure")
+
+    tracker = DemaSupertrendTracker(FailingStore())
+    history = [_sig("t1", trend=1, armed=True, close=100.0, low=99.0, high=101.0, stop=98.0)]
+    with caplog.at_level(logging.INFO, logger="dema_supertrend_tracker"):
+        with pytest.raises(OSError, match="injected write failure"):
+            tracker.process_bars("X", "M15", history)
+
+    assert tracker.last_bar == {} and tracker.trades == [] and tracker.intents == {}
+    assert not [record for record in caplog.records if record.getMessage() == "dst_seed"]
+
+
+def test_restart_with_cursor_replays_only_new_bars(caplog):
+    store = JsonStore()
+    tracker = DemaSupertrendTracker(store)
+    tracker.process_signal(
+        "X", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.0, high=101.0, stop=98.0)
+    )
+    history = [
+        _sig("t1", trend=1, armed=True, close=100.0, low=99.0, high=101.0, stop=98.0),
+        _sig("t2", trend=1, armed=False, close=99.0, low=97.0, high=100.0, stop=98.0),
+        _sig("t3", trend=1, armed=False, close=101.0, low=100.0, high=102.0, stop=98.0),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="dema_supertrend_tracker"):
+        events = DemaSupertrendTracker(store).process_bars("X", "M15", history)
+
+    assert [(kind, trade["exit_time"]) for kind, trade in events] == [("closed", "t2")]
+    assert not [record for record in caplog.records if record.getMessage() == "dst_seed"]
+
+
+def test_resume_with_cursor_missing_from_batch_logs_warning(caplog):
+    tracker = DemaSupertrendTracker(JsonStore())
+    tracker.process_signal(
+        "X", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.0, high=101.0, stop=98.0)
+    )
+    later = [
+        _sig("t2", trend=1, armed=False, close=100.0, low=99.0, high=101.0, stop=98.0),
+        _sig("t3", trend=1, armed=False, close=101.0, low=100.0, high=102.0, stop=98.0),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="dema_supertrend_tracker"):
+        tracker.process_bars("X", "M15", later)
+
+    record = next(record for record in caplog.records if record.getMessage() == "dst_resume_cursor_missing")
+    assert record.cursor == "t1" and record.received_bars == 2
+    assert tracker.last_bar["X|M15"] == "t3"
+
+
+@pytest.mark.parametrize("signals", [[], [{"ready": False, "time": "t1"}]])
+def test_empty_or_unready_seed_has_no_success_log_or_cursor(signals, caplog):
+    tracker = DemaSupertrendTracker(JsonStore())
+
+    with caplog.at_level(logging.INFO, logger="dema_supertrend_tracker"):
+        assert tracker.process_bars("X", "M15", signals) == []
+
+    assert tracker.last_bar == {} and tracker.trades == []
+    assert not [record for record in caplog.records if record.getMessage() == "dst_seed"]

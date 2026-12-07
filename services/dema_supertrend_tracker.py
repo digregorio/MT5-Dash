@@ -263,17 +263,39 @@ class DemaSupertrendTracker:
         sight), only the last bar is processed — no historical trades are
         fabricated.
         """
+        if not signals:
+            return []
         key = f"{symbol}|{timeframe}"
+        received_bars = len(signals)
         last = self.last_bar.get(key)
-        if last is None:
+        first_seen = last is None
+        if first_seen:
             signals = signals[-1:]
         else:
             position = next((i for i, s in enumerate(signals) if str(s.get("time") or "") == last), None)
+            if position is None:
+                logger.warning(
+                    "dst_resume_cursor_missing",
+                    extra={"symbol": symbol, "timeframe": timeframe,
+                           "cursor": last, "received_bars": received_bars},
+                )
             signals = signals[position + 1:] if position is not None else [
                 s for s in signals if _newer_bar(str(s.get("time") or ""), last)]
         events: List[tuple[str, Dict[str, Any]]] = []
+        processed_bars = 0
         for sig in signals:
+            previous_cursor = self.last_bar.get(key)
             events.extend(self.process_signal(symbol, timeframe, sig, intent_factory=intent_factory))
+            if self.last_bar.get(key) != previous_cursor:
+                processed_bars += 1
+        if first_seen and processed_bars:
+            logger.info(
+                "dst_seed",
+                extra={"symbol": symbol, "timeframe": timeframe,
+                       "received_bars": received_bars,
+                       "ignored_bars": max(0, received_bars - 1),
+                       "processed_bars": processed_bars},
+            )
         return events
 
     def update_intent(self, event_id: str, **fields: Any) -> None:
