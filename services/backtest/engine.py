@@ -94,7 +94,8 @@ class BacktestEngine:
             strategy: Optional[object] = None,
             progress_callback: Optional[Callable[[int, int, str], None]] = None,
             sl_tp_config: Optional[Dict] = None) -> BacktestResult:
-        """Run a backtest and never leak its temporary service on exit."""
+        """Run one non-reentrant backtest with fresh state and service cleanup."""
+        self._backtest_states = {}
         original_service = self.smart_money_service
         try:
             return self._run_with_service(
@@ -173,7 +174,10 @@ class BacktestEngine:
         
         if df.empty:
             return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
-        
+
+        # A strategy may enrich its input in place; never mutate the caller's DF.
+        df = df.copy()
+
         # Find index where user's analysis period starts
         df['time'] = pd.to_datetime(df['time'])
         analysis_start_idx = df[df['time'] >= user_start_date].index.min()
@@ -233,65 +237,24 @@ class BacktestEngine:
             if entry_method:
                 df = entry_method(df)
             
-            # 2. Fetch and Calculate Context Indicators (WITH CACHING)
-            # Cache key: symbol_contextTF (e.g., "AUS200Cash_H4")
+            # 2. Fetch and calculate context indicators locally for THIS run.
+            # Cross-run caching needs a data/period/parameter fingerprint and is
+            # intentionally disabled until that contract exists.
             cache_key = f"{symbol}_{context_tf}"
-            
-            # Clear cache if strategy changed (different indicator calculations)
-            if BacktestEngine._cache_strategy_name != strategy_name:
-                BacktestEngine._context_cache.clear()
-                BacktestEngine._cache_strategy_name = strategy_name
-                logger.info(f"Context cache reset for new strategy: {strategy_name}")
-            
-            # Check cache first (memory, then disk, then fetch)
-            if cache_key in BacktestEngine._context_cache:
-                df_context = BacktestEngine._context_cache[cache_key]
-                logger.info(f"Context Cache HIT (memory): {cache_key} ({len(df_context)} bars)")
+            context_start = datetime(2010, 1, 1)
+            logger.info(f"Context Cache RUN-LOCAL: fetching full history for {cache_key}...")
+            df_context = self._get_historical_data(
+                symbol, context_tf, context_start, end_date, None
+            )
+
+            if not df_context.empty:
+                df_context = df_context.copy()
+                logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
+                context_method = getattr(strategy, strategy_config.context_indicator_method, None)
+                if context_method:
+                    df_context = context_method(df_context)
             else:
-                # Try persistent disk cache (for instant warmup after app restart)
-                disk_cached = False
-                if HAS_INDICATOR_CACHE:
-                    try:
-                        persistent_cache = get_indicator_cache()
-                        disk_key = f"{strategy_name}_context_{symbol}_{context_tf}"
-                        df_from_disk = persistent_cache.get_cached_indicators(disk_key)
-                        if df_from_disk is not None and not df_from_disk.empty:
-                            df_context = df_from_disk
-                            BacktestEngine._context_cache[cache_key] = df_context
-                            disk_cached = True
-                            logger.info(f"Context Cache HIT (disk): {cache_key} ({len(df_context)} bars)")
-                    except (AttributeError, KeyError) as e:
-                        logger.debug(f"Disk cache error: {e}")
-                
-                if not disk_cached:
-                    # FULL CONVERGENCE: Fetch ALL available context data for EMA convergence
-                    context_start = datetime(2010, 1, 1)  # Request from far past
-                    logger.info(f"Context Cache MISS: Fetching full history for {cache_key}...")
-                    
-                    df_context = self._get_historical_data(
-                        symbol, context_tf, context_start, end_date, None
-                    )
-                    
-                    if not df_context.empty:
-                        logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
-                        context_method = getattr(strategy, strategy_config.context_indicator_method, None)
-                        if context_method:
-                            df_context = context_method(df_context)
-                        
-                        # Store in memory cache
-                        BacktestEngine._context_cache[cache_key] = df_context
-                        
-                        # Store in persistent disk cache
-                        if HAS_INDICATOR_CACHE:
-                            try:
-                                disk_key = f"{strategy_name}_context_{symbol}_{context_tf}"
-                                get_indicator_cache().save_indicators(disk_key, df_context, strategy)
-                            except (OSError, IOError, KeyError) as e:
-                                logger.debug(f"Failed to persist cache: {e}")
-                        
-                        logger.info(f"Cached context for {cache_key}")
-                    else:
-                        logger.error(f"Failed to fetch context data for {strategy_name}!")
+                logger.error(f"Failed to fetch context data for {strategy_name}!")
             
             # Validate data after indicator calculation
             if not df_context.empty and has_validator:
