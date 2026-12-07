@@ -85,7 +85,32 @@ class BacktestEngine:
                 pass
         logger.info("Context cache cleared")
 
-    def run(self, symbol: str, timeframe: int, 
+    def run(self, symbol: str, timeframe: int,
+            start_date: datetime, end_date: datetime,
+            initial_balance: float = 10000.0,
+            volume: float = 0.10,
+            min_confluence_score: Optional[int] = 60,
+            spread_points: float = 0.0,
+            strategy: Optional[object] = None,
+            progress_callback: Optional[Callable[[int, int, str], None]] = None,
+            sl_tp_config: Optional[Dict] = None) -> BacktestResult:
+        """Run a backtest and never leak its temporary service on exit."""
+        original_service = self.smart_money_service
+        try:
+            return self._run_with_service(
+                symbol, timeframe, start_date, end_date,
+                initial_balance=initial_balance,
+                volume=volume,
+                min_confluence_score=min_confluence_score,
+                spread_points=spread_points,
+                strategy=strategy,
+                progress_callback=progress_callback,
+                sl_tp_config=sl_tp_config,
+            )
+        finally:
+            self.smart_money_service = original_service
+
+    def _run_with_service(self, symbol: str, timeframe: int,
             start_date: datetime, end_date: datetime,
             initial_balance: float = 10000.0,
             volume: float = 0.10,
@@ -418,14 +443,16 @@ class BacktestEngine:
             # Prepare data slice
             # Performance Optimization: Skip SMC calculation for registered MTF strategies (they use pre-calculated indicators)
             is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
-            
+            analysis_available = True
+
             if is_registered_mtf:
                 smart_money_data = {} # Not used by registered MTF strategies
             else:
                 df_upto_current = df.iloc[:i+1].copy()
                 smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
-                
-                if not smart_money_data:
+                analysis_available = bool(smart_money_data)
+
+                if not analysis_available and not open_trade:
                     continue
                 
             # Exit Logic
@@ -437,11 +464,14 @@ class BacktestEngine:
                 # Strategy imports moved to module top for performance
                 
                 if isinstance(strategy, StandardSMCStrategy):
-                    try:
-                        state_key = f"{symbol}_{timeframe}"
-                        if hasattr(self, '_backtest_states') and state_key in self._backtest_states:
-                            state = self._backtest_states[state_key]
-                            
+                    state_key = f"{symbol}_{timeframe}"
+                    state = getattr(self, '_backtest_states', {}).get(state_key)
+                    if not analysis_available or state is None:
+                        exit_reason, exit_price = self._check_exit_conditions(
+                            open_trade, high, low, current_price
+                        )
+                    else:
+                        try:
                             # Convert Trade to TradingSignal for check_exit
                             trade_signal = TradingSignal(
                                 symbol=open_trade.symbol,
@@ -454,14 +484,14 @@ class BacktestEngine:
                                 confluence_score=0,
                                 timestamp=open_trade.entry_time
                             )
-                            
+
                             exit_reason = strategy.check_exit(
                                 trade=trade_signal,
                                 state=state,
                                 current_price=current_price,
                                 current_time=current_time
                             )
-                            
+
                             if exit_reason:
                                 if exit_reason == "SL":
                                     exit_price = open_trade.stop_loss
@@ -469,10 +499,10 @@ class BacktestEngine:
                                     exit_price = open_trade.take_profit
                                 else:
                                     exit_price = current_price
-                    except (AttributeError, TypeError, ValueError) as e:
-                        logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
-                        # Fallback to basic exit check
-                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                        except (AttributeError, TypeError, ValueError) as e:
+                            logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
+                            # Fallback to basic exit check
+                            exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 else:
                     # Protocol-based strategy exit check (e.g., LMVProtocolStrategy)
                     # Check if strategy has custom check_exit() method
@@ -547,7 +577,7 @@ class BacktestEngine:
                     equity_curve.append((current_time, equity))
             
             # Entry Logic
-            if open_trade is None:
+            if open_trade is None and analysis_available:
                 # Check if strategy is StandardSMCStrategy (new architecture)
                 # Strategy imports moved to module top for performance
                 
