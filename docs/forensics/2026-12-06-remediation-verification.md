@@ -49,3 +49,35 @@ A suíte agregada da Fase 0, incluindo a suíte-base do coordenador e os testes 
 - BT-04 continua dependente de medição por ativo/broker; BT-01 depende do contrato G1; CAL-01/02 dependem de G3; hipóteses e durabilidade seguem seus gates.
 - A busca no diff committed por `currency_conversion`, `UNIQUE(`, `target_on_first_bar` e `ICT_AI_GATE` não encontrou alterações nesses mecanismos.
 - Não houve sessão de mercado, conta real, rede, envio de notificações ou execução de ordens. Os testes usam fixtures e dependências substituídas.
+
+## Entregas posteriores liberadas
+
+| Tarefa | Commit | IDs/escopo | Evidência final da tarefa |
+|---|---|---|---|
+| B1 | `8479fc8` | BT-08/BT-10: contexto e estado isolados por run | 16 focados; 1560 passed, 3 skipped |
+| B2b | `921de84` | BT-07: threshold zero e contadores nas cinco interfaces | 34 passed, 3 skipped; full 1578/6 |
+| B2c | `6e27dcc` | BT-09: min/max/step e volume inválido | 49 passed, 3 skipped; full 1600/6 |
+| B4a | `596a6e2` | BT-06/BT-12: END reconcilia equity/drawdown | 59 focados; full 1603/6 |
+| B6 seguro | `f27469b` | DST-02: expectancy e ranking por fechados | 83 focados; full 1607/6 |
+| O1 | `9f37012` | INT-02: borda modular sem período extra | 39 focados; full 1624/6 |
+| O2 | `7266870` | ICT-01/INT-01 retirados: contratos preservados | 86 + 2 nominais; full 1629/6 |
+| O5 | `561d0c4` | DST-06: seed observável sem replay fictício | 54 focados; full 1635/6 |
+| Revisão final | `e88122b` | saída SMC customizada e erro no relatório | 11 safety; full 1637/6 |
+
+A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST em **270 passed**. A suíte completa final, após as duas correções de revisão, terminou em **1637 passed, 6 skipped in 454.50s**.
+
+## Revisão final da branch
+
+- Revisão própria em duas passagens, sem subagente por preferência explícita do usuário. O pacote cobriu os commits `7c518b8..561d0c4`; depois disso, o passe de correção foi verificado novamente pela suíte completa.
+- **Importante corrigido:** a conversão SMC instanciava `TradingSignal` sem o campo obrigatório `reasoning`, fazendo a saída customizada cair sempre no fallback. `test_valid_smc_state_uses_custom_exit` falhou com SL e passou a executar a saída customizada TP.
+- **Importante corrigido:** `BacktestService.generate_report` descartava `error`. `test_structured_error_survives_facade_report` falhou com `KeyError` e agora preserva a mensagem sem remover campos do relatório.
+- Nenhum achado Critical restante; nenhum Minor foi introduzido deliberadamente nesta entrega.
+- Houve timeouts em execuções completas anteriores de B2c/B4a. Uma execução interrompida de B2c exibiu um `F` não identificado, sem cache do pytest para selecioná-lo; `-x` não o reproduziu e as suítes completas subsequentes terminaram verdes. O log final válido é `pytest-full-final-review.log`.
+
+## Escopo intencionalmente não executado
+
+- **G1:** B2a (período/warmup), B3 (desempate/gaps), B4b (equity flutuante), B5 (PF/Sharpe) e a convenção global de breakeven DST.
+- **G2:** economia por ativo/broker e custos; nenhuma medição MT5 foi realizada.
+- **G3/G4/G5:** calibração/shadow, janela de notícias e taxonomia/status ICT.
+- **G6/G7/G8:** durabilidade, retenção e hipóteses sem evidência suficiente.
+- ICT-01 e INT-01 continuam retirados, não “corrigidos”; O2 apenas blinda o comportamento demonstrado como correto.
