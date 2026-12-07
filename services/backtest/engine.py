@@ -470,7 +470,8 @@ class BacktestEngine:
                                 timeframe=str(timeframe),
                                 confluences=[],
                                 confluence_score=0,
-                                timestamp=open_trade.entry_time
+                                timestamp=open_trade.entry_time,
+                                reasoning="Backtest state transition",
                             )
 
                             exit_reason = strategy.check_exit(

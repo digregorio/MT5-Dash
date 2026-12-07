@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from services.backtest.facade import BacktestService
+from services.backtest.metrics import create_empty_result
 from services.backtest.models import BacktestResult
 from services.smart_money_automation.strategy import StandardSMCStrategy
 
@@ -168,3 +170,34 @@ def test_empty_history_is_not_a_symbol_metadata_error(engine_env):
     assert result.total_trades == 0 and result.total_profit == 0
     assert result.error is None
     assert engine_env.engine.smart_money_service is engine_env.original_service
+
+
+def test_valid_smc_state_uses_custom_exit(engine_env):
+    _stateful_analysis(engine_env)
+    entries = []
+    exits = []
+
+    def enter(**kwargs):
+        entries.append(kwargs)
+        return _signal() if len(entries) == 1 else None
+
+    def custom_exit(**kwargs):
+        exits.append(kwargs)
+        return "TP"
+
+    result = _run_smc(engine_env, _smc_strategy(enter, custom_exit))
+
+    assert [(trade.exit_reason, trade.exit_price) for trade in result.trades] == [("TP", 110.0)]
+    assert len(exits) == 1
+
+
+def test_structured_error_survives_facade_report(engine_env):
+    result = create_empty_result(
+        "X", 15, engine_env.start, engine_env.start.replace(day=2),
+        error="invalid symbol metadata",
+    )
+    service = BacktestService(SimpleNamespace(), SimpleNamespace())
+
+    report = service.generate_report(result)
+
+    assert report["error"] == "invalid symbol metadata"

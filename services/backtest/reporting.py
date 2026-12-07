@@ -30,5 +30,6 @@ def generate_report(result: BacktestResult) -> Dict:
         'max_drawdown': f"${result.max_drawdown:.2f}",
         'max_drawdown_pct': f"{result.max_drawdown_pct:.2f}%",
         'sharpe_ratio': f"{result.sharpe_ratio:.2f}",
-        'trades_count': len(result.trades)
+        'trades_count': len(result.trades),
+        'error': result.error,
     }
