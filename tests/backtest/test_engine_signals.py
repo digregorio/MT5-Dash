@@ -176,3 +176,21 @@ def test_counter_contract_across_strategy_interfaces(
     assert len(result.trades) == trade_count
     if accepted:
         assert any("Signals: 1 generated | 1 accepted" in message for message in progress)
+
+
+@pytest.mark.parametrize("family", ["smc", "protocol", "legacy", "automation"])
+def test_non_mtf_without_analysis_does_not_generate_or_accept(engine_env, monkeypatch, family):
+    calls = []
+
+    def provider():
+        calls.append(1)
+        return _signal()
+
+    strategy = _prepare_run(engine_env, monkeypatch, family, provider)
+    engine_env.engine._get_smart_money_data_for_backtest = lambda *args: None
+
+    result = _run(engine_env, strategy)
+
+    assert calls == []
+    assert result.signals_generated == 0 and result.signals_accepted == 0
+    assert result.trades == []

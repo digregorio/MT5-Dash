@@ -1,4 +1,8 @@
 """The notification thread must execute the scanner's real no-arg target."""
+import os
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -129,3 +133,18 @@ def test_disconnected_mt5_does_not_run_scanner_steps(monkeypatch):
     service._run_signal_scan_safe()
 
     assert calls == []
+
+
+def test_enable_signals_defaults_false_in_fresh_process():
+    env = os.environ.copy()
+    env.pop("ENABLE_SIGNALS", None)
+    completed = subprocess.run(
+        [sys.executable, "-c", "import config; print(config.ENABLE_SIGNALS)"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert completed.stdout.strip().splitlines()[-1] == "False"
