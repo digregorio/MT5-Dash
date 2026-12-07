@@ -1,0 +1,51 @@
+# Verificação da remediação forense — Fase 0
+
+**Execução:** 2026-12-06/07  
+**Branch:** `feature/forensic-remediation`  
+**Base:** `7c518b8c21b853bfa3a2faa373256b434f77f925`  
+**Escopo concluído:** S1–S6 do plano `docs/superpowers/plans/2026-12-06-forensic-safety.md`.
+
+Este documento registra somente a Fase 0. Não declara os 44 itens do laudo resolvidos. BT-01 e os demais contratos dependentes de G1–G8 continuam pendentes.
+
+## Preservação e baseline
+
+- Worktree isolada criada sem descartar a árvore original. Os 68 arquivos modificados/não rastreados relevantes foram comparados por SHA-256: **68 iguais, 0 divergências**.
+- Inventário: `%LOCALAPPDATA%\Temp\opencode\forensic-remediation-bootstrap\preservation-inventory.json`.
+- Baseline focada: **194 passed in 101.26s**.
+- Reprodução forense antes dos patches: R1–R8 e R11–R14 terminaram em `OK`, sem sessão MT5, rede ou conta.
+- O script histórico não foi reescrito para passar após as correções. SHA-256 preservado: `1C00552F576C38F5C135645C12017E1970E5ADF31F92B80DB52048DDF027FF19`.
+
+## Entregas e evidências
+
+| Tarefa | Commit | IDs | Testes da tarefa | Suíte Python completa |
+|---|---|---|---|---|
+| S1 | `4f3b332` | ACC-01 | 45 passed | 1513 passed, 3 skipped |
+| S2 | `d053914` | ACC-01 | 38 passed | 1523 passed, 3 skipped |
+| S3 | `3d104a4` | DST-01 | 53 passed | 1539 passed, 3 skipped |
+| S4 | `4bf3197` | SIG-03 | 15 passed | 1544 passed, 3 skipped |
+| S5 | `84f12b3` | BT-03, BT-10 | 6 passed | 1550 passed, 3 skipped |
+| S6 | `f0e579d` | BT-11, BT-10 | 9 passed | 1553 passed, 3 skipped |
+
+A suíte agregada da Fase 0, incluindo a suíte-base do coordenador e os testes novos, terminou em **245 passed in 134.26s**. Os testes completos usaram `py -3.14 -m pytest -q`; os logs estão em `%LOCALAPPDATA%\Temp\opencode\forensic-remediation-bootstrap\pytest-full-S*.log`.
+
+## Comportamentos verificados
+
+- **S1:** profit/equity desconhecidos, NaN ou infinitos não disparam nem rearmam alertas; equity inválida não gera limiar percentual; valores válidos continuam rearmando.
+- **S2:** equity `None` chega como `None`; falhas financeiras e de cada etapa independente não cancelam as seguintes; timeout não gera cross nem flat; exceções são registradas com stack trace.
+- **S3:** stops devem ser finitos, positivos e no lado de risco. Seeds forenses 25/29 não produzem mais stop inicial invertido nem `stop_loss` com R positivo; fechamento válido sobrevive à reentrada rejeitada; falha de escrita reverte cursor.
+- **S4:** a thread executa `run_watchlist_tasks(self)` de fato. Flag desligada e watchlist vazia não criam scan; MT5 desconectado não executa etapas; a segunda leitura da watchlist é autoritativa. `ENABLE_SIGNALS` não teve seu default alterado.
+- **S5:** falha SMC ou estado ausente no ramo não-MTF não impede SL/TP básico; não abre nova entrada sem análise; ramo MTF permanece em SL; serviço original é restaurado após exceção.
+- **S6:** `symbol_info=None` e `trade_tick_value=0` retornam `BacktestResult` válido, com `error`, zero trades e período preservado. Histórico vazio legítimo mantém `error=None`; serialização estrita funciona; serviço original é restaurado.
+
+## Decisões de implementação
+
+- S5: `BacktestEngine.run` delega a `_run_with_service` em `try/finally`, evitando reindentar o motor inteiro e garantindo restauração em retornos antecipados e exceções.
+- S3: a fixture de fechamento preserva as intenções das aberturas válidas anteriores; o teste rejeita somente a nova intenção inválida.
+- Os hunks preexistentes de lucro diário em `notification_service.py` não foram incluídos nos commits S2/S4.
+
+## Limites e pendências
+
+- Nenhuma mudança de conversão cambial, desempate OHLC, período/warmup, PF/Sharpe, calibração, UNIQUE global, `target_on_first_bar` ou `ICT_AI_GATE` foi feita.
+- BT-04 continua dependente de medição por ativo/broker; BT-01 depende do contrato G1; CAL-01/02 dependem de G3; hipóteses e durabilidade seguem seus gates.
+- A busca no diff committed por `currency_conversion`, `UNIQUE(`, `target_on_first_bar` e `ICT_AI_GATE` não encontrou alterações nesses mecanismos.
+- Não houve sessão de mercado, conta real, rede, envio de notificações ou execução de ordens. Os testes usam fixtures e dependências substituídas.
