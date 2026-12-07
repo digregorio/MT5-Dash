@@ -185,15 +185,24 @@ class BtStats:
         # profit_factor=inf (all-wins backtest) is not JSON-serializable — the
         # route would 500. None reads as "no losing trade" downstream.
         pf = round(self.profit_factor, 3) if self.profit_factor != float("inf") else None
+        ranking = []
+        for key, value in self.by_key.items():
+            row = {"key": key, **value}
+            row["open_trades"] = row.get("open_trades", 0)
+            row["closed_trades"] = row.get(
+                "closed_trades", row.get("trades", 0) - row["open_trades"]
+            )
+            row["breakevens"] = row.get("breakevens", 0)
+            closed = row["closed_trades"]
+            row["expectancy_r"] = round(row.get("total_r", 0.0) / closed, 3) if closed else 0.0
+            ranking.append(row)
+        ranking.sort(key=lambda row: (-row["expectancy_r"], -row.get("total_r", 0.0), row["key"]))
         return {
             "trades": self.trades, "wins": self.wins, "losses": self.losses,
             "win_rate": round(self.win_rate, 3), "expectancy_r": round(self.expectancy_r, 3),
             "total_r": round(self.total_r, 2), "max_drawdown_r": round(self.max_drawdown_r, 2),
             "profit_factor": pf, "open_trades": self.open_trades,
-            "ranking": sorted(
-                ({"key": k, **v} for k, v in self.by_key.items()),
-                key=lambda r: -r.get("expectancy_r", 0.0),
-            ),
+            "ranking": ranking,
         }
 
 
@@ -343,10 +352,20 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
         peak = max(peak, equity)
         stats.max_drawdown_r = max(stats.max_drawdown_r, peak - equity)
         key = f"{t.symbol}|{t.direction}"
-        bucket = stats.by_key.setdefault(key, {"trades": 0, "wins": 0, "total_r": 0.0})
+        bucket = stats.by_key.setdefault(key, {
+            "trades": 0, "wins": 0, "total_r": 0.0,
+            "closed_trades": 0, "open_trades": 0, "breakevens": 0,
+            "expectancy_r": 0.0,
+        })
         bucket["trades"] += 1
         bucket["wins"] += 1 if t.outcome == "WIN" else 0
+        bucket["closed_trades"] += 1 if t.exit_price is not None else 0
+        bucket["open_trades"] += 1 if t.exit_price is None else 0
+        bucket["breakevens"] += 1 if t.outcome == "BREAKEVEN" else 0
         bucket["total_r"] = round(bucket["total_r"] + t.profit_r, 2)
+    for bucket in stats.by_key.values():
+        closed = bucket["closed_trades"]
+        bucket["expectancy_r"] = bucket["total_r"] / closed if closed else 0.0
     closed_count = stats.trades - stats.open_trades
     stats.win_rate = stats.wins / closed_count if closed_count else 0.0
     stats.expectancy_r = stats.total_r / closed_count if closed_count else 0.0

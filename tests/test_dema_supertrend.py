@@ -7,6 +7,7 @@ import random
 import pytest
 
 from services.dema_supertrend_indicators import (
+    BtStats,
     dema,
     dst_risk_context,
     ema,
@@ -192,6 +193,62 @@ def test_backtest_stats_are_consistent():
     assert s["trades"] == s["wins"] + s["losses"] + s["open_trades"]
     for r in s["ranking"]:
         assert r["trades"] >= 1 and math.isfinite(r["total_r"])
+        closed = [
+            trade for trade in result["trades"]
+            if f"{trade['symbol']}|{trade['direction']}" == r["key"]
+            and trade["exit_price"] is not None
+        ]
+        expected_total = round(sum(trade["profit_r"] for trade in closed), 2)
+        assert r["closed_trades"] == len(closed)
+        assert r["total_r"] == pytest.approx(expected_total)
+        assert r["expectancy_r"] == pytest.approx(
+            round(expected_total / len(closed), 3) if closed else 0.0
+        )
+
+
+def test_bucket_expectancy_drives_ranking():
+    stats = BtStats()
+    stats.by_key = {
+        "X|long": {"trades": 1, "wins": 0, "total_r": -0.16},
+        "X|short": {"trades": 1, "wins": 1, "total_r": 0.13},
+    }
+
+    ranking = stats.as_dict()["ranking"]
+
+    assert [row["key"] for row in ranking] == ["X|short", "X|long"]
+    assert ranking[0]["expectancy_r"] == pytest.approx(0.13)
+    assert ranking[0]["closed_trades"] == 1
+    assert ranking[0]["open_trades"] == 0
+    assert ranking[0]["breakevens"] == 0
+
+
+def test_open_trade_is_not_a_closed_bucket_sample():
+    stats = BtStats()
+    stats.by_key = {
+        "X|long": {"trades": 2, "wins": 1, "total_r": 0.13, "open_trades": 1},
+    }
+
+    row = stats.as_dict()["ranking"][0]
+
+    assert row["trades"] == 2 and row["open_trades"] == 1
+    assert row["closed_trades"] == 1
+    assert row["expectancy_r"] == pytest.approx(0.13)
+
+
+def test_ranking_ties_are_deterministic():
+    first = BtStats()
+    second = BtStats()
+    first.by_key = {
+        "X|short": {"trades": 1, "wins": 1, "total_r": 0.1},
+        "X|long": {"trades": 1, "wins": 1, "total_r": 0.1},
+    }
+    second.by_key = {
+        "X|long": {"trades": 1, "wins": 1, "total_r": 0.1},
+        "X|short": {"trades": 1, "wins": 1, "total_r": 0.1},
+    }
+
+    assert first.as_dict()["ranking"] == second.as_dict()["ranking"]
+    assert [row["key"] for row in first.as_dict()["ranking"]] == ["X|long", "X|short"]
 
 
 def test_latest_signal_returns_plan():
