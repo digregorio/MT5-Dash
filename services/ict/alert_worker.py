@@ -93,7 +93,8 @@ def _next_close_delay(seconds: int, offset_hours: float, now: Optional[float] = 
     """Seconds until the next bar of ``seconds`` closes on the server clock, plus a 10 s grace."""
     now = time.time() if now is None else now
     server_ts = now + offset_hours * 3600
-    return max(30.0, seconds - (server_ts % seconds) + 10)
+    remaining = (-server_ts) % seconds
+    return max(30.0, remaining + 10)
 
 
 class ContractReader:
