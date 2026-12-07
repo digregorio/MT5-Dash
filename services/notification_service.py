@@ -919,7 +919,6 @@ class NotificationService:
                 if watchlist:
                     threading.Thread(
                         target=self._realtime_scanner.run_watchlist_tasks,
-                        args=(watchlist,),
                         name="MultiStrategyScanner",
                         daemon=True
                     ).start()
