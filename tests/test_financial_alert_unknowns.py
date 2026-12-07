@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.alert_service import AlertService
+from test_position_alert_rules import _service as _delivery_service
 
 
 def _service(alerts, latched=()):
@@ -63,3 +64,29 @@ def test_known_profit_below_threshold_rearms():
 
     assert svc.triggered_financial_alerts == set()
     assert svc.calls == []
+
+
+@pytest.mark.parametrize(
+    ("alert_type", "current_profit", "expected_text"),
+    [
+        ("profit", 10.0, "Target: 5.00"),
+        ("loss", -10.0, "Threshold: -5.00"),
+        ("profit_pct", 10.0, "5.0% of account"),
+        ("loss_pct", -10.0, "5.0% of account"),
+    ],
+)
+def test_numeric_string_threshold_reaches_real_delivery(alert_type, current_profit, expected_text):
+    svc = _delivery_service()
+    svc.data_storage.load_alerts_config = lambda: {
+        "financial_alerts": [{
+            "id": "rule", "type": alert_type, "value": "5",
+            "enabled": True, "sound": {},
+        }]
+    }
+
+    svc.check_financial_alerts(current_profit, 100.0)
+
+    assert svc.triggered_financial_alerts == {"rule"}
+    assert len(svc.sent["desktop"]) == 1
+    assert expected_text in svc.sent["desktop"][0][1]
+    assert len(svc.alert_history) == 1

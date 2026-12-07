@@ -1238,7 +1238,7 @@ class AlertService:
     def _trigger_financial_alert(self, alert: Dict, current_profit: float, account_equity: float):
         """Trigger a financial alert."""
         alert_type = alert.get('type')
-        threshold_value = alert.get('value', 0)
+        threshold_value = _as_float(alert.get('value', 0))
         sound_config = alert.get('sound', {})
         
         if alert_type == 'profit':
