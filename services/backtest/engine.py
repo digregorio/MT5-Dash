@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from .models import Trade, BacktestResult
 from .metrics import calculate_metrics, create_empty_result
 from .profit import calculate_trade_profit
+from .sizing import normalize_volume
 from .strategy_registry import get_strategy_config, is_registered_strategy
 
 # Optional imports - may not be available in all environments
@@ -291,8 +292,17 @@ class BacktestEngine:
             tick_value = symbol_info.trade_tick_value  # Value of 1 tick movement per lot
             tick_size = symbol_info.trade_tick_size    # Size of 1 tick
             volume_min = symbol_info.volume_min
+            volume_max = symbol_info.volume_max
             volume_step = symbol_info.volume_step
-            
+            try:
+                normalize_volume(volume, volume_min, volume_max, volume_step)
+            except ValueError as exc:
+                error_msg = f"Invalid volume metadata or requested volume for '{symbol}': {exc}"
+                logger.error(error_msg)
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
+                )
+
             # CRITICAL: Check if profit currency matches account currency
             # For BTCJPY, profit is in JPY but account is USD - need conversion!
             profit_currency = symbol_info.currency_profit  # e.g., "JPY"
@@ -353,11 +363,7 @@ class BacktestEngine:
         
         # Helper function to validate and round volume
         def validate_volume(vol):
-            if vol < volume_min:
-                logger.warning(f"Volume {vol} below minimum {volume_min} for {symbol}, adjusting")
-                return volume_min
-            # Round to nearest step
-            return round(vol / volume_step) * volume_step
+            return normalize_volume(vol, volume_min, volume_max, volume_step)
         
         # Process loop
         total_candles = len(df) - 50
@@ -551,7 +557,7 @@ class BacktestEngine:
                                         exit_price=None,
                                         stop_loss=signal.stop_loss,
                                         take_profit=signal.take_profit,
-                                        volume=validate_volume(signal.volume or volume)
+                                        volume=validate_volume(volume if signal.volume is None else signal.volume)
                                     )
                                     signals_accepted += 1
                                     equity_curve.append((current_time, equity))
@@ -587,7 +593,7 @@ class BacktestEngine:
                                 exit_price=None,
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit,
-                                volume=validate_volume(signal.volume or volume)
+                                volume=validate_volume(volume if signal.volume is None else signal.volume)
                             )
                             signals_accepted += 1
                             equity_curve.append((current_time, equity))
@@ -614,7 +620,7 @@ class BacktestEngine:
                                 entry_price=signal.entry_price,
                                 exit_time=None,
                                 exit_price=None,
-                                volume=validate_volume(signal.volume or volume),
+                                volume=validate_volume(volume if signal.volume is None else signal.volume),
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit
                             )
@@ -724,11 +730,12 @@ class BacktestEngine:
                                     exit_price=None,
                                     stop_loss=signal.stop_loss_advanced or signal.stop_loss,
                                     take_profit=signal.take_profit_advanced or signal.take_profit,
-                                    volume=validate_volume(signal.volume or volume)
+                                    volume=validate_volume(volume if signal.volume is None else signal.volume)
                                 )
                                 signals_accepted += 1
                                 equity_curve.append((current_time, equity))
-                    except (AttributeError, TypeError, ValueError):
+                    except (AttributeError, TypeError, ValueError) as e:
+                        logger.error(f"Legacy automation entry error: {e}", exc_info=True)
                         continue
             
             if i == len(df) - 1:

@@ -9,7 +9,7 @@ from services.smart_money_automation.strategy import StandardSMCStrategy
 FAMILIES = ("smc", "mtf", "protocol", "legacy", "automation")
 
 
-def _signal(action="BUY", score=100):
+def _signal(action="BUY", score=100, volume=0.1):
     return SimpleNamespace(
         action=action,
         entry_price=100.0,
@@ -19,19 +19,19 @@ def _signal(action="BUY", score=100):
         stop_loss_advanced=None,
         take_profit=110.0,
         take_profit_advanced=None,
-        volume=0.1,
+        volume=volume,
         confluence_score=score,
     )
 
 
-def _one_signal(action="BUY", score=100, present=True):
+def _one_signal(action="BUY", score=100, present=True, volume=0.1):
     calls = [0]
 
     def provide():
         calls[0] += 1
         if calls[0] > 1 or not present:
             return None
-        return _signal(action=action, score=score)
+        return _signal(action=action, score=score, volume=volume)
 
     return provide
 
