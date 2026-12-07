@@ -364,7 +364,47 @@ class BacktestEngine:
         # Helper function to validate and round volume
         def validate_volume(vol):
             return normalize_volume(vol, volume_min, volume_max, volume_step)
-        
+
+        def close_trade(trade: Trade, at: datetime, price: float, reason: str) -> None:
+            nonlocal balance, equity, peak_equity, max_drawdown, max_drawdown_pct
+            trade.exit_time = at
+            trade.exit_price = price
+            trade.exit_reason = reason
+            trade.duration = at - trade.entry_time
+            price_diff = (
+                price - trade.entry_price if trade.action == "BUY"
+                else trade.entry_price - price
+            )
+            profit = calculate_trade_profit(
+                trade=trade,
+                exit_price=price,
+                tick_size=tick_size,
+                tick_value=tick_value,
+                contract_size=contract_size,
+                spread_points=spread_points,
+                point=point,
+            )
+            if len(trades) < 3:
+                logger.info(f"TRADE CALC: entry={trade.entry_price:.5f}, exit={price:.5f}, "
+                            f"diff={price_diff:.5f}, tick_size={tick_size}, tick_val={tick_value}, "
+                            f"vol={trade.volume}, profit=${profit:.2f}")
+            trade.profit = profit
+            trade.profit_pct = (profit / balance) * 100
+            balance += profit
+            equity = balance
+            trades.append(trade)
+
+            peak_equity = max(peak_equity, equity)
+            drawdown = peak_equity - equity
+            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
+            max_drawdown = max(max_drawdown, drawdown)
+            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+            equity_point = (at, equity)
+            if equity_curve and equity_curve[-1][0] == at:
+                equity_curve[-1] = equity_point
+            else:
+                equity_curve.append(equity_point)
+
         # Process loop
         total_candles = len(df) - 50
         processed = 0
@@ -477,52 +517,8 @@ class BacktestEngine:
                         exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 
                 if exit_reason:
-                    open_trade.exit_time = current_time
-                    open_trade.exit_price = exit_price
-                    open_trade.exit_reason = exit_reason
-                    open_trade.duration = current_time - open_trade.entry_time
-                    
-                    if open_trade.action == "BUY":
-                        price_diff = exit_price - open_trade.entry_price
-                    else:
-                        price_diff = open_trade.entry_price - exit_price
-                    
-                    
-                    # Proper profit calculation
-                    # Profit calculation import moved to module top
-                    profit = calculate_trade_profit(
-                        trade=open_trade,
-                        exit_price=exit_price,
-                        tick_size=tick_size,
-                        tick_value=tick_value,
-                        contract_size=contract_size,
-                        spread_points=spread_points,
-                        point=point
-                    )
-                    
-                    # Debug logging for first 3 trades
-                    if len(trades) < 3:
-                        logger.info(f"TRADE CALC: entry={open_trade.entry_price:.5f}, exit={exit_price:.5f}, "
-                                   f"diff={price_diff:.5f}, tick_size={tick_size}, tick_val={tick_value}, "
-                                   f"vol={open_trade.volume}, profit=${profit:.2f}")
-                    
-                    open_trade.profit = profit
-                    open_trade.profit_pct = (profit / balance) * 100
-                    
-                    balance += profit
-                    equity = balance
-                    trades.append(open_trade)
+                    close_trade(open_trade, current_time, exit_price, exit_reason)
                     open_trade = None
-                    
-                    # Update Drawdown
-                    if equity > peak_equity:
-                        peak_equity = equity
-                    drawdown = peak_equity - equity
-                    dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
-                    max_drawdown = max(max_drawdown, drawdown)
-                    max_drawdown_pct = max(max_drawdown_pct, dd_pct)
-                    
-                    equity_curve.append((current_time, equity))
             
             # Entry Logic
             if open_trade is None and analysis_available:
@@ -750,32 +746,8 @@ class BacktestEngine:
         
         # Close remaining trade
         if open_trade:
-            last_price = df.iloc[-1]['close']
-            open_trade.exit_time = df.iloc[-1]['time']
-            open_trade.exit_price = last_price
-            open_trade.exit_reason = "END"
-            open_trade.duration = open_trade.exit_time - open_trade.entry_time
-            
-            if open_trade.action == "BUY":
-                price_diff = last_price - open_trade.entry_price
-            else:
-                price_diff = open_trade.entry_price - last_price
-            
-            # Proper profit calculation (calculate_trade_profit imported at module top)
-            profit = calculate_trade_profit(
-                trade=open_trade,
-                exit_price=last_price,
-                tick_size=tick_size,
-                tick_value=tick_value,
-                contract_size=contract_size,
-                spread_points=spread_points,
-                point=point
-            )
-            
-            open_trade.profit = profit
-            open_trade.profit_pct = (profit / balance) * 100
-            balance += profit
-            trades.append(open_trade)
+            close_trade(open_trade, df.iloc[-1]['time'], df.iloc[-1]['close'], "END")
+            open_trade = None
             
         # Calculate metrics (use user's original dates for reporting)
         result = calculate_metrics(
