@@ -2,7 +2,7 @@
 import logging
 import numpy as np
 from datetime import datetime
-from typing import List, Tuple, Dict
+from typing import List, Optional, Tuple, Dict
 import MetaTrader5 as mt5
 
 from .models import Trade, BacktestResult
@@ -100,7 +100,8 @@ def calculate_metrics(symbol: str, timeframe: int,
     )
 
 def create_empty_result(symbol: str, timeframe: int,
-                     start_date: datetime, end_date: datetime) -> BacktestResult:
+                     start_date: datetime, end_date: datetime,
+                     *, error: Optional[str] = None) -> BacktestResult:
     """Create empty backtest result"""
     tf_map = {
         mt5.TIMEFRAME_M5: "M5",
@@ -131,5 +132,6 @@ def create_empty_result(symbol: str, timeframe: int,
         max_drawdown_pct=0.0,
         sharpe_ratio=0.0,
         trades=[],
-        equity_curve=[]
+        equity_curve=[],
+        error=error,
     )

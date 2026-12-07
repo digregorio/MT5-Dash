@@ -1,9 +1,12 @@
-"""Open trades keep their SL/TP protection when SMC data is unavailable."""
+"""Safety regressions for the classic backtest engine."""
+import json
+from dataclasses import asdict
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
-from services.backtest.engine import BacktestEngine
+from services.backtest.models import BacktestResult
 from services.smart_money_automation.strategy import StandardSMCStrategy
 
 
@@ -134,4 +137,34 @@ def test_original_service_restored_after_exception(engine_env):
     with pytest.raises(RuntimeError, match="injected strategy failure"):
         _run_smc(engine_env, _smc_strategy(explode))
 
+    assert engine_env.engine.smart_money_service is engine_env.original_service
+
+
+@pytest.mark.parametrize("tick_value", [None, 0.0])
+def test_missing_symbol_info_returns_structured_error(engine_env, monkeypatch, tick_value):
+    info = None if tick_value is None else SimpleNamespace(trade_tick_value=tick_value)
+    monkeypatch.setattr(engine_env.module.mt5, "symbol_info", lambda *args: info)
+    end = engine_env.start.replace(day=2)
+
+    result = engine_env.engine.run("FAKE_DATA_ERROR", 15, engine_env.start, end)
+
+    assert isinstance(result, BacktestResult)
+    assert result.symbol == "FAKE_DATA_ERROR"
+    assert result.start_date == engine_env.start and result.end_date == end
+    assert result.total_trades == 0 and result.total_profit == 0
+    assert result.error and "FAKE_DATA_ERROR" in result.error
+    assert engine_env.engine.smart_money_service is engine_env.original_service
+    payload = json.dumps(asdict(result), allow_nan=False, default=str)
+    assert '"error":' in payload
+
+
+def test_empty_history_is_not_a_symbol_metadata_error(engine_env):
+    engine_env.engine._get_historical_data = lambda *args, **kwargs: pd.DataFrame()
+
+    result = engine_env.engine.run(
+        "FAKE_DATA_EMPTY", 15, engine_env.start, engine_env.start.replace(day=2),
+    )
+
+    assert result.total_trades == 0 and result.total_profit == 0
+    assert result.error is None
     assert engine_env.engine.smart_money_service is engine_env.original_service

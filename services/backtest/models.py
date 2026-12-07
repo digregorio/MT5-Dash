@@ -42,3 +42,4 @@ class BacktestResult:
     sharpe_ratio: float
     trades: List[Trade]
     equity_curve: List[Tuple[datetime, float]]
+    error: Optional[str] = None
