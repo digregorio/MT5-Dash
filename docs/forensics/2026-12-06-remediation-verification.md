@@ -1,8 +1,8 @@
 # Verificação da remediação forense — Fase 0
 
-**Execução:** 2026-12-06/07  
-**Branch:** `feature/forensic-remediation`  
-**Base:** `7c518b8c21b853bfa3a2faa373256b434f77f925`  
+**Execução:** 2026-12-06/07
+**Branch:** `feature/forensic-remediation`
+**Base:** `7c518b8c21b853bfa3a2faa373256b434f77f925`
 **Escopo concluído:** S1–S6 do plano `docs/superpowers/plans/2026-12-06-forensic-safety.md`.
 
 Este documento registra somente a Fase 0. Não declara os 44 itens do laudo resolvidos. BT-01 e os demais contratos dependentes de G1–G8 continuam pendentes.
@@ -81,3 +81,19 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 - **G3/G4/G5:** calibração/shadow, janela de notícias e taxonomia/status ICT.
 - **G6/G7/G8:** durabilidade, retenção e hipóteses sem evidência suficiente.
 - ICT-01 e INT-01 continuam retirados, não “corrigidos”; O2 apenas blinda o comportamento demonstrado como correto.
+
+## Limite de rollback e reprodutibilidade
+
+- A suíte validou o estado combinado da worktree, incluindo as alterações e dependências preexistentes não commitadas. Não foi executada uma matriz independente “cada commit × dependências sujas”.
+- Reverter um commit S/B/O nesta worktree não restaura `7c518b8` nem o estado independente daquela revisão. Rollback deve ser tratado como reversão de patch sobre a mesma árvore preservada, não como retorno a um baseline limpo.
+- Os 68 arquivos preexistentes foram preservados por hash, mas essa custódia não substitui testes isolados por revisão. Dependências não rastreadas, incluindo `services/context/shared_contract.py`, `services/ict/ai_cohorts.py` e `services/ict/ai_command.py`, continuam fora dos commits de remediação.
+- A verificação final de 1637 testes comprova o HEAD integrado testado, não a reprodutibilidade independente de cada commit intermediário.
+
+## Passada posterior à revisão
+
+- `test_numeric_string_threshold_reaches_real_delivery` reproduziu `TypeError` nos quatro tipos de alerta financeiro antes da correção. `_trigger_financial_alert` agora aplica `_as_float` ao limiar persistido; os quatro tipos chegam à entrega real com mensagem e histórico. A leitura desconhecida continua protegida por S1.
+- `test_enable_signals_defaults_false_in_fresh_process` executa a configuração real sem `ENABLE_SIGNALS` no ambiente e confirma `False`. Os testes anteriores de S4 continuam cobrindo os ramos true/false e o target real do scanner.
+- `test_non_mtf_without_analysis_does_not_generate_or_accept` caracteriza SMC, protocolo, legacy e automation: sem análise SMC, o produtor não é chamado e generated/accepted permanecem zero. Nenhuma lógica de B2b foi alterada; MTF mantém seu caminho independente.
+- O comportamento de O1 não foi alterado. A comparação antiga/nova confirmou `310 → 30` e `910 → 30` nas bordas exatas usadas pelos testes.
+- Os espaços finais apontados por `git diff --check` foram removidos do laudo e deste documento; o diff da worktree terminou com exit 0 antes dos commits desta passada.
+- Suíte completa da passada: **1646 passed, 6 skipped in 617.30s**, registrada em `pytest-full-review-followup.log`.
