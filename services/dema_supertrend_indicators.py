@@ -12,6 +12,7 @@ Definitions match the operator's TradingView scripts:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -130,6 +131,22 @@ def supertrend(bars: List[Dict[str, Any]], period: int, multiplier: float) -> Li
 
 
 # ------------------------------------------------------------------ backtest
+def valid_initial_stop(direction: str, entry: float, stop: Optional[float]) -> bool:
+    """Return whether an entry has finite, positive prices and usable risk."""
+    try:
+        entry = float(entry)
+        stop = float(stop)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(entry) or not math.isfinite(stop) or entry <= 0 or stop <= 0:
+        return False
+    if direction == "long":
+        return stop < entry
+    if direction == "short":
+        return stop > entry
+    return False
+
+
 @dataclass
 class BtTrade:
     symbol: str
@@ -292,13 +309,16 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
             # No continue: the flip bar may open the opposite trade below.
 
         if open_trade is None and point.flipped:
-            entry_index = i
+            direction = None
+            stop = None
             if point.trend == 1 and close > d:      # buy signal above DEMA
-                open_trade = BtTrade(symbol=symbol, direction="long", entry_time=t_iso,
-                                     entry_price=close, stop_loss=point.up or close)
+                direction, stop = "long", point.up
             elif point.trend == -1 and close < d:   # sell signal below DEMA
-                open_trade = BtTrade(symbol=symbol, direction="short", entry_time=t_iso,
-                                     entry_price=close, stop_loss=point.dn or close)
+                direction, stop = "short", point.dn
+            if direction is not None and valid_initial_stop(direction, close, stop):
+                entry_index = i
+                open_trade = BtTrade(symbol=symbol, direction=direction, entry_time=t_iso,
+                                     entry_price=close, stop_loss=float(stop))
 
     if open_trade is not None:
         open_trade.exit_reason = "end_of_data"

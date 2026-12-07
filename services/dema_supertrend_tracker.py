@@ -18,7 +18,7 @@ from copy import deepcopy
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from services.dema_supertrend_indicators import exit_for
+from services.dema_supertrend_indicators import exit_for, valid_initial_stop
 
 logger = logging.getLogger("dema_supertrend_tracker")
 
@@ -223,20 +223,24 @@ class DemaSupertrendTracker:
                 self.open.pop(key, None)
 
         if not self.open.get(key) and sig.get("entry_armed"):
-            self._seq += 1
-            new = {
-                "id": f"dst-{self._seq}",
-                "symbol": symbol, "timeframe": timeframe,
-                "direction": "long" if sig.get("trend") == 1 else "short",
-                "entry_time": bar_time,
-                "entry_price": float(sig["close"]),
-                "stop": float(sig["plan"]["stop"]),
-                "exit_time": None, "exit_price": None, "exit_reason": "open",
-                "profit_r": 0.0,
-            }
-            self.open[key] = new
-            self.trades.append(new)
-            events.append(("opened", new))
+            direction = "long" if sig.get("trend") == 1 else "short"
+            entry = float(sig["close"])
+            stop = (sig.get("plan") or {}).get("stop")
+            if valid_initial_stop(direction, entry, stop):
+                self._seq += 1
+                new = {
+                    "id": f"dst-{self._seq}",
+                    "symbol": symbol, "timeframe": timeframe,
+                    "direction": direction,
+                    "entry_time": bar_time,
+                    "entry_price": entry,
+                    "stop": float(stop),
+                    "exit_time": None, "exit_price": None, "exit_reason": "open",
+                    "profit_r": 0.0,
+                }
+                self.open[key] = new
+                self.trades.append(new)
+                events.append(("opened", new))
 
         # No external gate/notifier has run yet. Inputs are frozen at each
         # opening's own prefix, before advancing the durable bar cursor.

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import math
+import random
+
+import pytest
 
 from services.dema_supertrend_indicators import (
     dema,
@@ -19,6 +22,63 @@ from services.dema_supertrend_indicators import (
 def _bar(time: str, close: float, high: float = None, low: float = None) -> dict:  # noqa: ANN001
     return {"time": time, "open": close, "high": high if high is not None else close,
             "low": low if low is not None else close, "close": close}
+
+
+def _forensic_bars(seed: int) -> list[dict]:
+    """The complete R2/R3 generator, with an isolated random stream."""
+    rng = random.Random(seed)
+    price = 100.0
+    bars = []
+    for i in range(400):
+        open_ = price
+        range_ = rng.choice([0.15, 0.25, 0.35, 0.5, 3.0, 6.0])
+        close = open_ + rng.uniform(-range_, range_)
+        high = max(open_, close) + rng.uniform(0, range_ * 0.5)
+        low = min(open_, close) - rng.uniform(0, range_ * 0.5)
+        bars.append({"time": str(i), "open": open_, "high": high,
+                     "low": low, "close": close})
+        price = close
+    return bars
+
+
+@pytest.mark.parametrize(
+    ("direction", "entry", "stop", "expected"),
+    [
+        ("long", 100.0, 99.0, True),
+        ("long", 100.0, 101.0, False),
+        ("short", 100.0, 101.0, True),
+        ("short", 100.0, 99.0, False),
+        ("long", 100.0, 100.0, False),
+        ("short", 100.0, 100.0, False),
+        ("long", 100.0, None, False),
+        ("long", 100.0, float("nan"), False),
+        ("short", 100.0, float("inf"), False),
+        ("long", 0.0, -1.0, False),
+        ("unknown", 100.0, 99.0, False),
+    ],
+)
+def test_initial_stop_must_be_on_risk_side(direction, entry, stop, expected):
+    from services.dema_supertrend_indicators import valid_initial_stop
+
+    assert valid_initial_stop(direction, entry, stop) is expected
+
+
+@pytest.mark.parametrize("seed", [25, 29])
+def test_forensic_wrong_side_stop_seeds_are_rejected(seed):
+    result = run_backtest(
+        _forensic_bars(seed), symbol="X", dema_length=20,
+        atr_period=12, atr_multiplier=0.5,
+    )
+
+    assert result["trades"]
+    for trade in result["trades"]:
+        risk_side = (
+            trade["stop_loss"] < trade["entry_price"]
+            if trade["direction"] == "long"
+            else trade["stop_loss"] > trade["entry_price"]
+        )
+        assert risk_side, trade
+        assert not (trade["exit_reason"] == "stop_loss" and trade["profit_r"] > 0), trade
 
 
 def test_dema_200_needs_a_long_window_to_converge():

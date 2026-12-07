@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 
+import pytest
+
 from services.dema_supertrend_tracker import DemaSupertrendTracker, compute_ranking_full, overall_stats
 
 
@@ -70,13 +72,68 @@ def test_supertrend_flip_exits_at_close_with_positive_r():
     tracker = DemaSupertrendTracker(store)
     tracker.process_signal("XAUUSD", "M15", _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0))
     # rally then bearish flip at a higher close
-    events = tracker.process_signal("XAUUSD", "M15", _sig("t5", trend=-1, armed=True, close=104.0, low=103.0, high=104.5, stop=103.5))
+    events = tracker.process_signal("XAUUSD", "M15", _sig("t5", trend=-1, armed=True, close=104.0, low=103.0, high=104.5, stop=105.5))
     closed = events[0][1]
     assert closed["exit_reason"] == "supertrend_exit" and closed["exit_price"] == 104.0
     assert closed["profit_r"] == 2.0  # 4 points / 2 points of risk
     # flip while armed: re-entry allowed on the same bar (short now)
     opened = [t for k, t in events if k == "opened"]
     assert opened and opened[0]["direction"] == "short" and opened[0]["entry_price"] == 104.0
+
+
+def test_wrong_side_stop_never_opens_ledger_or_intent():
+    store = JsonStore()
+    tracker = DemaSupertrendTracker(store)
+    intent_inputs = []
+
+    events = tracker.process_signal(
+        "XAUUSD", "M15",
+        _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=101.0),
+        intent_factory=lambda sig: intent_inputs.append(sig) or {"ready": True},
+    )
+
+    assert events == []
+    assert tracker.trades == [] and tracker.open == {} and tracker.intents == {}
+    assert tracker._seq == 0 and intent_inputs == []
+    assert tracker.last_bar["XAUUSD|M15"] == "t1"
+    assert store.get_value("dst_trades_state")["last_bar"]["XAUUSD|M15"] == "t1"
+
+
+def test_valid_close_survives_rejected_reentry():
+    tracker = DemaSupertrendTracker(JsonStore())
+    tracker.process_signal(
+        "XAUUSD", "M15",
+        _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=98.0),
+    )
+
+    events = tracker.process_signal(
+        "XAUUSD", "M15",
+        _sig("t2", trend=-1, armed=True, close=104.0, low=103.0, high=104.5, stop=103.5),
+    )
+
+    assert [kind for kind, _ in events] == ["closed"]
+    assert events[0][1]["exit_reason"] == "supertrend_exit"
+    assert tracker.open == {}
+    assert set(tracker.intents) == {"dst-1:opened", "dst-1:closed"}
+    assert not any(event_id.startswith("dst-2:") for event_id in tracker.intents)
+    assert tracker.last_bar["XAUUSD|M15"] == "t2"
+
+
+def test_rejected_entry_write_failure_rolls_back_cursor():
+    class FailingStore(FakeStore):
+        def set_value(self, key, value):
+            raise OSError("injected write failure")
+
+    tracker = DemaSupertrendTracker(FailingStore())
+    with pytest.raises(OSError, match="injected write failure"):
+        tracker.process_signal(
+            "XAUUSD", "M15",
+            _sig("t1", trend=1, armed=True, close=100.0, low=99.5, high=100.5, stop=101.0),
+        )
+
+    assert tracker.last_bar == {}
+    assert tracker.trades == [] and tracker.open == {} and tracker.intents == {}
+    assert tracker._seq == 0
 
 
 def test_ranking_and_stats_from_ledger():
