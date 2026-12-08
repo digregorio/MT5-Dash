@@ -36,10 +36,10 @@ class BacktestResult:
     total_profit_pct: float
     avg_profit: float
     avg_loss: float
-    profit_factor: float
+    profit_factor: Optional[float]
     max_drawdown: float
     max_drawdown_pct: float
-    sharpe_ratio: float
+    sharpe_ratio: Optional[float]
     trades: List[Trade]
     equity_curve: List[Tuple[datetime, float]]
     error: Optional[str] = None
@@ -47,3 +47,6 @@ class BacktestResult:
     signals_accepted: int = 0
     max_ohlc_adverse_drawdown: Optional[float] = None
     drawdown_basis: str = 'observed_close'
+    breakeven_trades: int = 0
+    metrics_version: str = '2'
+    sharpe_basis: str = 'observed_daily_close_252'
