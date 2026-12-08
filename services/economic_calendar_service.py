@@ -356,11 +356,17 @@ class EconomicCalendarService:
         from datetime import timezone as _tz
         clock = _re.search(r"(\d{1,2}):(\d{2})\s*([ap]m)", time_text, _re.I)
         if not clock:
-            return None
-        hour = int(clock.group(1)) % 12
-        if clock.group(3).lower() == "pm":
-            hour += 12
-        minute = int(clock.group(2))
+            # All-day events (payroll, FOMC) have no clock on Forex Factory.
+            # Default to 08:30 NY, the standard US macro release time.
+            if not time_text.strip():
+                hour, minute = 8, 30
+            else:
+                return None
+        else:
+            hour = int(clock.group(1)) % 12
+            if clock.group(3).lower() == "pm":
+                hour += 12
+            minute = int(clock.group(2))
         site_midnight_utc = datetime.fromtimestamp(dateline, tz=_tz.utc)
         if site_offset is None:
             found_offset: Optional[float] = None
