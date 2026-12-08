@@ -113,5 +113,6 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 
 - Baseline G1: 154 passed, 3 skipped. Entrega G1 com suíte-base do coordenador: **350 passed, 3 skipped in 139.32s**.
 - Suíte completa após as cinco tarefas: **1684 passed, 6 skipped in 830.63s**, registrada em `g1-task5-full.log`.
+- Verificação final da implementação e da documentação G1: **1684 passed, 6 skipped in 272.70s**, registrada em `g1-final-head-full.log`.
 - Revisão própria do diff G1 `c5f57a7..65cba7a`, sem subagente: nenhum achado Critical/Important restante. Não houve mudança de moeda, custo, slippage ou trajetória intrabar inventada.
 - G2 permanece como próximo passo: medições read-only por ativo/broker/moeda exigem autorização e plano próprios. Os demais IDs fora de G1 continuam abertos; este relatório não declara os 44 itens resolvidos.
