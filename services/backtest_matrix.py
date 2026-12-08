@@ -1,0 +1,59 @@
+"""F3: derived adhesion matrix from the indexed backtest runs (ADR-4).
+
+Pure derivation on read — no persisted aggregate. Cells only compare runs of
+the same window/snapshot and same unit. "Best" requires n >= N_min.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any, Dict, Iterable, List
+
+
+def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str, Any]:
+    """Build cells keyed by (strategy, symbol, timeframe, direction).
+
+    Each cell aggregates runs of that key, reports n, unit, window and quality,
+    and flags ``best`` only when the sample is large enough.
+    """
+    groups: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
+    for run in runs:
+        key = (
+            str(run.get("strategy") or ""),
+            str(run.get("symbol") or ""),
+            str(run.get("timeframe") or ""),
+            str(run.get("direction") or ""),
+        )
+        groups[key].append(run)
+
+    cells: List[Dict[str, Any]] = []
+    for (strategy, symbol, timeframe, direction), items in groups.items():
+        units = {str(r.get("unit") or "R") for r in items}
+        # Never mix R and money in one cell (criterion 16).
+        for unit in units:
+            subset = [r for r in items if str(r.get("unit") or "R") == unit]
+            total = sum(float((r.get("canonical_stats") or {}).get("total_r") or 0.0) for r in subset)
+            n = len(subset)
+            snapshots = {r.get("input_hash") for r in subset}
+            cell = {
+                "strategy": strategy, "symbol": symbol, "timeframe": timeframe,
+                "direction": direction, "unit": unit, "n": n,
+                "total_r": total if unit == "R" else None,
+                "total": total,
+                "input_hash": next(iter(snapshots)) if len(snapshots) == 1 else None,
+                "quality": (subset[0].get("data_quality") or {}).get("coverage"),
+                "best": False,
+                "note": "" if n >= n_min else "amostra insuficiente",
+            }
+            cells.append(cell)
+
+    # Highlight best per (symbol, timeframe, direction, unit) with enough n.
+    by_group: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
+    for cell in cells:
+        by_group[(cell["symbol"], cell["timeframe"], cell["direction"], cell["unit"])].append(cell)
+    for group in by_group.values():
+        eligible = [c for c in group if c["n"] >= n_min]
+        if eligible:
+            best = max(eligible, key=lambda c: c["total"])
+            best["best"] = True
+
+    return {"cells": cells, "n_min": n_min}

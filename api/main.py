@@ -48,6 +48,7 @@ from services import dema_supertrend_indicators as dst_ind
 from services import sweep_reversal as dst_sweep
 from services import backtest_adapters
 from services import backtest_contract
+from services.backtest_matrix import build_matrix
 
 bridge = OperationalBridge(OPERATIONAL_BRIDGE_DIR)
 storage = DataStorage()
@@ -1056,6 +1057,16 @@ def backtest_run_detail(run_id: str):
     if run is None:
         raise HTTPException(404, f"Run {run_id} não encontrado")
     return _json_safe(run)
+
+
+@app.get("/api/backtest/matrix")
+def backtest_matrix(n_min: int = 5, limit: int = 200):
+    """Derived adhesion matrix (ADR-4), never a persisted aggregate.
+
+    Cells compare only same-unit runs; 'best' requires n >= n_min.
+    """
+    runs = storage.sql.list_backtest_runs(limit=max(1, min(int(limit), 1000)), offset=0)
+    return build_matrix(runs, n_min=max(1, int(n_min)))
 
 
 @app.get("/api/dema-supertrend/status")
