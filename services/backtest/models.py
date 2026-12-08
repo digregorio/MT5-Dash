@@ -19,6 +19,10 @@ class Trade:
     profit_pct: Optional[float] = None
     exit_reason: Optional[str] = None  # "TP", "SL", "END"
     duration: Optional[timedelta] = None
+    # Contract v1: explicit exit kind and forced-end flag.
+    exit_kind: Optional[str] = None  # "price", "signal", "end"
+    forced_end: bool = False
+    gap: bool = False
 
 
 @dataclass

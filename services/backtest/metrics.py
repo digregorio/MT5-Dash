@@ -44,8 +44,12 @@ def calculate_metrics(symbol: str, timeframe: int,
     avg_loss = np.mean([t.profit for t in losing_trades]) if losing_trades else 0
     
     gross_profit = sum([t.profit for t in winning_trades]) if winning_trades else 0
-    gross_loss = abs(sum([t.profit for t in losing_trades])) if losing_trades else 1
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
+    # B3: never use gross_loss = 1 artificially. With no losses, profit_factor
+    # is undefined (inf) when there are wins, 0 only when there are no trades.
+    gross_loss = abs(sum([t.profit for t in losing_trades])) if losing_trades else 0.0
+    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (
+        float("inf") if gross_profit > 0 else 0.0
+    )
     
     # Calculate Sharpe ratio (simplified)
     if len(equity_curve) > 1:

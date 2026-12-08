@@ -71,6 +71,30 @@ class BacktestEngine:
     def __init__(self, smart_money_service, asset_service):
         self.smart_money_service = smart_money_service
         self.asset_service = asset_service
+        # B7/§5.9: cache is per instance, never a shared class-level dict.
+        self._context_cache = {}
+        self._cache_strategy_name = None
+        self._backtest_states = {}
+
+    def _reset_run_state(self) -> None:
+        """Clear per-run caches and states (B7/§5.9)."""
+        self._context_cache = {}
+        self._cache_strategy_name = None
+        self._backtest_states = {}
+
+    def _analysis_start_index(self, df: pd.DataFrame, user_start_date: datetime) -> int:
+        """B2/§5.6: first eligible bar is the first bar on/after from."""
+        times = pd.to_datetime(df["time"])
+        mask = times >= pd.Timestamp(user_start_date)
+        if not mask.any():
+            return 0
+        return int(mask.idxmax())
+
+    def _ensure_non_empty_after_resample(self, df: pd.DataFrame) -> pd.DataFrame:
+        """B11: an empty resample/dropna is an error, never a silent empty result."""
+        if df is None or df.empty:
+            raise ValueError("dropna/resample produced an empty dataframe")
+        return df
     
     @classmethod
     def clear_context_cache(cls):
@@ -104,6 +128,9 @@ class BacktestEngine:
             bars_provider: lazy alternative to ``bars``; called once.
         """
         
+        # B7/§5.9: every run starts with fresh caches and strategy state.
+        self._reset_run_state()
+
         # Normalize symbol name (case-insensitive matching)
         try:
             from utils.symbol_validator import normalize_symbol
@@ -159,14 +186,10 @@ class BacktestEngine:
         if df.empty:
             return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
         
-        # Find index where user's analysis period starts
+        # Find index where user's analysis period starts (B2/§5.6).
+        # Warmup bars never generate counted signals/trades.
         df['time'] = pd.to_datetime(df['time'])
-        analysis_start_idx = df[df['time'] >= user_start_date].index.min()
-        if pd.isna(analysis_start_idx):
-            analysis_start_idx = 0
-        else:
-            # Convert to integer position
-            analysis_start_idx = df.index.get_loc(analysis_start_idx)
+        analysis_start_idx = self._analysis_start_index(df, user_start_date)
         
         logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time'] if analysis_start_idx < len(df) else 'N/A'})")
             
@@ -395,7 +418,7 @@ class BacktestEngine:
         # Dynamic progress update frequency based on data size
         progress_update_interval = 100 if total_candles > 10000 else 10
             
-        for i in range(50, len(df)):
+        for i in range(max(50, analysis_start_idx), len(df)):
             processed += 1
             if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
@@ -417,8 +440,9 @@ class BacktestEngine:
             else:
                 df_upto_current = df.iloc[:i+1].copy()
                 smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
-                
-                if not smart_money_data:
+                # N3: when SMC calculation fails, still manage the open trade's
+                # price exits (SL/TP) instead of skipping the whole bar.
+                if not smart_money_data and not open_trade:
                     continue
                 
             # Exit Logic
@@ -788,6 +812,17 @@ class BacktestEngine:
             open_trade.profit = profit
             open_trade.profit_pct = (profit / balance) * 100
             balance += profit
+            equity = balance
+            # N4: END close must update equity and drawdown, not just W/L.
+            if equity > peak_equity:
+                peak_equity = equity
+            drawdown = peak_equity - equity
+            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
+            max_drawdown = max(max_drawdown, drawdown)
+            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+            equity_curve.append((df.iloc[-1]['time'], equity))
+            open_trade.exit_kind = "end"
+            open_trade.forced_end = True
             trades.append(open_trade)
             
         # Calculate metrics (use user's original dates for reporting)
@@ -855,7 +890,9 @@ class BacktestEngine:
                         'real_volume': 'sum'
                     }).dropna()
                     df_resampled.reset_index(inplace=True)
-                    df = df_resampled
+                    # B11: empty resample/dropna must raise, never return an
+                    # empty dataframe that becomes a silent "0 trades" result.
+                    df = self._ensure_non_empty_after_resample(df_resampled)
                 
                     df = df_resampled
                 
@@ -904,15 +941,56 @@ class BacktestEngine:
             logger.error(f"Error fetching data: {e}", exc_info=True)
             return pd.DataFrame()
 
-    def _check_exit_conditions(self, trade, high, low, close):
-        """Check TP/SL"""
+    def _check_exit_conditions(self, trade, high, low, close, open=None, policy="sl_first"):
+        """Check TP/SL with a single execution policy across all branches.
+
+        Policy (contract §5.2):
+        * ``sl_first`` (default, conservative): SL wins when both are touched.
+        * ``tp_first``: legacy behavior (TP checked first).
+        * Gap open beyond stop fills at the open price (min(open, SL) for long,
+          max(open, SL) for short). Caller records ``gap=True`` when the fill
+          differs from the stop level.
+        """
+        if open is not None:
+            if trade.action == "BUY" and open <= trade.stop_loss:
+                return "SL", open
+            if trade.action == "SELL" and open >= trade.stop_loss:
+                return "SL", open
+
         if trade.action == "BUY":
-            if high >= trade.take_profit: return "TP", trade.take_profit
-            if low <= trade.stop_loss: return "SL", trade.stop_loss
+            tp_hit = high >= trade.take_profit
+            sl_hit = low <= trade.stop_loss
         else:
-            if low <= trade.take_profit: return "TP", trade.take_profit
-            if high >= trade.stop_loss: return "SL", trade.stop_loss
+            tp_hit = low <= trade.take_profit
+            sl_hit = high >= trade.stop_loss
+
+        if tp_hit and sl_hit:
+            if policy == "tp_first":
+                return "TP", trade.take_profit
+            return "SL", trade.stop_loss
+        if tp_hit:
+            return "TP", trade.take_profit
+        if sl_hit:
+            return "SL", trade.stop_loss
         return None, None
+
+    def _mark_to_market(self, trade, close, tick_size, tick_value, contract_size, point):
+        """N4/§5.6: open trade stays open with PnL in a separate field."""
+        unrealized = calculate_trade_profit(
+            trade=trade, exit_price=close, tick_size=tick_size,
+            tick_value=tick_value, contract_size=contract_size, point=point,
+        )
+        return {
+            "status": "open",
+            "symbol": trade.symbol,
+            "action": trade.action,
+            "entry_price": trade.entry_price,
+            "exit_price": None,
+            "mark_price": close,
+            "unrealized_profit": unrealized,
+            "stop_loss": trade.stop_loss,
+            "take_profit": trade.take_profit,
+        }
 
     def _get_smart_money_data_for_backtest(self, symbol, timeframe, df):
         """Get SM Data - Uses new SMCEngine architecture if available"""

@@ -61,4 +61,6 @@ def test_injected_bars_bypass_mt5_fetch_and_tp_first_is_preserved(monkeypatch):
         take_profit = 1.2
         stop_loss = 1.0
     reason, price = eng._check_exit_conditions(T(), high=1.3, low=0.9, close=1.1)
-    assert (reason, price) == ("TP", 1.2)  # current B4 behavior: TP first
+    assert (reason, price) == ("SL", 1.0)  # F2 B4: SL wins by default
+    reason, price = eng._check_exit_conditions(T(), high=1.3, low=0.9, close=1.1, policy="tp_first")
+    assert (reason, price) == ("TP", 1.2)  # legacy policy remains selectable

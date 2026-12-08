@@ -172,18 +172,19 @@ class CorrelationEngine:
         """
         df = df.copy()
         
-        # Swing High: highest high in window
+        # Causal swing detection (N1): window uses only past + current bar.
+        # A swing high at i means high[i] is the max of the lookback window
+        # ending at i; swing low at i means low[i] is the min of that window.
+        window = self.swing_lookback * 2 + 1
         df['swing_high'] = df[high_col].rolling(
-            window=self.swing_lookback * 2 + 1, 
-            center=True
+            window=window, center=False
         ).max() == df[high_col]
-        
-        # Swing Low: lowest low in window
+
+        # N2: swing_low must use .min(), not .max().
         df['swing_low'] = df[low_col].rolling(
-            window=self.swing_lookback * 2 + 1, 
-            center=True
-        ).max() == df[low_col]
-        
+            window=window, center=False
+        ).min() == df[low_col]
+
         return df
     
     def get_last_swing(self, df: pd.DataFrame, 
@@ -393,12 +394,12 @@ class SMTDivergenceStrategy:
         # Detect swings for XAU
         df = self._engine.detect_swings(df, 'high', 'low')
         
-        # Detect swings for DXY (using dxy columns)
+        # Detect swings for DXY (using dxy columns) — causal window (N1)
         df['dxy_swing_high'] = df['dxy_high'].rolling(
-            window=SWING_LOOKBACK * 2 + 1, center=True
+            window=SWING_LOOKBACK * 2 + 1, center=False
         ).max() == df['dxy_high']
         df['dxy_swing_low'] = df['dxy_low'].rolling(
-            window=SWING_LOOKBACK * 2 + 1, center=True
+            window=SWING_LOOKBACK * 2 + 1, center=False
         ).min() == df['dxy_low']
         
         # Detect SMT Divergences
