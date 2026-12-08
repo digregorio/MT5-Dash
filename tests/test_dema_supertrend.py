@@ -190,9 +190,11 @@ def test_backtest_stats_are_consistent():
             for i in range(120)]
     result = run_backtest(bars, symbol="EURUSD", dema_length=20, atr_period=8, atr_multiplier=1.5)
     s = result["stats"]
-    assert s["trades"] == s["wins"] + s["losses"] + s["open_trades"]
+    assert s["trades"] == s["closed_trades"] + s["open_trades"]
+    assert s["closed_trades"] == s["wins"] + s["losses"] + s["breakevens"]
     for r in s["ranking"]:
         assert r["trades"] >= 1 and math.isfinite(r["total_r"])
+        assert r["closed_trades"] == r["wins"] + r["losses"] + r["breakevens"]
         closed = [
             trade for trade in result["trades"]
             if f"{trade['symbol']}|{trade['direction']}" == r["key"]
@@ -204,6 +206,37 @@ def test_backtest_stats_are_consistent():
         assert r["expectancy_r"] == pytest.approx(
             round(expected_total / len(closed), 3) if closed else 0.0
         )
+
+
+def test_breakeven_is_separate_from_losses():
+    import json
+    from services.dema_supertrend_indicators import BtTrade, _summarize_trades
+
+    def trade(profit_r, exit_price, reason):
+        return BtTrade(
+            symbol="X", direction="long", entry_time="t0", entry_price=100.0,
+            stop_loss=95.0, exit_time="t1" if exit_price is not None else None,
+            exit_price=exit_price, exit_reason=reason, profit_r=profit_r,
+        )
+
+    stats = _summarize_trades([
+        trade(1.0, 110.0, "supertrend_exit"),
+        trade(-1.0, 95.0, "stop_loss"),
+        trade(0.0, 100.0, "supertrend_exit"),
+        trade(0.0, None, "end_of_data"),
+    ])
+    payload = stats.as_dict()
+
+    assert payload["trades"] == 4
+    assert payload["closed_trades"] == 3 and payload["open_trades"] == 1
+    assert payload["wins"] == 1 and payload["losses"] == 1
+    assert payload["breakevens"] == 1
+    assert payload["win_rate"] == pytest.approx(0.333)
+    assert payload["expectancy_r"] == 0
+    bucket = payload["ranking"][0]
+    assert bucket["closed_trades"] == 3 and bucket["open_trades"] == 1
+    assert bucket["wins"] == 1 and bucket["losses"] == 1 and bucket["breakevens"] == 1
+    json.dumps(payload, allow_nan=False)
 
 
 def test_bucket_expectancy_drives_ranking():
