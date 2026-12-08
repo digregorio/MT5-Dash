@@ -109,11 +109,11 @@ def _schema16_copy(store: SQLiteStore, destination) -> None:
 def test_migration_16_is_additive_idempotent_and_preserves_schema15_data(tmp_path):
     fresh_path = tmp_path / "fresh.sqlite"
     fresh = SQLiteStore(fresh_path)
-    assert fresh.health()["schema_version"] == 16
+    assert fresh.health()["schema_version"] == 17
 
     with closing(sqlite3.connect(fresh_path)) as conn:
         versions = [row[0] for row in conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
-        assert versions == list(range(1, 17))
+        assert versions == list(range(1, 18))
         for table in ("ict_vp_runs", "ict_vp_profiles", "ict_vp_observations"):
             assert conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
         run_pk = {row[1]: row[5] for row in conn.execute("PRAGMA table_info(ict_vp_runs)")}
@@ -135,7 +135,7 @@ def test_migration_16_is_additive_idempotent_and_preserves_schema15_data(tmp_pat
     _schema16_copy(original, upgraded_path)
 
     upgraded = SQLiteStore(upgraded_path)
-    assert upgraded.health()["schema_version"] == 16
+    assert upgraded.health()["schema_version"] == 17
     assert upgraded.get_value("vp-migration-fixture") == {"preserved": True}
     assert upgraded.get_idea("live-1")["outcome"] == "alvo"
     assert upgraded.get_idea("replay-1")["source"] == "replay"
