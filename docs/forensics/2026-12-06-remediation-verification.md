@@ -97,3 +97,21 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 - O comportamento de O1 não foi alterado. A comparação antiga/nova confirmou `310 → 30` e `910 → 30` nas bordas exatas usadas pelos testes.
 - Os espaços finais apontados por `git diff --check` foram removidos do laudo e deste documento; o diff da worktree terminou com exit 0 antes dos commits desta passada.
 - Suíte completa da passada: **1646 passed, 6 skipped in 617.30s**, registrada em `pytest-full-review-followup.log`.
+
+## G1 — contrato de simulação concluído
+
+**Contrato aprovado:** `docs/superpowers/specs/2026-12-08-forensic-simulation-decision.md`, opção A.  
+**Plano executado:** `docs/superpowers/plans/2026-12-08-forensic-g1-simulation.md`.
+
+| Tarefa | Commit | Resultado |
+|---|---|---|
+| B2a / BT-01 | `e207b2c` | Warmup apenas no prefixo, período inclusivo, sem posição herdada, fim/contexto cortados e datas inválidas explícitas |
+| B3 / BT-02/BT-13 | `1ea24f0` | Stop-first, gap adverso no open, TP no nível, preenchimento customizado correspondente e reentrada sem stop retrospectivo |
+| B4b / BT-06 | `82fa6a5` | Equity no close com flutuante e spread único, DD observado, END preservado e OHLC desconhecido como `None` |
+| B5 / BT-05/BT-06 | `dd227fd` | PF opcional, breakeven separado, Sharpe diário observado `ddof=1`/252, relatório `N/D` e JSON estrito |
+| DST-03 | `65cba7a` | `closed=wins+losses+breakevens`, open fora do denominador, win rate/expectancy coerentes e ranking preservado |
+
+- Baseline G1: 154 passed, 3 skipped. Entrega G1 com suíte-base do coordenador: **350 passed, 3 skipped in 139.32s**.
+- Suíte completa após as cinco tarefas: **1684 passed, 6 skipped in 830.63s**, registrada em `g1-task5-full.log`.
+- Revisão própria do diff G1 `c5f57a7..65cba7a`, sem subagente: nenhum achado Critical/Important restante. Não houve mudança de moeda, custo, slippage ou trajetória intrabar inventada.
+- G2 permanece como próximo passo: medições read-only por ativo/broker/moeda exigem autorização e plano próprios. Os demais IDs fora de G1 continuam abertos; este relatório não declara os 44 itens resolvidos.
