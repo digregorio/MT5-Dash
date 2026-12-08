@@ -427,6 +427,31 @@ class BacktestEngine:
             else:
                 equity_curve.append(equity_point)
 
+        def mark_equity(at: datetime, close_price: float) -> None:
+            nonlocal equity, peak_equity, max_drawdown, max_drawdown_pct
+            marked = balance
+            if open_trade is not None:
+                marked += calculate_trade_profit(
+                    trade=open_trade,
+                    exit_price=close_price,
+                    tick_size=tick_size,
+                    tick_value=tick_value,
+                    contract_size=contract_size,
+                    spread_points=spread_points,
+                    point=point,
+                )
+            equity = marked
+            peak_equity = max(peak_equity, equity)
+            drawdown = peak_equity - equity
+            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
+            max_drawdown = max(max_drawdown, drawdown)
+            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+            equity_point = (at, equity)
+            if equity_curve and equity_curve[-1][0] == at:
+                equity_curve[-1] = equity_point
+            else:
+                equity_curve.append(equity_point)
+
         # Warm indicators only on the prefix. No entry, signal counter, trade or
         # equity accounting is allowed before loop_start.
         is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
@@ -471,6 +496,7 @@ class BacktestEngine:
                 analysis_available = bool(smart_money_data)
 
                 if not analysis_available and not open_trade:
+                    mark_equity(current_time, current_price)
                     continue
                 
             # Exit Logic
@@ -594,6 +620,7 @@ class BacktestEngine:
                                     equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
+                        mark_equity(current_time, current_price)
                         continue
                 
                 # REGISTERED MTF STRATEGY - uses registry for unified handling
@@ -601,6 +628,7 @@ class BacktestEngine:
                     try:
                         if df_context is None or df_context.empty:
                             logger.error(f"Missing context data for {type(strategy).__name__}")
+                            mark_equity(current_time, current_price)
                             continue
                         
                         # Build kwargs dynamically from registry config
@@ -630,6 +658,7 @@ class BacktestEngine:
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
+                        mark_equity(current_time, current_price)
                         continue
                 
                 # PROTOCOL-BASED STRATEGY (BacktestStrategy)
@@ -659,6 +688,7 @@ class BacktestEngine:
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
+                        mark_equity(current_time, current_price)
                         continue
                 
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)
@@ -737,6 +767,7 @@ class BacktestEngine:
                             equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Strategy error: {e}", exc_info=True)
+                        mark_equity(current_time, current_price)
                         continue
                 
                 # LEGACY AUTOMATION ENTRY
@@ -767,10 +798,10 @@ class BacktestEngine:
                                 equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Legacy automation entry error: {e}", exc_info=True)
+                        mark_equity(current_time, current_price)
                         continue
             
-            if i == len(df) - 1:
-                equity_curve.append((current_time, equity))
+            mark_equity(current_time, current_price)
 
         if progress_callback:
             msg = f"Processing {processed}/{total_candles} (100.0%) - Signals: {signals_generated} generated | {signals_accepted} accepted"

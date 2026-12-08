@@ -45,3 +45,5 @@ class BacktestResult:
     error: Optional[str] = None
     signals_generated: int = 0
     signals_accepted: int = 0
+    max_ohlc_adverse_drawdown: Optional[float] = None
+    drawdown_basis: str = 'observed_close'
