@@ -100,7 +100,7 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 
 ## G1 — contrato de simulação concluído
 
-**Contrato aprovado:** `docs/superpowers/specs/2026-12-08-forensic-simulation-decision.md`, opção A.  
+**Contrato aprovado:** `docs/superpowers/specs/2026-12-08-forensic-simulation-decision.md`, opção A.
 **Plano executado:** `docs/superpowers/plans/2026-12-08-forensic-g1-simulation.md`.
 
 | Tarefa | Commit | Resultado |
