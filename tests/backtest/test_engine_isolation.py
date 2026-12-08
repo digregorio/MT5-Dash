@@ -133,7 +133,8 @@ def test_smc_state_is_fresh_after_failed_run(engine_env):
         "FAKE_DATA_SMC", 15, engine_env.start, engine_env.start.replace(day=2),
     )
 
-    assert seen == [[], []]
+    assert len(seen) == 52
+    assert all(states == [] for states in seen)
 
 
 def test_prepare_data_mutation_does_not_escape_run(engine_env):

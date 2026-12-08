@@ -151,7 +151,12 @@ class BacktestEngine:
         # Store original dates for result reporting
         user_start_date = start_date
         user_end_date = end_date
-        
+        if start_date > end_date:
+            return create_empty_result(
+                symbol, timeframe, user_start_date, user_end_date,
+                error="start_date must be less than or equal to end_date",
+            )
+
         # SMART WARMUP: Calculate extra days needed for indicator stabilization
         # This ensures the user's requested period is fully analyzed
         warmup_bars = 500  # Default, will be overridden by strategy if available
@@ -176,19 +181,23 @@ class BacktestEngine:
         if df.empty:
             return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
 
-        # A strategy may enrich its input in place; never mutate the caller's DF.
+        # Work on a causal, position-indexed copy. Future bars never feed an
+        # indicator, while the prefix remains available only for warmup.
         df = df.copy()
-
-        # Find index where user's analysis period starts
         df['time'] = pd.to_datetime(df['time'])
-        analysis_start_idx = df[df['time'] >= user_start_date].index.min()
-        if pd.isna(analysis_start_idx):
-            analysis_start_idx = 0
-        else:
-            # Convert to integer position
-            analysis_start_idx = df.index.get_loc(analysis_start_idx)
-        
-        logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time'] if analysis_start_idx < len(df) else 'N/A'})")
+        df = df[df['time'] <= user_end_date].sort_values('time').reset_index(drop=True)
+        if df.empty:
+            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
+
+        period_mask = df['time'] >= user_start_date
+        if not period_mask.any():
+            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
+        analysis_start_idx = int(period_mask.to_numpy().argmax())
+        loop_start = max(50, analysis_start_idx)
+        if loop_start >= len(df):
+            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
+
+        logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time']})")
             
         # Initialize state
         balance = initial_balance
@@ -251,10 +260,13 @@ class BacktestEngine:
 
             if not df_context.empty:
                 df_context = df_context.copy()
-                logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
-                context_method = getattr(strategy, strategy_config.context_indicator_method, None)
-                if context_method:
-                    df_context = context_method(df_context)
+                df_context['time'] = pd.to_datetime(df_context['time'])
+                df_context = df_context[df_context['time'] <= user_end_date].sort_values('time').reset_index(drop=True)
+                if not df_context.empty:
+                    logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
+                    context_method = getattr(strategy, strategy_config.context_indicator_method, None)
+                    if context_method:
+                        df_context = context_method(df_context)
             else:
                 logger.error(f"Failed to fetch context data for {strategy_name}!")
             
@@ -405,17 +417,26 @@ class BacktestEngine:
             else:
                 equity_curve.append(equity_point)
 
+        # Warm indicators only on the prefix. No entry, signal counter, trade or
+        # equity accounting is allowed before loop_start.
+        is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
+        if not is_registered_mtf:
+            for warmup_index in range(loop_start):
+                self._get_smart_money_data_for_backtest(
+                    symbol, timeframe, df.iloc[:warmup_index + 1].copy()
+                )
+
         # Process loop
-        total_candles = len(df) - 50
+        total_candles = len(df) - loop_start
         processed = 0
-        
+
         if progress_callback:
             progress_callback(0, total_candles, f"Processing {total_candles} candles...")
-        
+
         # Dynamic progress update frequency based on data size
         progress_update_interval = 100 if total_candles > 10000 else 10
-            
-        for i in range(50, len(df)):
+
+        for i in range(loop_start, len(df)):
             processed += 1
             if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
@@ -430,7 +451,6 @@ class BacktestEngine:
             
             # Prepare data slice
             # Performance Optimization: Skip SMC calculation for registered MTF strategies (they use pre-calculated indicators)
-            is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
             analysis_available = True
 
             if is_registered_mtf:
