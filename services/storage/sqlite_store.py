@@ -30,7 +30,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -318,6 +318,30 @@ _MIGRATIONS: dict[int, str] = {
         ON ict_vp_observations(run_id, group_key, detected_at);
     CREATE INDEX IF NOT EXISTS idx_ict_vp_observations_idea
         ON ict_vp_observations(idea_id, run_id);
+    """,
+    17: """
+    CREATE TABLE IF NOT EXISTS backtest_runs (
+        run_id TEXT PRIMARY KEY,
+        strategy TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        status TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        input_hash TEXT,
+        created_at TEXT NOT NULL,
+        closed_trades INTEGER,
+        win_rate REAL,
+        profit_factor REAL,
+        total_r REAL,
+        payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_backtest_runs_filter
+        ON backtest_runs(strategy, symbol, timeframe, created_at);
+    CREATE TABLE IF NOT EXISTS backtest_bars_snapshots (
+        input_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        bars TEXT NOT NULL
+    );
     """,
 }
 
@@ -2047,7 +2071,106 @@ class SQLiteStore:
         rows = self._rows("SELECT value FROM kv WHERE key = ?", (key,))
         return _loads(rows[0]["value"]) if rows else default
 
-    # ---------------------------------------------------------------- import
+    # ------------------------------------------------------------ backtests
+    def save_backtest_bars_snapshot(self, bars: list[dict[str, Any]]) -> str:
+        """Store bars once per content hash (N12) and return the hash."""
+        blob = json.dumps(bars, sort_keys=True, default=str).encode("utf-8")
+        input_hash = hashlib.sha256(blob).hexdigest()
+        self._write(
+            "INSERT OR IGNORE INTO backtest_bars_snapshots(input_hash, created_at, bars) VALUES (?,?,?)",
+            (input_hash, _now(), _dumps(bars)),
+        )
+        return input_hash
+
+    def count_backtest_snapshots(self) -> int:
+        rows = self._rows("SELECT COUNT(*) AS n FROM backtest_bars_snapshots")
+        return int(rows[0]["n"]) if rows else 0
+
+    def get_backtest_bars_snapshot(self, input_hash: str) -> list[dict[str, Any]]:
+        rows = self._rows("SELECT bars FROM backtest_bars_snapshots WHERE input_hash = ?", (input_hash,))
+        return _loads(rows[0]["bars"]) if rows else []
+
+    def save_backtest_run(self, envelope: dict[str, Any]) -> None:
+        """Persist the indexed run envelope; detail remains in kv.
+
+        The envelope references ``input_hash``; bars live once in
+        ``backtest_bars_snapshots`` (N12), never inline per run.
+        """
+        stats = envelope.get("canonical_stats") or {}
+        payload = {k: v for k, v in envelope.items() if k != "bars"}
+        self._write(
+            """INSERT INTO backtest_runs(
+                   run_id, strategy, symbol, timeframe, status, unit, input_hash,
+                   created_at, closed_trades, win_rate, profit_factor, total_r, payload
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(run_id) DO UPDATE SET
+                   status=excluded.status, closed_trades=excluded.closed_trades,
+                   win_rate=excluded.win_rate, profit_factor=excluded.profit_factor,
+                   total_r=excluded.total_r, payload=excluded.payload""",
+            (
+                str(envelope["run_id"]), str(envelope.get("strategy") or ""),
+                str(envelope.get("symbol") or ""),
+                str(envelope.get("timeframe") or ""),
+                str(envelope.get("status") or "succeeded"),
+                str(envelope.get("unit") or "R"),
+                envelope.get("input_hash"),
+                str(envelope.get("created_at") or _now()),
+                stats.get("closed_trades"), stats.get("win_rate"),
+                stats.get("profit_factor"), stats.get("total_r"),
+                _dumps(payload),
+            ),
+        )
+        self.set_value(f"backtest_run:{envelope['run_id']}", payload)
+
+    def get_backtest_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        rows = self._rows("SELECT payload, input_hash FROM backtest_runs WHERE run_id = ?", (run_id,))
+        if rows:
+            payload = _loads(rows[0]["payload"])
+            input_hash = rows[0]["input_hash"] or payload.get("input_hash")
+            if input_hash:
+                payload["bars"] = self.get_backtest_bars_snapshot(input_hash)
+            return payload
+        legacy = self.get_value(f"backtest_run:{run_id}")
+        if legacy is None:
+            return None
+        return {**legacy, "bars": legacy.get("input_bars") or [], "legacy": True}
+
+    def list_backtest_runs(self, *, strategy: Optional[str] = None,
+                           symbol: Optional[str] = None,
+                           timeframe: Optional[str] = None,
+                           status: Optional[str] = None,
+                           limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+        conditions: list[str] = []
+        params: list[Any] = []
+        for column, value in (("strategy", strategy), ("symbol", symbol),
+                              ("timeframe", timeframe), ("status", status)):
+            if value:
+                conditions.append(f"{column} = ?")
+                params.append(value)
+        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        limit = max(1, int(limit))
+        offset = max(0, int(offset))
+        rows = self._rows(
+            "SELECT payload FROM backtest_runs" + where
+            + " ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        )
+        return [_loads(row["payload"]) for row in rows]
+
+    def count_backtest_runs(self, *, strategy: Optional[str] = None,
+                            symbol: Optional[str] = None,
+                            timeframe: Optional[str] = None,
+                            status: Optional[str] = None) -> int:
+        conditions: list[str] = []
+        params: list[Any] = []
+        for column, value in (("strategy", strategy), ("symbol", symbol),
+                              ("timeframe", timeframe), ("status", status)):
+            if value:
+                conditions.append(f"{column} = ?")
+                params.append(value)
+        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        rows = self._rows("SELECT COUNT(*) AS n FROM backtest_runs" + where, params)
+        return int(rows[0]["n"]) if rows else 0
     def import_legacy_json(self, history_file: Path, trade_history_file: Path) -> dict[str, int]:
         """One-shot import of the legacy JSON files (idempotent by content keys)."""
         imported = {"snapshots": 0, "trades": 0}

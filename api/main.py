@@ -7,7 +7,12 @@ idempotent commands through OperationalBridge.
 from __future__ import annotations
 
 import hmac
+import hashlib
+import json
+import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
+
 from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Body
@@ -41,6 +46,8 @@ from services.automation_repository import AutomationRepository
 from services.dema_supertrend_strategy import DeSupertrendConfig
 from services import dema_supertrend_indicators as dst_ind
 from services import sweep_reversal as dst_sweep
+from services import backtest_adapters
+from services import backtest_contract
 
 bridge = OperationalBridge(OPERATIONAL_BRIDGE_DIR)
 storage = DataStorage()
@@ -65,6 +72,16 @@ class ValueProfileRunRequest(BaseModel):
     sources: list[Literal["live", "replay"]] = Field(
         default_factory=lambda: ["live", "replay"], min_length=1,
     )
+
+
+class BacktestRunRequest(BaseModel):
+    strategy: Literal["dst", "kst"]
+    symbol: str = Field(min_length=1, max_length=32)
+    timeframe: str = "M15"
+    bars: int = Field(default=1500, gt=0, le=5000)
+    params: dict[str, Any] = Field(default_factory=dict)
+    execution: dict[str, Any] = Field(default_factory=dict)
+    costs: dict[str, Any] = Field(default_factory=dict)
 
 
 class PriceAlertChange(BaseModel):
@@ -943,23 +960,102 @@ def dst_backtest(symbol: str, timeframe: str = "M15", bars: int = 1500,
         raise HTTPException(404, f"Barras insuficientes para backtest de {symbol} {timeframe}.")
     try:
         result = dst_ind.run_backtest(rows, symbol=symbol, dema_length=dema_length,
-                                      atr_period=atr_period, atr_multiplier=atr_multiplier)
+                                      atr_period=atr_period, atr_multiplier=atr_multiplier,
+                                      timeframe=timeframe)
     except Exception as exc:  # noqa: BLE001 - report the real error instead of a bare 500
         logger.error("dst backtest failed for %s %s: %s", symbol, timeframe, exc)
         raise HTTPException(502, f"Backtest falhou para {symbol} {timeframe}: {exc}") from exc
-    import hashlib
-    import json
-    import uuid
-    from datetime import datetime
     run_id = uuid.uuid4().hex
-    safe = _json_safe(result)
-    storage.sql.set_value(f"backtest_run:{run_id}", {
-        "run_id": run_id, "strategy": "DST", "timeframe": timeframe,
-        "created_at": datetime.now().isoformat(),
-        "input_hash": hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest(),
-        "input_bars": rows, "result": safe,
-    })
-    return {**safe, "run_id": run_id}
+    params = {"dema_length": dema_length, "atr_period": atr_period,
+              "atr_multiplier": atr_multiplier}
+    envelope = backtest_adapters.run_dst_backtest(
+        rows, symbol=symbol, timeframe=timeframe, params=params,
+        execution={}, costs={"spread": 0.0, "commission": 0.0, "swap": 0.0, "slippage": 0.0},
+        source="cache", requested_bars=bars,
+    )
+    envelope["run_id"] = run_id
+    envelope["bars"] = rows
+    envelope = _persist_backtest_envelope(envelope)
+    # Compatibility contract: Strategies.jsx consumes result.stats/trades.
+    return {**_json_safe(envelope["native"]), "run_id": run_id,
+            "status": envelope["status"], "canonical_stats": _json_safe(envelope["canonical_stats"])}
+
+
+def _persist_backtest_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
+    """Persist envelope + deduplicated bars snapshot; return it."""
+    envelope["run_id"] = envelope.get("run_id") or uuid.uuid4().hex
+    envelope["created_at"] = envelope.get("created_at") or datetime.now().isoformat()
+    envelope["input_hash"] = storage.sql.save_backtest_bars_snapshot(envelope.pop("bars", []))
+    envelope["data_snapshot"] = envelope["input_hash"]
+    storage.sql.save_backtest_run(_json_safe(envelope))
+    # Compatibility: old consumers and tests expect backtest_run:{id} to have
+    # the full native result under "result" with input_bars inline. Keep it
+    # only in the kv detail (deduplicated index already holds the snapshot).
+    legacy_detail = dict(_json_safe(envelope))
+    legacy_detail["result"] = _json_safe(envelope.get("native") or {})
+    legacy_detail["input_bars"] = envelope.get("bars") or []
+    storage.sql.set_value(f"backtest_run:{envelope['run_id']}", legacy_detail)
+    return envelope
+
+
+def _run_adapter(strategy: str, bars: list[dict[str, Any]], request: BacktestRunRequest) -> dict[str, Any]:
+    kwargs = dict(symbol=request.symbol, timeframe=request.timeframe,
+                  params=request.params, execution=request.execution,
+                  costs=request.costs, source="cache",
+                  requested_bars=request.bars)
+    if strategy == "dst":
+        return backtest_adapters.run_dst_backtest(bars, **kwargs)
+    return backtest_adapters.run_kst_backtest(bars, **kwargs)
+
+
+@app.post("/api/backtest/run")
+def backtest_run(request: BacktestRunRequest):
+    """Synchronous canonical backtest (ADR-3), capped at 5000 bars.
+
+    Failures are persisted as ``failed`` runs, never as a 500 with a row of
+    zeros and never as an exception escaping to the client.
+    """
+    rows = _dst_bars(request.symbol, request.timeframe, request.bars)
+    run_id = uuid.uuid4().hex
+    try:
+        if not rows:
+            raise ValueError(f"Sem barras em cache para {request.symbol} {request.timeframe}")
+        envelope = _run_adapter(request.strategy, rows, request)
+    except Exception as exc:  # noqa: BLE001 - error becomes a failed run
+        logger.error("generic backtest failed: %s", exc, exc_info=True)
+        envelope = backtest_contract.failed_run(
+            "BACKTEST_ERROR", str(exc), symbol=request.symbol,
+            timeframe=request.timeframe, strategy=request.strategy.upper(),
+        )
+        envelope["params"] = request.params
+        envelope["execution"] = request.execution
+        envelope["costs"] = request.costs
+    envelope["run_id"] = run_id
+    envelope["bars"] = rows
+    return _json_safe(_persist_backtest_envelope(envelope))
+
+
+@app.get("/api/backtest/runs")
+def backtest_runs(strategy: str | None = None, symbol: str | None = None,
+                 timeframe: str | None = None, status: str | None = None,
+                 limit: int = 50, offset: int = 0):
+    """Paginated indexed history with filters (criterion 10)."""
+    limit = max(1, min(int(limit), 200))
+    offset = max(0, int(offset))
+    items = storage.sql.list_backtest_runs(strategy=strategy, symbol=symbol,
+                                           timeframe=timeframe, status=status,
+                                           limit=limit, offset=offset)
+    total = storage.sql.count_backtest_runs(strategy=strategy, symbol=symbol,
+                                            timeframe=timeframe, status=status)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@app.get("/api/backtest/{run_id}")
+def backtest_run_detail(run_id: str):
+    run = storage.sql.get_backtest_run(run_id)
+    if run is None:
+        raise HTTPException(404, f"Run {run_id} não encontrado")
+    return _json_safe(run)
 
 
 @app.get("/api/dema-supertrend/status")
