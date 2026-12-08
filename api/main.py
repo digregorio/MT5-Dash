@@ -986,15 +986,18 @@ def _persist_backtest_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     """Persist envelope + deduplicated bars snapshot; return it."""
     envelope["run_id"] = envelope.get("run_id") or uuid.uuid4().hex
     envelope["created_at"] = envelope.get("created_at") or datetime.now().isoformat()
-    envelope["input_hash"] = storage.sql.save_backtest_bars_snapshot(envelope.pop("bars", []))
-    envelope["data_snapshot"] = envelope["input_hash"]
+    bars = envelope.pop("bars", [])
+    # Snapshot hash is content-based (dedup); the adapter's input_hash already
+    # encodes strategy/params, so keep it and store the snapshot separately.
+    snapshot_hash = storage.sql.save_backtest_bars_snapshot(bars)
+    envelope["data_snapshot"] = snapshot_hash
     storage.sql.save_backtest_run(_json_safe(envelope))
     # Compatibility: old consumers and tests expect backtest_run:{id} to have
     # the full native result under "result" with input_bars inline. Keep it
     # only in the kv detail (deduplicated index already holds the snapshot).
     legacy_detail = dict(_json_safe(envelope))
     legacy_detail["result"] = _json_safe(envelope.get("native") or {})
-    legacy_detail["input_bars"] = envelope.get("bars") or []
+    legacy_detail["input_bars"] = bars
     storage.sql.set_value(f"backtest_run:{envelope['run_id']}", legacy_detail)
     return envelope
 
@@ -1016,9 +1019,9 @@ def backtest_run(request: BacktestRunRequest):
     Failures are persisted as ``failed`` runs, never as a 500 with a row of
     zeros and never as an exception escaping to the client.
     """
-    rows = _dst_bars(request.symbol, request.timeframe, request.bars)
     run_id = uuid.uuid4().hex
     try:
+        rows = _dst_bars(request.symbol, request.timeframe, request.bars)
         if not rows:
             raise ValueError(f"Sem barras em cache para {request.symbol} {request.timeframe}")
         envelope = _run_adapter(request.strategy, rows, request)
@@ -1051,14 +1054,6 @@ def backtest_runs(strategy: str | None = None, symbol: str | None = None,
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
-@app.get("/api/backtest/{run_id}")
-def backtest_run_detail(run_id: str):
-    run = storage.sql.get_backtest_run(run_id)
-    if run is None:
-        raise HTTPException(404, f"Run {run_id} não encontrado")
-    return _json_safe(run)
-
-
 @app.get("/api/backtest/matrix")
 def backtest_matrix(n_min: int = 5, limit: int = 200):
     """Derived adhesion matrix (ADR-4), never a persisted aggregate.
@@ -1067,6 +1062,14 @@ def backtest_matrix(n_min: int = 5, limit: int = 200):
     """
     runs = storage.sql.list_backtest_runs(limit=max(1, min(int(limit), 1000)), offset=0)
     return build_matrix(runs, n_min=max(1, int(n_min)))
+
+
+@app.get("/api/backtest/{run_id}")
+def backtest_run_detail(run_id: str):
+    run = storage.sql.get_backtest_run(run_id)
+    if run is None:
+        raise HTTPException(404, f"Run {run_id} não encontrado")
+    return _json_safe(run)
 
 
 @app.get("/api/dema-supertrend/status")

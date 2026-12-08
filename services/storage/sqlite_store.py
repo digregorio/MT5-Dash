@@ -2127,8 +2127,9 @@ class SQLiteStore:
         if rows:
             payload = _loads(rows[0]["payload"])
             input_hash = rows[0]["input_hash"] or payload.get("input_hash")
-            if input_hash:
-                payload["bars"] = self.get_backtest_bars_snapshot(input_hash)
+            snapshot_hash = payload.get("data_snapshot") or input_hash
+            if snapshot_hash:
+                payload["bars"] = self.get_backtest_bars_snapshot(snapshot_hash)
             return payload
         legacy = self.get_value(f"backtest_run:{run_id}")
         if legacy is None:

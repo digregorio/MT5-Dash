@@ -25,13 +25,20 @@ def check_causality(strategy: Any, df: pd.DataFrame, *, indices: Optional[Iterab
         return {"causal": False, "checked": 0, "mismatches": [], "reason": "not_testable"}
 
     # Fresh instance per evaluation so internal state cannot leak between runs.
+    # The signature varies across strategies (df_entry/df_context/idx), so pass
+    # the bar index by keyword to avoid positional misinterpretation.
     def _signal_at(i: int, truncated: bool):
         instance = type(strategy).__new__(type(strategy))
         instance.__dict__.update(getattr(strategy, "__dict__", {}))
+        window = df.iloc[: i + 1].copy() if truncated else df.copy()
         if hasattr(instance, "prepare_data"):
-            instance.prepare_data(df.iloc[: i + 1].copy() if truncated else df.copy())
+            instance.prepare_data(window)
         if hasattr(instance, "check_entry"):
-            return instance.check_entry(df.iloc[: i + 1].copy() if truncated else df, i)
+            try:
+                return instance.check_entry(window, idx=i)
+            except TypeError:
+                # Some strategies accept the index positionally; retry.
+                return instance.check_entry(window, i)
         return None
 
     mismatches: List[Dict[str, Any]] = []

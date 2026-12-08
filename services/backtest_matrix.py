@@ -31,15 +31,18 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str,
         # Never mix R and money in one cell (criterion 16).
         for unit in units:
             subset = [r for r in items if str(r.get("unit") or "R") == unit]
-            total = sum(float((r.get("canonical_stats") or {}).get("total_r") or 0.0) for r in subset)
-            n = len(subset)
+            stats_key = "total_r" if unit == "R" else "total"
+            total = sum(float((r.get("canonical_stats") or {}).get(stats_key) or 0.0) for r in subset)
+            n = sum(int((r.get("canonical_stats") or {}).get("closed_trades") or 0) for r in subset)
             snapshots = {r.get("input_hash") for r in subset}
             cell = {
                 "strategy": strategy, "symbol": symbol, "timeframe": timeframe,
                 "direction": direction, "unit": unit, "n": n,
                 "total_r": total if unit == "R" else None,
                 "total": total,
+                # Only compare runs of the same window/snapshot (§5.8).
                 "input_hash": next(iter(snapshots)) if len(snapshots) == 1 else None,
+                "mixed_window": len(snapshots) > 1,
                 "quality": (subset[0].get("data_quality") or {}).get("coverage"),
                 "best": False,
                 "note": "" if n >= n_min else "amostra insuficiente",
@@ -51,7 +54,8 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str,
     for cell in cells:
         by_group[(cell["symbol"], cell["timeframe"], cell["direction"], cell["unit"])].append(cell)
     for group in by_group.values():
-        eligible = [c for c in group if c["n"] >= n_min]
+        # Only same-window cells with enough trades may be highlighted.
+        eligible = [c for c in group if c["n"] >= n_min and not c["mixed_window"]]
         if eligible:
             best = max(eligible, key=lambda c: c["total"])
             best["best"] = True

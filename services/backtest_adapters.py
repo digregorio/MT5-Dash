@@ -61,6 +61,11 @@ def _canonical_trades(native_trades: List[Dict[str, Any]], *, strategy: str) -> 
             trade["origin_semantics"] = "kst_tp1_win" if raw.get("tp1_reached") else "kst"
         else:
             trade["origin_semantics"] = "dst"
+        # N6: a trade with no stop distance must be UNRATED, not BE.
+        entry = raw.get("entry_price")
+        stop = raw.get("stop_loss")
+        if entry is not None and stop is not None and abs(float(entry) - float(stop)) == 0.0:
+            trade["r_reason"] = "no_stop"
         trade.setdefault("r_multiple", raw.get("profit_r"))
         if trade.get("exit_reason") == "end_of_data":
             trade["forced_end"] = True
@@ -84,6 +89,7 @@ def _envelope(*, strategy: str, engine: str, native: Dict[str, Any], bars: List[
         "strategy": strategy,
         "symbol": symbol,
         "timeframe": tf,
+        "direction": direction,
         "unit": "R",
         "progress": 100,
         "source": source if source in {"cache", "fake", "mt5"} else "fake",

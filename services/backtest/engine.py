@@ -83,11 +83,15 @@ class BacktestEngine:
         self._backtest_states = {}
 
     def _analysis_start_index(self, df: pd.DataFrame, user_start_date: datetime) -> int:
-        """B2/§5.6: first eligible bar is the first bar on/after from."""
+        """B2/§5.6: first eligible bar is the first bar on/after from.
+
+        If no bar is on/after from, return len(df) so the loop is empty rather
+        than counting warmup bars.
+        """
         times = pd.to_datetime(df["time"])
         mask = times >= pd.Timestamp(user_start_date)
         if not mask.any():
-            return 0
+            return len(df)
         return int(mask.idxmax())
 
     def _ensure_non_empty_after_resample(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -937,6 +941,9 @@ class BacktestEngine:
             df = df.sort_values('time').reset_index(drop=True)
             logger.info(f"Final dataframe size: {len(df)}")
             return df
+        except ValueError:
+            # B11: an empty resample/dropna is a hard error, not a silent empty result.
+            raise
         except Exception as e:
             logger.error(f"Error fetching data: {e}", exc_info=True)
             return pd.DataFrame()
