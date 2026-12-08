@@ -377,6 +377,16 @@ class BacktestEngine:
         def validate_volume(vol):
             return normalize_volume(vol, volume_min, volume_max, volume_step)
 
+        def custom_exit_price(trade: Trade, reason: str, open_price: float, current_price: float) -> float:
+            if reason == "SL":
+                if ((trade.action == "BUY" and open_price <= trade.stop_loss)
+                        or (trade.action == "SELL" and open_price >= trade.stop_loss)):
+                    return open_price
+                return trade.stop_loss
+            if reason == "TP":
+                return trade.take_profit
+            return current_price
+
         def close_trade(trade: Trade, at: datetime, price: float, reason: str) -> None:
             nonlocal balance, equity, peak_equity, max_drawdown, max_drawdown_pct
             trade.exit_time = at
@@ -476,7 +486,8 @@ class BacktestEngine:
                     state = getattr(self, '_backtest_states', {}).get(state_key)
                     if not analysis_available or state is None:
                         exit_reason, exit_price = self._check_exit_conditions(
-                            open_trade, high, low, current_price
+                            open_trade, high, low, current_price,
+                            open_price=current_candle['open'],
                         )
                     else:
                         try:
@@ -502,16 +513,16 @@ class BacktestEngine:
                             )
 
                             if exit_reason:
-                                if exit_reason == "SL":
-                                    exit_price = open_trade.stop_loss
-                                elif exit_reason == "TP":
-                                    exit_price = open_trade.take_profit
-                                else:
-                                    exit_price = current_price
+                                exit_price = custom_exit_price(
+                                    open_trade, exit_reason, current_candle['open'], current_price
+                                )
                         except (AttributeError, TypeError, ValueError) as e:
                             logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
                             # Fallback to basic exit check
-                            exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                            exit_reason, exit_price = self._check_exit_conditions(
+                            open_trade, high, low, current_price,
+                            open_price=current_candle['open'],
+                        )
                 else:
                     # Protocol-based strategy exit check (e.g., LMVProtocolStrategy)
                     # Check if strategy has custom check_exit() method
@@ -524,18 +535,21 @@ class BacktestEngine:
                                 current_bar=current_candle.to_dict()
                             )
                             if exit_reason:
-                                if exit_reason == "SL":
-                                    exit_price = open_trade.stop_loss
-                                elif exit_reason == "TP":
-                                    exit_price = open_trade.take_profit
-                                else:
-                                    exit_price = current_price
+                                exit_price = custom_exit_price(
+                                    open_trade, exit_reason, current_candle['open'], current_price
+                                )
                         except (AttributeError, TypeError, ValueError) as e:
                             logger.error(f"Protocol strategy exit check error: {e}", exc_info=True)
-                            exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                            exit_reason, exit_price = self._check_exit_conditions(
+                            open_trade, high, low, current_price,
+                            open_price=current_candle['open'],
+                        )
                     else:
                         # Standard exit check (SL/TP only)
-                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
+                        exit_reason, exit_price = self._check_exit_conditions(
+                            open_trade, high, low, current_price,
+                            open_price=current_candle['open'],
+                        )
                 
                 if exit_reason:
                     close_trade(open_trade, current_time, exit_price, exit_reason)
@@ -886,14 +900,22 @@ class BacktestEngine:
             logger.error(f"Error fetching data: {e}", exc_info=True)
             return pd.DataFrame()
 
-    def _check_exit_conditions(self, trade, high, low, close):
-        """Check TP/SL"""
+    def _check_exit_conditions(self, trade, high, low, close, *, open_price=None):
+        """Apply the declared stop-first policy, including adverse stop gaps."""
         if trade.action == "BUY":
-            if high >= trade.take_profit: return "TP", trade.take_profit
-            if low <= trade.stop_loss: return "SL", trade.stop_loss
+            if open_price is not None and open_price <= trade.stop_loss:
+                return "SL", open_price
+            if low <= trade.stop_loss:
+                return "SL", trade.stop_loss
+            if high >= trade.take_profit:
+                return "TP", trade.take_profit
         else:
-            if low <= trade.take_profit: return "TP", trade.take_profit
-            if high >= trade.stop_loss: return "SL", trade.stop_loss
+            if open_price is not None and open_price >= trade.stop_loss:
+                return "SL", open_price
+            if high >= trade.stop_loss:
+                return "SL", trade.stop_loss
+            if low <= trade.take_profit:
+                return "TP", trade.take_profit
         return None, None
 
     def _get_smart_money_data_for_backtest(self, symbol, timeframe, df):
