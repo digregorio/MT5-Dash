@@ -42,7 +42,8 @@ def compute_ranking(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for t in trades:
         if t.get("excluded") or t.get("exit_price") is None:
             continue
-        key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
+        tf = (t.get('timeframe') or '').strip().upper()
+        key = f"{t['symbol']}|{tf}|{t['direction']}" if tf else f"{t['symbol']}|{t['direction']}"
         b = buckets.setdefault(key, {
             "key": key, "trades": 0, "wins": 0, "losses": 0,
             "total_r": 0.0, "profit_factor": None, "last_trade_at": None,
@@ -73,7 +74,8 @@ def compute_ranking_full(trades: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for t in trades:
         if t.get("excluded") or t.get("exit_price") is None:
             continue
-        key = f"{t['symbol']}|{t.get('timeframe', '')}|{t['direction']}"
+        tf = (t.get('timeframe') or '').strip().upper()
+        key = f"{t['symbol']}|{tf}|{t['direction']}" if tf else f"{t['symbol']}|{t['direction']}"
         b = buckets.setdefault(key, {
             "key": key, "trades": 0, "wins": 0, "losses": 0,
             "total_r": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "last_trade_at": None,

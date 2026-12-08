@@ -93,11 +93,15 @@ class BacktestEngine:
             spread_points: float = 0.0,
             strategy: Optional[object] = None,
             progress_callback: Optional[Callable[[int, int, str], None]] = None,
-            sl_tp_config: Optional[Dict] = None) -> BacktestResult:
-        """Run backtest simulation
-        
+            sl_tp_config: Optional[Dict] = None,
+            bars: Optional[List[Dict]] = None,
+            bars_provider: Optional[Callable[[], List[Dict]]] = None) -> BacktestResult:
+        """Run backtest simulation.
+
         Args:
             sl_tp_config: Optional TP/SL config dict with mode, multipliers, etc.
+            bars: ADR-1 injected bars (list of dicts); bypasses MT5 fetch.
+            bars_provider: lazy alternative to ``bars``; called once.
         """
         
         # Normalize symbol name (case-insensitive matching)
@@ -143,8 +147,14 @@ class BacktestEngine:
         
         logger.info(f"Smart Warmup: Fetching {warmup_days} extra days (from {warmup_start.date()}) for {warmup_bars} bar warmup")
         
-        # Get historical data WITH warmup period
-        df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
+        # Get historical data WITH warmup period. ADR-1: injected bars bypass
+        # the MT5/FAKE_DATA path; otherwise the current behavior is preserved.
+        if bars is None and bars_provider is not None:
+            bars = bars_provider()
+        if bars is not None:
+            df = pd.DataFrame(list(bars))
+        else:
+            df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
         
         if df.empty:
             return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
@@ -357,31 +367,14 @@ class BacktestEngine:
             )
             logger.error(error_msg)
             
-            # Return error result instead of using wrong fallbacks
-            return BacktestResult(
-                symbol=symbol,
-                timeframe=timeframe,
-                start_date=start_date,
-                end_date=end_date,
-                initial_balance=initial_balance,
-                final_balance=initial_balance,
-                total_return=0.0,
-                total_return_pct=0.0,
-                total_trades=0,
-                winning_trades=0,
-                losing_trades=0,
-                win_rate=0.0,
-                profit_factor=0.0,
-                max_drawdown=0.0,
-                max_drawdown_pct=0.0,
-                avg_trade_profit=0.0,
-                avg_trade_duration=timedelta(0),
-                sharpe_ratio=0.0,
-                trades=[],
-                equity_curve=[],
-                signals_generated=0,
-                signals_accepted=0,
-                error=error_msg
+            # Return error result instead of using wrong fallbacks. The structured
+            # envelope is the contract's failed run (B1/N9); full BacktestResult
+            # status alignment remains an F2 item.
+            from services.backtest_contract import failed_run
+            return failed_run(
+                "SYMBOL_INFO_UNAVAILABLE", error_msg,
+                symbol=symbol, timeframe=timeframe,
+                strategy=type(strategy).__name__ if strategy else "",
             )
         
         # Helper function to validate and round volume
