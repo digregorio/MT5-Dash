@@ -250,7 +250,7 @@ def test_account_mismatch_returns_2_without_file(monkeypatch, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_trade_expert_true_aborts(monkeypatch, tmp_path):
+def test_trade_expert_permission_is_recorded_not_misread_as_toolbar_state(monkeypatch, tmp_path):
     module = _load_cli(monkeypatch)
     monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
     adapter = FakeMT5(trade_expert=True)
@@ -260,8 +260,11 @@ def test_trade_expert_true_aborts(monkeypatch, tmp_path):
         adapter_factory=lambda: adapter,
     )
 
-    assert result == 2
-    assert not list(tmp_path.iterdir())
+    assert result == 0
+    path = next(tmp_path.glob("*.json"))
+    report = json.loads(path.read_text(encoding="utf-8"))
+    assert report["account"]["trade_expert"] is True
+    assert not any(call[0] == "order_send" for call in adapter.calls if isinstance(call, tuple))
 
 
 def test_collect_writes_schema_and_hashes_script(monkeypatch, tmp_path):

@@ -31,7 +31,7 @@ O spec de 2026-12-08 adiava todos os patches para depois da coleta. A diretiva a
 - Sondas: ±1 tick informativa, ±10 ticks intermediária e movimento grande `max(100 ticks,1%)`; valores direcionais BUY/SELL e profit/loss.
 - Movimentos são limitados por `session_price_limit_upper/lower` quando publicados; clamp sem distância útil vira `not_measured` com razão explícita.
 - Tolerância por sonda: `10^(-currency_digits) + 1%·|esperado|`; não há piso fixo de um centavo para contas não-USD.
-- Conta registra `currency_digits`, `margin_mode`, `trade_allowed`, `trade_expert`; `trade_expert=True` aborta sem relatório porque a preparação exige algo trading desligado.
+- Conta registra `currency_digits`, `margin_mode`, `trade_allowed`, `trade_expert`. Este último é apenas uma permissão para Expert Advisors, não a posição atual do botão Algo Trading; não bloqueia uma coleta read-only. A allowlist e a confirmação humana do botão desligado são a proteção efetiva.
 - Símbolo registra `spread`, `spread_float`, `trade_stops_level`, `trade_freeze_level`, `trade_calc_mode`, `volume_limit`, `trade_mode`, `path`, além dos campos do spec anterior.
 - Login somente como `login_sha256`; `script_sha256` e `terminal.build` obrigatórios.
 

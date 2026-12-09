@@ -140,7 +140,7 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 
 ### Handoff da coleta real — pendente
 
-Antes de qualquer execução são necessários login e servidor concretos, terminal aberto/logado, **algo trading desligado** e todos os ativos da matriz já presentes no Market Watch. O coletor não adiciona símbolos; ausência/invisibilidade fica `not_measured` com razão.
+Antes de qualquer execução são necessários login e servidor concretos, terminal aberto/logado, confirmação humana de **algo trading desligado** e todos os ativos da matriz já presentes no Market Watch. `account_info().trade_expert` é apenas a permissão para Expert Advisors, não a posição do botão; a allowlist é a proteção efetiva. O coletor não adiciona símbolos; ausência/invisibilidade fica `not_measured` com razão.
 
 Comando após essa preparação, para uma única execução read-only:
 

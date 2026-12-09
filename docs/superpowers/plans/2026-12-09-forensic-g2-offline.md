@@ -20,7 +20,7 @@
 
 ## Review Focus
 
-1. Símbolo ausente/invisível, preço clampado e `trade_expert=True` falham sem relatório ou com `not_measured`, nunca com ratio inventado.
+1. Símbolo ausente/invisível e preço clampado produzem `not_measured`, nunca ratio inventado; `trade_expert=True` é registrado como permissão e não bloqueia a coleta read-only.
 2. `currency_digits=0` produz piso 1; `currency_digits=2` produz 0,01; P2 e sonda de 10 ticks guiam aceite.
 3. Moeda diferente/ausente e tick_size zero bloqueiam P&L sem apagar o contrato de erro S6.
 4. Swap com moeda divergente devolve `amount=None, exact=False`; mesma moeda preserva cálculo.
@@ -42,9 +42,9 @@
 
 **Files:** Create `scripts/collect_mt5_economics.py`; Expand `tests/test_mt5_economics_collector.py`.
 
-**Interfaces:** `main(argv=None, adapter_factory=None)->int`; sem `--collect` retorna 0 e não chama factory. `--collect` exige login igual, `trade_expert=False` e `--out` dentro de `docs/forensics/`.
+**Interfaces:** `main(argv=None, adapter_factory=None)->int`; sem `--collect` retorna 0 e não chama factory. `--collect` exige login igual e `--out` dentro de `docs/forensics/`; `trade_expert` é registrado como permissão, não como prova do botão Algo Trading.
 
-- [ ] **1. RED:** `test_dry_run_never_imports_mt5`, `test_forbidden_calls_explode`, `test_account_mismatch_returns_2_without_file`, `test_trade_expert_true_aborts`, `test_collect_writes_schema_and_hashes_script`, `test_outside_output_rejected`.
+- [ ] **1. RED:** `test_dry_run_never_imports_mt5`, `test_forbidden_calls_explode`, `test_account_mismatch_returns_2_without_file`, `test_trade_expert_permission_is_recorded_not_misread_as_toolbar_state`, `test_collect_writes_schema_and_hashes_script`, `test_outside_output_rejected`.
 - [ ] **2. Executar RED:** `py -3.14 -m pytest -q tests/test_mt5_economics_collector.py`; esperado import indevido, chamada proibida ou arquivo inexistente.
 - [ ] **3. Implementar:** import lazy apenas no ramo collect, `initialize/terminal_info/account_info`, hash de login/script, slug do servidor e códigos 0/1/2/4. Não chamar `shutdown`.
 - [ ] **4. GREEN:** repetir toda a suíte do coletor e executar `py -3.14 scripts/collect_mt5_economics.py`; esperado matriz impressa, exit 0, sem sessão/arquivo.

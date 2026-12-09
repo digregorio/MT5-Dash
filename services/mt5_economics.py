@@ -147,8 +147,8 @@ def collect_economics(adapter, *, account_login: int, candidates: Sequence[str],
     account = adapter.account_info()
     if int(account.login) != int(account_login):
         raise ValueError("account_login_mismatch")
-    if bool(getattr(account, "trade_expert", False)):
-        raise PermissionError("algo_trading_must_be_disabled")
+    # ACCOUNT_TRADE_EXPERT is an EA permission, not the toolbar's current
+    # Algo Trading state. The allowlist, not this permission, guards collection.
     terminal = adapter.terminal_info()
     adapter.symbols_get()
 
