@@ -87,3 +87,14 @@ def test_same_input_same_envelope():
     a = adapters.run_dst_backtest(bars, **kwargs)
     b = adapters.run_dst_backtest(bars, **kwargs)
     assert a == b
+
+
+def test_r_envelope_does_not_emit_sharpe_and_rf_is_part_of_hash():
+    bars = _bars()
+    base = dict(symbol="EURUSD", timeframe="M15", params={},
+                costs={"spread": 0, "commission": 0, "swap": 0, "slippage": 0})
+    zero = adapters.run_dst_backtest(bars, execution={"rf_annual": 0.0}, **base)
+    shifted = adapters.run_dst_backtest(bars, execution={"rf_annual": 0.0252}, **base)
+    assert zero["risk_stats"] is None
+    assert shifted["risk_stats"] is None
+    assert zero["input_hash"] != shifted["input_hash"]

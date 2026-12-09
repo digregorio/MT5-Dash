@@ -123,13 +123,15 @@ class BacktestEngine:
             progress_callback: Optional[Callable[[int, int, str], None]] = None,
             sl_tp_config: Optional[Dict] = None,
             bars: Optional[List[Dict]] = None,
-            bars_provider: Optional[Callable[[], List[Dict]]] = None) -> BacktestResult:
+            bars_provider: Optional[Callable[[], List[Dict]]] = None,
+            rf_annual: float = 0.0) -> BacktestResult:
         """Run backtest simulation.
 
         Args:
             sl_tp_config: Optional TP/SL config dict with mode, multipliers, etc.
             bars: ADR-1 injected bars (list of dicts); bypasses MT5 fetch.
             bars_provider: lazy alternative to ``bars``; called once.
+            rf_annual: constant annual risk-free rate used by Sharpe v1.
         """
         
         # B7/§5.9: every run starts with fresh caches and strategy state.
@@ -206,6 +208,7 @@ class BacktestEngine:
         peak_equity = initial_balance
         max_drawdown = 0.0
         max_drawdown_pct = 0.0
+        max_ohlc_adverse_drawdown = 0.0
         
         signals_generated = 0
         signals_accepted = 0
@@ -412,6 +415,56 @@ class BacktestEngine:
             # Round to nearest step
             return round(vol / volume_step) * volume_step
         
+        def _update_intrabar_adverse(trade, high, low):
+            """Track adverse OHLC excursion separately from close drawdown."""
+            nonlocal max_ohlc_adverse_drawdown
+            if trade is None:
+                return
+            adverse_price = low if trade.action == "BUY" else high
+            unrealized = calculate_trade_profit(
+                trade=trade, exit_price=adverse_price, tick_size=tick_size,
+                tick_value=tick_value, contract_size=contract_size,
+                spread_points=spread_points, point=point,
+            )
+            adverse_equity = balance + unrealized
+            max_ohlc_adverse_drawdown = max(
+                max_ohlc_adverse_drawdown, peak_equity - adverse_equity,
+            )
+
+        def _record_bar_close(index):
+            """B4b epilogue: one MTM point per bar, even across continues."""
+            nonlocal equity, peak_equity, max_drawdown, max_drawdown_pct
+            candle = df.iloc[index]
+            if open_trade is not None:
+                unrealized = calculate_trade_profit(
+                    trade=open_trade, exit_price=float(candle["close"]),
+                    tick_size=tick_size, tick_value=tick_value,
+                    contract_size=contract_size, spread_points=spread_points,
+                    point=point,
+                )
+                equity = balance + unrealized
+            else:
+                equity = balance
+            if equity > peak_equity:
+                peak_equity = equity
+            drawdown = peak_equity - equity
+            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0.0
+            max_drawdown = max(max_drawdown, drawdown)
+            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+            self._upsert_equity_point(equity_curve, pd.to_datetime(candle["time"]), equity)
+
+        def _indices_with_close_epilogue():
+            # Resuming the generator records the previous bar regardless of
+            # whether its body ended normally or via ``continue``.
+            previous = None
+            for index in range(max(50, analysis_start_idx), len(df)):
+                if previous is not None:
+                    _record_bar_close(previous)
+                previous = index
+                yield index
+            if previous is not None:
+                _record_bar_close(previous)
+
         # Process loop
         total_candles = len(df) - 50
         processed = 0
@@ -422,7 +475,7 @@ class BacktestEngine:
         # Dynamic progress update frequency based on data size
         progress_update_interval = 100 if total_candles > 10000 else 10
             
-        for i in range(max(50, analysis_start_idx), len(df)):
+        for i in _indices_with_close_epilogue():
             processed += 1
             if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
@@ -434,6 +487,7 @@ class BacktestEngine:
             current_price = current_candle['close']
             high = current_candle['high']
             low = current_candle['low']
+            _update_intrabar_adverse(open_trade, high, low)
             
             # Prepare data slice
             # Performance Optimization: Skip SMC calculation for registered MTF strategies (they use pre-calculated indicators)
@@ -520,52 +574,16 @@ class BacktestEngine:
                         exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 
                 if exit_reason:
-                    open_trade.exit_time = current_time
-                    open_trade.exit_price = exit_price
-                    open_trade.exit_reason = exit_reason
-                    open_trade.duration = current_time - open_trade.entry_time
-                    
-                    if open_trade.action == "BUY":
-                        price_diff = exit_price - open_trade.entry_price
-                    else:
-                        price_diff = open_trade.entry_price - exit_price
-                    
-                    
-                    # Proper profit calculation
-                    # Profit calculation import moved to module top
-                    profit = calculate_trade_profit(
-                        trade=open_trade,
-                        exit_price=exit_price,
-                        tick_size=tick_size,
-                        tick_value=tick_value,
-                        contract_size=contract_size,
-                        spread_points=spread_points,
-                        point=point
+                    balance, equity, peak_equity, max_drawdown, max_drawdown_pct = self._close_trade(
+                        open_trade, current_time, exit_price, exit_reason,
+                        balance=balance, peak_equity=peak_equity,
+                        max_drawdown=max_drawdown, max_drawdown_pct=max_drawdown_pct,
+                        equity_curve=equity_curve, tick_size=tick_size,
+                        tick_value=tick_value, contract_size=contract_size,
+                        spread_points=spread_points, point=point,
                     )
-                    
-                    # Debug logging for first 3 trades
-                    if len(trades) < 3:
-                        logger.info(f"TRADE CALC: entry={open_trade.entry_price:.5f}, exit={exit_price:.5f}, "
-                                   f"diff={price_diff:.5f}, tick_size={tick_size}, tick_val={tick_value}, "
-                                   f"vol={open_trade.volume}, profit=${profit:.2f}")
-                    
-                    open_trade.profit = profit
-                    open_trade.profit_pct = (profit / balance) * 100
-                    
-                    balance += profit
-                    equity = balance
                     trades.append(open_trade)
                     open_trade = None
-                    
-                    # Update Drawdown
-                    if equity > peak_equity:
-                        peak_equity = equity
-                    drawdown = peak_equity - equity
-                    dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
-                    max_drawdown = max(max_drawdown, drawdown)
-                    max_drawdown_pct = max(max_drawdown_pct, dd_pct)
-                    
-                    equity_curve.append((current_time, equity))
             
             # Entry Logic
             if open_trade is None:
@@ -603,7 +621,6 @@ class BacktestEngine:
                                     take_profit=signal.take_profit,
                                     volume=validate_volume(signal.volume or volume)
                                 )
-                                equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
                         continue
@@ -640,7 +657,6 @@ class BacktestEngine:
                                 take_profit=signal.take_profit,
                                 volume=validate_volume(signal.volume or volume)
                             )
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
                         continue
@@ -670,7 +686,6 @@ class BacktestEngine:
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit
                             )
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
                         continue
@@ -749,7 +764,6 @@ class BacktestEngine:
                                 take_profit=signal.take_profit,
                                 volume=validate_volume(volume)
                             )
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Strategy error: {e}", exc_info=True)
                         continue
@@ -779,61 +793,33 @@ class BacktestEngine:
                                 take_profit=signal.take_profit_advanced or signal.take_profit,
                                 volume=validate_volume(signal.volume or volume)
                             )
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError):
                         continue
             
-            if i == len(df) - 1:
-                equity_curve.append((current_time, equity))
-                
         # Restore service
         self.smart_money_service = original_smart_money_service
         
-        # Close remaining trade
+        # Close remaining trade through the same B4a path as a normal close.
         if open_trade:
             last_price = df.iloc[-1]['close']
-            open_trade.exit_time = df.iloc[-1]['time']
-            open_trade.exit_price = last_price
-            open_trade.exit_reason = "END"
-            open_trade.duration = open_trade.exit_time - open_trade.entry_time
-            
-            if open_trade.action == "BUY":
-                price_diff = last_price - open_trade.entry_price
-            else:
-                price_diff = open_trade.entry_price - last_price
-            
-            # Proper profit calculation (calculate_trade_profit imported at module top)
-            profit = calculate_trade_profit(
-                trade=open_trade,
-                exit_price=last_price,
-                tick_size=tick_size,
-                tick_value=tick_value,
-                contract_size=contract_size,
-                spread_points=spread_points,
-                point=point
+            balance, equity, peak_equity, max_drawdown, max_drawdown_pct = self._close_trade(
+                open_trade, df.iloc[-1]['time'], last_price, "END",
+                balance=balance, peak_equity=peak_equity,
+                max_drawdown=max_drawdown, max_drawdown_pct=max_drawdown_pct,
+                equity_curve=equity_curve, tick_size=tick_size,
+                tick_value=tick_value, contract_size=contract_size,
+                spread_points=spread_points, point=point,
             )
-            
-            open_trade.profit = profit
-            open_trade.profit_pct = (profit / balance) * 100
-            balance += profit
-            equity = balance
-            # N4: END close must update equity and drawdown, not just W/L.
-            if equity > peak_equity:
-                peak_equity = equity
-            drawdown = peak_equity - equity
-            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
-            max_drawdown = max(max_drawdown, drawdown)
-            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
-            equity_curve.append((df.iloc[-1]['time'], equity))
-            open_trade.exit_kind = "end"
-            open_trade.forced_end = True
             trades.append(open_trade)
+            open_trade = None
             
         # Calculate metrics (use user's original dates for reporting)
         result = calculate_metrics(
             symbol, timeframe, user_start_date, user_end_date,
             initial_balance, balance, trades, equity_curve,
-            max_drawdown, max_drawdown_pct
+            max_drawdown, max_drawdown_pct,
+            max_ohlc_adverse_drawdown=max_ohlc_adverse_drawdown,
+            rf_annual=rf_annual,
         )
         
         # Alert if zero trades (defensive instrumentation)
@@ -947,6 +933,51 @@ class BacktestEngine:
         except Exception as e:
             logger.error(f"Error fetching data: {e}", exc_info=True)
             return pd.DataFrame()
+
+    @staticmethod
+    def _upsert_equity_point(equity_curve, at, equity):
+        """Replace a same-timestamp sample instead of duplicating it."""
+        if equity_curve and equity_curve[-1][0] == at:
+            equity_curve[-1] = (at, equity)
+        else:
+            equity_curve.append((at, equity))
+
+    def _close_trade(self, trade, at, price, reason, *, balance, peak_equity,
+                     max_drawdown, max_drawdown_pct, equity_curve, tick_size,
+                     tick_value, contract_size, spread_points, point):
+        """B4a: one close path for price/signal exits and forced END.
+
+        Updates trade, balance/equity, drawdown and upserts the final equity
+        point. Returns the new scalar state; the caller owns the trades list.
+        """
+        trade.exit_time = at
+        trade.exit_price = price
+        trade.exit_reason = reason
+        trade.duration = at - trade.entry_time
+        if reason == "END":
+            trade.exit_kind = "end"
+            trade.forced_end = True
+        else:
+            trade.exit_kind = "price" if reason in {"TP", "SL"} else "signal"
+
+        profit = calculate_trade_profit(
+            trade=trade, exit_price=price, tick_size=tick_size,
+            tick_value=tick_value, contract_size=contract_size,
+            spread_points=spread_points, point=point,
+        )
+        trade.profit = profit
+        trade.profit_pct = (profit / balance) * 100 if balance else 0.0
+        balance += profit
+        equity = balance
+
+        if equity > peak_equity:
+            peak_equity = equity
+        drawdown = peak_equity - equity
+        dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0.0
+        max_drawdown = max(max_drawdown, drawdown)
+        max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+        self._upsert_equity_point(equity_curve, at, equity)
+        return balance, equity, peak_equity, max_drawdown, max_drawdown_pct
 
     def _check_exit_conditions(self, trade, high, low, close, open=None, policy="sl_first"):
         """Check TP/SL with a single execution policy across all branches.

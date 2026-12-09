@@ -9,7 +9,7 @@ from collections import defaultdict
 from typing import Any, Dict, Iterable, List
 
 
-def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str, Any]:
+def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 10) -> Dict[str, Any]:
     """Build cells keyed by (strategy, symbol, timeframe, direction).
 
     Each cell aggregates runs of that key, reports n, unit, window and quality,
@@ -34,7 +34,13 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str,
             stats_key = "total_r" if unit == "R" else "total"
             total = sum(float((r.get("canonical_stats") or {}).get(stats_key) or 0.0) for r in subset)
             n = sum(int((r.get("canonical_stats") or {}).get("closed_trades") or 0) for r in subset)
-            snapshots = {r.get("input_hash") for r in subset}
+            snapshots = {r.get("data_snapshot") or r.get("input_hash") for r in subset}
+            risk_stats = subset[0].get("risk_stats") or {}
+            sharpe = None
+            # A cell cannot choose an arbitrary run's Sharpe. Only a single
+            # money-denominated run has an unambiguous S6 value to expose.
+            if len(subset) == 1 and unit != "R" and risk_stats.get("sharpe_state") == "ok":
+                sharpe = risk_stats.get("sharpe")
             cell = {
                 "strategy": strategy, "symbol": symbol, "timeframe": timeframe,
                 "direction": direction, "unit": unit, "n": n,
@@ -44,6 +50,8 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 5) -> Dict[str,
                 "input_hash": next(iter(snapshots)) if len(snapshots) == 1 else None,
                 "mixed_window": len(snapshots) > 1,
                 "quality": (subset[0].get("data_quality") or {}).get("coverage"),
+                # Only S6 ``ok`` may surface in ranking/matrix.
+                "sharpe": sharpe,
                 "best": False,
                 "note": "" if n >= n_min else "amostra insuficiente",
             }

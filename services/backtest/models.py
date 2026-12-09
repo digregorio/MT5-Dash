@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import List, Optional, Tuple, Any
 
+from services.backtest_contract import METRICS_VERSION, SHARPE_BASIS
+
 @dataclass
 class Trade:
     """Represents a simulated trade"""
@@ -40,9 +42,18 @@ class BacktestResult:
     total_profit_pct: float
     avg_profit: float
     avg_loss: float
-    profit_factor: float
+    profit_factor: Optional[float]
     max_drawdown: float
     max_drawdown_pct: float
-    sharpe_ratio: float
     trades: List[Trade]
     equity_curve: List[Tuple[datetime, float]]
+    breakeven_trades: int = 0
+    pf_state: Optional[str] = None
+    # Legacy mirror of risk_stats["sharpe"], never an independent formula.
+    sharpe_ratio: Optional[float] = None
+    sharpe_basis: str = SHARPE_BASIS
+    metrics_version: str = METRICS_VERSION
+    sharpe_sample_days: int = 0
+    risk_stats: Optional[dict[str, Any]] = None
+    # Intrabar adverse excursion; never presented as observed close drawdown.
+    max_ohlc_adverse_drawdown: Optional[float] = None

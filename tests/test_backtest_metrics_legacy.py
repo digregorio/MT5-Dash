@@ -1,4 +1,4 @@
-"""F2 B3 legacy: no artificial gross_loss=1; no-loss PF is inf, not 30."""
+"""F2 B3 legacy: no artificial gross_loss=1; no-loss PF is null."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -16,7 +16,7 @@ def _trade(profit):
 def test_no_losses_does_not_use_gross_loss_one():
     result = calculate_metrics("EURUSD", 15, datetime(2026, 1, 1), datetime(2026, 1, 3),
                                10000.0, 10030.0, [_trade(30.0)], [], 0.0, 0.0)
-    assert result.profit_factor == float("inf")
+    assert result.profit_factor is None
 
 
 def test_breakeven_not_counted_as_loss():

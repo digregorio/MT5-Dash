@@ -33,6 +33,7 @@ def _input_hash(bars: List[Dict[str, Any]], *, strategy: str, symbol: str,
         "bars": bars, "strategy": strategy, "symbol": symbol,
         "timeframe": contract.normalize_timeframe(timeframe),
         "params": params, "execution": execution, "costs": costs,
+        "rf_annual": float(execution.get("rf_annual", 0.0)),
         "adapter": ADAPTER_VERSION,
     }
     blob = json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
@@ -106,6 +107,8 @@ def _envelope(*, strategy: str, engine: str, native: Dict[str, Any], bars: List[
         "data_quality": _data_quality(bars, requested_bars),
         "native_stats": native.get("stats") or {},
         "canonical_stats": canonical,
+        # DST/KST are R-based; S8 forbids an R/per-trade Sharpe.
+        "risk_stats": None,
         "trades": trades,
         "warnings": [],
         "native": native,

@@ -1055,7 +1055,7 @@ def backtest_runs(strategy: str | None = None, symbol: str | None = None,
 
 
 @app.get("/api/backtest/matrix")
-def backtest_matrix(n_min: int = 5, limit: int = 200):
+def backtest_matrix(n_min: int = 10, limit: int = 200):
     """Derived adhesion matrix (ADR-4), never a persisted aggregate.
 
     Cells compare only same-unit runs; 'best' requires n >= n_min.

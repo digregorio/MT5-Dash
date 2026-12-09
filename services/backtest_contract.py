@@ -13,15 +13,114 @@ Semantics (contract v1, plan section 5):
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional
+import math
+import statistics
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 CONTRACT_VERSION = "1"
+SHARPE_BASIS = "observed_daily_close_252_rf0"
+METRICS_VERSION = "2"
+SHARPE_MIN_RETURNS = 30
+SHARPE_MIN_TRADES = 10
 
 _TIMEFRAME_MINUTES = {
     1: "M1", 5: "M5", 15: "M15", 30: "M30",
     60: "H1", 240: "H4", 1440: "D1",
     10080: "W1", 43200: "MN1",
 }
+
+
+def _daily_points(equity_curve: List[Tuple[datetime, float]]) -> List[Tuple[datetime, float]]:
+    if not equity_curve:
+        return []
+    first_ts, first_equity = equity_curve[0]
+    last = {}
+    for ts, equity in equity_curve:
+        day = ts.date()
+        if day not in last or ts >= last[day][0]:
+            last[day] = (ts, equity)
+    points = [last[day] for day in sorted(last)]
+    # S1: preserve the initial balance as E0 instead of letting the first
+    # day's close replace it. E0 is the anchor of the first return, not a
+    # standalone return observation.
+    if points and first_ts.date() == points[0][0].date() and first_ts < points[0][0]:
+        return [(first_ts, first_equity)] + points
+    return points
+
+
+def _sharpe_value(returns: List[float], rf_annual: float) -> Optional[float]:
+    """Shared formula: excess mean / sample stdev * sqrt(252)."""
+    if len(returns) < 2:
+        return None
+    rf_daily = rf_annual / 252.0
+    excess = [value - rf_daily for value in returns]
+    deviation = statistics.stdev(excess)
+    if deviation == 0.0:
+        return None
+    return statistics.fmean(excess) / deviation * math.sqrt(252)
+
+
+def daily_sharpe(equity_curve: List[Tuple[datetime, float]]) -> Optional[float]:
+    """Pure daily-close Sharpe math (rf=0, ddof=1, sqrt(252))."""
+    points = _daily_points(equity_curve)
+    if any(not math.isfinite(equity) or equity <= 0 for _, equity in points):
+        return None
+    returns = [b[1] / a[1] - 1 for a, b in zip(points, points[1:])]
+    return _sharpe_value(returns, 0.0)
+
+
+def sharpe_v1(equity_points: List[Tuple[datetime, float]], *, unit: str = "money",
+              closed_trades: int = 0, rf_annual: float = 0.0) -> Optional[Dict[str, Any]]:
+    """Return the S7 risk_stats envelope, or None outside the money unit.
+
+    Null values always carry an explicit state; only ``ok`` is ranking-eligible.
+    The helper never raises on empty, short or invalid input.
+    """
+    if unit != "money":
+        return None
+
+    points = _daily_points(equity_points)
+    valid_equity = all(math.isfinite(equity) and equity > 0 for _, equity in points)
+    returns = ([b[1] / a[1] - 1 for a, b in zip(points, points[1:])]
+               if valid_equity else [])
+    flat_fraction = (sum(1 for value in returns if value == 0.0) / len(returns)
+                     if returns else 0.0)
+    value: Optional[float] = None
+
+    if not valid_equity:
+        state = "non_positive_equity"
+    elif closed_trades == 0:
+        state = "no_trades"
+    elif len(returns) < 2:
+        state = "zero_variance"
+    elif len(returns) < SHARPE_MIN_RETURNS or closed_trades < SHARPE_MIN_TRADES:
+        state = "insufficient_sample"
+    else:
+        value = _sharpe_value(returns, float(rf_annual))
+        if value is None:
+            state = "zero_variance"
+        elif flat_fraction > 0.5:
+            state = "degenerate_flat"
+        else:
+            state = "ok"
+
+    if value is not None:
+        value = round(value, 3)
+        if value == 0:
+            value = 0.0
+
+    return {
+        "sharpe": value if state in {"ok", "degenerate_flat"} else None,
+        "sharpe_state": state,
+        "n_returns": len(returns),
+        "rf_annual": float(rf_annual),
+        "flat_fraction": flat_fraction,
+        "annualisation_days": 252,
+        "stdev_ddof": 1,
+        "equity_basis": "money",
+        "sampling": "daily_last_bar",
+    }
 
 
 def normalize_timeframe(value: Any) -> str:
