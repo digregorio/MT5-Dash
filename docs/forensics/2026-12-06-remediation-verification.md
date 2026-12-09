@@ -134,6 +134,7 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 | P1 informativa | `a0bd942` | Zero por arredondamento em ±1 tick não veta as sondas de 10 ticks/grande |
 
 - Testes focados: coletor **16 passed**, backtest **107 passed/3 skipped**, market close **17 passed**, TP **35 passed**. O dry-run direto retornou 0 e apenas imprimiu a matriz.
+- Suíte completa final: **1710 passed, 6 skipped in 437.62s**, registrada pelo `task-done` de G2 no ledger `2026-12-09-forensic-g2-offline`.
 - Nenhuma chamada MT5 real foi feita nesta Trilha A; adapters foram usados apenas em testes. Nenhum `order_send`, `order_check`, `symbol_select`, `history_*`, `copy_rates_*` ou `shutdown` foi autorizado.
 - USD é a moeda da conta nos brokers usados; isso não prova a semântica do tick_value por ativo/broker. Nenhuma regra de desbloqueio foi criada e nenhum ID econômico foi declarado totalmente verificado.
 
