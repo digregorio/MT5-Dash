@@ -116,3 +116,35 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 - Verificação final da implementação e da documentação G1: **1684 passed, 6 skipped in 272.70s**, registrada em `g1-final-head-full.log`.
 - Revisão própria do diff G1 `c5f57a7..65cba7a`, sem subagente: nenhum achado Critical/Important restante. Não houve mudança de moeda, custo, slippage ou trajetória intrabar inventada.
 - G2 permanece como próximo passo: medições read-only por ativo/broker/moeda exigem autorização e plano próprios. Os demais IDs fora de G1 continuam abertos; este relatório não declara os 44 itens resolvidos.
+
+## G2 — Trilha A concluída; Trilha B pendente
+
+**Contrato:** `docs/superpowers/specs/2026-12-09-forensic-g2-offline-decision.md`.
+**Plano:** `docs/superpowers/plans/2026-12-09-forensic-g2-offline.md`.
+**Base adicional:** `docs/superpowers/specs/2026-12-08-forensic-g2-economy-decision.md`.
+
+| Entrega | Commit | Evidência offline |
+|---|---|---|
+| Núcleo puro do coletor | `3b7375d` | Tolerância por `currency_digits`, sondas ±1/±10/grande, clamp, campos novos, login hasheado e razões distintas |
+| CLI opt-in | `70fcefc` | Dry-run direto sem MT5/sessão/arquivo, allowlist, conta divergente e algo trading bloqueados, schema e hashes |
+| BT-04 fail-closed | `0bc7903` | Sem tabela FX/FX atual/fallback; moeda divergente/ausente e tick_size zero retornam erro; mesma moeda preserva P&L |
+| D9 swap | `e63611c` | Cross ou moeda ausente produz `amount=None, exact=False`; mesma moeda preserva cálculo |
+| DOC-05 margem | `e26fdf1` | `execution_margin_rate=0.0`, `protected_target_profit=target`, projeções e instalação compatíveis |
+| Schema da CLI | `c52fb2c` | Schema inválido retorna código 4 sem publicar arquivo |
+| P1 informativa | `a0bd942` | Zero por arredondamento em ±1 tick não veta as sondas de 10 ticks/grande |
+
+- Testes focados: coletor **16 passed**, backtest **107 passed/3 skipped**, market close **17 passed**, TP **35 passed**. O dry-run direto retornou 0 e apenas imprimiu a matriz.
+- Nenhuma chamada MT5 real foi feita nesta Trilha A; adapters foram usados apenas em testes. Nenhum `order_send`, `order_check`, `symbol_select`, `history_*`, `copy_rates_*` ou `shutdown` foi autorizado.
+- USD é a moeda da conta nos brokers usados; isso não prova a semântica do tick_value por ativo/broker. Nenhuma regra de desbloqueio foi criada e nenhum ID econômico foi declarado totalmente verificado.
+
+### Handoff da coleta real — pendente
+
+Antes de qualquer execução são necessários login e servidor concretos, terminal aberto/logado, **algo trading desligado** e todos os ativos da matriz já presentes no Market Watch. O coletor não adiciona símbolos; ausência/invisibilidade fica `not_measured` com razão.
+
+Comando após essa preparação, para uma única execução read-only:
+
+```powershell
+py -3.14 scripts/collect_mt5_economics.py --collect --account <login> --out docs/forensics/
+```
+
+Revisar o JSON, `script_sha256`, `terminal.build` e `account.currency_digits` antes de qualquer Trilha C. Duas coletas em horários distintos e revisão humana são necessárias para desbloquear símbolos. `history_deals_get`, slippage/comissão realizados e calibração futura de `execution_margin_rate` exigem autorização separada.
