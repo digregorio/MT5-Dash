@@ -5,20 +5,31 @@ import services.mt5_service as module
 from services.tp_calculator import calculate_aggregate_take_profit
 
 
-def test_aggregate_tp_scales_operational_buffer_by_observed_ratio():
+def test_aggregate_tp_uses_zero_default_execution_margin():
     result = calculate_aggregate_take_profit([{
         'ticket': 10, 'symbol': 'TEST', 'type': 'Buy', 'volume': 1,
         'price_open': 10.0, 'price_current': 11.0, 'profit': 10.0,
         'swap': 0.0, 'tick_size': 0.01, 'tick_value': 1.0, 'digits': 2,
     }], 20.0)
     assert result['target_profit'] == 20.0
-    assert result['protected_target_profit'] == pytest.approx(20.12727272727273)
-    assert result['remaining_profit'] == pytest.approx(10.12727272727273)
+    assert result['protected_target_profit'] == pytest.approx(20.0)
+    assert result['remaining_profit'] == pytest.approx(10.0)
 
 
-def test_aggregate_tp_reproduces_observed_22_target_shortfall_ratio():
+def test_empty_positions_keep_target_with_zero_margin():
     result = calculate_aggregate_take_profit([], 22.0)
-    assert result['protected_target_profit'] == pytest.approx(22.14)
+    assert result['protected_target_profit'] == pytest.approx(22.0)
+
+
+def test_zero_execution_margin_projects_requested_target():
+    result = calculate_aggregate_take_profit([{
+        'ticket': 10, 'symbol': 'TEST', 'type': 'Buy', 'volume': 1,
+        'price_open': 10.0, 'price_current': 11.0, 'profit': 10.0,
+        'swap': 0.0, 'tick_size': 0.01, 'tick_value': 1.0, 'digits': 2,
+    }], 20.0)
+
+    assert result['protected_target_profit'] == 20.0
+    assert result['projected_total'] == pytest.approx(20.0, abs=0.01)
 
 
 def test_install_aggregate_tp_writes_and_confirms_server_levels(monkeypatch):
@@ -43,7 +54,7 @@ def test_install_aggregate_tp_writes_and_confirms_server_levels(monkeypatch):
         assert result['confirmed'] is True
         assert sent[0]['action'] == module.mt5.TRADE_ACTION_SLTP
         assert sent[0]['position'] == 10
-        assert sent[0]['tp'] == 12.01
+        assert sent[0]['tp'] == 12.0
     finally:
         service._mt5_owner_stop.set()
         service._mt5_owner_thread.join(2)
@@ -116,7 +127,7 @@ def test_install_aggregate_tp_converts_currency_once_per_symbol(monkeypatch):
 
 
 @pytest.mark.parametrize('native_available', [True, False])
-@pytest.mark.parametrize('side,expected_tp', [(0, 23658.), (1, 23342.)])
+@pytest.mark.parametrize('side,expected_tp', [(0, 23657.), (1, 23343.)])
 def test_foreign_cfd_at_entry_converts_currency_before_install(monkeypatch, native_available, side, expected_tp):
     positions = [NS(ticket=10, symbol='HK50Cash', type=side, volume=.1,
                     price_open=23500., price_current=23500., profit=0.,
@@ -146,7 +157,7 @@ def test_foreign_cfd_at_entry_converts_currency_before_install(monkeypatch, nati
         if native_available:
             assert result['confirmed'] is True
             assert positions[0].tp == expected_tp
-            assert abs(positions[0].tp - 23500.)*.1*.1275 == pytest.approx(2.0145)
+            assert abs(positions[0].tp - 23500.)*.1*.1275 == pytest.approx(2.00175)
         else:
             assert result['success'] is False
             assert not sent

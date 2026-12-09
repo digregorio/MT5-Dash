@@ -5,8 +5,8 @@ from services.tp_calculator import calculate_aggregate_take_profit
 
 
 @pytest.mark.parametrize('side,entry,current,expected_tp', [
-    ('Buy', 10100.0, 10000.0, 10301.0),
-    ('Sell', 9900.0, 10000.0, 9699.0),
+    ('Buy', 10100.0, 10000.0, 10300.0),
+    ('Sell', 9900.0, 10000.0, 9700.0),
 ])
 def test_losing_trade_tp_reaches_cash_target_despite_foreign_tick_value(side, entry, current, expected_tp):
     # Actual account-currency sensitivity is $0.01/point; metadata implies $0.1.
@@ -19,7 +19,7 @@ def test_losing_trade_tp_reaches_cash_target_despite_foreign_tick_value(side, en
     assert row['recommended_tp'] == expected_tp
     direction = 1 if side == 'Buy' else -1
     actual_profit = direction * (row['recommended_tp'] - entry) * 0.01
-    assert actual_profit == pytest.approx(2.01)
+    assert actual_profit == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize('current,profit', [(110.0, 10.0), (90.0, -10.0)])
@@ -30,9 +30,9 @@ def test_swap_is_cash_offset_not_price_sensitivity(current, profit):
     result = calculate_aggregate_take_profit([position], 20.0)
     row = result['positions'][0]
     assert result['valid']
-    # $1/point: a price of 125.13 yields $25.13 gross less $5 swap.
-    assert row['recommended_tp'] == 125.13
-    assert row['recommended_tp'] - 100.0 - 5.0 == pytest.approx(20.13)
+    # $1/point: a price of 125.00 yields $25.00 gross less $5 swap.
+    assert row['recommended_tp'] == 125.0
+    assert row['recommended_tp'] - 100.0 - 5.0 == pytest.approx(20.0)
 
 
 def test_hk50_incident_28_losing_buys_reach_equity_target():
@@ -52,9 +52,9 @@ def test_hk50_incident_28_losing_buys_reach_equity_target():
                  for i, (entry, profit) in enumerate(entries_and_profit)]
     result = calculate_aggregate_take_profit(positions, 35.15)
     assert result['valid']
-    assert {row['recommended_tp'] for row in result['positions']} == {23687.0}
+    assert {row['recommended_tp'] for row in result['positions']} == {23686.0}
     # Independently estimate with the account-currency P/L in the snapshot.
-    cash_at_tp = sum(profit + (23687 - 23551) * profit / (23551 - entry)
+    cash_at_tp = sum(profit + (23686 - 23551) * profit / (23551 - entry)
                      for entry, profit in entries_and_profit)
     assert 161.0 <= 125.85 + cash_at_tp <= 161.5
 
@@ -67,7 +67,7 @@ def test_flat_foreign_cfd_uses_converted_sensitivity():
                     account_sensitivity_profit=.01275, account_sensitivity_loss=.01276)
     result = calculate_aggregate_take_profit([position], 2.0)
     assert result['valid']
-    assert result['positions'][0]['recommended_tp'] == 23658
+    assert result['positions'][0]['recommended_tp'] == 23657
     assert result['positions'][0]['ratio_source'] == 'mt5_account_currency'
 
 
@@ -106,7 +106,7 @@ def test_native_conversion_works_without_tick_metadata():
     result = calculate_aggregate_take_profit([position], 2.0)
     row = result['positions'][0]
     assert result['valid'], row.get('error')
-    assert row['recommended_tp'] == 23658
+    assert row['recommended_tp'] == 23657
     assert row['ratio_source'] == 'mt5_account_currency'
 
 

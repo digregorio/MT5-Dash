@@ -158,3 +158,13 @@ class TestMultiAssetAggregateTP:
         result = calculate_aggregate_take_profit(positions, target_profit=22.0)
         if result["valid"]:
             assert abs(result["projected_total"] - result["protected_target_profit"]) < 0.10
+
+    def test_zero_execution_margin_projects_requested_target(self):
+        positions = [
+            _pos("EURJPY", "Sell", 0.01, 162.000, 163.500, -9.45, tick_size=0.001, tick_value=0.67, digits=3),
+            _pos("EURCHF", "Buy", 0.01, 0.9350, 0.9320, -3.10, tick_size=0.00001, tick_value=0.107, digits=5),
+        ]
+        result = calculate_aggregate_take_profit(positions, target_profit=22.0)
+
+        assert result["protected_target_profit"] == 22.0
+        assert result["projected_total"] == pytest.approx(22.0, abs=0.10)
