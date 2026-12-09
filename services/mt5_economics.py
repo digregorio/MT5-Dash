@@ -162,37 +162,38 @@ def collect_economics(adapter, *, account_login: int, candidates: Sequence[str],
                                 "status": "not_measured", "reason": "symbol_info_unavailable", "probes": []})
                 continue
             record = _base_record(info)
-            record["bid"] = float(adapter.symbol_info_tick(symbol).bid)
-            record["ask"] = float(adapter.symbol_info_tick(symbol).ask)
             if not bool(getattr(info, "visible", False)):
                 record.update({"status": "not_measured", "reason": "symbol_not_in_market_watch", "probes": []})
+                records.append(record)
+                continue
+            record["bid"] = float(adapter.symbol_info_tick(symbol).bid)
+            record["ask"] = float(adapter.symbol_info_tick(symbol).ask)
+            tick_size = _number(getattr(info, "trade_tick_size", None))
+            volume_min = _number(getattr(info, "volume_min", None))
+            volume_step = _number(getattr(info, "volume_step", None))
+            if not tick_size or tick_size <= 0 or not volume_min or volume_min <= 0 or not volume_step or volume_step <= 0:
+                record.update({"status": "not_measured", "reason": "invalid_probe_metadata", "probes": []})
             else:
-                tick_size = _number(getattr(info, "trade_tick_size", None))
-                volume_min = _number(getattr(info, "volume_min", None))
-                volume_step = _number(getattr(info, "volume_step", None))
-                if not tick_size or tick_size <= 0 or not volume_min or volume_min <= 0 or not volume_step or volume_step <= 0:
-                    record.update({"status": "not_measured", "reason": "invalid_probe_metadata", "probes": []})
+                volume = _round_to_step(volume_min, volume_step)
+                large_move = max(100 * tick_size, 0.01 * record["ask"])
+                reference = float(adapter.symbol_info_tick(symbol).ask)
+                requested_large, clamped = _clamped_move(info, reference, large_move)
+                if requested_large <= 0:
+                    record.update({"status": "not_measured", "reason": "price_limit_clamped", "probes": []})
                 else:
-                    volume = _round_to_step(volume_min, volume_step)
-                    large_move = max(100 * tick_size, 0.01 * record["ask"])
-                    reference = float(adapter.symbol_info_tick(symbol).ask)
-                    requested_large, clamped = _clamped_move(info, reference, large_move)
-                    if requested_large <= 0:
-                        record.update({"status": "not_measured", "reason": "price_limit_clamped", "probes": []})
-                    else:
-                        record["volume"] = volume
-                        record["probes"] = [
-                            _probe(adapter, info, "tick_1", tick_size, volume, account.currency_digits),
-                            _probe(adapter, info, "tick_10", 10 * tick_size, volume, account.currency_digits),
-                            _probe(adapter, info, "large", large_move, volume, account.currency_digits),
-                        ]
-                        record["asymmetric"] = any(probe["asymmetric"] for probe in record["probes"])
-                        decisive = [probe for probe in record["probes"] if probe["name"] != "tick_1"]
-                        statuses = {probe["status"] for probe in decisive}
-                        record["status"] = ("not_measured" if "not_measured" in statuses else
-                                            "mismatch" if "mismatch" in statuses else "verified")
-                        record["reason"] = next((probe["reason"] for probe in decisive
-                                                 if probe["status"] != "verified"), "within_tolerance")
+                    record["volume"] = volume
+                    record["probes"] = [
+                        _probe(adapter, info, "tick_1", tick_size, volume, account.currency_digits),
+                        _probe(adapter, info, "tick_10", 10 * tick_size, volume, account.currency_digits),
+                        _probe(adapter, info, "large", large_move, volume, account.currency_digits),
+                    ]
+                    record["asymmetric"] = any(probe["asymmetric"] for probe in record["probes"])
+                    decisive = [probe for probe in record["probes"] if probe["name"] != "tick_1"]
+                    statuses = {probe["status"] for probe in decisive}
+                    record["status"] = ("not_measured" if "not_measured" in statuses else
+                                        "mismatch" if "mismatch" in statuses else "verified")
+                    record["reason"] = next((probe["reason"] for probe in decisive
+                                             if probe["status"] != "verified"), "within_tolerance")
             records.append(record)
         except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
             failures.append({"function": "symbol_probe", "symbol": symbol, "message": str(exc)})

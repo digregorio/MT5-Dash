@@ -147,6 +147,17 @@ def test_invisible_symbol_has_distinct_reason():
     assert missing["reason"] == "symbol_info_unavailable"
 
 
+def test_invisible_symbol_does_not_call_tick():
+    class NoTickMT5(FakeMT5):
+        def symbol_info_tick(self, symbol):
+            raise AssertionError("tick requested for invisible symbol")
+
+    record = _collect(NoTickMT5(_info(visible=False)))["records"][0]
+
+    assert record["status"] == "not_measured"
+    assert record["reason"] == "symbol_not_in_market_watch"
+
+
 def test_price_limit_clamp():
     info = _info(session_price_limit_upper=100.05, session_price_limit_lower=99.95)
     record = _collect(FakeMT5(info))["records"][0]
