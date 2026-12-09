@@ -297,3 +297,17 @@ def test_outside_output_rejected(monkeypatch, tmp_path):
 
     assert result == 2
     assert not root.exists()
+
+
+def test_invalid_schema_returns_4_without_file(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+    monkeypatch.setattr(module, "collect_economics", lambda *args, **kwargs: {"schema_version": "invalid"})
+
+    result = module.main(
+        ["--collect", "--account", "12345", "--out", str(tmp_path)],
+        adapter_factory=FakeMT5,
+    )
+
+    assert result == 4
+    assert not list(tmp_path.iterdir())

@@ -71,13 +71,18 @@ def main(argv=None, adapter_factory=None) -> int:
             collected_utc=collected_utc,
             script_sha256=script_sha256,
         )
-        validate_report(report)
     except ImportError:
         print("MetaTrader5 is unavailable")
         return 1
     except (ValueError, PermissionError) as exc:
         print(str(exc))
         return 2
+
+    try:
+        validate_report(report)
+    except (TypeError, ValueError) as exc:
+        print(f"Schema validation failed: {exc}")
+        return 4
 
     output.mkdir(parents=True, exist_ok=True)
     server = re.sub(r"[^A-Za-z0-9]+", "-", report["account"]["server"]).strip("-").lower() or "unknown"
