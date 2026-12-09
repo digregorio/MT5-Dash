@@ -1,0 +1,185 @@
+"""Offline contract for the read-only MT5 economics collector."""
+import hashlib
+import json
+from types import SimpleNamespace as NS
+
+import pytest
+
+
+class FakeMT5:
+    ORDER_TYPE_BUY = 0
+    ORDER_TYPE_SELL = 1
+
+    def __init__(self, info=None, *, native_scale=1.0, native_zero=False, native_directional=False):
+        self.info = info or _info()
+        self.native_scale = native_scale
+        self.native_zero = native_zero
+        self.native_directional = native_directional
+        self.calls = []
+
+    def __getattr__(self, name):
+        raise AssertionError(f"Forbidden MT5 call: {name}")
+
+    def terminal_info(self):
+        self.calls.append("terminal_info")
+        return NS(build=4567, name="Fake Terminal")
+
+    def account_info(self):
+        self.calls.append("account_info")
+        return NS(
+            login=12345, currency="USD", server="Pepperstone-Demo",
+            company="Pepperstone", currency_digits=2, margin_mode=0,
+            trade_allowed=True, trade_expert=False,
+        )
+
+    def symbols_get(self):
+        self.calls.append("symbols_get")
+        return (self.info,) if self.info is not None else tuple()
+
+    def symbol_info(self, symbol):
+        self.calls.append(("symbol_info", symbol))
+        return self.info if self.info is not None and symbol == self.info.name else None
+
+    def symbol_info_tick(self, symbol):
+        self.calls.append(("symbol_info_tick", symbol))
+        return NS(bid=100.0, ask=100.02, last=100.01)
+
+    def order_calc_profit(self, action, symbol, volume, price_open, price_close):
+        self.calls.append(("order_calc_profit", symbol, action, volume, price_open, price_close))
+        if self.native_zero:
+            return 0.0
+        direction = 1 if action == self.ORDER_TYPE_BUY else -1
+        raw = direction * (price_close - price_open) / self.info.trade_tick_size * volume
+        if self.native_directional:
+            tick_value = self.info.trade_tick_value_profit if raw >= 0 else self.info.trade_tick_value_loss
+        else:
+            tick_value = self.info.trade_tick_value
+        return raw * tick_value * self.native_scale
+
+
+def _info(**overrides):
+    values = {
+        "name": "TESTUSD",
+        "visible": True,
+        "path": "Indices\\Test",
+        "currency_base": "TEST",
+        "currency_profit": "USD",
+        "digits": 2,
+        "point": 0.01,
+        "trade_tick_size": 0.01,
+        "trade_tick_value": 1.0,
+        "trade_tick_value_profit": 1.0,
+        "trade_tick_value_loss": 1.0,
+        "trade_contract_size": 100.0,
+        "volume_min": 0.1,
+        "volume_step": 0.1,
+        "volume_max": 100.0,
+        "volume_limit": 50.0,
+        "trade_calc_mode": 0,
+        "trade_mode": 4,
+        "spread": 2,
+        "spread_float": 0.02,
+        "trade_stops_level": 10,
+        "trade_freeze_level": 5,
+        "session_price_limit_upper": 0.0,
+        "session_price_limit_lower": 0.0,
+    }
+    values.update(overrides)
+    return NS(**values)
+
+
+def _collect(adapter, candidates=("TESTUSD",)):
+    from services.mt5_economics import collect_economics, validate_report
+
+    report = collect_economics(
+        adapter, account_login=12345, candidates=candidates,
+        collected_utc="2026-12-09T00:00:00Z", script_sha256="abc123",
+    )
+    validate_report(report)
+    return report
+
+
+def test_currency_digits_tolerance():
+    from services.mt5_economics import tolerance_floor
+
+    assert tolerance_floor(0) == 1.0
+    assert tolerance_floor(2) == 0.01
+    assert tolerance_floor(3) == 0.001
+
+
+def test_verified_and_asymmetric_probes():
+    adapter = FakeMT5(_info(trade_tick_value_profit=2.0, trade_tick_value_loss=1.0))
+    report = _collect(adapter)
+    record = report["records"][0]
+
+    assert record["status"] == "verified"
+    assert record["asymmetric"] is True
+    assert [probe["name"] for probe in record["probes"]] == ["tick_1", "tick_10", "large"]
+    assert {direction["action"] for probe in record["probes"] for direction in probe["directions"]} == {"BUY", "SELL"}
+    assert adapter.calls.count("terminal_info") == 1
+
+
+def test_mismatch_and_native_zero():
+    mismatch = _collect(FakeMT5(_info(trade_tick_value=2.0), native_scale=0.5))["records"][0]
+    zero = _collect(FakeMT5(native_zero=True))["records"][0]
+
+    assert mismatch["status"] == "mismatch"
+    assert zero["status"] == "not_measured"
+    assert zero["reason"] == "native_zero"
+
+
+def test_invisible_symbol_has_distinct_reason():
+    invisible = _collect(FakeMT5(_info(visible=False)))["records"][0]
+    missing = _collect(FakeMT5(None), candidates=("MISSING",))["records"][0]
+
+    assert invisible["status"] == "not_measured"
+    assert invisible["reason"] == "symbol_not_in_market_watch"
+    assert invisible["select"] is False and invisible["visible"] is False
+    assert missing["status"] == "not_measured"
+    assert missing["reason"] == "symbol_info_unavailable"
+
+
+def test_price_limit_clamp():
+    info = _info(session_price_limit_upper=100.05, session_price_limit_lower=99.95)
+    record = _collect(FakeMT5(info))["records"][0]
+    large = record["probes"][-1]
+
+    assert large["clamped"] is True
+    moves = {round(abs(direction["close"] - direction["reference"]), 2) for direction in large["directions"]}
+    assert moves == {0.03, 0.05}
+    assert record["status"] == "verified"
+
+
+def test_price_limit_without_distance_is_not_measured():
+    info = _info(session_price_limit_upper=100.0, session_price_limit_lower=100.0)
+    record = _collect(FakeMT5(info))["records"][0]
+
+    assert record["status"] == "not_measured"
+    assert record["reason"] == "price_limit_clamped"
+
+
+def test_required_account_symbol_fields():
+    report = _collect(FakeMT5())
+    account = report["account"]
+    record = report["records"][0]
+
+    for field in ("currency", "server", "company", "currency_digits", "margin_mode", "trade_allowed", "trade_expert"):
+        assert field in account
+    for field in (
+        "path", "spread", "spread_float", "trade_stops_level", "trade_freeze_level",
+        "trade_calc_mode", "volume_limit", "trade_mode", "session_price_limit_upper",
+        "session_price_limit_lower", "select", "visible",
+    ):
+        assert field in record
+    assert report["terminal"]["build"] == 4567
+    assert report["script_sha256"] == "abc123"
+    json.dumps(report, allow_nan=False)
+
+
+def test_login_is_hashed():
+    report = _collect(FakeMT5())
+    account = report["account"]
+
+    assert "login" not in account
+    assert account["login_sha256"] == hashlib.sha256(b"12345").hexdigest()
+    assert "12345" not in json.dumps(account)
