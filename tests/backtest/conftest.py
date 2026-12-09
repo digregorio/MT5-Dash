@@ -43,6 +43,7 @@ def engine_env(monkeypatch):
             currency_profit="USD",
         ),
     )
+    monkeypatch.setattr(engine_module.mt5, "account_info", lambda: SimpleNamespace(currency="USD"))
     monkeypatch.setattr(engine_module, "HAS_DATA_VALIDATOR", False)
     monkeypatch.setattr(engine_module, "HAS_INDICATOR_CACHE", False)
     monkeypatch.setattr(engine_module, "alert_zero_trades", lambda *args: None)

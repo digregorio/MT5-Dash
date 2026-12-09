@@ -297,7 +297,7 @@ class BacktestEngine:
         volume_min = 0.01
         volume_step = 0.01
         
-        if symbol_info and symbol_info.trade_tick_value > 0:
+        if symbol_info and symbol_info.trade_tick_value > 0 and symbol_info.trade_tick_size > 0:
             # Valid MT5 symbol info - use real values
             point = symbol_info.point
             contract_size = symbol_info.trade_contract_size
@@ -315,56 +315,30 @@ class BacktestEngine:
                     symbol, timeframe, user_start_date, user_end_date, error=error_msg
                 )
 
-            # CRITICAL: Check if profit currency matches account currency
-            # For BTCJPY, profit is in JPY but account is USD - need conversion!
-            profit_currency = symbol_info.currency_profit  # e.g., "JPY"
-            
-            # Currency conversion factor (profit currency -> account currency USD)
-            currency_conversion = 1.0
-            
-            if profit_currency and profit_currency.upper() != "USD":
-                # Need to convert from profit currency to USD
-                # Try to get conversion rate from MT5
-                conversion_symbol = f"USD{profit_currency}"  # e.g., USDJPY
-                conv_info = mt5.symbol_info(conversion_symbol)
-                
-                if conv_info and conv_info.bid > 0:
-                    # USDJPY rate (e.g., 150) -> divide profit by this
-                    currency_conversion = 1.0 / conv_info.bid
-                    logger.info(f"  Currency conversion: {profit_currency} -> USD using {conversion_symbol} @ {conv_info.bid:.4f}")
-                else:
-                    # Try reverse pair
-                    reverse_symbol = f"{profit_currency}USD"  # e.g., JPYUSD
-                    rev_info = mt5.symbol_info(reverse_symbol)
-                    if rev_info and rev_info.bid > 0:
-                        currency_conversion = rev_info.bid
-                        logger.info(f"  Currency conversion: {profit_currency} -> USD using {reverse_symbol} @ {rev_info.bid:.6f}")
-                    else:
-                        # Fallback: estimate common rates
-                        fallback_rates = {
-                            'JPY': 1/150.0,  # ~0.0067
-                            'EUR': 1.08,
-                            'GBP': 1.27,
-                            'CHF': 1.13,
-                            'AUD': 0.65,
-                            'CAD': 0.74,
-                        }
-                        if profit_currency.upper() in fallback_rates:
-                            currency_conversion = fallback_rates[profit_currency.upper()]
-                            logger.warning(f"  Using fallback rate for {profit_currency}: {currency_conversion:.6f}")
-                        else:
-                            logger.warning(f"  Cannot find conversion rate for {profit_currency}, profits may be wrong!")
-                
-                # Apply currency conversion to tick_value
-                tick_value = tick_value * currency_conversion
-            
-            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={profit_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
+            # Never invent FX or assume the tick metadata's currency. Until a
+            # broker-specific verified rule exists, only same-currency P&L runs.
+            account_info = mt5.account_info()
+            account_currency = getattr(account_info, "currency", None)
+            profit_currency = symbol_info.currency_profit
+            if (not account_currency or not profit_currency
+                    or str(account_currency).upper() != str(profit_currency).upper()):
+                error_msg = (
+                    f"Unverified currency for '{symbol}': "
+                    f"currency_profit={profit_currency!r}, account_currency={account_currency!r}. "
+                    "P&L is refused instead of applying approximate conversion."
+                )
+                logger.error(error_msg)
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
+                )
+
+            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={account_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
         else:
             # Symbol info unavailable or tick_value is 0 - CANNOT calculate profit accurately!
             error_msg = (
                 f"Cannot get valid symbol info for '{symbol}'. "
                 f"Please ensure the symbol exists in MT5 Market Watch. "
-                f"Without accurate tick_value, profit calculation will be wrong!"
+                f"Without accurate tick_value/tick_size, profit calculation will be wrong!"
             )
             logger.error(error_msg)
             
