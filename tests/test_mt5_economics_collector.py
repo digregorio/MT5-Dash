@@ -1,6 +1,9 @@
 """Offline contract for the read-only MT5 economics collector."""
+import builtins
 import hashlib
+import importlib.util
 import json
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -10,15 +13,20 @@ class FakeMT5:
     ORDER_TYPE_BUY = 0
     ORDER_TYPE_SELL = 1
 
-    def __init__(self, info=None, *, native_scale=1.0, native_zero=False, native_directional=False):
+    def __init__(self, info=None, *, native_scale=1.0, native_zero=False, native_directional=False, trade_expert=False):
         self.info = info or _info()
         self.native_scale = native_scale
         self.native_zero = native_zero
         self.native_directional = native_directional
+        self.trade_expert = trade_expert
         self.calls = []
 
     def __getattr__(self, name):
         raise AssertionError(f"Forbidden MT5 call: {name}")
+
+    def initialize(self):
+        self.calls.append("initialize")
+        return True
 
     def terminal_info(self):
         self.calls.append("terminal_info")
@@ -29,7 +37,7 @@ class FakeMT5:
         return NS(
             login=12345, currency="USD", server="Pepperstone-Demo",
             company="Pepperstone", currency_digits=2, margin_mode=0,
-            trade_allowed=True, trade_expert=False,
+            trade_allowed=True, trade_expert=self.trade_expert,
         )
 
     def symbols_get(self):
@@ -183,3 +191,109 @@ def test_login_is_hashed():
     assert "login" not in account
     assert account["login_sha256"] == hashlib.sha256(b"12345").hexdigest()
     assert "12345" not in json.dumps(account)
+
+
+def _load_cli(monkeypatch, *, block_mt5=False):
+    if block_mt5:
+        original_import = builtins.__import__
+
+        def guarded_import(name, *args, **kwargs):
+            if name == "MetaTrader5":
+                raise AssertionError("MetaTrader5 imported during dry-run")
+            return original_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", guarded_import)
+    path = Path(__file__).resolve().parents[1] / "scripts" / "collect_mt5_economics.py"
+    spec = importlib.util.spec_from_file_location("collect_mt5_economics", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_dry_run_never_imports_mt5(monkeypatch, capsys, tmp_path):
+    module = _load_cli(monkeypatch, block_mt5=True)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+
+    result = module.main([], adapter_factory=lambda: pytest.fail("adapter created"))
+
+    assert result == 0
+    assert "DRY-RUN" in capsys.readouterr().out
+    assert not list(tmp_path.iterdir())
+
+
+def test_forbidden_calls_explode(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+    adapter = FakeMT5()
+
+    result = module.main(
+        ["--collect", "--account", "12345", "--out", str(tmp_path)],
+        adapter_factory=lambda: adapter,
+    )
+
+    assert result == 0
+    forbidden = {"order_send", "order_check", "symbol_select", "positions_get", "orders_get", "shutdown"}
+    assert not forbidden.intersection(adapter.calls)
+
+
+def test_account_mismatch_returns_2_without_file(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+    adapter = FakeMT5()
+
+    result = module.main(
+        ["--collect", "--account", "999", "--out", str(tmp_path)],
+        adapter_factory=lambda: adapter,
+    )
+
+    assert result == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_trade_expert_true_aborts(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+    adapter = FakeMT5(trade_expert=True)
+
+    result = module.main(
+        ["--collect", "--account", "12345", "--out", str(tmp_path)],
+        adapter_factory=lambda: adapter,
+    )
+
+    assert result == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_collect_writes_schema_and_hashes_script(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
+    adapter = FakeMT5()
+
+    result = module.main(
+        ["--collect", "--account", "12345", "--out", str(tmp_path)],
+        adapter_factory=lambda: adapter,
+    )
+
+    assert result == 0
+    paths = list(tmp_path.glob("*.json"))
+    assert len(paths) == 1
+    report = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert report["schema_version"] == "mt5-economics/1"
+    assert report["script_sha256"] == hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+    assert report["terminal"]["build"] == 4567
+    assert report["account"]["currency_digits"] == 2
+    assert "login" not in report["account"]
+
+
+def test_outside_output_rejected(monkeypatch, tmp_path):
+    module = _load_cli(monkeypatch)
+    root = tmp_path / "forensics"
+    monkeypatch.setattr(module, "FORENSICS_ROOT", root)
+
+    result = module.main(
+        ["--collect", "--account", "12345", "--out", str(tmp_path / "outside")],
+        adapter_factory=lambda: pytest.fail("adapter created"),
+    )
+
+    assert result == 2
+    assert not root.exists()

@@ -193,7 +193,7 @@ def collect_economics(adapter, *, account_login: int, candidates: Sequence[str],
                         record["reason"] = next((probe["reason"] for probe in record["probes"]
                                                  if probe["status"] != "verified"), "within_tolerance")
             records.append(record)
-        except Exception as exc:  # a failed symbol never invents a ratio or aborts the matrix
+        except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
             failures.append({"function": "symbol_probe", "symbol": symbol, "message": str(exc)})
             records.append({"symbol": symbol, "canonical": symbol.upper(),
                             "status": "error", "reason": str(exc), "probes": []})
