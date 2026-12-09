@@ -187,10 +187,11 @@ def collect_economics(adapter, *, account_login: int, candidates: Sequence[str],
                             _probe(adapter, info, "large", large_move, volume, account.currency_digits),
                         ]
                         record["asymmetric"] = any(probe["asymmetric"] for probe in record["probes"])
-                        statuses = {probe["status"] for probe in record["probes"]}
+                        decisive = [probe for probe in record["probes"] if probe["name"] != "tick_1"]
+                        statuses = {probe["status"] for probe in decisive}
                         record["status"] = ("not_measured" if "not_measured" in statuses else
                                             "mismatch" if "mismatch" in statuses else "verified")
-                        record["reason"] = next((probe["reason"] for probe in record["probes"]
+                        record["reason"] = next((probe["reason"] for probe in decisive
                                                  if probe["status"] != "verified"), "within_tolerance")
             records.append(record)
         except (AttributeError, TypeError, ValueError, RuntimeError) as exc:

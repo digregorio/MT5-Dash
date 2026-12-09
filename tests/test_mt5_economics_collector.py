@@ -299,6 +299,19 @@ def test_outside_output_rejected(monkeypatch, tmp_path):
     assert not root.exists()
 
 
+def test_p1_rounding_zero_does_not_veto_decisive_probes():
+    class RoundingMT5(FakeMT5):
+        def order_calc_profit(self, action, symbol, volume, price_open, price_close):
+            if abs(price_close - price_open) < self.info.trade_tick_size * 1.5:
+                return 0.0
+            return super().order_calc_profit(action, symbol, volume, price_open, price_close)
+
+    record = _collect(RoundingMT5())["records"][0]
+
+    assert record["probes"][0]["directions"][0]["status"] == "not_measured"
+    assert record["status"] == "verified"
+
+
 def test_invalid_schema_returns_4_without_file(monkeypatch, tmp_path):
     module = _load_cli(monkeypatch)
     monkeypatch.setattr(module, "FORENSICS_ROOT", tmp_path)
