@@ -117,7 +117,7 @@ A entrega clássica/DST terminou em **300 passed, 3 skipped**; a entrega ICT/DST
 - Revisão própria do diff G1 `c5f57a7..65cba7a`, sem subagente: nenhum achado Critical/Important restante. Não houve mudança de moeda, custo, slippage ou trajetória intrabar inventada.
 - G2 permanece como próximo passo: medições read-only por ativo/broker/moeda exigem autorização e plano próprios. Os demais IDs fora de G1 continuam abertos; este relatório não declara os 44 itens resolvidos.
 
-## G2 — Trilha A concluída; Trilha B pendente
+## G2 — Trilha A concluída; Trilha B coletada; Trilha C pendente de revisão
 
 **Contrato:** `docs/superpowers/specs/2026-12-09-forensic-g2-offline-decision.md`.
 **Plano:** `docs/superpowers/plans/2026-12-09-forensic-g2-offline.md`.
@@ -149,3 +149,19 @@ py -3.14 scripts/collect_mt5_economics.py --collect --account <login> --out docs
 ```
 
 Revisar o JSON, `script_sha256`, `terminal.build` e `account.currency_digits` antes de qualquer Trilha C. Duas coletas em horários distintos e revisão humana são necessárias para desbloquear símbolos. `history_deals_get`, slippage/comissão realizados e calibração futura de `execution_margin_rate` exigem autorização separada.
+
+## G2 — Evidência real coletada e estabilidade
+
+- O dashboard foi recuperado pelo restart operacional: o PID antigo 29964, de 2026-12-07, foi substituído. `/health` passou a `MONITORING`, `stale_data=false`, worker vivo e snapshots atualizando.
+- A documentação oficial confirma que `ACCOUNT_TRADE_EXPERT` é permissão para Expert Advisor, não a posição do botão Algo Trading. O gate foi corrigido em `aceff8c`; a allowlist, sem ordens/histórico/seleção, é a proteção efetiva.
+- Outro defeito do coletor foi corrigido em `6872274`: `symbol_info_tick` não é mais chamado quando `visible=False`. A segunda execução deixou de produzir erros de atributo e passou a registrar `symbol_not_in_market_watch` com metadados preservados.
+- Execução útil 1, em `2026-12-09T12:25:44Z`, preservada como `2026-12-09-mt5-economics-pepperstonebs-mt5-live01-run2.json`: 11 verificados e 13 não medidos, sem falhas.
+- Execução útil 2, em `2026-12-09T12:32:49Z`, preservada como `2026-12-09-mt5-economics-pepperstonebs-mt5-live01.json`: os mesmos 11 verificados e 13 não medidos, sem falhas. Todas as classificações coincidiram com a execução anterior.
+- A execução inicial, com cinco erros por tick indevido em símbolos invisíveis, foi substituída e não é usada para estabilidade. As duas execuções úteis preservadas são as comparadas acima.
+- `terminal.build=6380`, `account.currency_digits=2`, `currency=USD`, `server=PepperstoneBS-MT5-Live01`; `script_sha256=e75678faa39ee71db305bffe04938d8adecaf8e012749b414c5aa87a9725f14b` confere com a CLI atual.
+- Não houve `order_send`, `order_check`, `symbol_select`, `history_*`, `copy_rates_*` ou `shutdown` durante a coleta.
+- Verificados: USDJPY, EURUSD, GBPUSD, AUDUSD, XAUUSD, JPN225, HK50, GER40, UK100, US30 e US500. USDJPY apresentou `asymmetric=true` e exige análise direcional antes de qualquer regra.
+- Não medidos: EURJPY/EURCHF e outros fora do Market Watch; JP225/US100/EU50/USOIL/WTI/SILVER ausentes; BTCUSD/ETHUSD com `native_zero` nas sondas pequenas. Nenhum ratio foi inventado para esses casos.
+- Suíte completa após as correções: **1711 passed, 6 skipped in 1014.25s**, em `g2-real-collection-full.log`.
+
+A Trilha C continua bloqueada para revisão humana dos dois JSONs e decisão explícita por ativo. Nenhuma regra de desbloqueio foi implementada, e slippage/comissão/histórico de deals permanecem fora desta autorização.
