@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from services.ict.value_profile import (
     ALGORITHM_VERSION,
@@ -18,7 +19,9 @@ from services.ict.value_profile import (
 
 
 UTC = timezone.utc
+NY = ZoneInfo("America/New_York")
 _SESSION_KEYS = ("session_start_utc", "session_end_utc", "valid_from_utc", "valid_until_utc")
+_WALKABLE_REASONS = ("no_profile_bars", "insufficient_coverage")
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -62,6 +65,27 @@ def _number(value: Any) -> float:
     if not math.isfinite(number):
         raise ValueError("numeric idea field must be finite")
     return number
+
+
+def _session_closes_on_weekend(session: dict) -> bool:
+    """Whether a 17h-NY session ends on Saturday/Sunday, when only 24/7 assets trade.
+
+    Weekday sessions are complete or genuinely gapped: stepping back would either
+    hide a data gap behind a stale profile or burn steps pointlessly. Weekend
+    sessions (Fri17h-Sat17h partial, Sat17h-Sun17h empty) step back to Friday's
+    last fully traded session instead of dying on the calendar gap.
+    """
+    try:
+        end = _datetime(session.get("session_end_utc"))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=UTC)
+    try:
+        weekday = end.astimezone(NY).weekday()
+    except (ValueError, OverflowError):
+        return False
+    return weekday in (5, 6)
 
 
 def _empty_arm() -> dict:
@@ -232,20 +256,45 @@ def build_observation(
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         return _excluded(base, "invalid_idea")
 
-    profile = persisted_profile if _profile_matches(
-        persisted_profile, session, price_step=price_step, expected_bars=expected_bars,
-    ) else None
-    if profile is None:
+    # Only 24/7 assets (crypto) trade every 17h-NY session. Other symbols have
+    # structurally empty/partial weekend sessions (Fri 17h-Sat 17h partial,
+    # Sat 17h-Sun 17h empty), so Monday ideas step back to Friday's last fully
+    # traded session. Only a weekend session steps back, on an empty OR a
+    # partial session: a Friday-evening partial must not halt the walk with
+    # insufficient_coverage before Friday's full session is reached. Weekday
+    # failures are real data gaps and exclude immediately.
+    last_exc: ValueProfileError | None = None
+    profile: dict | None = None
+    for step in range(5):
+        if step:
+            session = previous_value_session(
+                _datetime(idea.get("detected_at")) - timedelta(days=step),
+                idea.get("timeframe"), offset_for,
+            )
+        profile = persisted_profile if _profile_matches(
+            persisted_profile, session, price_step=price_step, expected_bars=expected_bars,
+        ) else None
+        if profile is not None:
+            break
+        # Speed: normalize only bars near this session (+/-1d buffer covers
+        # the server/UTC offset), instead of the whole cached history.
+        try:
+            lo = (_datetime(session["session_start_utc"]) - timedelta(days=1)).isoformat(timespec="seconds")[:19]
+            hi = (_datetime(session["session_end_utc"]) + timedelta(days=1)).isoformat(timespec="seconds")[:19]
+        except (TypeError, ValueError, OverflowError):
+            lo = hi = ""
         normalized_bars = []
         for bar in bars_m15 or []:
             if not isinstance(bar, dict):
                 continue
+            raw = bar.get("time_utc", bar.get("time"))
+            if lo and raw is not None and not (lo <= str(raw)[:19] <= hi):
+                continue
             try:
-                open_utc = _server_utc(bar.get("time_utc", bar.get("time")), offset_for)
+                open_utc = _server_utc(raw, offset_for)
             except (TypeError, ValueError, OverflowError):
                 continue
             normalized_bars.append({**bar, "time_utc": open_utc})
-
         try:
             profile = build_session_profile(
                 normalized_bars,
@@ -255,8 +304,18 @@ def build_observation(
                 min_coverage=min_coverage,
                 max_bins=max_bins,
             )
+            break
         except ValueProfileError as exc:
+            last_exc = exc
+            if (
+                step < 4
+                and exc.reason in _WALKABLE_REASONS
+                and _session_closes_on_weekend(session)
+            ):
+                continue
             return _excluded(base, exc.reason)
+    if profile is None:
+        return _excluded(base, last_exc.reason if last_exc is not None else "no_profile_bars")
 
     return {
         **base,

@@ -8,7 +8,7 @@ A camada de IA avalia setups já detectados pelo motor ICT/SMC (e atua como gate
 
 - **Arquivo:** `.env.ai` (na raiz do projeto, gitignored)
 - **Variáveis principais (escopo do projeto — nunca `VYCEAI_API_KEY`):**
-  - `METATRADER_DASH_AI3_API_KEY` / `METATRADER_DASH_AI3_BASE_URL` (`https://integrate.api.nvidia.com/v1`) — **NVIDIA NIM**, provedor padrão dos braços LLM (`stepfun-ai/*`, `minimaxai/*`, `moonshotai/*`; modelo padrão `stepfun-ai/step-5-preview`)
+  - `METATRADER_DASH_AI3_API_KEY` / `METATRADER_DASH_AI3_BASE_URL` (`https://integrate.api.nvidia.com/v1`) — **NVIDIA NIM**, provedor padrão do chat genérico fora da central ICT (`minimaxai/*`; modelo padrão `minimaxai/minimax-m3.1-flash`)
   - Provedores adicionais/legados mapeados em `services/ai/settings.py` (anyrouter/WusRouter/ExperientialLabs sem braço ativo; os braços VyceAI foram removidos em 2026-11-25)
   - `METATRADER_DASH_AI4_API_KEY` — chave dedicada do modelo de decisão `drex-max-finance` (Nace.AI `/systemone`)
 - Chaves nunca aparecem em payload, log, SQLite ou mensagem de erro.
@@ -40,7 +40,7 @@ DST risk gate (alert_worker.py) & API (/drex-query, /drex-scan)
 ## Transporte e Resiliência (`vyce_client.py` & `ai_reviewer.py`)
 
 - **User-Agent:** `curl/8.5.0` (evita bloqueio Cloudflare 1010 no UA padrão do `urllib`)
-- **Timeouts por perfil de modelo:** `120s` padrão (`ICT_AI_TIMEOUT`), `150s` médio (`minimaxai/*`), `240s` lento (`stepfun-ai/*`, `ICT_AI_SLOW_TIMEOUT`), `600s` Kimi (`moonshotai/*`, `ICT_AI_KIMI_TIMEOUT` — modelo de raciocínio lento no NIM), `ICT_AI_MAX_TOKENS = 4000`
+- **Timeouts por perfil de modelo:** `120s` padrão (`ICT_AI_TIMEOUT`), `150s` médio (`glm-*`, uma retentativa); `ICT_AI_MAX_TOKENS = 4000`.
 - **Fallback transparente:** falha de transporte no provedor primário aciona o modelo equivalente no provedor de fallback quando configurado (`via_fallback` auditado)
 - **Circuit breaker:** abre após `5` falhas consecutivas por `900s` (`ICT_AI_CIRCUIT_THRESHOLD`, `ICT_AI_CIRCUIT_COOLDOWN`)
 - **Budget dimensionado para corrida multi-modelo (`config.py:202-203`):** `ICT_AI_MAX_REVIEWS_PER_DAY = 15000` e `ICT_AI_MAX_PER_HOUR = 1000`
@@ -74,7 +74,8 @@ O payload `ict-review-input-v2` (`SCHEMA_VERSION = 1`) contém exclusivamente me
 
 ## Corrida de Modelos e Modo Sombra (`ai_reviewer.py`)
 
-- **Braços ativos default (`config.py`):** `minimaxai/minimax-m3.1-flash`, `stepfun-ai/step-5-preview`, `moonshotai/kimi-k3.1-pro`, `drex-max-finance` (os braços VyceAI foram removidos em 2026-11-25 e ficam isolados em `ICT_AI_RETIRED_MODELS`)
+- **Braços ativos default (`config.py`):** apenas `drex-max-finance`. O MiniMax (`minimaxai/minimax-m3.1-flash`) foi removido da central em 2026-12-09: `ICT_AI_REMOVED_ARMS` o exclui mesmo de `ICT_AI_MODELS` antigo, e os registros operacionais foram apagados via manutenção explícita com tombstone. (O MiniMax permanece só como modelo default do chat genérico fora da central — insights do histórico de trades.) Modelos retirados não podem ser reativados por configuração antiga. A lista histórica `ICT_AI_RETIRED_MODELS` permanece separada da remoção atual.
+- **Manutenção seletiva explícita:** `py -3.14 -m services.ict.ai_maintenance --remove-underperformers --dry-run` mostra inventário; sem `--dry-run`, exclui somente os modelos autorizados, sem backup e sem normalizar decisões Drex. A instalação não apaga registros; a aplicação instala tombstones contra escritores antigos. Interrompa os escritores antes da manutenção real.
 - **A/B de prompt:** pausado automaticamente enquanto houver `> 1` modelo na corrida (`prompt_version = "ict-review-v2"` fixo para não diluir a amostra por braço)
 - **Modo sombra (`ICT_AI_GATE=false`):** nenhum braço bloqueia sinais hoje; a promoção a gate exige amostra rotulada suficiente (`≥ 100` ideias resolvidas em `{alvo, stop}`) e `exp_r(operar) > exp_r(aguardar/descartar)` com IC95 positivo
 
@@ -91,3 +92,33 @@ py -3.14 -m pytest tests/test_ict_ai_smoke.py -v
 py -3.14 -u -m services.ict.ai_reviewer
 py -3.14 -m services.ict.ai_reviewer --once
 ```
+# Contexto externo: estado e recuperação
+
+O contrato operacional é `shared-contracts/context.v1.json`, publicado pelo
+EdgeFinder (`schema_version=1`, `contract="context"`). API e alert worker usam
+o mesmo leitor e `SHARED_CONTEXT_MAX_AGE_SECONDS`. `reason` distingue arquivo
+ausente/ilegível, JSON/schema inválido, timestamp inválido/futuro, expiração,
+produtor degradado e ausência de scores vivos; `usable` e `coverage` tornam
+a disponibilidade explícita. Timestamp de publicação naive legado significa
+UTC; aware é normalizado para UTC. Qualquer idade negativa é recusada.
+
+O bloco técnico `features.context` (`market-context/v1`, relógio do servidor)
+é independente. Sua fixture `market_context.v1.json` nunca é fallback vivo.
+v2 e Drex continuam funcionando sem publicação externa; v3 preserva o bloco
+técnico e só acrescenta `external_context` quando o leitor o considera usável,
+com scores fixture excluídos.
+
+Para exportar pelo produtor existente, a partir de `edgefinder-clone`:
+
+```powershell
+py -3.14 -m jobs.export_contracts --only context --target ../shared-contracts
+```
+
+Antes de iniciar qualquer processo, conferir o job `contracts` e seus erros/
+últimos timestamps em `edgefinder-clone/data/store/refresh_worker_status.json`,
+o caminho efetivo `STORE_DIR`, o lock `refresh_worker.lock` e o PID/comando do
+refresh worker existente. O job periódico já exporta contratos; não iniciar
+scanner ou refresh worker duplicado. Exportação bem-sucedida não basta: validar
+schema, timestamp, status de origem e cobertura viva em `/api/context`.
+API/testes nunca iniciam o produtor. Falha real permanece visível como motivo,
+não é mascarada por uma fixture ou um status saudável artificial.

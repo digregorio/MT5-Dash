@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, money, num, pct, shortDate, Panel, Table, Badge, DivergentBars, CategoryBars, Heatmap, EquityLine } from '../lib.jsx';
+import { ANALYSIS_PERIODS, periodDates, validDateRange } from './analysisPeriods.js';
 
 const SESSION_LABEL = { asia: 'Ásia', london: 'Londres', overlap: 'Overlap L/NY', new_york: 'Nova York', off_hours: 'Fora de sessão', unknown: 'Desconhecida' };
 const DIMENSION_LABEL = { asset: 'Ativo', entry_hour: 'Hora de entrada', exit_hour: 'Hora de saída', session: 'Sessão', killzone: 'Killzone', weekday: 'Dia da semana', direction: 'Direção', duration: 'Duração' };
@@ -12,7 +13,7 @@ const moneyIn = (value, currency) => /^[A-Z]{3}$/.test(currency || '')
 function PeriodStrip({ periods, currency, onOpenAi, busy }) {
   if (!periods) return null;
   return (
-    <Panel title="Resultado por período — o essencial, sem ruído"
+    <Panel title="Visão de calendário — histórico geral"
       action={<button type="button" className="ai-cta" onClick={onOpenAi} disabled={busy}>🤖 Análise de IA</button>}>
       <div className="period-strip">
         {Object.entries(PERIOD_LABEL).map(([key, label]) => {
@@ -28,7 +29,7 @@ function PeriodStrip({ periods, currency, onOpenAi, busy }) {
           );
         })}
       </div>
-      <p className="helper">Semana começa na segunda-feira; mês no dia 1; ano em 1/1. Datas de saída do trade, histórico completo do MT5.</p>
+      <p className="helper">Histórico geral, independente dos filtros abaixo. Semana começa na segunda-feira; mês no dia 1; ano em 1/1. Datas de saída do trade no MT5.</p>
     </Panel>
   );
 }
@@ -118,19 +119,31 @@ function AiInsightModal({ open, onClose, currency }) {
 }
 
 export default function Analysis({ health, busy }) {
-  const [filters, setFilters] = useState({ broker: '', account_key: '', asset: '', session: '', direction: '', date_from: '', date_to: '' });
+  const [filters, setFilters] = useState(() => ({ broker: '', account_key: '', asset: '', session: '', direction: '', ...periodDates('30d') }));
+  const [period, setPeriod] = useState('30d');
   const [options, setOptions] = useState(null);
-  const [report, setReport] = useState(null);
-  const [trades, setTrades] = useState([]);
+  const [result, setResult] = useState(null);
   const [periods, setPeriods] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [aiOpen, setAiOpen] = useState(false);
+  const requestId = useRef(0);
+  const pendingTimer = useRef(null);
+  const currentQuery = useRef('');
 
   const query = useMemo(() => Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'), [filters]);
+  currentQuery.current = query;
+  const validRange = validDateRange(filters.date_from, filters.date_to);
+  const report = result?.query === query ? result.report : null;
+  const trades = result?.query === query ? result.trades : [];
 
   const load = useCallback(async (signal) => {
+    // Never let a callback for an older selection publish a result.
+    if (currentQuery.current !== query || !validRange || signal?.aborted) return;
+    clearTimeout(pendingTimer.current);
+    const id = ++requestId.current;
+    const isCurrent = () => id === requestId.current && currentQuery.current === query && !signal?.aborted;
     setLoading(true); setError('');
     try {
       const [f, a, t, p] = await Promise.all([
@@ -139,15 +152,23 @@ export default function Analysis({ health, busy }) {
         api(`/api/trade-history?limit=100&${query}`, { signal }),
         api('/api/trade-analytics/periods', { signal }),
       ]);
-      setOptions(f); setReport(a); setTrades(t.items || []); setPeriods(p);
-    } catch (e) { if (e.name !== 'AbortError') setError(e.message); } finally { setLoading(false); }
-  }, [query]);
+      if (!isCurrent()) return;
+      setOptions(f); setResult({ query, report: a, trades: t.items || [] }); setPeriods(p);
+    } catch (e) {
+      if (isCurrent() && e.name !== 'AbortError') setError(e.message);
+    } finally { if (isCurrent()) setLoading(false); }
+  }, [query, validRange]);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
 
   useEffect(() => {
+    setError('');
+    if (!validRange) { setLoading(false); return; }
+    setLoading(true);
     const c = new AbortController();
-    const h = setTimeout(() => load(c.signal), 400);
-    return () => { clearTimeout(h); c.abort(); };
-  }, [load]);
+    pendingTimer.current = setTimeout(() => load(c.signal), 250);
+    return () => { clearTimeout(pendingTimer.current); c.abort(); ++requestId.current; };
+  }, [load, validRange]);
 
   const [syncing, setSyncing] = useState(null);
   const sync = async () => {
@@ -164,7 +185,7 @@ export default function Analysis({ health, busy }) {
           if (st.status === 'completed') {
             const r = st.result || {};
             setMessage(`Histórico sincronizado: ${r.trades_imported ?? '?'} trades (${r.deals_seen ?? '?'} deals).`);
-            setSyncing(null); await load(undefined); return;
+            setSyncing(null); await latestLoad.current(undefined); return;
           }
         } catch (e) { setSyncing({ job_id: q.job_id, started: Date.now(), note: e.message }); }
       }
@@ -175,13 +196,26 @@ export default function Analysis({ health, busy }) {
     try { const r = await api('/api/trade-history/export', { method: 'POST' }); setMessage(`Contrato exportado: ${r.exported}`); } catch (e) { setError(e.message); }
   };
 
-  const set = (k, v) => setFilters(x => ({ ...x, [k]: v }));
+  const updateFilters = patch => {
+    if (Object.entries(patch).every(([key, value]) => filters[key] === value)) return;
+    ++requestId.current;
+    setError('');
+    setFilters(x => ({ ...x, ...patch }));
+  };
+  const set = (k, v) => {
+    if (k === 'date_from' || k === 'date_to') setPeriod('custom');
+    updateFilters({ [k]: v });
+  };
+  const selectPeriod = key => {
+    setPeriod(key);
+    if (key !== 'custom') updateFilters(periodDates(key));
+  };
   const currency = options?.accounts?.find(a => a.account_key === filters.account_key)?.currency || report?.coverage?.currency || options?.accounts?.[0]?.currency || 'USD';
   const s = report?.summary || {};
   const sync_ = report?.coverage?.sync || options?.sync || {};
 
-  return <>
-    <Panel title="Fonte de dados" action={<div className="actions"><button type="button" onClick={sync} disabled={syncing || busy || !health?.commands_enabled} title={health?.commands_enabled ? 'Comando de leitura executado pelo worker MT5' : 'Comandos desativados no servidor'}>Sincronizar histórico MT5</button><button type="button" onClick={exportContract} disabled={busy}>Exportar trade_history.v1.json</button><button type="button" onClick={() => load(undefined)} disabled={loading}>Atualizar</button></div>}>
+  return <div className="trade-analysis">
+    <Panel title="Fonte de dados" action={<div className="actions"><button type="button" onClick={sync} disabled={syncing || busy || !health?.commands_enabled} title={health?.commands_enabled ? 'Comando de leitura executado pelo worker MT5' : 'Comandos desativados no servidor'}>Sincronizar histórico MT5</button><button type="button" onClick={exportContract} disabled={busy}>Exportar trade_history.v1.json</button><button type="button" onClick={() => load(undefined)} disabled={loading || !validRange}>Atualizar</button></div>}>
       <div className="facts">
         <span>Sync <Badge tone={sync_.status === 'ok' ? 'ok' : sync_.status === 'error' ? 'bad' : 'muted'}>{sync_.status || 'nunca'}</Badge></span>
         <span>Cobertura <b>{sync_.coverage?.first_exit ? `${shortDate(sync_.coverage.first_exit)} → ${shortDate(sync_.coverage.last_exit)}` : '—'}</b></span>
@@ -190,21 +224,41 @@ export default function Analysis({ health, busy }) {
       </div>
       {syncing && <div className="toast-inline" role="status">Sincronizando… job {syncing.job_id.slice(0, 8)} · a página segue utilizável.</div>}{message && <div className="toast-inline">{message}</div>}
       {error && <div className="error" role="alert">{error}</div>}
+    </Panel>
+
+    <PeriodStrip periods={periods} currency={currency} onOpenAi={() => setAiOpen(true)} busy={busy} />
+    <AiInsightModal open={aiOpen} onClose={() => setAiOpen(false)} currency={currency} />
+
+    <Panel title="Período e filtros da análise" className="analysis-filters">
+      <div className="analysis-periods" role="group" aria-label="Atalhos de período">
+        {ANALYSIS_PERIODS.map(([key, label]) => <button key={key} type="button" className={period === key ? 'active' : ''} aria-pressed={period === key} onClick={() => selectPeriod(key)}>{label}</button>)}
+      </div>
       <div className="filters">
         <label><span>Corretora</span><select value={filters.broker} onChange={e => set('broker', e.target.value)}><option value="">Todas</option>{(options?.brokers || []).map(b => <option key={b} value={b}>{b}</option>)}</select></label>
         <label><span>Conta</span><select value={filters.account_key} onChange={e => set('account_key', e.target.value)}><option value="">Todas</option>{(options?.accounts || []).map(a => <option key={a.account_key} value={a.account_key}>{a.broker} · {a.login} ({a.currency})</option>)}</select></label>
         <label><span>Ativo (canônico)</span><select value={filters.asset} onChange={e => set('asset', e.target.value)}><option value="">Todos</option>{(options?.assets || []).map(a => <option key={a} value={a}>{a}</option>)}</select></label>
         <label><span>Sessão de entrada</span><select value={filters.session} onChange={e => set('session', e.target.value)}><option value="">Todas</option>{(options?.sessions || []).map(x => <option key={x} value={x}>{SESSION_LABEL[x] || x}</option>)}</select></label>
         <label><span>Direção</span><select value={filters.direction} onChange={e => set('direction', e.target.value)}><option value="">Ambas</option><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
-        <label><span>De</span><input type="date" value={filters.date_from} onChange={e => set('date_from', e.target.value)} /></label>
-        <label><span>Até</span><input type="date" value={filters.date_to} onChange={e => set('date_to', e.target.value)} /></label>
+        <label><span>De</span><input type="date" value={filters.date_from} aria-invalid={!validRange} aria-describedby={!validRange ? 'analysis-date-error' : undefined} onChange={e => set('date_from', e.target.value)} /></label>
+        <label><span>Até</span><input type="date" value={filters.date_to} aria-invalid={!validRange} aria-describedby={!validRange ? 'analysis-date-error' : undefined} onChange={e => set('date_to', e.target.value)} /></label>
       </div>
+      {!validRange && <div id="analysis-date-error" className="error" role="alert">A data inicial deve ser anterior ou igual à data final.</div>}
+      <p className="helper">Os filtros se aplicam ao gráfico, aos indicadores e à lista de trades. Períodos em dias incluem hoje; datas de saída no servidor MT5.</p>
     </Panel>
 
-    <PeriodStrip periods={periods} currency={currency} onOpenAi={() => setAiOpen(true)} />
-    <AiInsightModal open={aiOpen} onClose={() => setAiOpen(false)} currency={currency} />
-
-    {report?.status === 'empty' && <div className="empty">Nenhum trade fechado no recorte. Sincronize o histórico do MT5 ou ajuste os filtros.</div>}
+    <Panel title="Evolução do resultado no período" className="analysis-evolution" action={<label className="analysis-chart-period"><span>Período</span><select aria-label="Período do gráfico" value={period} onChange={e => selectPeriod(e.target.value)}>{ANALYSIS_PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}>
+      <div className="analysis-result">
+        <div><small>Intervalo selecionado</small><span><time dateTime={filters.date_from || undefined}>{filters.date_from ? filters.date_from.split('-').reverse().join('/') : 'Início do histórico'}</time> → <time dateTime={filters.date_to || undefined}>{filters.date_to ? filters.date_to.split('-').reverse().join('/') : 'Último trade'}</time></span></div>
+        {report?.status === 'ready' && <div><small>Resultado líquido · {currency}</small><strong className={Number(s.net_profit) >= 0 ? 'positive' : 'negative'}>{moneyIn(s.net_profit, currency)}</strong></div>}
+      </div>
+      {loading && validRange && <div className="toast-inline" role="status">Carregando análise do período…</div>}
+      {!validRange && <div className="empty small">Ajuste as datas para visualizar a evolução.</div>}
+      {validRange && !loading && !report && <div className="empty small">Não foi possível carregar o período. Use Atualizar para tentar novamente.</div>}
+      {report?.status === 'ready' && <EquityLine points={report.equity_curve} currency={currency} dateFrom={filters.date_from} dateTo={filters.date_to} />}
+      {report?.status === 'empty' && <div className="empty small">Nenhum trade fechado no recorte. Ajuste o período ou os filtros.</div>}
+      {report?.status === 'mixed_currency' && <div className="warning">Sem curva consolidada: o período contém moedas diferentes. Selecione uma conta ou consulte o resultado separado por moeda abaixo.</div>}
+      <p className="helper">Resultado dos trades fechados; não representa o saldo da conta.</p>
+    </Panel>
 
     {report?.status === 'mixed_currency' && <Panel title="Resultado separado por moeda">
       <div className="warning">O recorte contém {report.coverage.currencies.join(', ')}. Valores em moedas diferentes não são somados sem conversão cambial. Selecione uma conta/corretora para habilitar os demais indicadores.</div>
@@ -235,8 +289,6 @@ export default function Analysis({ health, busy }) {
             r={report.loss_clusters.map(c => [DIMENSION_LABEL[c.dimension] || c.dimension, c.dimension === 'session' ? SESSION_LABEL[c.value] || c.value : c.value, <b className="negative">{money(c.net_profit, currency)}</b>, money(c.expectancy, currency), pct(c.win_rate), <span>{c.sample_size}{c.small_sample ? ' ⚠' : ''}</span>])} /></Panel>
         </section>
       </div>
-
-      <Panel title="Curva acumulada e drawdown (por saída)"><EquityLine points={report.equity_curve} currency={currency} /></Panel>
 
       <div className="dashboard-grid">
         <section>
@@ -270,5 +322,5 @@ export default function Analysis({ health, busy }) {
       <Table h={['Saída', 'Conta', 'Símbolo', 'Canônico', 'Dir.', 'Sessão', 'Entrada', 'Saída', 'Vol.', 'Líquido', 'Resultado']} empty="Nenhum trade histórico. Use “Sincronizar histórico MT5”."
         r={trades.map(t => [shortDate(t.exit_time), `${t.account?.broker || '—'} ${t.account?.login || ''}`, t.broker_symbol, t.canonical_symbol, t.direction, SESSION_LABEL[t.entry_session] || t.entry_session || '—', num(t.entry_price, 5), num(t.exit_price, 5), num(t.volume), <b className={Number(t.net_profit) >= 0 ? 'positive' : 'negative'}>{money(t.net_profit, t.account?.currency || currency)}</b>, <Badge tone={t.outcome === 'WIN' ? 'ok' : t.outcome === 'LOSS' ? 'bad' : 'muted'}>{t.outcome}</Badge>])} />
     </Panel>
-  </>;
+  </div>;
 }

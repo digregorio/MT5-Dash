@@ -102,7 +102,7 @@ def test_unavailable_arm_cannot_starve_sixth_healthy_review(tmp_path, monkeypatc
         "" if arm == "audit-b" and unavailable == "credentials" else "offline", arm))
     monkeypatch.setattr(settings, "fallback_model_for", lambda arm: "")
     client = FakeClient([VALID_REPLY] * 20)
-    client.breaker_state = lambda base=None: {"open": base == "audit-b" and unavailable == "breaker"}
+    client.breaker_state = lambda base=None, **kw: {"open": base == "audit-b" and unavailable == "breaker"}
     store = SQLiteStore(tmp_path / "reviews.sqlite")
     reviewer = AiReviewer(store, client=client)
     store.upsert_ideas([make_idea(idea_id=f"id-{i}") for i in range(6)])
@@ -111,7 +111,7 @@ def test_unavailable_arm_cannot_starve_sixth_healthy_review(tmp_path, monkeypatc
     assert {r["idea_id"] for r in rows if r["model"] == "audit-a"} == {f"id-{i}" for i in range(6)}
     # Once recovered, the second arm must still catch up: unavailable != cached.
     monkeypatch.setattr(settings, "provider_for", lambda arm: ("offline", arm))
-    client.breaker_state = lambda base=None: {"open": False}
+    client.breaker_state = lambda base=None, **kw: {"open": False}
     assert reviewer.run_cycle(limit=5) == 5
     assert reviewer.run_cycle(limit=5) == 1
 

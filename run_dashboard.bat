@@ -34,16 +34,32 @@ goto worker_started
 :worker_running
 echo MT5 Operational Worker already running (worker.owner is alive) - skipping duplicate worker.
 :worker_started
-for /l %%N in (1,1,60) do (
+rem Cold-start budget: a cold MetaTrader5.initialize() can hold the worker for
+rem well over a minute (terminal launch/login/update) and the 5 s guard in
+rem mt5_service does not fire while the native call holds the GIL. 60 tries
+rem (~70 s) lost that race on 2026-12-02 23:57 and aborted before the API/web
+rem were started, leaving the dashboard pointing at a dead 127.0.0.1:8000.
+rem Wait up to ~4 min; the worker publishes MT5_UNAVAILABLE and the poll loop
+rem retries, so a late snapshot is still a healthy boot.
+for /l %%N in (1,1,180) do (
   %PY_EXE% -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert time.time()-float(d.get('published_at') or 0) < 90; assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
   timeout /t 1 /nobreak >nul
 )
-echo Worker failed to publish a snapshot. See worker.log.
+echo Worker failed to publish a snapshot after ~4 min. See worker.log.
 start "Worker log" notepad "%~dp0worker.log"
 pause
 exit /b 1
 
 :worker_ready
+rem Zombie guard: a uvicorn whose console window was closed (Ctrl+C) can stay
+rem alive without listening on 8000 and holding api.log open, which silently
+rem blocks every later API start (the new uvicorn cannot redirect/bind, the
+rem health loop below times out, and this bat sits at `pause` minimized).
+rem Reuse an already-healthy API; otherwise kill stale uvicorn processes by
+rem command line (a port-based kill misses a non-listening zombie) and wait.
+%PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*uvicorn api.main:app*' -and $_.CommandLine -like '*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+timeout /t 2 /nobreak >nul
 start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 1>api.log 2>&1"
 for /l %%N in (1,1,30) do (
   %PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready

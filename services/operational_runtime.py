@@ -491,11 +491,14 @@ class OperationalRuntime:
 
         D1: bulk ICT traffic is capped (count<=1000, timeout 6s) so a 240-call
         sweep can never head-of-line-block the 1s safety/poll loop for long.
+        ``start`` pages backwards (bar offset from the present) for history
+        backfills such as the value-profile 90-day window.
         """
         import MetaTrader5 as mt5
         symbol = str(payload.get("symbol", "")).strip()
         timeframe = str(payload.get("timeframe", "M15")).strip().upper()
         count = max(20, min(int(payload.get("count", 400) or 400), 1000))
+        start = max(0, int(payload.get("start", 0) or 0))
         if not symbol:
             raise ValueError("symbol is required")
         tf_const = getattr(mt5, f"TIMEFRAME_{timeframe}", None)
@@ -504,7 +507,7 @@ class OperationalRuntime:
         cache = getattr(self, "_rates_cache", None)
         if cache is None:
             cache = self._rates_cache = {}
-        key = (symbol, timeframe, count)
+        key = (symbol, timeframe, count, start)
         seconds = self._TIMEFRAME_SECONDS.get(timeframe, 900)
         now = __import__("time").time()
         hit = cache.get(key)
@@ -517,7 +520,7 @@ class OperationalRuntime:
                 return None
             if not info.visible:
                 mt5.symbol_select(symbol, True)
-            return mt5.copy_rates_from_pos(symbol, tf_const, 0, count + 1)
+            return mt5.copy_rates_from_pos(symbol, tf_const, start, count + 1)
 
         # Bulk queue with short timeout; the ICT worker retries next cycle.
         try:
@@ -666,6 +669,39 @@ class OperationalRuntime:
         return {"items": items, "server_utc_offset_hours": offset,
                 "generated_at": datetime.now().isoformat(timespec="seconds")}
 
+    def _pre_trade_peak(self, sample: Optional[dict[str, Any]]) -> Optional[float]:
+        """Pico de equity (base sacável) da operação EM CURSO, ou None.
+
+        Só o ciclo aberto vale: os extremos de um ciclo encerrado pertencem à
+        operação anterior e bloqueariam o armamento da próxima. Sem pico
+        confiável o gate cai para o saldo atual (conta flat => 0%).
+        """
+        if not isinstance(sample, dict) or not sample.get("positions_count"):
+            return None
+        tracker = getattr(self, "cycle", None)
+        if tracker is None:
+            return None
+        try:
+            state = tracker.public_state()
+        except Exception:
+            logger.debug("Pre-trade peak unavailable", exc_info=True)
+            return None
+        if state.get("status") != "open":
+            return None
+        try:
+            peak = float((state.get("extremes") or {}).get("max_equity"))
+            credit = float(sample.get("credit") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        peak -= credit  # o extremo do ciclo é equity bruta; a base é ex-crédito
+        return peak if peak > 0 else None
+
+    def _revert_plan_after_arm_failure(self) -> None:
+        try:
+            self.automation.revert_to_disabled()
+        except Exception:
+            logger.exception("Failed to revert plan after install/arm failure")
+
     def _automation_snapshot(self) -> dict[str, Any]:
         account = self._last_good_account or {}
         positions = self._last_good_positions or []
@@ -729,6 +765,7 @@ class OperationalRuntime:
                 raise ValueError("tickets must be a list of positive integers")
             return self.mt5.close_selected_positions(tickets)
         if action == "AUTOMATION_PLAN_REPLACE":
+            _was_armed_before_replace = bool(getattr(self.automation.runtime, 'armed', False))
             plan_snapshot = self.automation.replace_plan(payload)
             # A saved protection is not operational until the worker arms it
             # against a fresh account sample.
@@ -739,11 +776,37 @@ class OperationalRuntime:
                     sample = self.mt5.get_automation_sample()
                     if sample is None:
                         raise RuntimeError("account_sample_unavailable; protection_not_armed")
-                    _risk_issues = pre_trade_risk.check(sample, {
-                        'max_positions': getattr(_operational_config, 'PRE_TRADE_MAX_POSITIONS', 0),
-                        'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0)})
-                    if _risk_issues:
-                        raise RuntimeError('PRE_TRADE_RISK: ' + '; '.join(_risk_issues))
+                except Exception:
+                    # Falha de infraestrutura: o plano não pode ficar com regras
+                    # ativas que nunca armaram.
+                    self._revert_plan_after_arm_failure()
+                    raise
+                _risk_issues = pre_trade_risk.check(sample, {
+                    'max_positions': getattr(_operational_config, 'PRE_TRADE_MAX_POSITIONS', 0),
+                    'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0),
+                    'peak_equity': self._pre_trade_peak(sample)})
+                if _risk_issues:
+                    # Recusa de risco: o plano salvo é do operador e fica
+                    # intacto (switches e valores), mas travado — o watch não
+                    # pode re-armar por fora do gate. O próximo save/arm
+                    # explícito refaz a verificação.
+                    message = 'PRE_TRADE_RISK: ' + '; '.join(_risk_issues)
+                    try:
+                        self.automation.block_auto_arm(message)
+                    except Exception:
+                        logger.exception("Failed to latch the pre-trade risk block")
+                    if _was_armed_before_replace:
+                        # O replace_plan manteve o TP agregado do plano anterior
+                        # esperando a instalação do novo; como o armamento foi
+                        # recusado, esse TP antigo não pode sobreviver no broker.
+                        try:
+                            removed = self.mt5.remove_aggregate_take_profit()
+                            if isinstance(removed, dict) and not removed.get('success', True):
+                                logger.warning("Stale aggregate TP removal failed after risk block: %s", removed)
+                        except Exception:
+                            logger.warning("Stale aggregate TP removal failed after risk block", exc_info=True)
+                    raise RuntimeError(message)
+                try:
                     tp_target = None
                     if self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
                         tp_target = self.automation.plan.take_profit_value
@@ -766,10 +829,7 @@ class OperationalRuntime:
                     # Falha no armamento: revoga as regras persistidas (mantém os
                     # valores, desliga os switches) para o próximo trade não
                     # herdar proteção stale de uma operação que nunca armou.
-                    try:
-                        self.automation.revert_to_disabled()
-                    except Exception:
-                        logger.exception("Failed to revert plan after install/arm failure")
+                    self._revert_plan_after_arm_failure()
                     raise
                 return armed
             return plan_snapshot
@@ -787,9 +847,17 @@ class OperationalRuntime:
                 if payload['armed']:
                     _issues = pre_trade_risk.check(sample, {
                         'max_positions': getattr(_operational_config, 'PRE_TRADE_MAX_POSITIONS', 0),
-                        'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0)})
+                        'max_dd_pct': getattr(_operational_config, 'PRE_TRADE_MAX_DD_PCT', 0.0),
+                        'peak_equity': self._pre_trade_peak(sample)})
                     if _issues:
-                        raise RuntimeError('PRE_TRADE_RISK: ' + '; '.join(_issues))
+                        # Mesma trava do PLAN_REPLACE: sem ela o watch re-armaria
+                        # o plano salvo 0.5 s depois, por fora do gate.
+                        message = 'PRE_TRADE_RISK: ' + '; '.join(_issues)
+                        try:
+                            self.automation.block_auto_arm(message)
+                        except Exception:
+                            logger.exception("Failed to latch the pre-trade risk block")
+                        raise RuntimeError(message)
                 if sample is not None and self.automation.plan.take_profit_enabled and self.automation.plan.take_profit_value is not None:
                     installed = self.mt5.install_aggregate_take_profit(self.automation.plan.take_profit_value)
                     if installed.get('success') is not True or installed.get('confirmed') is not True:

@@ -95,6 +95,41 @@ def test_recalculate_on_new_operation_defaults_on_and_round_trips():
                              'recalculate_on_new_operation': 'yes'})
 
 
+def test_risk_block_keeps_plan_values_but_latches_auto_arm(control):
+    from services.automation_watch import AutomationWatch
+
+    class MT5:
+        connected = True
+
+        def get_automation_sample(self):
+            return sample(0)
+
+        def execute_automation_close(self, intent):
+            pytest.fail('risk-blocked plan must never fire')
+
+    control.replace_plan({'enabled': True, 'equity_seeker_enabled': True, 'equity_seeker_target': 160})
+    snap = control.block_auto_arm('PRE_TRADE_RISK: drawdown 82.06% > limit 50.00% (base 224.07)')
+    # O rascunho do operador fica intacto, mas nada fica operacional.
+    assert control.plan.equity_seeker_enabled is True
+    assert control.plan.equity_seeker_target == 160
+    assert control.plan.risk_blocked is True
+    assert snap['armed'] is False
+    AutomationWatch(MT5(), control).cycle()
+    assert control.runtime.armed is False  # o watch não re-arma por fora do gate
+    # Um save explícito novo é o gesto que destrava (e refaz o gate no runtime).
+    control.replace_plan({'enabled': True, 'equity_seeker_enabled': True, 'equity_seeker_target': 160})
+    assert control.plan.risk_blocked is False
+
+
+def test_risk_block_does_not_disarm_live_protection(control):
+    control.replace_plan({'enabled': True, 'take_profit_enabled': True, 'take_profit_value': 100})
+    control.arm(True, sample())
+    snap = control.block_auto_arm('PRE_TRADE_RISK: drawdown 82.06% > limit 50.00% (base 224.07)')
+    assert control.runtime.armed is True  # proteção viva não é desligada pela recusa
+    assert control.plan.risk_blocked is False
+    assert snap['armed'] is True
+
+
 def test_saved_plan_is_armed_by_the_watch_without_a_second_operator_step(control):
     from services.automation_watch import AutomationWatch
 

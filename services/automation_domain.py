@@ -93,6 +93,11 @@ class AutomationPlan:
     # Desligado: o TP instalado no armamento é mantido e posições novas no
     # mesmo ativo não entram no cálculo agregado.
     recalculate_on_new_operation: bool = True
+    # True quando o último armamento foi recusado pelo risco pré-trade. O plano
+    # (switches e valores) continua salvo como rascunho do operador, mas nada
+    # pode armar sozinho: o watch não re-arma e só um save/arm explícito — que
+    # refaz o gate — limpa a trava. Persistido para valer também após restart.
+    risk_blocked: bool = False
 
     @classmethod
     def parse(cls, payload):
@@ -130,8 +135,10 @@ class AutomationPlan:
             values['operation_started'] = False
         if 'recalculate_on_new_operation' not in values:
             values['recalculate_on_new_operation'] = True
+        if 'risk_blocked' not in values:
+            values['risk_blocked'] = False
         boolean_fields = {field.name for field in fields(cls) if field.name.endswith('enabled')}
-        boolean_fields.update({'has_been_armed', 'operation_started', 'recalculate_on_new_operation'})
+        boolean_fields.update({'has_been_armed', 'operation_started', 'recalculate_on_new_operation', 'risk_blocked'})
         parsed = {}
         for field in fields(cls):
             if field.name in boolean_fields:

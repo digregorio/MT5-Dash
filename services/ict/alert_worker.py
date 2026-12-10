@@ -137,28 +137,14 @@ class ContractReader:
         return [str(item.get("symbol")).upper() for item in payload.get("items", []) if item.get("symbol")]
 
     def context(self) -> dict[str, Any]:
-        # E0: filter by per-score quality, not just top-level status.
-        # A stale/mislabeled live-with-fixture-scores contract must not feed ICT.
-        payload = self._load("context.v1.json")
-        if not payload:
-            return {"status": "unavailable", "scores": {}, "events": []}
-        age = self._age(payload)
-        status = payload.get("status", "unknown")
-        if status not in {"live", "delayed", "mixed"} or age is None or age > self.max_age:
-            stale_label = "stale" if status in {"live", "delayed", "mixed"} else status
-            return {"status": stale_label, "scores": {}, "events": [], "age_seconds": age}
-        raw_scores = payload.get("scores", []) or []
-        live_scores = {str(s.get("symbol")).upper(): s for s in raw_scores
-                       if s.get("symbol") and str(s.get("quality") or "live").lower() in {"live", "delayed"}}
-        suppressed = len(raw_scores) - len(live_scores)
-        if not live_scores:
-            return {"status": "fixture", "scores": {}, "events": [], "age_seconds": age,
-                    "suppressed_fixture": suppressed}
-        effective = "mixed" if suppressed else ("live" if status == "mixed" and not suppressed else status)
-        if effective == "mixed" and not suppressed:
-            effective = "live"
-        return {"status": effective, "scores": live_scores, "events": payload.get("high_impact_events", []),
-                "age_seconds": age, "suppressed_fixture": suppressed}
+        from services.context.shared_contract import context_status
+        state = context_status(self.directory, self.max_age)
+        payload = state["payload"] or {}
+        return {key: value for key, value in state.items() if key not in {"payload", "live_items"}} | {
+            "scores": {s["symbol"].upper(): s for s in state["live_items"] if s.get("symbol")},
+            "events": payload.get("high_impact_events", []) if state["usable"] else [],
+            "suppressed_fixture": state["coverage"]["suppressed"],
+        }
 
 
 def relevant_currencies(canonical: str) -> Optional[set[str]]:
@@ -623,8 +609,12 @@ class IctAlertWorker:
                                    last_closed_bar=str(data.get('last_closed_time') or ''), ok=True, error=None)
             bars_by_tf[tf] = data.get("bars", [])
             # Closed bars feed the chart from last-good and the idea lifecycle.
+            # M15 keeps ICT_VP_BARS_KEEP (90-day VP window); others stay bounded.
             try:
-                self.store.upsert_bars(symbol, tf, bars_by_tf[tf], keep=max(2000, config.ICT_BARS * 2))
+                keep = max(2000, config.ICT_BARS * 2)
+                if tf == "M15":
+                    keep = max(keep, int(getattr(config, "ICT_VP_BARS_KEEP", 10000)))
+                self.store.upsert_bars(symbol, tf, bars_by_tf[tf], keep=keep)
             except Exception:
                 logger.debug("closed-bar cache write failed for %s %s", symbol, tf, exc_info=True)
             server_offset = data.get("server_utc_offset_hours", server_offset)
@@ -1373,13 +1363,14 @@ class IctAlertWorker:
                     board_records[symbol] = sig
                 def intent_inputs(open_sig):
                     from services.dema_supertrend_indicators import dst_risk_context
-                    index = next(i for i, value in enumerate(sigs) if value["time"] == open_sig["time"])
-                    prefix = [b for b in bars if str(b.get("time") or "") <= str(open_sig["time"])]
+                    open_time = str(open_sig.get("time") or "")
+                    index = next(i for i, value in enumerate(sigs) if str(value.get("time") or "") == open_time)
+                    prefix = [b for b in bars if str(b.get("time") or "") <= open_time]
                     offset = self.offset()
                     seconds = TIMEFRAME_SECONDS.get(tf, 900)
-                    close = watermark_mod.broker_close_epoch(open_sig["time"], tf, offset)
+                    close = watermark_mod.broker_close_epoch(open_time, tf, offset)
                     current = watermark_mod.broker_close_epoch(server_now_from_offset(offset), tf, offset) - seconds
-                    actionable = (str(open_sig["time"]) == str(sigs[-1].get("time"))
+                    actionable = (open_time == str(sigs[-1].get("time"))
                                   and close is not None and close <= current <= close + seconds + 120)
                     # Freeze current news only for an actionable opening. Historical
                     # prefixes have no reliable news snapshot; retry reads this input,

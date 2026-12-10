@@ -27,6 +27,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "bridge", _ForbiddenBridge())
     monkeypatch.setattr(main, "_worker_snapshot_resilient", _ForbiddenBridge())
     monkeypatch.setattr(main, "_command", _ForbiddenBridge())
+    monkeypatch.setattr(config, "ICT_VP_SYMBOLS", '{"XAUUSD":{"price_step":0.25,"expected_m15_bars":96}}')
     return TestClient(main.app), store
 
 
@@ -70,6 +71,18 @@ def test_vp_post_rejects_unsupported_source_with_422(client):
     response = api.post("/api/ict/vp/diagnostic/runs", json={"days": 90, "sources": ["live", "external"]})
 
     assert response.status_code == 422
+    assert store.list_vp_runs() == []
+
+
+def test_vp_post_rejects_empty_symbol_config_with_actionable_422(client, monkeypatch):
+    api, store = client
+    monkeypatch.setattr(config, "ICT_VP_SYMBOLS", "{}")
+
+    response = api.post("/api/ict/vp/diagnostic/runs", json={"days": 90, "sources": ["live"]})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "no_symbols_configured"
+    assert "ICT_VP_SYMBOLS" in response.json()["detail"]["message"]
     assert store.list_vp_runs() == []
 
 

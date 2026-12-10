@@ -51,7 +51,7 @@ def _asset_class(canonical: str) -> str:
 
 
 def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = None,
-                  include_context: bool = False) -> dict[str, Any]:
+                  include_context: bool = False, shared_context: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """The §7.2 payload for one idea.
 
     Task 11 (H3/H7): with ``include_context=True`` the payload becomes the
@@ -153,6 +153,8 @@ def build_payload(idea: dict[str, Any], *, probability: dict[str, Any] | None = 
         raw_ctx = features.get("context")
         payload["input_contract"] = INPUT_CONTRACT_V3
         payload["context"] = validated_context(raw_ctx) if isinstance(raw_ctx, dict) else None
+        if shared_context and shared_context.get("usable") is True and shared_context.get("payload"):
+            payload["external_context"] = {**shared_context["payload"], "scores": shared_context["live_items"]}
     return payload
 
 

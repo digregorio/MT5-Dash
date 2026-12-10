@@ -111,14 +111,35 @@ export function Heatmap({ cells, currency = 'USD' }) {
 }
 
 /** Cumulative P/L line with drawdown shading. */
-export function EquityLine({ points, currency = 'USD' }) {
+export function EquityLine({ points, currency = 'USD', dateFrom, dateTo }) {
   if (!points.length) return <div className="empty small">Sem dados</div>;
+  // Empty date strings are intentional open analysis bounds; omitted props
+  // preserve the legacy chart contract for other callers.
+  const bounded = dateFrom !== undefined || dateTo !== undefined;
+  // Date-only selections are local calendar days, not UTC instants.
+  const start = dateFrom ? `${dateFrom}T00:00:00` : points[0].time;
+  const end = dateTo ? `${dateTo}T23:59:59.999` : points.at(-1).time;
+  const plot = bounded ? [
+    { time: start, cumulative_profit: 0, drawdown: 0 },
+    ...points,
+    { ...points.at(-1), time: end },
+  ] : points;
   const w = 900, h = 280, p = { l: 70, r: 20, t: 16, b: 30 };
-  const vals = points.map(x => Number(x.cumulative_profit || 0));
+  const vals = plot.flatMap(x => bounded
+    ? [Number(x.cumulative_profit || 0), Number(x.cumulative_profit || 0) - Number(x.drawdown || 0)]
+    : [Number(x.cumulative_profit || 0)]);
   const min = Math.min(0, ...vals), max = Math.max(0, ...vals), range = Math.max(1e-9, max - min);
-  const px = i => p.l + (i / Math.max(1, points.length - 1)) * (w - p.l - p.r), py = v => p.t + (max - v) / range * (h - p.t - p.b);
-  const line = points.map((x, i) => `${i ? 'L' : 'M'}${px(i)},${py(Number(x.cumulative_profit || 0))}`).join(' ');
-  const dd = points.map((x, i) => `${i ? 'L' : 'M'}${px(i)},${py(Number(x.cumulative_profit || 0) - Number(x.drawdown || 0))}`).join(' ');
+  const from = new Date(start).getTime(), span = new Date(end).getTime() - from;
+  const px = i => {
+    const time = new Date(plot[i].time).getTime();
+    const ratio = bounded && span > 0 && Number.isFinite(time)
+      ? Math.max(0, Math.min(1, (time - from) / span))
+      : i / Math.max(1, plot.length - 1);
+    return p.l + ratio * (w - p.l - p.r);
+  };
+  const py = v => p.t + (max - v) / range * (h - p.t - p.b);
+  const line = plot.map((x, i) => `${i ? 'L' : 'M'}${px(i)},${py(Number(x.cumulative_profit || 0))}`).join(' ');
+  const dd = plot.map((x, i) => `${i ? 'L' : 'M'}${px(i)},${py(Number(x.cumulative_profit || 0) - Number(x.drawdown || 0))}`).join(' ');
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="chart-svg" role="img" aria-label="curva acumulada">
       <line x1={p.l} x2={w - p.r} y1={py(0)} y2={py(0)} stroke="#82909a" strokeDasharray="6 6" />
@@ -127,8 +148,8 @@ export function EquityLine({ points, currency = 'USD' }) {
       <path d={dd} fill="none" stroke={RED} strokeWidth="1" strokeDasharray="3 4" opacity=".8" />
       <path d={line} fill="none" stroke={GREEN} strokeWidth="2.5" />
       <text x={w - p.r} y={p.t + 4} textAnchor="end" className="axis-label">— pico (drawdown = distância até a linha verde)</text>
-      <text x={p.l} y={h - 8} className="axis-label">{shortDate(points[0].time)}</text>
-      <text x={w - p.r} y={h - 8} textAnchor="end" className="axis-label">{shortDate(points.at(-1).time)}</text>
+      <text x={p.l} y={h - 8} className="axis-label">{shortDate(bounded ? start : points[0].time)}</text>
+      <text x={w - p.r} y={h - 8} textAnchor="end" className="axis-label">{shortDate(bounded ? end : points.at(-1).time)}</text>
     </svg>
   );
 }

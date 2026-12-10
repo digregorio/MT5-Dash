@@ -112,7 +112,7 @@ def _shadow_summary(rows: list[dict[str, Any]], min_labelled: int, min_per_arm: 
 
 def shadow_report(rows: list[dict[str, Any]], *, min_labelled: int = 100, min_per_arm: int = 30) -> dict[str, Any]:
     """Unique ideas and cluster CIs; no pooling model/prompt groups to qualify."""
-    by_group: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    by_group: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     # A stored review may be repeated by the query/caller. Keep one observation
     # per idea/model/prompt (newest first in the storage projection).
     seen = set()
@@ -120,7 +120,7 @@ def shadow_report(rows: list[dict[str, Any]], *, min_labelled: int = 100, min_pe
     for row in rows:
         if row.get("idea_id") is None:
             continue
-        group = (str(row.get("model") or ""), str(row.get("prompt_version") or ""))
+        group = tuple(str(row.get(k) or "legacy") for k in ("model", "prompt_version", "review_stage", "cohort_id"))
         key = (str(row["idea_id"]), *group)
         if key in seen:
             continue
@@ -128,8 +128,9 @@ def shadow_report(rows: list[dict[str, Any]], *, min_labelled: int = 100, min_pe
         clean.append(row)
         by_group.setdefault(group, []).append(row)
     report = _shadow_summary(clean, min_labelled, min_per_arm)
-    groups = [{"model": m, "prompt_version": p, **_shadow_summary(items, min_labelled, min_per_arm)}
-              for (m, p), items in by_group.items()]
+    groups = [{"model": m, "prompt_version": p, "review_stage": stage, "cohort_id": cohort,
+               **_shadow_summary(items, min_labelled, min_per_arm)}
+              for (m, p, stage, cohort), items in by_group.items()]
     report["groups"] = groups
     report["gate_ready"] = bool(report["gate_ready"] and groups and all(g["gate_ready"] for g in groups))
     report["sample_unit"] = "idea_id"
@@ -154,16 +155,25 @@ def paired_v2v3(rows: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         if row.get("verdict") not in ("operar", "aguardar", "descartar"):
             continue
-        key = (str(row.get("idea_id")), str(row.get("model")))
+        prospective = any(k in row for k in ("cohort_id", "review_stage", "comparison_id", "snapshot_hash"))
+        if prospective and (row.get("cohort_id") in (None, "", "legacy")
+                            or row.get("review_stage") not in ("armada", "na_zona")
+                            or not row.get("comparison_id") or not row.get("snapshot_hash")
+                            or not row.get("comparison_eligible")):
+            continue
+        key = tuple(str(row.get(k) or "legacy") for k in
+                    ("idea_id", "model", "review_stage", "cohort_id", "comparison_id", "snapshot_hash"))
         by_key.setdefault(key, {}).setdefault(str(row.get("prompt_version")), row)
     pairs = [(v["ict-review-v2"], v["ict-review-v3"]) for v in by_key.values()
              if "ict-review-v2" in v and "ict-review-v3" in v
              and _rs_effective(v["ict-review-v2"]) is not None and _rs_effective(v["ict-review-v3"]) is not None]
     report = _paired_summary(pairs)
-    by_model: dict[str, list[tuple[dict, dict]]] = {}
+    by_model: dict[tuple, list[tuple[dict, dict]]] = {}
     for a, b in pairs:
-        by_model.setdefault(str(a.get("model") or ""), []).append((a, b))
-    report["groups"] = [{"model": model, **_paired_summary(items)} for model, items in by_model.items()]
+        key = tuple(str(a.get(k) or "legacy") for k in ("model", "review_stage", "cohort_id"))
+        by_model.setdefault(key, []).append((a, b))
+    report["groups"] = [{"model": model, "review_stage": stage, "cohort_id": cohort, **_paired_summary(items)}
+                        for (model, stage, cohort), items in by_model.items()]
     report["sample_unit"] = "idea_id"
     return report
 
@@ -206,22 +216,35 @@ def _paired_summary(pairs: list[tuple[dict, dict]]) -> dict[str, Any]:
 
 
 def promotion_decision(report: dict[str, Any], paired: dict[str, Any], *,
-                       min_labelled: int = 100, min_paired: int = 30) -> dict[str, Any]:
+                       min_labelled: int = 100, min_paired: int = 30,
+                       paired_models: set[str] | None = None) -> dict[str, Any]:
     """Decisão advisory: `ready_for_human_approval` + motivos (nunca liga o gate).
 
     P1-05: 30 pares 'todos aguardar' nunca promovem — exige pares 'operar'
     com limite inferior do IC pareado >= 0 e E[R] líquido > 0.
     """
     reasons: list[str] = []
-    paired_models = {g.get("model") for g in paired.get("groups") or []}
+    required = ({g.get("model") for g in report.get("groups") or []}
+                if paired_models is None else paired_models)
+    paired_groups = {tuple(g.get(k, "legacy") for k in ("model", "review_stage", "cohort_id")): g
+                     for g in paired.get("groups") or []}
+    group_decisions = []
     for group in report.get("groups") or []:
-        if group.get("model") not in paired_models:
-            reasons.append(f"sem evidência pareada para o grupo {group.get('model')}")
-    for group in paired.get("groups") or []:
-        if (group.get("pairs", 0) < min_paired or (group.get("v3") or {}).get("n", 0) < min_paired
-                or (group.get("diff_ci95_lo") is None or group["diff_ci95_lo"] < 0)
-                or not (group.get("v3_operate_net_exp_r") or 0) > 0):
-            reasons.append(f"evidência pareada insuficiente no grupo {group.get('model')}")
+        key = tuple(group.get(k, "legacy") for k in ("model", "review_stage", "cohort_id"))
+        local = []
+        if not group.get("gate_ready") or group.get("labelled", 0) < min_labelled:
+            local.append("mínimos financeiros/IC insuficientes no grupo")
+        needs_pair = group.get("model") in required
+        evidence = paired_groups.get(key, {})
+        if needs_pair and (evidence.get("pairs", 0) < min_paired
+                           or (evidence.get("v3") or {}).get("n", 0) < min_paired
+                           or evidence.get("diff_ci95_lo") is None or evidence["diff_ci95_lo"] < 0
+                           or not (evidence.get("v3_operate_net_exp_r") or 0) > 0):
+            local.append("evidência pareada insuficiente no grupo")
+        reasons.extend(f"{reason} {key}" for reason in local)
+        group_decisions.append({**{k: group.get(k) for k in ("model", "prompt_version", "review_stage", "cohort_id")},
+                                "ready_for_human_approval": not local, "reasons": local,
+                                "pairing": "required" if needs_pair else "not_applicable"})
     if not report.get("gate_ready"):
         reasons.append("gate de sombra não pronto (inclui mínimos por grupo)")
     if report.get("labelled", 0) < min_labelled:
@@ -232,9 +255,9 @@ def promotion_decision(report: dict[str, Any], paired: dict[str, Any], *,
         reasons.append("E[R](operar) não supera E[R](aguardar)")
     if not ((report.get("difference") or {}).get("ci95_lo") or 0) > 0:
         reasons.append("IC95 da diferença não é positivo")
-    if paired.get("pairs", 0) < min_paired:
+    if required and paired.get("pairs", 0) < min_paired:
         reasons.append(f"pares v2×v3 {paired.get('pairs', 0)} < {min_paired} (v3 ainda não mensurável)")
-    else:
+    elif required:
         v3_op = paired.get("v3") or {}
         if v3_op.get("n", 0) < min_paired:
             reasons.append(f"pares v3 operar {v3_op.get('n', 0)} < {min_paired}")
@@ -243,6 +266,12 @@ def promotion_decision(report: dict[str, Any], paired: dict[str, Any], *,
         diff, lo = paired.get("exp_r_diff_v3_minus_v2"), paired.get("diff_ci95_lo")
         if diff is None or lo is None or diff < 0 or lo < 0:
             reasons.append("não inferioridade v3×v2 não demonstrada pelo IC95 pareado")
+    criteria = f"n_rotulada>={min_labelled}, E[R]liquido>0, diff_ic95>0"
+    if required:
+        criteria += f", pares_v2v3>={min_paired} com operar e v3>=v2 pareado"
+    else:
+        criteria += " (pareamento v2×v3 não aplicável: nenhum braço LLM na central)"
     return {"ready_for_human_approval": not reasons, "reasons": reasons,
+            "groups": group_decisions, "pairing": "required" if required else "not_applicable",
             "requires_human": True, "auto_gate": False,
-            "criteria": f"n_rotulada>={min_labelled}, E[R]liquido>0, diff_ic95>0, pares_v2v3>={min_paired} com operar e v3>=v2 pareado"}
+            "criteria": criteria}

@@ -82,6 +82,10 @@ class AutomationWatch:
             return True
         if getattr(runtime, 'armed', False) or getattr(runtime, 'fired_rule', None) or getattr(runtime, 'busy', False):
             return True
+        # Recusado pelo risco pré-trade: re-arme automático aqui passaria por
+        # fora do gate. Só um save/arm explícito do operador pode destravar.
+        if getattr(plan, 'risk_blocked', False):
+            return True
         # An explicit operator disarm must stick: only a fresh plan save (the
         # AUTOMATION_PLAN_REPLACE path, which resets the runtime) or a worker
         # restart may re-arm. Without this, the disarm is overwritten on the
