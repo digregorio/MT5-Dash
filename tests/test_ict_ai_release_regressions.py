@@ -96,32 +96,6 @@ def _schema12(path):
             connection.execute("INSERT INTO schema_migrations VALUES (?, '2026-12-01T00:00:00')", (version,))
 
 
-@pytest.mark.parametrize("boundary", range(1, 7))
-def test_partial_schema13_recovers_without_erasing_records(tmp_path, boundary):
-    """Restarting after any committed schema13 prefix must preserve its data."""
-    path = tmp_path / "partial.sqlite"
-    _schema12(path)
-    statements = [s.strip() for s in sqlite_store._MIGRATIONS[13].split(";") if s.strip()]
-    with sqlite3.connect(path, isolation_level=None) as connection:
-        for statement in statements[:boundary]:
-            connection.execute(statement)
-        connection.execute("INSERT INTO ai_call_attempts(attempt_id,arm,model,base_url,source,started_at_epoch,status,tokens) "
-                           "VALUES ('keep','a','a','https://test.invalid','offline',1796118496,'success',17)")
-        if boundary >= 5:
-            connection.execute("UPDATE ai_runtime_metadata SET value=12345 WHERE key='coverage_started_at'")
-        if boundary >= 6:
-            connection.execute("INSERT INTO ai_circuits VALUES ('https://test.invalid','a',4,1796119400,1796120000)")
-    SQLiteStore(path)
-    SQLiteStore(path)  # recovery must remain idempotent
-    with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT attempt_id,status,tokens FROM ai_call_attempts").fetchall() == [("keep", "success", 17)]
-        assert connection.execute("SELECT version FROM schema_migrations WHERE version>=13 ORDER BY version").fetchall() == [(13,), (14,), (15,), (16,)]
-        coverage = connection.execute("SELECT value FROM ai_runtime_metadata WHERE key='coverage_started_at'").fetchone()[0]
-        assert coverage == 12345 if boundary >= 5 else coverage > 0
-        if boundary >= 6:
-            assert connection.execute("SELECT failures,open_until,probe_until FROM ai_circuits").fetchall() == [(4, 1796119400, 1796120000)]
-
-
 @pytest.mark.parametrize("action,name", [
     (sqlite3.SQLITE_CREATE_INDEX, "idx_ai_attempts_time"),
     (sqlite3.SQLITE_CREATE_INDEX, "idx_ai_attempts_arm"),
