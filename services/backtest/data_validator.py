@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple
 from datetime import datetime, timedelta
 
+from utils.asset_classification import ASSET_TYPES, classify_symbol
+
 logger = logging.getLogger(__name__)
 
 
@@ -50,6 +52,8 @@ class DataValidationReport:
     # Context data (for MTF strategies)
     context_bars: Optional[int] = None
     context_valid: bool = True
+    asset_class: str = "forex"
+    calendar: str = "weekdays"
     
     def get_status_emoji(self) -> str:
         """Return emoji status indicator"""
@@ -77,21 +81,30 @@ BARS_PER_DAY = {
 }
 
 
-def _estimate_expected_bars(start: datetime, end: datetime, timeframe: int) -> int:
-    """Estimate expected number of bars for a date range.
-    
-    Accounts for weekends (forex closed) approximately.
-    """
+def _normalize_asset_class(asset_class: Optional[str]) -> str:
+    value = str(asset_class or "forex").strip().lower()
+    known = {item.key for item in ASSET_TYPES}
+    if value not in known:
+        raise ValueError(f"Unknown asset_class: {asset_class!r}")
+    return value
+
+
+def _calendar_for_asset(asset_class: Optional[str]) -> str:
+    return "24/7" if _normalize_asset_class(asset_class) == "crypto" else "weekdays"
+
+
+def _estimate_expected_bars(start: datetime, end: datetime, timeframe: int,
+                            asset_class: str = "forex") -> int:
+    """Estimate expected bars using the asset's trading calendar."""
+    asset_class = _normalize_asset_class(asset_class)
     total_days = (end - start).days + 1
-    
-    # Forex closed ~2/7 days (weekends)
-    trading_days = total_days * 5 / 7
-    
+    trading_days = total_days if asset_class == "crypto" else total_days * 5 / 7
     bars_per_day = BARS_PER_DAY.get(timeframe, 96)
     return int(trading_days * bars_per_day)
 
 
-def _detect_gaps(df: pd.DataFrame, timeframe: int) -> Tuple[List[DataGap], int, int]:
+def _detect_gaps(df: pd.DataFrame, timeframe: int,
+                 asset_class: str = "forex") -> Tuple[List[DataGap], int, int]:
     """Detect gaps in data and classify them.
     
     Returns:
@@ -132,8 +145,10 @@ def _detect_gaps(df: pd.DataFrame, timeframe: int) -> Tuple[List[DataGap], int, 
             # Calculate missing bars
             missing = int(actual_gap / expected_gap) - 1
             
-            # Check if it's a weekend gap (Friday -> Sunday/Monday)
-            is_weekend = (prev_time.weekday() == 4 and curr_time.weekday() in [0, 6])
+            # Forex weekend closures are expected; crypto trades 24/7, so the
+            # same gap is anomalous there.
+            is_weekend = (asset_class != "crypto" and prev_time.weekday() == 4
+                          and curr_time.weekday() in [0, 6])
             
             gap_type = 'weekend' if is_weekend else 'data_missing'
             
@@ -158,7 +173,8 @@ def validate_backtest_data(
     start_date: datetime,
     end_date: datetime,
     df: Optional[pd.DataFrame] = None,
-    df_context: Optional[pd.DataFrame] = None
+    df_context: Optional[pd.DataFrame] = None,
+    asset_class: Optional[str] = None,
 ) -> DataValidationReport:
     """Validate data quality before running backtest.
     
@@ -169,6 +185,7 @@ def validate_backtest_data(
         end_date: Backtest end date
         df: Pre-fetched data (optional, will fetch if not provided)
         df_context: Context data for MTF strategies (optional)
+        asset_class: Validation calendar class; inferred from symbol when omitted.
         
     Returns:
         DataValidationReport with complete validation results
@@ -176,8 +193,11 @@ def validate_backtest_data(
     warnings = []
     errors = []
     
-    # Estimate expected bars
-    expected_bars = _estimate_expected_bars(start_date, end_date, timeframe)
+    asset_class = _normalize_asset_class(asset_class or classify_symbol(symbol).key)
+    calendar = _calendar_for_asset(asset_class)
+
+    # Estimate expected bars using this asset's calendar.
+    expected_bars = _estimate_expected_bars(start_date, end_date, timeframe, asset_class)
     
     # Get actual data if not provided
     if df is None:
@@ -197,7 +217,9 @@ def validate_backtest_data(
     coverage_pct = (total_bars / expected_bars * 100) if expected_bars > 0 else 0
     
     # Gap detection
-    gaps, weekend_gaps, unexpected_gaps = _detect_gaps(df, timeframe) if not df.empty else ([], 0, 0)
+    gaps, weekend_gaps, unexpected_gaps = _detect_gaps(
+        df, timeframe, asset_class=asset_class,
+    ) if not df.empty else ([], 0, 0)
     
     # Validation logic
     is_valid = True
@@ -244,7 +266,9 @@ def validate_backtest_data(
         warnings=warnings,
         errors=errors,
         context_bars=context_bars,
-        context_valid=context_valid
+        context_valid=context_valid,
+        asset_class=asset_class,
+        calendar=calendar,
     )
 
 
