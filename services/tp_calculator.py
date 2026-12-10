@@ -216,8 +216,6 @@ def calculate_aggregate_take_profit(
             # Both gains and losses reveal the account-currency sensitivity.
             # Some CFDs report tick values in the instrument's profit currency;
             # falling back merely because a trade is losing misprices its TP.
-            # Swap is a cash offset, already in floating_profit, not a price
-            # sensitivity. Including it here counts financing as price movement.
             row["profit_per_price"] = observed_profit / observed_move
             row["ratio_source"] = "observed_mt5_move"
         else:

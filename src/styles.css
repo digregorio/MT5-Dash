@@ -15,6 +15,27 @@
 @media(prefers-reduced-transparency:reduce){aside,.panel,.toolbar{background:#0b1117 !important;backdrop-filter:none !important}}
 @media(prefers-contrast:more){.panel{border-color:#3a5a3a}.panel,.metric,.extreme{border-width:2px}}
 
+.dst-shadow-panel{min-width:0;border-color:#3a4a54}
+.dst-shadow-notice{margin:0 0 14px;padding:12px 14px;border:1px solid #6b5a2e;border-left:4px solid #f2c879;border-radius:6px;background:#201d15;color:#f3dfad;font-size:.8rem}
+.dst-shadow-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 14px;color:#bdc9cf;font-size:.76rem}
+.dst-shadow-error{padding:9px 12px;border:1px solid #713b3b;border-radius:5px;color:#ffb1b1;background:#241719;font-size:.78rem}
+.dst-shadow-rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.dst-shadow-rules p{margin:0;padding:11px 12px;background:#0d151b;border:1px solid var(--line);border-radius:6px;color:#c7d1d6;font-size:.74rem}
+.dst-shadow-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.dst-shadow-metrics>div,.dst-shadow-decision-counts>div{min-width:0;padding:11px 12px;background:#0d151b;border:1px solid var(--line);border-radius:6px}
+.dst-shadow-metrics span,.dst-shadow-metrics b{display:block}
+.dst-shadow-metrics span{color:var(--muted);font-size:.68rem}
+.dst-shadow-metrics b{margin-top:4px;font:600 1.15rem ui-monospace,SFMono-Regular,Consolas,monospace}
+.dst-shadow-decision-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 6px}
+.dst-shadow-decision-counts>div{display:grid;gap:3px;color:#c7d1d6;font-size:.7rem}
+.dst-shadow-decision-counts>div>b{margin-bottom:3px;color:#edf3f5;text-transform:capitalize}
+.dst-shadow-decision{display:grid;justify-items:start;gap:3px;min-width:118px}
+.dst-shadow-decision small{max-width:180px;color:var(--muted);font-size:.65rem;white-space:normal}
+.dst-shadow-pages{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:12px;font-size:.76rem}
+.dst-shadow-pages button{min-width:90px}
+@media(max-width:850px){.dst-shadow-rules{grid-template-columns:1fr}.dst-shadow-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.dst-shadow-decision-counts{grid-template-columns:1fr}.dst-shadow-pages{gap:8px}.dst-shadow-pages button{min-width:72px;padding:8px}}
+
 /* #10: fila/zona viva/gráfico ICT */
 .ict-chips{display:inline-flex;gap:5px;flex-wrap:wrap}
 .ict-chip{padding:2px 7px;border:1px solid #287b59;color:#62e2a2;font:10px ui-monospace,Consolas,monospace;border-radius:999px}

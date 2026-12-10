@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import config
+import pytest
 from services.ict import alert_worker as aw
 from services.storage.sqlite_store import SQLiteStore
 
@@ -16,6 +17,133 @@ _spec = _ilu.spec_from_file_location("_ict_engine_tests", Path(__file__).with_na
 _engine_tests = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(_engine_tests)
 _bullish_setup_series = _engine_tests._bullish_setup_series
+
+
+def _shadow_cycle(path, monkeypatch, *, enabled, decision='kept', mode='shadow', action='NO_GO',
+                  failure=None, catchup=False):
+    import builtins
+    import copy
+    import services.dema_supertrend_indicators as indicators
+    import services.dst_shadow_capture as shadow
+    from services.ai import drex_adapter
+    from services.dema_supertrend_tracker import DemaSupertrendTracker
+    from services.storage.dst_shadow_store import DstShadowStore
+    from test_dst_shadow_filters import bars
+
+    path.mkdir(exist_ok=True)
+    data = bars(702)
+    sigs = indicators.signal_series(data)
+    for i in (700, 701):
+        sigs[i].update(entry_armed=True, trend=1 if i == 700 else -1,
+                       plan={'stop': 150 if i == 700 else 200}, flipped_on_last_bar=True)
+    if decision == 'rejected':
+        sigs[699]['flipped_on_last_bar'] = True
+        sigs[698]['flipped_on_last_bar'] = True
+    if decision == 'unknown':
+        data[5]['open'] = 200
+    if catchup:
+        data.append(bars(703)[-1])
+        sigs.append(dict(sigs[-1], time=data[-1]['time'], entry_armed=False))
+    monkeypatch.setattr(indicators, 'signal_series', lambda b, **k: sigs[:len(b)])
+    monkeypatch.setattr(config, 'DST_SHADOW_FILTERS_ENABLED', enabled)
+    archive_path = path / 'shadow.sqlite'
+    monkeypatch.setattr(config, 'DST_SHADOW_DB_PATH', archive_path)
+    monkeypatch.setattr(config, 'DST_DREX_RISK_GATE', True)
+    monkeypatch.setattr(config, 'DST_DREX_RISK_GATE_MODE', mode)
+    calls = []
+
+    def gate(*args, **kwargs):
+        calls.append(copy.deepcopy((args, kwargs)))
+        return dict(action=action, status='ok', reasons=['fixture'])
+
+    monkeypatch.setattr(drex_adapter, 'dst_risk_gate', gate)
+    bridge = FakeBridge(data, data[-1]['time'])
+    worker, store, notifier = _worker(path, bridge, _contracts(path, status='unavailable'), monkeypatch)
+    worker.server_offset_hours = 2
+    alerts = []
+    worker._alert = lambda *a, **k: alerts.append((a, k))
+    worker._dst_market_context = lambda *a: {}
+    worker._dst_tracker = DemaSupertrendTracker(store)
+    worker._dst_tracker.last_bar['EURUSD|M15'] = data[699]['time']
+    worker._dst_tracker._persist()
+    monkeypatch.setattr(store, 'list_bars', lambda symbol, *a, **k: data if symbol == 'EURUSD' else [])
+
+    def fail(*args, **kwargs):
+        raise OSError('injected')
+
+    if failure == 'import':
+        real_import = builtins.__import__
+
+        def guarded_import(name, *args, **kwargs):
+            if name == 'services.dst_shadow_capture':
+                raise ImportError('injected')
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, '__import__', guarded_import)
+    elif failure in ('init', 'features', 'write', 'checkpoint'):
+        target, attr = {'init': (shadow, 'load_manifest'), 'features': (shadow, 'feature_series'),
+                        'write': (DstShadowStore, 'append_batch'), 'checkpoint': (shadow, 'checkpoint')}[failure]
+        monkeypatch.setattr(target, attr, fail)
+    elif failure == 'annotate':
+        annotate = worker._dst_tracker.annotate
+        monkeypatch.setattr(worker._dst_tracker, 'annotate',
+                            lambda trade, **kw: fail() if 'shadow_filter' in kw else annotate(trade, **kw))
+    worker._dema_supertrend_alerts()
+    rows = DstShadowStore(archive_path, readonly=True).read_records('observation') if archive_path.exists() else []
+    trades = [{k: v for k, v in t.items() if k != 'shadow_filter'} for t in store.dst_history(limit=100)['items']]
+    return dict(trades=trades, alerts=alerts, notifications=notifier.sent, seen=set(store.get_value('dst_last_signal', {})),
+                drex_calls=calls, get_rates_count=sum(a == 'GET_RATES' for a, _ in bridge.commands), rows=rows,
+                worker=worker, store=store, data=data, archive=archive_path)
+
+
+@pytest.mark.parametrize('decision', ['kept', 'rejected', 'unknown'])
+def test_dst_shadow_kept_rejected_unknown_preserve_alerts(tmp_path, monkeypatch, decision):
+    with monkeypatch.context() as mp:
+        disabled = _shadow_cycle(tmp_path / 'disabled', mp, enabled=False, decision=decision)
+    enabled = _shadow_cycle(tmp_path / 'enabled', monkeypatch, enabled=True, decision=decision)
+    for key in ('trades', 'alerts', 'notifications', 'seen', 'drex_calls', 'get_rates_count'):
+        assert enabled[key] == disabled[key]
+    assert enabled['rows'][-1]['payload']['decisions']['combined'] == decision
+    assert disabled['rows'] == []
+
+
+@pytest.mark.parametrize('failure', ['init', 'import', 'features', 'write', 'annotate', 'checkpoint'])
+def test_dst_shadow_failure_does_not_skip_close_or_signal_alert(tmp_path, monkeypatch, failure):
+    result = _shadow_cycle(tmp_path, monkeypatch, enabled=True, failure=failure)
+    assert {a[0] for a, _ in result['alerts']} == {'DST_TRADE_CLOSED', 'DST_SIGNAL'}
+    assert len(result['trades']) == 2
+
+
+def test_dst_shadow_multiple_catchup_entries(tmp_path, monkeypatch):
+    result = _shadow_cycle(tmp_path, monkeypatch, enabled=True, catchup=True)
+    assert [r['payload']['entry_time'] for r in result['rows']] == [b['time'] for b in result['data'][700:702]]
+    assert [a[0] for a, _ in result['alerts']] == ['DST_TRADE_CLOSED']
+
+
+def test_dst_shadow_restart_does_not_duplicate_observations(tmp_path, monkeypatch):
+    from services.storage.dst_shadow_store import DstShadowStore
+
+    result = _shadow_cycle(tmp_path, monkeypatch, enabled=True)
+    restarted, _, _ = _worker(tmp_path, result['worker'].bridge, result['worker'].contracts, monkeypatch)
+    restarted.server_offset_hours = 2
+    monkeypatch.setattr(restarted.store, 'list_bars', lambda symbol, *a, **k: result['data'] if symbol == 'EURUSD' else [])
+    restarted._dema_supertrend_alerts()
+    archive = DstShadowStore(result['archive'], readonly=True)
+    assert len(archive.read_records('observation')) == 2
+    assert len(archive.read_records('batch')) == 1
+
+
+@pytest.mark.parametrize('action,alerts', [('GO', 2), ('NO_GO', 1)])
+def test_existing_drex_enforce_unchanged(tmp_path, monkeypatch, action, alerts):
+    result = _shadow_cycle(tmp_path, monkeypatch, enabled=True, mode='enforce', action=action)
+    assert len(result['alerts']) == alerts
+    assert len(result['rows']) == 2
+
+
+def test_dst_shadow_disabled_does_not_import_capture(tmp_path, monkeypatch):
+    result = _shadow_cycle(tmp_path, monkeypatch, enabled=False, failure='import')
+    assert not result['archive'].exists()
+    assert len(result['alerts']) == 2
 
 
 class FakeBridge:

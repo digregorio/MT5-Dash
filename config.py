@@ -196,6 +196,11 @@ DST_MIN_BARS = int(os.getenv("DST_MIN_BARS", "700"))
 # DEMA length of the DST signal standard (Task 5): risk context must measure
 # the distance to the SAME DEMA the strategy signals on, never a shorter one.
 DST_DEMA_LENGTH = int(os.getenv("DST_DEMA_LENGTH", "200"))
+DST_SHADOW_FILTERS_ENABLED = os.getenv("DST_SHADOW_FILTERS_ENABLED", "false").strip().lower() == "true"
+_DST_PROJECT_ROOT = Path(__file__).resolve().parent
+DST_SHADOW_MANIFEST_PATH = _DST_PROJECT_ROOT / os.getenv(
+    "DST_SHADOW_MANIFEST_PATH", "docs/experiments/dst-shadow-v1.manifest.json")
+DST_SHADOW_DB_PATH = _DST_PROJECT_ROOT / os.getenv("DST_SHADOW_DB_PATH", "data/dst-shadow-v1.sqlite")
 
 # Drex policy engine (D3): limiares POR AÇÃO — errar SETUP_A custa mais que
 # errar SETUP_B. H4 rege direção; M15 dispara; H1 resolve conflito (no doc).

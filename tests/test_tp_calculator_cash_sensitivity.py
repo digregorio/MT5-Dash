@@ -30,6 +30,7 @@ def test_swap_is_cash_offset_not_price_sensitivity(current, profit):
     result = calculate_aggregate_take_profit([position], 20.0)
     row = result['positions'][0]
     assert result['valid']
+    assert row['profit_per_price'] == 1.0
     # $1/point: a price of 125.13 yields $25.13 gross less $5 swap.
     assert row['recommended_tp'] == 125.13
     assert row['recommended_tp'] - 100.0 - 5.0 == pytest.approx(20.13)

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, Badge, Panel, Table, num, pct } from '../lib.jsx';
 import DstChart from '../dst/DstChart.jsx';
+import DstShadowPanel from '../components/DstShadowPanel.jsx';
 
 const TF_OPTIONS = ['M5', 'M15', 'M30', 'H1', 'H4'];
 const SHORT = s => String(s || '').toUpperCase();
@@ -297,6 +298,8 @@ export default function Strategies({ health }) {
     <DstBoard selected={symbol} onSelect={setSymbol}
       onEvaluate={sym => { setSymbol(sym); evaluate(sym); }}
       onBacktest={sym => { setSymbol(sym); backtest(sym); }} />
+
+    <DstShadowPanel />
 
     <Panel title="Console ao vivo"
       action={<div className="actions">
