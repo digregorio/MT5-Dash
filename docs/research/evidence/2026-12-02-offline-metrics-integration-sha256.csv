@@ -1,0 +1,13 @@
+path,bytes,sha256
+.superpowers/sdd/2026-12-02-historical-metrics/close_integration.py,6377,1e534b13dccfe0f5eaddbfcc72b73f8dd59040c8cd839a0baf7a116b9ab5dde7
+.superpowers/sdd/2026-12-02-historical-metrics/closure-verification.json,2278,c6a35759dfd88f33e11ae9c4e541c717fdc6689c178ae786c310758f3668111b
+.superpowers/sdd/2026-12-02-historical-metrics/integration-initial-result.json,622,68d2162cbff776697d5cf79a97e0563743664014299bc25a61cfff51602964fd
+.superpowers/sdd/2026-12-02-historical-metrics/integration-remote-after.log,175,6ad533531f767e4765a3bfacd75c1c10c8d8f92703295c82beb31f1d5bdfb7d4
+.superpowers/sdd/2026-12-02-historical-metrics/integration-remote-before.log,91,0689100796544c55a0a19a744470c00df6cdfc8c0853774cfc59447c019b85a0
+.superpowers/sdd/2026-12-02-historical-metrics/integration-worktrees-before.log,1015,c7b058e1d731552c6f71bbe52ccaaf797f080e5cda51e02c190dce2a3f505f64
+.superpowers/sdd/2026-12-02-historical-metrics/ledger-closure.md,15898,5e1e09d71c884766a2e1b25a1ee3521cd60012d1cc1b56f176d47bd81c9acb76
+.superpowers/sdd/2026-12-02-historical-metrics/push-research.log,1296,35cd75457f714efc83d602edb699f42142bef817e7e14393fae7e710d7f51e95
+.superpowers/sdd/2026-12-02-historical-metrics/push-target.log,250,5412b84d2c07875a215c9189dd46634554ccc9a7dfdd9ad8f49bb5644188f63b
+docs/research/evidence/2026-12-02-offline-metrics-integration.md,4289,9f0eeb73bd911b5c3fc74f6208373c110a31eba5eecf0f3d5c94be97031c07f8
+docs/research/evidence/2026-12-02-offline-metrics-sha256.csv,6176,eae14dbda553ec8b53d42214bb56b11695f6de33d4eaa95c8da21e8cd14a0cb3
+docs/superpowers/plans/2026-12-02-historical-metrics.md,6655,7b636ccdfb39102c555238d7b7d627dfc5007bba7d0f9326ae3b2675db670c1d

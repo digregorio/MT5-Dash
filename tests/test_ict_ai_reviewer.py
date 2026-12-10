@@ -161,6 +161,9 @@ def with_key(monkeypatch):
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
     monkeypatch.setattr(settings, "base_url", lambda: "https://vyceai.test/v1")
+    # Race-specific tests override this explicitly; other tests must not
+    # inherit production arms with different provider credentials.
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1"])
     vyce_client.reset_state()
     yield
     vyce_client.reset_state()

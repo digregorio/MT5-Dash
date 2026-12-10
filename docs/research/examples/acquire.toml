@@ -1,0 +1,34 @@
+# ILLUSTRATIVE FIXTURE ONLY. Parsing/dry-run is not authorization for MT5/G5.
+schema_version = 1
+root = "../../../data/research"
+archive = "../../../data/research/history.sqlite"
+
+[spec]
+schema_version = 1
+source = {source_uid="fixture-example", broker_server="EXAMPLE-NOT-APPROVED", feed_label="fixture"}
+series = [{source_uid="fixture-example", broker_symbol="GOLD", timeframe="M15"}]
+requested = {start="2020-01-01T00:00:00Z", end="2020-01-03T00:00:00Z"}
+closed_at_utc = "2020-01-03T00:00:00Z"
+refresh = false
+m5_chunk_days = 7
+other_chunk_days = 30
+max_attempts = 3
+
+[spec.terminal]
+executable = "C:/EXAMPLE-NOT-PROVISIONED/research/terminal64.exe"
+expected_data_directory = "C:/EXAMPLE-NOT-PROVISIONED/research-data"
+forbidden_executables = ["C:/EXAMPLE-NOT-PROVISIONED/operations/terminal64.exe"]
+forbidden_data_directories = ["C:/EXAMPLE-NOT-PROVISIONED/operations-data"]
+exclusive_research_ack = false
+policy_exception_reference = ""
+provisioning_approval_reference = ""
+
+[[spec.descriptors]]
+source = {source_uid="fixture-example", broker_server="EXAMPLE-NOT-APPROVED", feed_label="fixture"}
+instrument_key = {source_uid="fixture-example", broker_symbol="GOLD"}
+instrument = {point_size=0.01, tick_size=0.01, digits=2, price_basis="bid", metadata_asof="2020-01-01T00:00:00Z", historical_assumption="Illustrative, NOT historical evidence", effective_range={start=0,end=4102444800}}
+clock = {profile_id="fixture-utc", source_epoch_basis="UTC", broker_offset_schedule=[{interval={start=0,end=4102444800}, offset_seconds=0}], tzdata_fingerprint="ILLUSTRATIVE", evidence=["synthetic UTC only"]}
+calendar = {profile_id="fixture-24x7", timezone="UTC", dated_closures=[], evidence=["synthetic, not a broker calendar"], weekly_open_intervals=[{weekday=0,start_second=0,end_second=86400},{weekday=1,start_second=0,end_second=86400},{weekday=2,start_second=0,end_second=86400},{weekday=3,start_second=0,end_second=86400},{weekday=4,start_second=0,end_second=86400},{weekday=5,start_second=0,end_second=86400},{weekday=6,start_second=0,end_second=86400}]}
+aliases = {GOLD="XAUUSD"}
+asset_classes = {version="fixture-v1", entries=[{source_uid="fixture-example",broker_symbol="GOLD",asset_class="metals"}]}
+evidence = ["ILLUSTRATIVE fixture; no real feed approval"]

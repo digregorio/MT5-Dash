@@ -90,6 +90,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="MT5 Operational Console API", version="3.0.0", lifespan=lifespan)
 
+from api.research import router as research_router
+app.include_router(research_router)
+
 
 @app.middleware("http")
 async def _auth_gate(request, call_next):

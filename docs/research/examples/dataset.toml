@@ -1,0 +1,14 @@
+# Destination is an immutable snapshot directory, not an operational store.
+schema_version = 1
+root = "../../../data/research"
+destination = "../../../data/research/datasets/example"
+
+[spec]
+schema_version = 1
+series = [{source_uid="fixture-example",broker_symbol="GOLD",timeframe="M15"}]
+context = {start="2020-01-01T00:00:00Z",end="2020-01-02T00:00:00Z"}
+evaluation = {start="2020-01-02T00:00:00Z",end="2020-01-02T12:00:00Z"}
+tail = {start="2020-01-02T12:00:00Z",end="2020-01-03T00:00:00Z"}
+closed_at_utc = "2020-01-03T00:00:00Z"
+coverage_policy = "require_complete"
+metadata = {purpose="ILLUSTRATIVE, not an approved campaign"}

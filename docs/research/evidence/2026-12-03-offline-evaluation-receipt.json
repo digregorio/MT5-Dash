@@ -1,0 +1,62 @@
+{
+  "added_sources": [
+    "services/research/evaluation.py",
+    "tests/research/evaluation_fixture.py",
+    "tests/research/test_bootstrap.py",
+    "tests/research/test_evaluation.py",
+    "tests/research/test_partitions.py",
+    "tests/research/test_quality_scopes.py"
+  ],
+  "claim_limit": "Engineering verification only; nominal equality is not causal equivalence, a green project suite, or historical profitability.",
+  "comparison": {
+    "path": "docs/research/evidence/2026-12-03-offline-evaluation-comparison.json",
+    "sha256": "3d2ba5f2fa2bcd6c6be954f9b937abebdbb10b8c7012061c5d024066aeb01524"
+  },
+  "evidence_inventory": {
+    "files": 62,
+    "path": "docs/research/evidence/2026-12-03-offline-evaluation-sha256.csv",
+    "sha256": "4e093c2cc9c0e2164ed7a0cd100be5ca8dbb66e29e0a75615975677cc254d592"
+  },
+  "exclusions": [
+    "receipt itself",
+    "CSV itself",
+    "mutable live ledger and plan; snapshots included",
+    "future documentation commit identity",
+    "all untracked bytes of other worktrees"
+  ],
+  "g3": "pending_explicit_human_acceptance",
+  "head_observed_at_closure": "7b1af5372fbbfc6b23a79fc0feef753cb07e40f6",
+  "implementation_base": "023168c2091d3502b27d4c8eb34f6ec17e8a8efc",
+  "independent_reviews": 1,
+  "inherited_source_count": 570,
+  "manifest_sha256": "273ac52ca35ed2583bba4fb7e2220ad98176fef27a713b7d18e062d86ad0655b",
+  "material_findings_fixed": 2,
+  "nominal_equal_to_four_baselines": true,
+  "preservation_check": "Preserved 230 inherited artifacts and 47 target paths; all source hashes verified.",
+  "preserved_inherited_artifacts": 230,
+  "preserved_target_head": "15bb796614e10c74b12a97e7f1a5bbcef58a29df",
+  "preserved_target_paths": 47,
+  "project_green": false,
+  "recorded_at_utc": "2026-12-03T01:52:46.928737+00:00",
+  "remote_integration": "not_authorized_not_performed",
+  "rereview": false,
+  "research_green": true,
+  "schema_version": 1,
+  "source_count": 576,
+  "tasks_12_14": "not_authorized_not_started",
+  "tested_source_head": "7b1af5372fbbfc6b23a79fc0feef753cb07e40f6",
+  "tests": {
+    "project": {
+      "duration_seconds": 1386.584313099971,
+      "exit": 1,
+      "path": ".superpowers/sdd/2026-12-03-historical-evaluation/final-project-complete.json",
+      "sha256": "132bf660efa47834f740c783b5df975ddc6476155bcb489b3dcf77fbf67f2d71"
+    },
+    "research": {
+      "duration_seconds": 914.8326894999482,
+      "exit": 0,
+      "path": ".superpowers/sdd/2026-12-03-historical-evaluation/final-research-complete.json",
+      "sha256": "1904f6dccf8d17eac7914a38c5ad2776d8e944790fb27dddd845ea656cce90ee"
+    }
+  }
+}
