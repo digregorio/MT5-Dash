@@ -61,8 +61,11 @@ def test_periods_bucket_by_calendar_boundaries(client):
     # Week contains today's trade only (yesterday is before Monday's start when today is Monday;
     # otherwise yesterday belongs to the same week) — both cases must be internally consistent.
     assert body["week"]["trades"] >= 1
-    assert body["month"]["trades"] >= body["week"]["trades"]
-    assert body["year"]["trades"] == 3
+    # A calendar week can cross the month or year boundary (e.g. Dec 1).
+    fixture_dates = [today, today - timedelta(days=1), today - timedelta(days=today.weekday() + 1)]
+    assert body["week"]["trades"] == (2 if today.weekday() else 1)
+    assert body["month"]["trades"] == sum(d.year == today.year and d.month == today.month for d in fixture_dates)
+    assert body["year"]["trades"] == sum(d.year == today.year for d in fixture_dates)
 
 
 def monkeypatch_rows(rows, api_client):

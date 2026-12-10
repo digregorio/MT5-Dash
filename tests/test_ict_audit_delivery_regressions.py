@@ -173,11 +173,11 @@ def test_generic_alert_key_can_recur_after_cooldown(tmp_path):
     assert len(store.list_alerts()) == 2
 
 
-def test_existing_v9_database_gets_lifecycle_alert_dedup_migration(tmp_path):
-    store = SQLiteStore(tmp_path / "ops.sqlite")
-    with sqlite3.connect(store.path) as conn:
-        conn.execute("DROP INDEX IF EXISTS idx_alerts_key_unique")
-        conn.execute("DELETE FROM schema_migrations WHERE version > 9")
+def test_existing_v9_database_gets_lifecycle_alert_dedup_migration(tmp_path, monkeypatch):
+    import services.storage.sqlite_store as storage_module
+    with monkeypatch.context() as legacy:
+        legacy.setattr(storage_module, "_MIGRATIONS", {v: sql for v, sql in storage_module._MIGRATIONS.items() if v <= 9})
+        store = SQLiteStore(tmp_path / "ops.sqlite")
     reopened = SQLiteStore(store.path)
     alert = {"alert_key": "same-transition", "type": "IDEA_TARGET"}
     assert reopened.append_alert(alert) is True

@@ -37,7 +37,7 @@ class FakeClient:
             return {"content": item, "usage": {"total_tokens": 42}, "latency_ms": 11}
         return item
 
-    def breaker_state(self, base_url=None):
+    def breaker_state(self, base_url=None, *, model=None, store=None):
         return {"failures": 0, "open_until": None, "open": False}
 
 
@@ -112,6 +112,9 @@ class FakeStore:
     def list_ideas(self, **kwargs):
         return []
 
+    def get_idea(self, idea_id):
+        return None
+
     def ai_review_by_input_hash(self, digest, model=None):
         # Same contract as the real store: prefer a valid review, else the
         # latest attempt of any status (deterministic failures are cached).
@@ -131,6 +134,14 @@ class FakeStore:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         counts["total"] = len(self.reviews)
         return counts
+
+    def ai_budget_snapshot(self, *, now_epoch):
+        from services.storage.sqlite_store import get_store
+        return get_store().ai_budget_snapshot(now_epoch=now_epoch)
+
+    def ai_circuit_state(self, base_url, model, *, now_epoch):
+        from services.storage.sqlite_store import get_store
+        return get_store().ai_circuit_state(base_url, model, now_epoch=now_epoch)
 
     def ai_reviews_for_training(self, limit=2000):
         return []
@@ -158,6 +169,7 @@ def no_key(monkeypatch):
 
 @pytest.fixture()
 def with_key(monkeypatch):
+    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1"])
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
     monkeypatch.setattr(settings, "base_url", lambda: "https://vyceai.test/v1")
@@ -214,7 +226,7 @@ def test_chat_retries_on_503_then_succeeds(monkeypatch, with_key):
     monkeypatch.setattr(vyce_client.time, "sleep", lambda _s: None)
     out = vyce_client.chat([{"role": "user", "content": "hi"}])
     assert out["content"] == '{"ok": true}'
-    assert len(calls) == 2 and vyce_client.calls_today() == 1
+    assert len(calls) == 2 and vyce_client.calls_today() == 2
 
 
 def test_chat_does_not_retry_on_401_and_opens_breaker(monkeypatch, with_key):
@@ -500,14 +512,19 @@ def test_reviewer_hourly_cap(with_key, monkeypatch):
     reviewer = AiReviewer(store=store, client=client)
     first = reviewer.review_idea(make_idea())
     assert first["status"] == "valid"
+    # The fake transport sends nothing; reserve a real durable slot explicitly.
+    from services.storage.sqlite_store import get_store
+    import time
+    get_store().reserve_ai_attempt(arm="deepseek-v4.1", model="deepseek-v4.1", base_url="offline", source="test",
+                                   daily_limit=100, hourly_limit=1, per_arm_limit=100, now_epoch=time.time())
     second = reviewer.review_idea(make_idea(idea_id="id-2", score=61))
     assert second["status"] == "rate_limited"
 
 
-def test_slow_arm_policy_is_bounded(with_key):
+def test_minimax_policy_is_bounded(with_key):
     reviewer = AiReviewer(store=FakeStore(), client=FakeClient([]))
-    timeout, retries = reviewer._call_policy("stepfun-ai/step-5-preview")
-    assert timeout == config.ICT_AI_SLOW_TIMEOUT and retries == config.ICT_AI_SLOW_MAX_RETRIES
+    timeout, retries = reviewer._call_policy("minimaxai/minimax-m3.1-flash")
+    assert timeout == config.ICT_AI_MEDIUM_TIMEOUT and retries == 1
     assert reviewer._call_policy("deepseek-4.1-flash-1017")[0] == config.ICT_AI_TIMEOUT
 
 
@@ -583,7 +600,7 @@ class FakeRaceClient:
             raise item
         return {"content": item, "usage": {"total_tokens": 42}, "latency_ms": 11}
 
-    def breaker_state(self, base_url=None):
+    def breaker_state(self, base_url=None, *, model=None, store=None):
         return {"failures": 1 if base_url in self._open else 0,
                 "open_until": None, "open": base_url in self._open}
 

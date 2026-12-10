@@ -252,7 +252,7 @@ except ValueError:
 if not isinstance(ICT_ENGINE_CONFIG, dict):
     ICT_ENGINE_CONFIG = {}
 
-# Fase 3 — AI reviewer (NVIDIA NIM: StepFun + Kimi + MiniMax, + Drex). The
+# Fase 3 — AI reviewer (NVIDIA NIM: MiniMax, plus Drex). The
 # credential comes from the project AI settings above; this block holds the
 # ICT-specific runtime knobs. (VyceAI arms removed on 2026-11-25 — see
 # ICT_AI_MODELS below.)
@@ -261,6 +261,8 @@ ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true").lower() == "true"
 # the live shadow race untouched; "v3" switches to the context-aware prompt
 # (ict-review-input-v3 + review_v3) — a measured, reversible rollout switch.
 ICT_REVIEW_PROMPT_VERSION = os.getenv("ICT_REVIEW_PROMPT_VERSION", "v2").lower()
+ICT_AI_COHORT_ID = os.getenv("ICT_AI_COHORT_ID", "ict-shadow-2026-12-01").strip() or "ict-shadow-2026-12-01"
+ICT_AI_PAIRED_PROMPTS = os.getenv("ICT_AI_PAIRED_PROMPTS", "false").lower() == "true"
 # Budget sized for the full model race: worst case is 5 arms x 5 candidates x 2
 # calls (schema retry) = 50 calls per cycle, plus on-demand reviews. The old
 # default (45/hour) throttled every cycle mid-race; cost is explicitly accepted.
@@ -281,8 +283,10 @@ ICT_AI_TRANSIENT_ERRORS = ("error:timeout", "error:upstream", "error:empty_conte
 # comparison ranks the arms by E[R] of their "operar" verdicts. Same provider
 # and key; with >1 model the prompt A/B is paused (v1 only) so the sample per
 # arm is not diluted.
+from services.ai.settings import REMOVED_MODELS as ICT_AI_REMOVED_MODELS, is_removed_model as _removed_ai_model
+
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
-    "ICT_AI_MODELS", "minimaxai/minimax-m3.1-flash,stepfun-ai/step-5-preview,moonshotai/kimi-k3.1-pro,drex-max-finance").split(",") if m.strip()]
+    "ICT_AI_MODELS", "minimaxai/minimax-m3.1-flash,drex-max-finance").split(",") if m.strip() and not _removed_ai_model(m)]
 # Explicit historical arms. The maintenance command deletes only this narrow
 # allow-list; active race evidence is never removed by an automatic migration.
 ICT_AI_RETIRED_MODELS = (
@@ -298,20 +302,8 @@ ICT_AI_RETIRED_MODELS = (
     "experientiallabs/hy4:free",
 )
 ICT_AI_TIMEOUT = float(os.getenv("ICT_AI_TIMEOUT", "120"))
-# Reasoning arms (StepFun, Kimi) commonly complete after the general 120 s
-# budget. These are per-request limits and leave the fast arms on their normal
-# path.
-ICT_AI_SLOW_TIMEOUT = float(os.getenv("ICT_AI_SLOW_TIMEOUT", "240"))
-# Kimi (moonshotai/kimi-k3.1-pro) is a slower reasoning model on NVIDIA NIM:
-# its review payload regularly exceeds the 240 s slow budget, so it gets its
-# own, larger per-request limit. (If the NIM edge still resets the connection
-# server-side first, the failed review is a transient — cached 1 h and retried.)
-ICT_AI_KIMI_TIMEOUT = float(os.getenv("ICT_AI_KIMI_TIMEOUT", "600"))
 ICT_AI_MEDIUM_TIMEOUT = float(os.getenv("ICT_AI_MEDIUM_TIMEOUT", "150"))
-ICT_AI_SLOW_MAX_RETRIES = int(os.getenv("ICT_AI_SLOW_MAX_RETRIES", "1"))
-# Completion cap sent to every arm. Reasoning models (stepfun-ai/*) spend
-# tokens thinking before the JSON answer, so the cap must leave headroom;
-# for non-reasoning models it is only a ceiling, never a target.
+# Completion cap is a ceiling, never a target.
 ICT_AI_MAX_TOKENS = int(os.getenv("ICT_AI_MAX_TOKENS", "4000"))
 ICT_AI_GATE = os.getenv("ICT_AI_GATE", "false").lower() == "true"  # shadow mode until validated
 ICT_AI_MIN_SCORE = int(os.getenv("ICT_AI_MIN_SCORE", "55"))       # tier >= watch
@@ -319,6 +311,7 @@ ICT_AI_CANDIDATE_STATES = [s.strip() for s in os.getenv("ICT_AI_CANDIDATE_STATES
 ICT_AI_CIRCUIT_THRESHOLD = int(os.getenv("ICT_AI_CIRCUIT_THRESHOLD", "5"))
 ICT_AI_CIRCUIT_COOLDOWN = int(os.getenv("ICT_AI_CIRCUIT_COOLDOWN", "900"))
 ICT_AI_POLL_SECONDS = float(os.getenv("ICT_AI_POLL_SECONDS", "60"))
+ICT_AI_MAX_IN_FLIGHT = 2  # one lane per active model; no unbounded executor queue
 # Fase 5: A/B test of the review prompt. Deterministic split by idea_id; every
 # review stores its prompt_version so the shadow comparison can split by arm.
 ICT_AI_PROMPT_AB = os.getenv("ICT_AI_PROMPT_AB", "true").lower() == "true"
@@ -352,7 +345,9 @@ ICT_AI_MAX_PER_ARM_PER_DAY = int(os.getenv("ICT_AI_MAX_PER_ARM_PER_DAY", "2500")
 # every root feature on the same credential; an empty key means disabled.
 AI_API_KEY = os.getenv("METATRADER_DASH_AI_API_KEY", "").strip()
 AI_BASE_URL = os.getenv("METATRADER_DASH_AI_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
-AI_MODEL = os.getenv("METATRADER_DASH_AI_MODEL", "stepfun-ai/step-5-preview").strip()
+AI_MODEL = os.getenv("METATRADER_DASH_AI_MODEL", "minimaxai/minimax-m3.1-flash").strip()
+if _removed_ai_model(AI_MODEL):
+    AI_MODEL = "minimaxai/minimax-m3.1-flash"
 if not AI_API_KEY:  # .env.ai is the source of truth when the OS env is empty
     from services.ai.settings import api_key as _ai_key, base_url as _ai_url, model as _ai_model
     AI_API_KEY = _ai_key()

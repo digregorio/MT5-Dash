@@ -91,7 +91,7 @@ class FakeNotifier:
 def _contracts(tmp_path, status="live"):
     (tmp_path / "universe.v1.json").write_text(json.dumps({"schema_version": 1, "status": status, "generated_at": datetime.now(tz=timezone.utc).isoformat(),
                                                            "items": [{"symbol": "XAUUSD"}, {"symbol": "US30"}, {"symbol": "PLATINUM"}]}), encoding="utf-8")
-    (tmp_path / "context.v1.json").write_text(json.dumps({"schema_version": 1, "status": status, "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+    (tmp_path / "context.v1.json").write_text(json.dumps({"schema_version": 1, "contract": "context", "status": status, "generated_at": datetime.now(tz=timezone.utc).isoformat(),
                                                           "scores": [{"symbol": "XAUUSD", "direction": "bullish", "score": 4}], "high_impact_events": []}), encoding="utf-8")
     return aw.ContractReader(tmp_path, 6 * 3600)
 
