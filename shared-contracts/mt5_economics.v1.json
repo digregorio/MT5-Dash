@@ -1,0 +1,33 @@
+{
+  "schema_version": "mt5-economics-policy/1",
+  "economics_version": "1",
+  "server": "PepperstoneBS-MT5-Live01",
+  "account_currency": "USD",
+  "evidence": {
+    "collector_script_sha256": "e75678faa39ee71db305bffe04938d8adecaf8e012749b414c5aa87a9725f14b",
+    "collector_runs": ["2026-12-09T20:29:19Z", "2026-12-09T20:34:21Z"],
+    "terminal_build": 6380
+  },
+  "symbols": {
+    "USDJPY": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": true, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "EURJPY": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "EURCHF": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "EURUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "GBPUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "AUDUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "XAUUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "JPN225": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "HK50": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "GER40": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "UK100": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "AUS200": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "US30": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "NAS100": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "US500": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "FRA40": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "SWI20": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "XAGUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "collector_run4+run5", "evidence_scope": "collector_two_stable_runs"},
+    "BTCUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "realized_gross_269+collector_run4_run5_large", "evidence_scope": "current_account_buy_sell"},
+    "ETHUSD": {"economics_version": "1", "economics_basis": "verified_metadata", "directional": false, "evidence": "realized_gross_10_same_server_sell+collector_run4_run5_large_buy_sell", "evidence_scope": "same_server_secondary_sell_only"}
+  }
+}

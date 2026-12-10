@@ -156,7 +156,11 @@ def _point_value(info: dict[str, Any]) -> Optional[float]:
     tick_value = info.get("trade_tick_value")
     account_currency = str(info.get("account_currency") or "").upper()
     profit_currency = str(info.get("currency_profit") or "").upper()
-    if not account_currency or not profit_currency or account_currency != profit_currency:
+    if not account_currency or not profit_currency:
+        return None
+    if account_currency != profit_currency and not (
+            info.get("economics_version") == "1"
+            and info.get("economics_basis") == "verified_metadata"):
         return None
     try:
         if point and tick_size and tick_value:

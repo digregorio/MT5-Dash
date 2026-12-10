@@ -9,6 +9,18 @@ import services.backtest.engine as engine_module
 from services.backtest.engine import BacktestEngine
 
 
+class _VerifiedEconomicsPolicy:
+    def resolve(self, symbol, server, account_currency):
+        return {
+            "economics_version": "1",
+            "economics_basis": "verified_metadata",
+            "directional": False,
+            "evidence": "fixture",
+            "evidence_scope": "fixture",
+            "economics_reason": "verified",
+        }
+
+
 @pytest.fixture
 def engine_env(monkeypatch):
     start = datetime(2026, 1, 1)
@@ -51,7 +63,9 @@ def engine_env(monkeypatch):
     monkeypatch.setattr(BacktestEngine, "_cache_strategy_name", None)
 
     original_service = SimpleNamespace(name="original")
-    engine = BacktestEngine(original_service, SimpleNamespace())
+    engine = BacktestEngine(
+        original_service, SimpleNamespace(), economics_policy=_VerifiedEconomicsPolicy()
+    )
     engine._get_historical_data = lambda *args, **kwargs: df.copy()
     return SimpleNamespace(
         engine=engine,

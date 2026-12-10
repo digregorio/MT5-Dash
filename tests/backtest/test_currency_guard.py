@@ -6,6 +6,18 @@ import pytest
 from test_execution_policy import MtfEntry, _mtf_config
 
 
+class _BlockedPolicy:
+    def resolve(self, symbol, server, account_currency):
+        return {
+            "economics_version": "1",
+            "economics_basis": "blocked",
+            "directional": False,
+            "evidence": None,
+            "evidence_scope": None,
+            "economics_reason": "symbol_not_verified",
+        }
+
+
 def _info(currency, *, tick_size=1.0, tick_value=10.0):
     return NS(
         trade_tick_value=tick_value,
@@ -37,6 +49,7 @@ def _run(env, monkeypatch, info, account):
 
 
 def test_foreign_profit_currency_is_rejected_without_fx_lookup(engine_env, monkeypatch):
+    engine_env.engine.economics_policy = _BlockedPolicy()
     result, calls = _run(engine_env, monkeypatch, _info("JPY"), NS(currency="USD"))
 
     assert result.error and "currency" in result.error.lower()

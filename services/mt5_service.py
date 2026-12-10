@@ -11,6 +11,7 @@ import math
 from concurrent.futures import Future, TimeoutError as FutureTimeoutError
 from typing import Optional, List, Dict, Any, Tuple, Callable
 from services.instrument_identity import broker_from_server
+from services.economics_policy import default_economics_policy
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +93,9 @@ def _project_symbol_sensitivity(position, info, probe_price, tick_size, digits):
 class MT5Service:
     """Service for interacting with MetaTrader 5 platform"""
     
-    def __init__(self):
+    def __init__(self, economics_policy=None):
         self.connected = False
+        self.economics_policy = economics_policy or default_economics_policy()
         # PERF: Short-lived cache for account info to reduce MT5 calls
         self._account_info_cache: Optional[Dict[str, Any]] = None
         self._account_info_cache_time: float = 0.0
@@ -132,6 +134,18 @@ class MT5Service:
         self._queue_wait_count = {"high": 0, "bulk": 0}
         self._execution_total = {"high": 0.0, "bulk": 0.0}
         self._ensure_mt5_owner()
+
+    def _economics_for(self, symbol: str, account: Any) -> dict[str, Any]:
+        """Resolve additive economics fields without another MT5 call."""
+        if isinstance(account, dict):
+            server = account.get("server")
+            currency = account.get("currency")
+        else:
+            server = getattr(account, "server", None)
+            currency = getattr(account, "currency", None)
+        return self.economics_policy.resolve(
+            symbol=symbol, server=server, account_currency=currency,
+        )
 
     def _ensure_mt5_owner(self) -> None:
         """Ensure exactly one live owner thread exists for this service."""
@@ -624,6 +638,7 @@ class MT5Service:
                     'tick_value_profit': tick_value_profit,
                     'tick_value_loss': tick_value_loss,
                     'digits': digits,
+                    **self._economics_for(pos.symbol, account),
                     **_account_currency_sensitivity(pos, symbol_info, cache=cache, account=account),
                     'comment': pos.comment,
                     'sl': getattr(pos, 'sl', None),
@@ -957,7 +972,8 @@ class MT5Service:
                 if info is None:
                     rows.append({'ticket': int(pos.ticket), 'symbol': pos.symbol, 'type': 'Buy' if pos.type == mt5.ORDER_TYPE_BUY else 'Sell',
                                  'volume': pos.volume, 'price_open': pos.price_open, 'price_current': pos.price_current,
-                                 'profit': pos.profit, 'swap': getattr(pos, 'swap', 0.0)})
+                                 'profit': pos.profit, 'swap': getattr(pos, 'swap', 0.0),
+                                 **self._economics_for(pos.symbol, account)})
                     continue
                 rows.append({'ticket': int(pos.ticket), 'symbol': pos.symbol,
                              'type': 'Buy' if pos.type == mt5.ORDER_TYPE_BUY else 'Sell',
@@ -969,6 +985,7 @@ class MT5Service:
                              'tick_value_profit': getattr(info, 'trade_tick_value_profit', None),
                              'tick_value_loss': getattr(info, 'trade_tick_value_loss', None),
                              'digits': getattr(info, 'digits', None),
+                             **self._economics_for(pos.symbol, account),
                              **_account_currency_sensitivity(pos, info, cache=cache, account=account)})
 
             calculation = calculate_aggregate_take_profit(rows, target_profit)
