@@ -68,8 +68,8 @@ def load_registration(path: Path) -> Registration:
     path = path.resolve(strict=True)
     raw = _read_json(path)
     mode = raw.get("mode")
-    if mode not in {"diagnostic", "confirmatory"}:
-        raise InvalidDataset("mode must be diagnostic or confirmatory")
+    if mode not in {"diagnostic", "confirmatory", "observational"}:
+        raise InvalidDataset("mode must be diagnostic, confirmatory, or observational")
     assets_raw = raw.get("assets")
     if not isinstance(assets_raw, dict) or not assets_raw:
         raise InvalidDataset("assets must contain registered series or explicit reasons")
@@ -277,7 +277,12 @@ def load_partition(reg: Registration, asset: str, phase: str) -> Partition:
         ratio=len(bars) / len(expected_slots),
         exclusions=tuple(exclusions),
     )
-    return Partition(spec.key, split, expected_slots, bars, coverage)
+    boundary_slots = tuple(slot for slot in slots if slot.open_at < start < slot.close_at
+                           or slot.open_at < end < slot.close_at)
+    sequence_mode = part.get("sequence_mode", "scheduled")
+    if sequence_mode not in {"scheduled", "observed"}:
+        raise InvalidDataset(f"{asset}/{phase} has an invalid sequence mode")
+    return Partition(spec.key, split, expected_slots, bars, coverage, boundary_slots, sequence_mode)
 
 
 def cache_inventory(copy: Path) -> list[CacheCount]:

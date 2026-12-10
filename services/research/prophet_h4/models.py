@@ -33,9 +33,9 @@ class BaselinePredictor:
         if self.name == "median20":
             return statistics.median(values)
         if self.name == "ewma010":
-            value = values[0]
-            for observed in values[1:]:
-                value = 0.10 * observed + 0.90 * value
+            value = origin.recent_segment[0].value
+            for label in origin.recent_segment[1:]:
+                value = 0.10 * label.value + 0.90 * value
             return value
         if self.name == "seasonal_median":
             weekday = origin.target.open_at.astimezone(timezone.utc).weekday()

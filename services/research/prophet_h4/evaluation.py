@@ -45,6 +45,7 @@ class Development:
     ledger: OriginLedger
     rows: tuple[PredictionRow, ...]
     errors: tuple[str, ...]
+    paired_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -125,12 +126,17 @@ def _select(rows: list[PredictionRow], candidates: tuple[str, ...]) -> str:
 def develop(ledger: OriginLedger, models: Mapping[str, Predictor]) -> Development:
     """Select the variants and calibrate only from development outcomes."""
     rows: list[PredictionRow] = []
+    paired_rows: list[PredictionRow] = []
+    paired_count = 0
     errors: list[str] = []
     residuals: dict[str, list[float]] = {name: [] for name in models}
     for origin in ledger.origins:
         attempts = [_attempt(name, predictor, origin, None) for name, predictor in models.items()]
         outcome = ledger.outcomes.get(origin.target.open_at)
         actual = outcome.value if outcome is not None else None
+        common_origin = actual is not None and bool(attempts) and all(
+            row.status == "ok" and row.point is not None for row in attempts)
+        paired_count += int(common_origin)
         for attempt in attempts:
             row = PredictionRow(
                 model=attempt.model, phase=attempt.phase, as_of=attempt.as_of,
@@ -144,16 +150,17 @@ def develop(ledger: OriginLedger, models: Mapping[str, Predictor]) -> Developmen
             rows.append(row)
             if row.status != "ok":
                 errors.append(f"{row.model}:{origin.target.open_at.isoformat()}:{row.status}:{row.reason}")
-            elif row.point is not None and actual is not None:
+            if common_origin and row.point is not None and actual is not None:
                 residuals[row.model].append(actual - row.point)
-    selected_prophet = _select(rows, PROPHET_ORDER)
-    champion_baseline = _select(rows, BASELINE_ORDER)
+                paired_rows.append(row)
+    selected_prophet = _select(paired_rows, PROPHET_ORDER)
+    champion_baseline = _select(paired_rows, BASELINE_ORDER)
     quantiles = {name: empirical_residual_quantiles(values) for name, values in residuals.items() if values}
-    level_values = [statistics.median(label.value for label in origin.recent_segment)
+    level_values = [statistics.median(label.value for label in origin.recent_segment[-20:])
                     for origin in ledger.origins if origin.recent_segment]
     regime_threshold = statistics.median(level_values) if level_values else 0.0
     return Development(selected_prophet, champion_baseline, quantiles, regime_threshold,
-                       ledger, tuple(rows), tuple(errors))
+                       ledger, tuple(rows), tuple(errors), paired_count)
 
 
 def evaluate(ledger: OriginLedger, frozen: Development,
@@ -168,7 +175,9 @@ def evaluate(ledger: OriginLedger, frozen: Development,
                     for name, predictor in models.items()]
         outcome = ledger.outcomes.get(origin.target.open_at)
         actual = outcome.value if outcome is not None else None
-        origin_level = statistics.median(label.value for label in origin.recent_segment)
+        if actual is None:
+            exclusions.append(f"unscored_missing_truth:{origin.target.open_at.isoformat()}")
+        origin_level = statistics.median(label.value for label in origin.recent_segment[-20:])
         regime = "high" if origin_level > frozen.regime_threshold else "low"
         rows.extend(PredictionRow(
             model=row.model, phase=row.phase, as_of=row.as_of,

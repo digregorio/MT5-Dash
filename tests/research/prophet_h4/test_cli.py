@@ -113,6 +113,48 @@ def test_duplicate_final_open_is_rejected(tmp_path: Path, monkeypatch: pytest.Mo
         artifacts.reserve_target(run, "XAUUSD", "2025-01-01T00:00:00Z")
 
 
+@pytest.mark.parametrize("tamper", [True, False])
+def test_confirmatory_attempt_requires_intact_freeze_and_is_once_per_registration(tmp_path, monkeypatch, tamper):
+    root = tmp_path / "research"
+    registration_path = root / "imports" / "preregistration.json"
+    registration_path.parent.mkdir(parents=True)
+    registration_path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "RESEARCH_ROOT", root)
+    monkeypatch.setattr(artifacts, "RESEARCH_ROOT", root)
+    code, lock, registration_hash = cli._code_sha256(), cli._sha_file(cli._LOCK_PATH), cli._sha_file(registration_path)
+    spec = SeriesSpec(SeriesKey("fixture", "XAUUSD", "H4"), "reconstructed_as_of", "fixture", "UTC", "Bid",
+                      "fixture", "a" * 64, {"holdout": {}}, "XAUUSD")
+    monkeypatch.setattr(cli, "load_registration", lambda path: SimpleNamespace(
+        code_sha256=code, lock_sha256=lock, assets={"XAUUSD": spec}, path=str(path), mode="confirmatory",
+    ))
+    selections = {"XAUUSD": {"selected_prophet": "prophet_001_off", "champion_baseline": "last"}}
+    bundle = artifacts.RunBundle(
+        manifest={"audit_context": {"mode": "development_freeze", "expected": {"XAUUSD": "diagnostic_only"}}},
+        coverage={}, development={"status": "frozen", "assets": selections}, predictions=(),
+        metrics={"XAUUSD": {"status": "diagnostic_only"}}, report="fixture",
+        freeze={"status": "frozen", "assets": selections, "code_sha256": code,
+                "lock_sha256": lock, "registration_sha256": registration_hash},
+    )
+    touched = []
+
+    def calendar_access(*args):
+        touched.append(True)
+        raise ValueError("stop before any price reads")
+
+    monkeypatch.setattr(cli, "_read_slots", calendar_access)
+    for identifier in ("first", "second"):
+        run = root / "runs" / identifier
+        artifacts.publish_run(run, bundle)
+        if tamper:
+            (run / "freeze.json").write_text(json.dumps({**bundle.freeze, "extra": "changed"}), encoding="utf-8")
+        expected = 2 if tamper or identifier == "second" else 0
+        assert main(["evaluate", "--registration", str(registration_path), "--run-dir", str(run)]) == expected
+        if expected == 0:
+            assert main(["audit", "--run-dir", str(run)]) == 0
+
+    assert len(touched) == (0 if tamper else 1)
+
+
 def test_synthetic_success_remains_diagnostic_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "research"
     root.mkdir()
@@ -166,6 +208,24 @@ def test_missing_nas100_report_keeps_xauusd_result(tmp_path: Path, monkeypatch: 
     metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
     assert metrics["XAUUSD"]["status"] == "eligible_for_shadow"
     assert metrics["NAS100"]["status"] == "insufficient_data"
+
+
+def test_final_audit_preserves_status_of_asset_that_was_not_scored(tmp_path, monkeypatch):
+    root = tmp_path / "research"
+    root.mkdir()
+    monkeypatch.setattr(artifacts, "RESEARCH_ROOT", root)
+    run = root / "partial-final"
+    blocked = {"status": "insufficient_data", "reasons": ["calendar_missing"]}
+    context = {"mode": "diagnostic", "assets": {
+        "XAUUSD": {"selected_prophet": "prophet_001_off", "champion_baseline": "last", "coverage": {}},
+    }, "not_scored": {"NAS100": blocked}}
+    bundle = _bundle()
+    artifacts.publish_run(run, artifacts.RunBundle(**{
+        **bundle.__dict__, "manifest": {"audit_context": context},
+        "predictions": tuple(row for row in bundle.predictions if row["asset"] == "XAUUSD"),
+        "metrics": {"XAUUSD": {"status": "diagnostic_only"}, "NAS100": blocked},
+    }))
+    assert artifacts.audit_run(run).ok
 
 
 def test_audit_recalculates_metrics_even_when_artifact_hashes_match(

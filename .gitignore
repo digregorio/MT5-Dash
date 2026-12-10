@@ -54,6 +54,7 @@ dist/
 *.json
 !package.json
 !package-lock.json
+!/docs/research/pepperstone-h4-calendar-2025-2026.json
 # The evidence the parity suite replays: edgefinder-clone/fixtures/ is frozen
 # reference data (goldens, captures, books, manifests) — not runtime state —
 # and every P1 item in docs/PARITY_REGISTER.md depends on it, so every JSON

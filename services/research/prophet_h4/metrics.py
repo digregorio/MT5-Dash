@@ -141,7 +141,7 @@ def _compute_asset(asset: str, rows: tuple[PredictionRow, ...], frozen: Developm
     required_failures = duplicates + sum(
         1 for row in rows if row.asset == asset
         and row.model in {prophet_name, *BASELINE_ORDER}
-        and (row.status != "ok" or row.actual is None or row.point is None
+        and (row.status != "ok" or row.point is None
              or row.lo is None or row.hi is None)
     )
     for key in prophet_rows:
@@ -272,6 +272,11 @@ def classify(mode: str, coverage: CoverageBundle, metrics: Metrics) -> Verdict:
     verdicts: dict[str, AssetVerdict] = {}
     for asset, result in metrics.assets.items():
         reasons: list[str] = []
+        if mode == "observational":
+            verdicts[asset] = AssetVerdict(
+                "insufficient_evidence", ("observed_sequence_not_confirmatory",)
+            )
+            continue
         if mode != "confirmatory":
             verdicts[asset] = AssetVerdict("diagnostic_only", ("non_confirmatory_mode",))
             continue

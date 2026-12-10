@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -53,12 +54,38 @@ def test_all_baselines_and_seasonal_fallback() -> None:
     }
 
 
+def test_ewma_retains_contiguous_history_older_than_20_labels() -> None:
+    origin = _ledger(2).origins[-1]
+    segment = tuple(replace(label, value=10.0 if i == 0 else 0.0)
+                    for i, label in enumerate(origin.training))
+    assert len(segment) == 21
+    assert BaselinePredictor("ewma010").predict(replace(origin, recent_segment=segment)) == pytest.approx(10 * 0.9**20)
+
+
 class ConstantPredictor:
     def __init__(self, value: float):
         self.value = value
 
     def predict(self, origin: Origin) -> float:
         return self.value
+
+
+def test_development_calibrates_all_models_on_the_common_scored_origins() -> None:
+    ledger = _ledger(2)
+    opened = ledger.origins[0].target.open_at
+
+    class FailOnFirst:
+        def predict(self, origin):
+            if origin.target.open_at == opened:
+                raise TimeoutError
+            return 7.0
+
+    outcomes = {**ledger.outcomes, opened: replace(ledger.outcomes[opened], value=100.0)}
+    result = develop(replace(ledger, outcomes=outcomes), {"last": ConstantPredictor(5), "prophet_001_off": FailOnFirst()})
+
+    assert result.paired_count == 1
+    assert result.calibration_quantiles["last"] == (3.0, 3.0)
+    assert len(result.rows) == 4
 
 
 def test_selects_only_in_development_and_freezes() -> None:
