@@ -117,11 +117,7 @@ from pathlib import Path
 # 0) árvore limpa: o campo commit precisa corresponder aos bytes hasheados
 assert subprocess.run(['git','status','--porcelain'],capture_output=True,text=True).stdout.strip() == '', \
     'árvore não está limpa — commite antes de gerar o manifesto'
-# base do hash = bytes do working tree (autocrlf=true, w/crlf — verificado: os 468
-# intactos conferem com o predecessor SOMENTE nessa base; sem .gitattributes no repo).
-eol = subprocess.run(['git','ls-files','--eol'],capture_output=True,text=True).stdout
-cobertos = [l for l in eol.splitlines() if any(l.endswith('\t'+k) or l.rstrip().endswith(k) for k in ('.py',))]
-assert cobertos and all('w/crlf' in l for l in cobertos), 'EOL divergente: abortar em vez de gerar hash de outra base'
+# (o assert de EOL vem depois de `man` calculado, restrito às chaves dele)
 HEAD = subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip()
 
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -222,9 +218,14 @@ for path, old in man0.items():
 
 # 3) manifesto novo: re-hash das 539 chaves (522 herdadas re-hasheadas + 17 novas)
 man = {k: sha(k) for k in sorted(set(man0) | novos)}
-out = {'approval_reference': 'branch-consolidation:2026-12-10:integration-additive-superset',
+# EOL: só as chaves do manifesto, ignorando vazios (w/none); base verificada do
+# predecessor = bytes do working tree em CRLF (468/468 intactos só conferem nela).
+eol = subprocess.run(['git','ls-files','--eol','--'] + sorted(man), capture_output=True, text=True).stdout
+cobertos = [l for l in eol.splitlines() if 'w/none' not in l]
+assert cobertos and all('w/crlf' in l for l in cobertos), 'EOL divergente nos arquivos cobertos: abortar'
+out = {'approval_reference': '',  # preenchido SÓ no commit de assinatura dos donos
        'approved_patch_hashes': [], 'commit': HEAD, 'schema_version': 1,
-       'predecessor_commit': base['commit'], 'reviewed_range': f"{base['commit']}..{HEAD}",
+       'predecessor_commit': base['commit'], 'review_range': f"{base['commit']}..{HEAD}",
        'hash_basis': 'working-tree bytes (autocrlf=true, w/crlf; sem .gitattributes)',
        'source_manifest': man,
        'predecessor': 'docs/research/baselines/2026-12-01.json',
@@ -232,6 +233,9 @@ out = {'approval_reference': 'branch-consolidation:2026-12-10:integration-additi
 Path('docs/research/baselines/2026-12-10-integration-sources.json').write_text(
     json.dumps(out, indent=1, sort_keys=True) + '\n', encoding='utf-8')
 print('manifesto:', len(man), 'entradas | novas:', len(novos), '| supersede:', len(SUPERSEDE))
+print('-- delta para revisão (54 superseded: path hash_antigo->hash_atual; 17 novos) --')
+for path in sorted(SUPERSEDE): print(f'  SUPERSEDE {path} {SUPERSEDE[path][:8]}->{man[path][:8]}')
+for path in sorted(novos): print(f'  NOVO {path} {man[path][:8]}')
 PYEOF
 git add -f docs/research/baselines/2026-12-10-integration-sources.json
 # 4) check pós-geração (independente): re-hashar tudo e conferir + registrar sha append-only
@@ -305,6 +309,24 @@ names.update(additive['source_manifest'])
   que a clausura estática pode não enxergar. O aceite real é a suíte ir de
   45F+3E a **0** rodando `capture_code` de verdade — se restar vermelho, iterar
   a clausura com a lista vinda das próprias mensagens de erro.
+
+- **`hash_basis` precisa de consumidor:** gravar sem ler não protege nada.
+  Proposta: `CodeBaseline` ganha `hash_basis: str = ""` (retrocompatível;
+  baseline antigo sem o campo = base desconhecida) e `capture_code` falha
+  cedo com mensagem clara quando a base registrada divergir da detectada:
+  `raise ResearchError('incompatible_hash_basis', f"{registrada} != {detectada}")`
+  — detectada = estilo de newline dos bytes de um arquivo coberto lido na
+  hora. O check pós-geração do script acima faz a mesma comparação no build.
+- **Assinatura separada da geração:** gerar (com `approval_reference` vazio e
+  `review_range` pendente) → donos revisam os diffs dos 54+17 impressos pelo
+  script → commit de assinatura preenche `approval_reference`/aprovador →
+  só então o sha final entra no CSV append-only. Registrar o sha antes da
+  assinatura pinaria bytes que a assinatura mesma altera.
+- **Limite da clausura estática:** o cálculo usa privados
+  (`_imports_and_resources`/`_local_paths`, índice `[0]`) — quebra alto se a
+  assinatura mudar, aceitável para ferramenta de geração única; e só enxerga
+  imports estáticos, enquanto o `capture_code` também barra módulos já
+  carregados em `sys.modules`. O aceite continua sendo a suíte 45F+3E → 0.
 
 ### Alternativas rejeitadas
 
@@ -568,7 +590,8 @@ No ponto de extração de `symbol_info` do engine modular (hoje em
             if economics.get("economics_basis") != "verified_metadata":
                 return create_empty_result(
                     symbol, timeframe, user_start_date, user_end_date,
-                    error=(f"ECONOMICS_BLOCKED: Unverified economics for '{symbol}': "
+                    error_code="ECONOMICS_BLOCKED",
+                    error=(f"Unverified economics for '{symbol}': "
                            f"{economics.get('economics_reason', 'blocked')} "
                            f"(currency_profit={profit_currency!r}, "
                            f"account_currency={account_currency!r}). P&L is refused."),
@@ -580,7 +603,8 @@ No ponto de extração de `symbol_info` do engine modular (hoje em
                     or tick_value_loss is None or tick_value_loss <= 0):
                 return create_empty_result(
                     symbol, timeframe, user_start_date, user_end_date,
-                    error=f"ECONOMICS_BLOCKED: Directional tick values are required for '{symbol}'.",
+                    error_code="ECONOMICS_BLOCKED",
+                    error=f"Directional tick values are required for '{symbol}'.",
                 )
             if tick_value_profit is None or tick_value_profit <= 0:
                 tick_value_profit = tick_value
@@ -603,11 +627,17 @@ retorna o envelope dict de `failed_run` (`services/backtest_contract.py`,
 `status="failed"`) do meio de um método anotado `-> BacktestResult`, enquanto
 os demais caminhos devolvem `BacktestResult`. Portanto não se trata de
 "não misturar" — trata-se de **unificar**: o guard usa
-`create_empty_result(..., error=msg)` estendido (parâmetro opcional
-retrocompatível) sobre um `BacktestResult` que ganha o campo `error`
-(hoje o modelo modular nem tem esse campo — ver RED classificado abaixo),
+`create_empty_result(..., error_code=..., error=msg)` estendido
+(parâmetros opcionais retrocompatíveis, **estruturados** — o código separado
+da mensagem, como no envelope `failed_run {code, message}`) sobre um
+`BacktestResult` que ganha os campos `error_code`/`error`
 e **o mesmo commit migra o call site `SYMBOL_INFO_UNAVAILABLE` para o mesmo
-mecanismo**, acabando com o tipo misto em vez de somar mais um desvio.
+mecanismo** (ele passa a `create_empty_result(error_code="SYMBOL_INFO_UNAVAILABLE", ...)`),
+acabando com o tipo misto em vez de somar mais um desvio. A fachada traduz
+`error_code`/`error` de volta ao envelope de API
+`failed_run {status, error:{code,message}}` — com teste afirmando que o
+envelope devolvido para o caso bloqueado tem **o mesmo formato** do que o
+`SYMBOL_INFO_UNAVAILABLE` devolvia antes da migração.
 `failed_run` continua existindo como envelope da camada API/fachada; ele só
 não é mais retornado pelo engine. **Atomicidade obrigatória:** guard +
 exclusão de células com `error` de médias/rankings em `backtest_matrix.py`
@@ -686,7 +716,15 @@ no ponto de cálculo).
   scratch, sem tocar no repo; estágio B é o critério de aceite da correção):
   ver tabela na proposta acima. Ponto central: as 9 falhas por campo ausente
   não provam ausência do guard — o estágio A separa o que é campo (resolvido
-  comрани o campo) do que é comportamento (guard/repasse/matriz).
+  com o  o campo) do que é comportamento (guard/repasse/matriz).
+
+**Resultados persistidos antigos:** runs gravados antes desta mudança não têm
+`economics_version`/`economics_snapshot` — não dá para preenchê-los retroativamente
+com honestidade (o snapshot cambial da época não foi registrado). Regra proposta:
+ausência desses campos ⇒ tratar como `legacy_unverified` na leitura
+(matriz/UI os excluem de médias/rankings verificados, com marca visível),
+nunca assumir verified silenciosamente. Re-run é a única forma de obter
+snapshot para esses runs.
 
 ### Verificação
 
@@ -738,8 +776,10 @@ exatamente isto; é o padrão estabelecido no repo):
 # o braço drex usa o provedor 4 (settings.py:65-68) — NÃO o api_key/AI3 do
 # fixture irmão. A forma hermética é a variável do provedor 4:
 monkeypatch.setenv("METATRADER_DASH_AI4_API_KEY", "sk-test")
-# executado nas duas condições: sem a variável -> not_configured (falha);
-# com ela -> passa. Sem skip em nenhum dos casos.
+# forma final executada em processo limpo (sem a variável no shell, sem
+# .env.ai no worktree): PASSA — o _env lê os.environ a cada chamada
+# (settings.py:122-129; o cache é só do arquivo .env.ai e o ambiente tem
+# precedência), então setenv no corpo do teste surte efeito. Sem skip.
 ```
 
 **(B) Produção — drex não precisa de provider LLM:** pular a checagem das
@@ -784,7 +824,7 @@ impedindo qualquer chamada de rede real.
 
 ## Fotografia da suíte na branch integrada (commit `6d2eb86`)
 
-Contagem por chunk (sem sobreposição de escopo), para comparação futura —
+Contagem por chunk (escopos por diretório), para comparação futura —
 não substitui a baseline do step0, é uma fotografia nova:
 
 | Chunk | Resultado |
@@ -798,16 +838,17 @@ não substitui a baseline do step0, é uma fotografia nova:
 | JS (`node --test tests/*.test.mjs` + presentation) | 105/105 |
 | `vite build` | OK |
 
-Soma dos chunks acima: 540 + 1012 + 340 + 786 + 7 = **2685 passed** como
-executados (contra 45F+3E fingerprint + 1F ambiental). Somando o gate de
-`tests/backtest` (57 no escopo do gate da R5, com sobreposição parcial de
-arquivos top-level já contados nos chunks) chega-se a ~2742 — mas isso
-**mistura estados**: as 2 falhas do chunk a–d foram medidas antes do flip
-do dema (verdes depois, no gate da R5). Portanto nenhuma soma aqui é
-fotografia de um commit só. A rodada completa final, num commit só, é a
-fotografia válida — registrar o resultado dela com o commit, sem
-sobrescrever a baseline do step0 (1401P/5F), que continua sendo a referência
-histórica. Os testes restaurados (itens 2/3/4) mudam a contagem de novo.
+Aritmética (sem misturar estados): os chunks somam
+540 + 1012 + 340 + 786 + 7 = **2685 passed** como executados (contra
+45F+3E fingerprint + 1F ambiental), medidos **antes** do flip do dema no
+chunk a–d (as 2 falhas dali ficaram verdes depois). O gate de
+`tests/backtest` da R5 (57 passed) tem escopo misto (inclui arquivos
+top-level de economics já contados nos chunks) — somar com os chunks
+daria ~2742, mas isso **não é fotografia de um commit só** e não deve ser
+registrado como medição. A rodada completa final, num commit só, é a
+fotografia válida; registrar o resultado dela com o commit, sem
+sobrescrever a baseline do step0 (1401P/5F). Os testes restaurados
+(itens 2/3/4) mudam a contagem de novo.
 
 Total de falhas residuais ativas: **45F+3E fingerprint (item 1) + 1F ambiental
 (item 5)**. Itens 2 e 4 não têm teste vermelho hoje porque os testes que os
