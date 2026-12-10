@@ -224,7 +224,7 @@ def _run_two_cycles(monkeypatch, second):
     w._dema_supertrend_alerts()
     w._last_dst_check = 0.0
     w._dema_supertrend_alerts()
-    return notified, alerted
+    return notified, alerted, store
 
 
 def _board_after_cycle_with_open_short(monkeypatch):
@@ -245,11 +245,20 @@ def _board_after_cycle_with_open_short(monkeypatch):
     return store.get_value("dst_board_state")
 
 
-def test_closed_trade_is_recorded_in_the_feed_and_toasted(monkeypatch):
-    notified, alerted = _run_two_cycles(monkeypatch, second=_stopped_sig())
-    closed = [a for a in alerted if a["kind"] == "DST_TRADE_CLOSED"]
-    assert len(closed) == 1 and closed[0]["explanation"]
-    assert any("encerrada" in n[1] for n in notified)
+def test_closed_trade_emits_no_feed_alert_or_notification(monkeypatch):
+    notified, alerted, store = _run_two_cycles(monkeypatch, second=_stopped_sig())
+    # User-disabled: closed Supertrend trades emit no feed entry and no
+    # external notification; the opening signal alert is unaffected.
+    assert [a for a in alerted if a["kind"] == "DST_TRADE_CLOSED"] == []
+    assert not any("encerrada" in n[1] for n in notified)
+    assert any(a["kind"] == "DST_SIGNAL" for a in alerted)
+    # Ledger tracking is intact: the trade closed and its intent is terminal.
+    state = store.get_value("dst_trades_state") or {}
+    assert any(t.get("exit_reason") not in (None, "open") for t in state.get("trades", []))
+    closed_intents = [e for e in (state.get("intents") or {}).values() if e.get("kind") == "closed"]
+    assert closed_intents and all(
+        e.get("status") == "suppressed" and e.get("reason") == "dst_closed_alerts_disabled"
+        for e in closed_intents)
 
 
 def test_failure_inside_the_dst_block_is_logged_as_warning(monkeypatch, caplog):

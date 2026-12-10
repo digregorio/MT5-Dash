@@ -1295,6 +1295,11 @@ class IctAlertWorker:
                 if muted:
                     tracker.update_intent(event_id, status="suppressed", reason="muted")
                     continue
+                if not opened:
+                    # Closed Supertrend trades: feed alert and external
+                    # notification disabled by user; ledger tracking unaffected.
+                    tracker.update_intent(event_id, status="suppressed", reason="dst_closed_alerts_disabled")
+                    continue
                 side = "COMPRA" if signal.get("trend") == 1 else "VENDA"
                 if opened:
                     kind, feed_kind = "dst_signal", "DST_SIGNAL"
