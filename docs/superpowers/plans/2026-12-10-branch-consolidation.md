@@ -1,5 +1,13 @@
 # Branch Consolidation Implementation Plan
 
+> **Revisão 2026-12-10 (correção do usuário):** esta revisão substitui qualquer instrução
+> abaixo que prescreva código novo, cola de compatibilidade, ports de asserções ou
+> baselines novos. Regra única: merge lado-a-lado verbatim por hunk (vencedor
+> novo-vs-legado da tabela na spec revisada), descarte integral do legado (com seus
+> testes), zero linha autoral. Conflitos e quebras são reportados no ledger e na
+> entrega, não corrigidos. Tasks 1–4 já executadas permanecem válidas; Tasks 5–11
+> são reexecutadas sob esta regra a partir de `checkpoint/step1-prophet`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Consolidar todas as feature branches e o trabalho não-commitado dos worktrees numa única branch `integration/consolidate-features` pronta para PR, sem perda de dados e sem mover a `main`.

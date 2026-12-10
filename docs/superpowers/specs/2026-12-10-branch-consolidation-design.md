@@ -1,5 +1,19 @@
 # Branch Consolidation — Design
 
+> **Revisão 2026-12-10 (correção do usuário — substitui as seções de resolução abaixo):**
+> Trabalho é **merge cuidadoso apenas, sem código novo**. Por hunk conflitante,
+> mantém-se **verbatim um lado existente** (novo) e descarta-se o legado inteiro
+> (código + testes dele). Proibido: helpers de ligação, ports/adaptações de teste,
+> baselines/manifesto novos, fixes de bug — incompatibilidades são **reportadas**, não corrigidas.
+> Vencedores aprovados: prophet puro; research merge (seed do lado research);
+> sqlite schema 16/idempotente (HEAD); DST fluxo ledger (HEAD) com descarte dos testes
+> de worker do dst-shadow; TP margin-zero (forensic verbatim); backtest **modular G3
+> wholesale** (spec `2026-12-08-backtest-contract-v1.md` supersede o legado e diz
+> "must not be ported"); dema `_summarize_trades` forense; `profit.py` direcional
+> forense/econ; Strategies.jsx com os dois imports existentes. Resíduos conhecidos
+> (reportar, não corrigir): fingerprints research x VP (39 testes), captura shadow
+> não-ligada no worker, bug latente de stubs em `intent_inputs`.
+
 Data: 2026-12-10
 Status: aprovado pelo usuário (abordagem A; forensic primeiro; diff-of-difs no trabalho sujo; branch única pronta para PR, main intocada)
 
