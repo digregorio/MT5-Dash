@@ -62,7 +62,7 @@ class SeriesSpec:
 @dataclass(frozen=True)
 class Registration:
     path: str
-    mode: Literal["diagnostic", "confirmatory"]
+    mode: Literal["diagnostic", "confirmatory", "observational"]
     protocol_version: str
     assets: dict[str, SeriesSpec | str]
     splits: tuple[Split, ...]
@@ -86,6 +86,9 @@ class Partition:
     slots: tuple[Slot, ...]
     bars: tuple[Bar, ...]
     coverage: Coverage
+    # Calendar-only barriers: never counted as eligible bars in this partition.
+    boundary_slots: tuple[Slot, ...] = ()
+    sequence_mode: Literal["scheduled", "observed"] = "scheduled"
 
 
 @dataclass(frozen=True)

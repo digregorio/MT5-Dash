@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from services.research.prophet_h4.contracts import Bar, Coverage, Partition, SeriesKey, Slot, Split
 from services.research.prophet_h4.series import build_origins
@@ -77,3 +80,42 @@ def test_gap_resets_contiguous_history() -> None:
     ledger = build_origins((warmup, development), "development")
     assert ledger.origins == ()
     assert any("insufficient_contiguous_history" in item for item in ledger.exclusions)
+
+
+def test_origin_cannot_emit_when_shortened_target_has_already_closed() -> None:
+    part = _part("development", 0, 24)
+    source = part.slots[22]
+    target = replace(part.slots[23], close_at=source.close_at + timedelta(minutes=1))
+    delayed_source = replace(part.bars[22], available_at=target.close_at)
+    short_part = replace(part, slots=(*part.slots[:23], target),
+                         bars=(*part.bars[:22], delayed_source))
+
+    ledger = build_origins((short_part,), "development")
+
+    assert target.open_at not in {origin.target.open_at for origin in ledger.origins}
+    assert f"target_already_closed:{source.open_at.isoformat()}" in ledger.exclusions
+
+
+@pytest.mark.parametrize(("shift_hours", "should_label"), [(48, True), (72, False), (4, False)])
+def test_observed_transition_policy(shift_hours: int, should_label: bool) -> None:
+    part = _part("development", 0, 25)
+    gap_slots = tuple(
+        replace(slot, open_at=slot.open_at + timedelta(hours=shift_hours),
+                close_at=slot.close_at + timedelta(hours=shift_hours))
+        if index >= 21 else slot
+        for index, slot in enumerate(part.slots)
+    )
+    gap_bars = tuple(
+        replace(bar, open_at=bar.open_at + timedelta(hours=shift_hours),
+                close_at=bar.close_at + timedelta(hours=shift_hours),
+                available_at=bar.available_at + timedelta(hours=shift_hours))
+        if index >= 21 else bar
+        for index, bar in enumerate(part.bars)
+    )
+    observed = replace(part, slots=gap_slots, bars=gap_bars, sequence_mode="observed")
+
+    ledger = build_origins((observed,), "development")
+
+    assert (gap_slots[21].open_at in ledger.outcomes) is should_label
+    assert (ledger.outcomes.get(gap_slots[21].open_at) is not None) is should_label
+    assert any("observed_gap" in item for item in ledger.exclusions) is (not should_label)

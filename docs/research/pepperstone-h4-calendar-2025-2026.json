@@ -1,0 +1,60 @@
+{
+  "calendar_version": "pepperstone-public-trading-sessions-candidate-v1",
+  "calendar_kind": "public_trading_sessions",
+  "regular_source": "https://pepperstone.com/en/about-us/trading-hours",
+  "monthly_sources": {
+    "2025-11": "https://web.archive.org/web/20251121064432id_/https://pepperstone.com/en-gb/ways-to-trade/trading-hours/",
+    "2025-12": "https://web.archive.org/web/20251218163310id_/https://pepperstone.com/en-au/ways-to-trade/trading-hours/",
+    "2026-02": "https://web.archive.org/web/20260217114003id_/https://pepperstone.com/en/ways-to-trade/trading-hours/",
+    "2026-03": "https://web.archive.org/web/20260313140439id_/https://pepperstone.com/en-gb/ways-to-trade/trading-hours/",
+    "2026-04": "https://web.archive.org/web/20260414091813id_/https://pepperstone.com/en-eu/ways-to-trade/trading-hours/",
+    "2026-05": "https://web.archive.org/web/20260511153559id_/https://pepperstone.com/en-au/ways-to-trade/trading-hours/",
+    "2026-06": "https://web.archive.org/web/20260614034907id_/https://pepperstone.com/en/ways-to-trade/trading-hours/",
+    "2026-07": "https://web.archive.org/web/20260710135906id_/https://pepperstone.com/en-au/about-us/trading-hours",
+    "2026-08": "https://web.archive.org/web/20260811174014id_/https://pepperstone.com/en-eu/ways-to-trade/trading-hours/"
+  },
+  "notes": [
+    "Public trading hours are evidence about trading sessions, not a certified historical quote schedule or proof of bar close for this exact feed.",
+    "Regular weekdays in server time: XAUUSD starts 01:01, NAS100 starts 01:00; both close 23:59 Mon-Thu and 23:55 Fri. Server clock uses UTC+3 during US DST and UTC+2 otherwise.",
+    "Each four-hour server bucket intersecting the candidate session is included at its grid open; its close is clipped to the session end. This is a candidate rule, not feed attestation.",
+    "The December 2025 notice also covers Jan 1-2, 2026; it is not a January monthly table. No applicable monthly tables were verified for Jan, Sep, Oct or Nov 2026. Ordinary sessions in those months are diagnostic assumptions.",
+    "The March and August holiday tables contain no changes for these exact symbols. The July en-AU capture includes XAUUSD and NAS100; do not substitute similarly named futures rows.",
+    "No feed-specific historical quote calendar review or Bid/Last evidence was available. The overrides below were not changed to fit the snapshot."
+  ],
+  "assets": {
+    "XAUUSD": {
+      "overrides": {
+        "2025-11-27": "21:30",
+        "2025-11-28": "21:45",
+        "2025-12-24": "20:45",
+        "2025-12-25": null,
+        "2025-12-31": "21:55",
+        "2026-01-01": null,
+        "2026-02-16": "21:30",
+        "2026-04-03": null,
+        "2026-05-25": "21:30",
+        "2026-06-19": "20:00",
+        "2026-07-03": "20:00"
+      },
+      "price_basis": null,
+      "review_evidence": null
+    },
+    "NAS100": {
+      "overrides": {
+        "2025-11-27": "20:00",
+        "2025-11-28": "20:15",
+        "2025-12-24": "20:15",
+        "2025-12-25": null,
+        "2025-12-31": "21:55",
+        "2026-01-01": null,
+        "2026-02-16": "20:00",
+        "2026-04-03": "16:15",
+        "2026-05-25": "20:00",
+        "2026-06-19": "20:00",
+        "2026-07-03": "20:00"
+      },
+      "price_basis": null,
+      "review_evidence": null
+    }
+  }
+}

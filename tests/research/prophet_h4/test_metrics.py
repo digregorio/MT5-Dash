@@ -128,3 +128,23 @@ def test_missing_required_fit_never_drops_row() -> None:
     assert metrics.assets["XAUUSD"].required_failures == 1
     verdict = classify("confirmatory", _coverage("XAUUSD"), metrics)
     assert verdict.assets["XAUUSD"].status == "invalid_run"
+
+
+def test_missing_truth_is_unscored_not_a_model_failure() -> None:
+    evaluation = _evaluation()
+    opening = evaluation.rows[0].target_open_at
+    rows = tuple(replace(row, actual=None) if row.target_open_at == opening else row for row in evaluation.rows)
+    metrics = paired_metrics(replace(evaluation, rows=rows), _frozen())
+    assert metrics.assets["XAUUSD"].paired_count == 255
+    assert metrics.assets["XAUUSD"].required_failures == 0
+
+
+def test_observational_mode_reports_metrics_without_shadow_eligibility() -> None:
+    metrics = paired_metrics(_evaluation(0.5, 1.0), _frozen())
+
+    verdict = classify("observational", CoverageBundle({}, {"XAUUSD": {
+        "warmup": 600, "development": 220, "holdout": 256,
+    }}), metrics)
+
+    assert verdict.assets["XAUUSD"].status == "insufficient_evidence"
+    assert "observed_sequence_not_confirmatory" in verdict.assets["XAUUSD"].reasons

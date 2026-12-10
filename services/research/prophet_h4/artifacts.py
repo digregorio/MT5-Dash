@@ -151,7 +151,9 @@ def publish_run(run: Path, bundle: RunBundle) -> None:
         prediction_path = staging / "predictions.csv"
         fieldnames = sorted({str(key) for row in bundle.predictions for key in row})
         if not fieldnames:
-            fieldnames = ["asset", "model", "status"]
+            from .evaluation import PredictionRow
+
+            fieldnames = sorted(PredictionRow.__dataclass_fields__)
         with prediction_path.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
@@ -302,7 +304,15 @@ def _audit_recomputed_verdict(run: Path, context: dict[str, Any]) -> None:
     stored = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
     if not isinstance(stored, dict):
         raise ValueError("metrics.json must be an object indexed by asset")
-    if set(stored) != set(reconstructed):
+    not_scored = context.get("not_scored", {})
+    if not isinstance(not_scored, dict) or set(not_scored) & set(reconstructed):
+        raise ValueError("unscored assets overlap the scored inventory")
+    if {row.asset for row in rows} & set(not_scored):
+        raise ValueError("unscored asset has holdout prediction rows")
+    for asset, status in not_scored.items():
+        if not isinstance(status, dict) or status.get("status") not in {"insufficient_data", "invalid_run"} or stored.get(asset) != status:
+            raise ValueError(f"unscored status mismatch for {asset}")
+    if set(stored) != set(reconstructed) | set(not_scored):
         raise ValueError("stored and recalculated asset inventories differ")
     for asset, (computed, expected) in reconstructed.items():
         record = stored[asset]
