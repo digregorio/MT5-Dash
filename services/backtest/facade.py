@@ -31,7 +31,8 @@ class BacktestService:
                     spread_points: float = 0.0,
                     strategy: Optional[object] = None,
                     progress_callback: Optional[Callable[[int, int, str], None]] = None,
-                    sl_tp_config: Optional[Dict] = None) -> BacktestResult:
+                    sl_tp_config: Optional[Dict] = None,
+                    rf_annual: float = 0.0) -> BacktestResult:
         """Run backtest on historical data
         
         Args:
@@ -58,7 +59,8 @@ class BacktestService:
             spread_points=spread_points,
             strategy=strategy,
             progress_callback=progress_callback,
-            sl_tp_config=sl_tp_config
+            sl_tp_config=sl_tp_config,
+            rf_annual=rf_annual,
         )
     
     def generate_report(self, result: BacktestResult) -> Dict:

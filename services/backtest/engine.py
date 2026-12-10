@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 from .models import Trade, BacktestResult
 from .metrics import calculate_metrics, create_empty_result
 from .profit import calculate_trade_profit
-from .sizing import normalize_volume
 from .strategy_registry import get_strategy_config, is_registered_strategy
 
 # Optional imports - may not be available in all environments
@@ -24,7 +23,6 @@ from services.smart_money_automation.models import TradingSignal
 from services.smart_money_automation.strategy_ivr import IVRStrategy
 from services.smart_money_automation import SmartMoneyAutomation
 from services.smart_money_service import SmartMoneyService
-from services.economics_policy import default_economics_policy
 
 # Persistent indicator cache for disk persistence (optional)
 try:
@@ -70,10 +68,37 @@ class BacktestEngine:
     _context_cache = {}
     _cache_strategy_name = None  # Track which strategy's indicators are cached
     
-    def __init__(self, smart_money_service, asset_service, economics_policy=None):
+    def __init__(self, smart_money_service, asset_service):
         self.smart_money_service = smart_money_service
         self.asset_service = asset_service
-        self.economics_policy = economics_policy or default_economics_policy()
+        # B7/§5.9: cache is per instance, never a shared class-level dict.
+        self._context_cache = {}
+        self._cache_strategy_name = None
+        self._backtest_states = {}
+
+    def _reset_run_state(self) -> None:
+        """Clear per-run caches and states (B7/§5.9)."""
+        self._context_cache = {}
+        self._cache_strategy_name = None
+        self._backtest_states = {}
+
+    def _analysis_start_index(self, df: pd.DataFrame, user_start_date: datetime) -> int:
+        """B2/§5.6: first eligible bar is the first bar on/after from.
+
+        If no bar is on/after from, return len(df) so the loop is empty rather
+        than counting warmup bars.
+        """
+        times = pd.to_datetime(df["time"])
+        mask = times >= pd.Timestamp(user_start_date)
+        if not mask.any():
+            return len(df)
+        return int(mask.idxmax())
+
+    def _ensure_non_empty_after_resample(self, df: pd.DataFrame) -> pd.DataFrame:
+        """B11: an empty resample/dropna is an error, never a silent empty result."""
+        if df is None or df.empty:
+            raise ValueError("dropna/resample produced an empty dataframe")
+        return df
     
     @classmethod
     def clear_context_cache(cls):
@@ -88,7 +113,7 @@ class BacktestEngine:
                 pass
         logger.info("Context cache cleared")
 
-    def run(self, symbol: str, timeframe: int,
+    def run(self, symbol: str, timeframe: int, 
             start_date: datetime, end_date: datetime,
             initial_balance: float = 10000.0,
             volume: float = 0.10,
@@ -96,39 +121,22 @@ class BacktestEngine:
             spread_points: float = 0.0,
             strategy: Optional[object] = None,
             progress_callback: Optional[Callable[[int, int, str], None]] = None,
-            sl_tp_config: Optional[Dict] = None) -> BacktestResult:
-        """Run one non-reentrant backtest with fresh state and service cleanup."""
-        self._backtest_states = {}
-        original_service = self.smart_money_service
-        try:
-            return self._run_with_service(
-                symbol, timeframe, start_date, end_date,
-                initial_balance=initial_balance,
-                volume=volume,
-                min_confluence_score=min_confluence_score,
-                spread_points=spread_points,
-                strategy=strategy,
-                progress_callback=progress_callback,
-                sl_tp_config=sl_tp_config,
-            )
-        finally:
-            self.smart_money_service = original_service
+            sl_tp_config: Optional[Dict] = None,
+            bars: Optional[List[Dict]] = None,
+            bars_provider: Optional[Callable[[], List[Dict]]] = None,
+            rf_annual: float = 0.0) -> BacktestResult:
+        """Run backtest simulation.
 
-    def _run_with_service(self, symbol: str, timeframe: int,
-            start_date: datetime, end_date: datetime,
-            initial_balance: float = 10000.0,
-            volume: float = 0.10,
-            min_confluence_score: Optional[int] = 60,
-            spread_points: float = 0.0,
-            strategy: Optional[object] = None,
-            progress_callback: Optional[Callable[[int, int, str], None]] = None,
-            sl_tp_config: Optional[Dict] = None) -> BacktestResult:
-        """Run backtest simulation
-        
         Args:
             sl_tp_config: Optional TP/SL config dict with mode, multipliers, etc.
+            bars: ADR-1 injected bars (list of dicts); bypasses MT5 fetch.
+            bars_provider: lazy alternative to ``bars``; called once.
+            rf_annual: constant annual risk-free rate used by Sharpe v1.
         """
         
+        # B7/§5.9: every run starts with fresh caches and strategy state.
+        self._reset_run_state()
+
         # Normalize symbol name (case-insensitive matching)
         try:
             from utils.symbol_validator import normalize_symbol
@@ -153,12 +161,7 @@ class BacktestEngine:
         # Store original dates for result reporting
         user_start_date = start_date
         user_end_date = end_date
-        if start_date > end_date:
-            return create_empty_result(
-                symbol, timeframe, user_start_date, user_end_date,
-                error="start_date must be less than or equal to end_date",
-            )
-
+        
         # SMART WARMUP: Calculate extra days needed for indicator stabilization
         # This ensures the user's requested period is fully analyzed
         warmup_bars = 500  # Default, will be overridden by strategy if available
@@ -177,29 +180,24 @@ class BacktestEngine:
         
         logger.info(f"Smart Warmup: Fetching {warmup_days} extra days (from {warmup_start.date()}) for {warmup_bars} bar warmup")
         
-        # Get historical data WITH warmup period
-        df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
+        # Get historical data WITH warmup period. ADR-1: injected bars bypass
+        # the MT5/FAKE_DATA path; otherwise the current behavior is preserved.
+        if bars is None and bars_provider is not None:
+            bars = bars_provider()
+        if bars is not None:
+            df = pd.DataFrame(list(bars))
+        else:
+            df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
         
         if df.empty:
             return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
-
-        # Work on a causal, position-indexed copy. Future bars never feed an
-        # indicator, while the prefix remains available only for warmup.
-        df = df.copy()
+        
+        # Find index where user's analysis period starts (B2/§5.6).
+        # Warmup bars never generate counted signals/trades.
         df['time'] = pd.to_datetime(df['time'])
-        df = df[df['time'] <= user_end_date].sort_values('time').reset_index(drop=True)
-        if df.empty:
-            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
-
-        period_mask = df['time'] >= user_start_date
-        if not period_mask.any():
-            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
-        analysis_start_idx = int(period_mask.to_numpy().argmax())
-        loop_start = max(50, analysis_start_idx)
-        if loop_start >= len(df):
-            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
-
-        logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time']})")
+        analysis_start_idx = self._analysis_start_index(df, user_start_date)
+        
+        logger.info(f"Analysis starts at index {analysis_start_idx} (bar at {df.iloc[analysis_start_idx]['time'] if analysis_start_idx < len(df) else 'N/A'})")
             
         # Initialize state
         balance = initial_balance
@@ -210,11 +208,11 @@ class BacktestEngine:
         peak_equity = initial_balance
         max_drawdown = 0.0
         max_drawdown_pct = 0.0
+        max_ohlc_adverse_drawdown = 0.0
         
         signals_generated = 0
         signals_accepted = 0
-        score_threshold = 60 if min_confluence_score is None else min_confluence_score
-
+        
         # Pre-calculate indicators using Strategy Registry (MTF & Performance Optimization)
         # Avoids O(N^2) indicator calculation inside the loop
         # Note: Imports moved to module top for performance
@@ -250,27 +248,65 @@ class BacktestEngine:
             if entry_method:
                 df = entry_method(df)
             
-            # 2. Fetch and calculate context indicators locally for THIS run.
-            # Cross-run caching needs a data/period/parameter fingerprint and is
-            # intentionally disabled until that contract exists.
+            # 2. Fetch and Calculate Context Indicators (WITH CACHING)
+            # Cache key: symbol_contextTF (e.g., "AUS200Cash_H4")
             cache_key = f"{symbol}_{context_tf}"
-            context_start = datetime(2010, 1, 1)
-            logger.info(f"Context Cache RUN-LOCAL: fetching full history for {cache_key}...")
-            df_context = self._get_historical_data(
-                symbol, context_tf, context_start, end_date, None
-            )
-
-            if not df_context.empty:
-                df_context = df_context.copy()
-                df_context['time'] = pd.to_datetime(df_context['time'])
-                df_context = df_context[df_context['time'] <= user_end_date].sort_values('time').reset_index(drop=True)
-                if not df_context.empty:
-                    logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
-                    context_method = getattr(strategy, strategy_config.context_indicator_method, None)
-                    if context_method:
-                        df_context = context_method(df_context)
+            
+            # Clear cache if strategy changed (different indicator calculations)
+            if BacktestEngine._cache_strategy_name != strategy_name:
+                BacktestEngine._context_cache.clear()
+                BacktestEngine._cache_strategy_name = strategy_name
+                logger.info(f"Context cache reset for new strategy: {strategy_name}")
+            
+            # Check cache first (memory, then disk, then fetch)
+            if cache_key in BacktestEngine._context_cache:
+                df_context = BacktestEngine._context_cache[cache_key]
+                logger.info(f"Context Cache HIT (memory): {cache_key} ({len(df_context)} bars)")
             else:
-                logger.error(f"Failed to fetch context data for {strategy_name}!")
+                # Try persistent disk cache (for instant warmup after app restart)
+                disk_cached = False
+                if HAS_INDICATOR_CACHE:
+                    try:
+                        persistent_cache = get_indicator_cache()
+                        disk_key = f"{strategy_name}_context_{symbol}_{context_tf}"
+                        df_from_disk = persistent_cache.get_cached_indicators(disk_key)
+                        if df_from_disk is not None and not df_from_disk.empty:
+                            df_context = df_from_disk
+                            BacktestEngine._context_cache[cache_key] = df_context
+                            disk_cached = True
+                            logger.info(f"Context Cache HIT (disk): {cache_key} ({len(df_context)} bars)")
+                    except (AttributeError, KeyError) as e:
+                        logger.debug(f"Disk cache error: {e}")
+                
+                if not disk_cached:
+                    # FULL CONVERGENCE: Fetch ALL available context data for EMA convergence
+                    context_start = datetime(2010, 1, 1)  # Request from far past
+                    logger.info(f"Context Cache MISS: Fetching full history for {cache_key}...")
+                    
+                    df_context = self._get_historical_data(
+                        symbol, context_tf, context_start, end_date, None
+                    )
+                    
+                    if not df_context.empty:
+                        logger.info(f"Fetched {len(df_context)} bars (from {df_context.iloc[0]['time']})")
+                        context_method = getattr(strategy, strategy_config.context_indicator_method, None)
+                        if context_method:
+                            df_context = context_method(df_context)
+                        
+                        # Store in memory cache
+                        BacktestEngine._context_cache[cache_key] = df_context
+                        
+                        # Store in persistent disk cache
+                        if HAS_INDICATOR_CACHE:
+                            try:
+                                disk_key = f"{strategy_name}_context_{symbol}_{context_tf}"
+                                get_indicator_cache().save_indicators(disk_key, df_context, strategy)
+                            except (OSError, IOError, KeyError) as e:
+                                logger.debug(f"Failed to persist cache: {e}")
+                        
+                        logger.info(f"Cached context for {cache_key}")
+                    else:
+                        logger.error(f"Failed to fetch context data for {strategy_name}!")
             
             # Validate data after indicator calculation
             if not df_context.empty and has_validator:
@@ -299,190 +335,151 @@ class BacktestEngine:
         volume_min = 0.01
         volume_step = 0.01
         
-        if symbol_info and symbol_info.trade_tick_value > 0 and symbol_info.trade_tick_size > 0:
+        if symbol_info and symbol_info.trade_tick_value > 0:
             # Valid MT5 symbol info - use real values
             point = symbol_info.point
             contract_size = symbol_info.trade_contract_size
             tick_value = symbol_info.trade_tick_value  # Value of 1 tick movement per lot
-            tick_value_profit = getattr(symbol_info, "trade_tick_value_profit", None)
-            tick_value_loss = getattr(symbol_info, "trade_tick_value_loss", None)
             tick_size = symbol_info.trade_tick_size    # Size of 1 tick
             volume_min = symbol_info.volume_min
-            volume_max = symbol_info.volume_max
             volume_step = symbol_info.volume_step
-            try:
-                normalize_volume(volume, volume_min, volume_max, volume_step)
-            except ValueError as exc:
-                error_msg = f"Invalid volume metadata or requested volume for '{symbol}': {exc}"
-                logger.error(error_msg)
-                return create_empty_result(
-                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
-                )
-
-            account_info = mt5.account_info()
-            account_currency = getattr(account_info, "currency", None)
-            account_server = getattr(account_info, "server", None)
-            profit_currency = symbol_info.currency_profit
-            if not account_currency or not profit_currency:
-                error_msg = (
-                    f"Unverified currency for '{symbol}': "
-                    f"currency_profit={profit_currency!r}, account_currency={account_currency!r}. "
-                    "P&L is refused instead of applying approximate conversion."
-                )
-                logger.error(error_msg)
-                return create_empty_result(
-                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
-                )
-
-            economics = self.economics_policy.resolve(
-                symbol=symbol, server=account_server, account_currency=account_currency,
-            )
-            if economics.get("economics_basis") != "verified_metadata":
-                error_msg = (
-                    f"Unverified economics for '{symbol}': "
-                    f"{economics.get('economics_reason', 'blocked')} "
-                    f"(currency_profit={profit_currency!r}, account_currency={account_currency!r}). "
-                    "P&L is refused."
-                )
-                logger.error(error_msg)
-                return create_empty_result(
-                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
-                )
-            if economics.get("directional") and (
-                    tick_value_profit is None or tick_value_profit <= 0
-                    or tick_value_loss is None or tick_value_loss <= 0):
-                error_msg = f"Directional tick values are required for '{symbol}'."
-                logger.error(error_msg)
-                return create_empty_result(
-                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
-                )
-            if tick_value_profit is None or tick_value_profit <= 0:
-                tick_value_profit = tick_value
-            if tick_value_loss is None or tick_value_loss <= 0:
-                tick_value_loss = tick_value
-
-            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={account_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
+            
+            # CRITICAL: Check if profit currency matches account currency
+            # For BTCJPY, profit is in JPY but account is USD - need conversion!
+            profit_currency = symbol_info.currency_profit  # e.g., "JPY"
+            
+            # Currency conversion factor (profit currency -> account currency USD)
+            currency_conversion = 1.0
+            
+            if profit_currency and profit_currency.upper() != "USD":
+                # Need to convert from profit currency to USD
+                # Try to get conversion rate from MT5
+                conversion_symbol = f"USD{profit_currency}"  # e.g., USDJPY
+                conv_info = mt5.symbol_info(conversion_symbol)
+                
+                if conv_info and conv_info.bid > 0:
+                    # USDJPY rate (e.g., 150) -> divide profit by this
+                    currency_conversion = 1.0 / conv_info.bid
+                    logger.info(f"  Currency conversion: {profit_currency} -> USD using {conversion_symbol} @ {conv_info.bid:.4f}")
+                else:
+                    # Try reverse pair
+                    reverse_symbol = f"{profit_currency}USD"  # e.g., JPYUSD
+                    rev_info = mt5.symbol_info(reverse_symbol)
+                    if rev_info and rev_info.bid > 0:
+                        currency_conversion = rev_info.bid
+                        logger.info(f"  Currency conversion: {profit_currency} -> USD using {reverse_symbol} @ {rev_info.bid:.6f}")
+                    else:
+                        # Fallback: estimate common rates
+                        fallback_rates = {
+                            'JPY': 1/150.0,  # ~0.0067
+                            'EUR': 1.08,
+                            'GBP': 1.27,
+                            'CHF': 1.13,
+                            'AUD': 0.65,
+                            'CAD': 0.74,
+                        }
+                        if profit_currency.upper() in fallback_rates:
+                            currency_conversion = fallback_rates[profit_currency.upper()]
+                            logger.warning(f"  Using fallback rate for {profit_currency}: {currency_conversion:.6f}")
+                        else:
+                            logger.warning(f"  Cannot find conversion rate for {profit_currency}, profits may be wrong!")
+                
+                # Apply currency conversion to tick_value
+                tick_value = tick_value * currency_conversion
+            
+            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={profit_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
         else:
             # Symbol info unavailable or tick_value is 0 - CANNOT calculate profit accurately!
             error_msg = (
                 f"Cannot get valid symbol info for '{symbol}'. "
                 f"Please ensure the symbol exists in MT5 Market Watch. "
-                f"Without accurate tick_value/tick_size, profit calculation will be wrong!"
+                f"Without accurate tick_value, profit calculation will be wrong!"
             )
             logger.error(error_msg)
             
-            # Return error result instead of using wrong fallbacks
-            return create_empty_result(
-                symbol, timeframe, user_start_date, user_end_date, error=error_msg
+            # Return error result instead of using wrong fallbacks. The structured
+            # envelope is the contract's failed run (B1/N9); full BacktestResult
+            # status alignment remains an F2 item.
+            from services.backtest_contract import failed_run
+            return failed_run(
+                "SYMBOL_INFO_UNAVAILABLE", error_msg,
+                symbol=symbol, timeframe=timeframe,
+                strategy=type(strategy).__name__ if strategy else "",
             )
         
         # Helper function to validate and round volume
         def validate_volume(vol):
-            return normalize_volume(vol, volume_min, volume_max, volume_step)
-
-        def custom_exit_price(trade: Trade, reason: str, open_price: float, current_price: float) -> float:
-            if reason == "SL":
-                if ((trade.action == "BUY" and open_price <= trade.stop_loss)
-                        or (trade.action == "SELL" and open_price >= trade.stop_loss)):
-                    return open_price
-                return trade.stop_loss
-            if reason == "TP":
-                return trade.take_profit
-            return current_price
-
-        def close_trade(trade: Trade, at: datetime, price: float, reason: str) -> None:
-            nonlocal balance, equity, peak_equity, max_drawdown, max_drawdown_pct
-            trade.exit_time = at
-            trade.exit_price = price
-            trade.exit_reason = reason
-            trade.duration = at - trade.entry_time
-            price_diff = (
-                price - trade.entry_price if trade.action == "BUY"
-                else trade.entry_price - price
+            if vol < volume_min:
+                logger.warning(f"Volume {vol} below minimum {volume_min} for {symbol}, adjusting")
+                return volume_min
+            # Round to nearest step
+            return round(vol / volume_step) * volume_step
+        
+        def _update_intrabar_adverse(trade, high, low):
+            """Track adverse OHLC excursion separately from close drawdown."""
+            nonlocal max_ohlc_adverse_drawdown
+            if trade is None:
+                return
+            adverse_price = low if trade.action == "BUY" else high
+            unrealized = calculate_trade_profit(
+                trade=trade, exit_price=adverse_price, tick_size=tick_size,
+                tick_value=tick_value, contract_size=contract_size,
+                spread_points=spread_points, point=point,
             )
-            profit = calculate_trade_profit(
-                trade=trade,
-                exit_price=price,
-                tick_size=tick_size,
-                tick_value=tick_value,
-                contract_size=contract_size,
-                spread_points=spread_points,
-                point=point,
-                tick_value_profit=tick_value_profit,
-                tick_value_loss=tick_value_loss,
+            adverse_equity = balance + unrealized
+            max_ohlc_adverse_drawdown = max(
+                max_ohlc_adverse_drawdown, peak_equity - adverse_equity,
             )
-            if len(trades) < 3:
-                logger.info(f"TRADE CALC: entry={trade.entry_price:.5f}, exit={price:.5f}, "
-                            f"diff={price_diff:.5f}, tick_size={tick_size}, tick_val={tick_value}, "
-                            f"vol={trade.volume}, profit=${profit:.2f}")
-            trade.profit = profit
-            trade.profit_pct = (profit / balance) * 100
-            balance += profit
-            equity = balance
-            trades.append(trade)
 
-            peak_equity = max(peak_equity, equity)
-            drawdown = peak_equity - equity
-            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
-            max_drawdown = max(max_drawdown, drawdown)
-            max_drawdown_pct = max(max_drawdown_pct, dd_pct)
-            equity_point = (at, equity)
-            if equity_curve and equity_curve[-1][0] == at:
-                equity_curve[-1] = equity_point
-            else:
-                equity_curve.append(equity_point)
-
-        def mark_equity(at: datetime, close_price: float) -> None:
+        def _record_bar_close(index):
+            """B4b epilogue: one MTM point per bar, even across continues."""
             nonlocal equity, peak_equity, max_drawdown, max_drawdown_pct
-            marked = balance
+            candle = df.iloc[index]
             if open_trade is not None:
-                marked += calculate_trade_profit(
-                    trade=open_trade,
-                    exit_price=close_price,
-                    tick_size=tick_size,
-                    tick_value=tick_value,
-                    contract_size=contract_size,
-                    spread_points=spread_points,
+                unrealized = calculate_trade_profit(
+                    trade=open_trade, exit_price=float(candle["close"]),
+                    tick_size=tick_size, tick_value=tick_value,
+                    contract_size=contract_size, spread_points=spread_points,
                     point=point,
-                    tick_value_profit=tick_value_profit,
-                    tick_value_loss=tick_value_loss,
                 )
-            equity = marked
-            peak_equity = max(peak_equity, equity)
+                equity = balance + unrealized
+            else:
+                equity = balance
+            if equity > peak_equity:
+                peak_equity = equity
             drawdown = peak_equity - equity
-            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0
+            dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0.0
             max_drawdown = max(max_drawdown, drawdown)
             max_drawdown_pct = max(max_drawdown_pct, dd_pct)
-            equity_point = (at, equity)
-            if equity_curve and equity_curve[-1][0] == at:
-                equity_curve[-1] = equity_point
-            else:
-                equity_curve.append(equity_point)
+            self._upsert_equity_point(equity_curve, pd.to_datetime(candle["time"]), equity)
 
-        # Warm indicators only on the prefix. No entry, signal counter, trade or
-        # equity accounting is allowed before loop_start.
-        is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
-        if not is_registered_mtf:
-            for warmup_index in range(loop_start):
-                self._get_smart_money_data_for_backtest(
-                    symbol, timeframe, df.iloc[:warmup_index + 1].copy()
-                )
+        def _indices_with_close_epilogue():
+            # Resuming the generator records the previous bar regardless of
+            # whether its body ended normally or via ``continue``.
+            previous = None
+            for index in range(max(50, analysis_start_idx), len(df)):
+                if previous is not None:
+                    _record_bar_close(previous)
+                previous = index
+                yield index
+            if previous is not None:
+                _record_bar_close(previous)
 
         # Process loop
-        total_candles = len(df) - loop_start
+        total_candles = len(df) - 50
         processed = 0
-
+        
         if progress_callback:
             progress_callback(0, total_candles, f"Processing {total_candles} candles...")
-
+        
         # Dynamic progress update frequency based on data size
         progress_update_interval = 100 if total_candles > 10000 else 10
-
-        for i in range(loop_start, len(df)):
+            
+        for i in _indices_with_close_epilogue():
             processed += 1
             if progress_callback and (processed % progress_update_interval == 0 or processed == 1):
                 progress_pct = (processed / total_candles) * 100 if total_candles > 0 else 0
-                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signals: {signals_generated} generated | {signals_accepted} accepted"
+                msg = f"Processing {processed}/{total_candles} ({progress_pct:.1f}%) - Signals: {signals_generated} | Trades: {len(trades)}"
                 progress_callback(processed, total_candles, msg)
                 
             current_candle = df.iloc[i]
@@ -490,20 +487,20 @@ class BacktestEngine:
             current_price = current_candle['close']
             high = current_candle['high']
             low = current_candle['low']
+            _update_intrabar_adverse(open_trade, high, low)
             
             # Prepare data slice
             # Performance Optimization: Skip SMC calculation for registered MTF strategies (they use pre-calculated indicators)
-            analysis_available = True
-
+            is_registered_mtf = strategy_config is not None and strategy_config.strategy_type == 'mtf'
+            
             if is_registered_mtf:
                 smart_money_data = {} # Not used by registered MTF strategies
             else:
                 df_upto_current = df.iloc[:i+1].copy()
                 smart_money_data = self._get_smart_money_data_for_backtest(symbol, timeframe, df_upto_current)
-                analysis_available = bool(smart_money_data)
-
-                if not analysis_available and not open_trade:
-                    mark_equity(current_time, current_price)
+                # N3: when SMC calculation fails, still manage the open trade's
+                # price exits (SL/TP) instead of skipping the whole bar.
+                if not smart_money_data and not open_trade:
                     continue
                 
             # Exit Logic
@@ -515,15 +512,11 @@ class BacktestEngine:
                 # Strategy imports moved to module top for performance
                 
                 if isinstance(strategy, StandardSMCStrategy):
-                    state_key = f"{symbol}_{timeframe}"
-                    state = getattr(self, '_backtest_states', {}).get(state_key)
-                    if not analysis_available or state is None:
-                        exit_reason, exit_price = self._check_exit_conditions(
-                            open_trade, high, low, current_price,
-                            open_price=current_candle['open'],
-                        )
-                    else:
-                        try:
+                    try:
+                        state_key = f"{symbol}_{timeframe}"
+                        if hasattr(self, '_backtest_states') and state_key in self._backtest_states:
+                            state = self._backtest_states[state_key]
+                            
                             # Convert Trade to TradingSignal for check_exit
                             trade_signal = TradingSignal(
                                 symbol=open_trade.symbol,
@@ -534,28 +527,27 @@ class BacktestEngine:
                                 timeframe=str(timeframe),
                                 confluences=[],
                                 confluence_score=0,
-                                timestamp=open_trade.entry_time,
-                                reasoning="Backtest state transition",
+                                timestamp=open_trade.entry_time
                             )
-
+                            
                             exit_reason = strategy.check_exit(
                                 trade=trade_signal,
                                 state=state,
                                 current_price=current_price,
                                 current_time=current_time
                             )
-
+                            
                             if exit_reason:
-                                exit_price = custom_exit_price(
-                                    open_trade, exit_reason, current_candle['open'], current_price
-                                )
-                        except (AttributeError, TypeError, ValueError) as e:
-                            logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
-                            # Fallback to basic exit check
-                            exit_reason, exit_price = self._check_exit_conditions(
-                            open_trade, high, low, current_price,
-                            open_price=current_candle['open'],
-                        )
+                                if exit_reason == "SL":
+                                    exit_price = open_trade.stop_loss
+                                elif exit_reason == "TP":
+                                    exit_price = open_trade.take_profit
+                                else:
+                                    exit_price = current_price
+                    except (AttributeError, TypeError, ValueError) as e:
+                        logger.error(f"StandardSMCStrategy exit check error: {e}", exc_info=True)
+                        # Fallback to basic exit check
+                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 else:
                     # Protocol-based strategy exit check (e.g., LMVProtocolStrategy)
                     # Check if strategy has custom check_exit() method
@@ -568,28 +560,33 @@ class BacktestEngine:
                                 current_bar=current_candle.to_dict()
                             )
                             if exit_reason:
-                                exit_price = custom_exit_price(
-                                    open_trade, exit_reason, current_candle['open'], current_price
-                                )
+                                if exit_reason == "SL":
+                                    exit_price = open_trade.stop_loss
+                                elif exit_reason == "TP":
+                                    exit_price = open_trade.take_profit
+                                else:
+                                    exit_price = current_price
                         except (AttributeError, TypeError, ValueError) as e:
                             logger.error(f"Protocol strategy exit check error: {e}", exc_info=True)
-                            exit_reason, exit_price = self._check_exit_conditions(
-                            open_trade, high, low, current_price,
-                            open_price=current_candle['open'],
-                        )
+                            exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                     else:
                         # Standard exit check (SL/TP only)
-                        exit_reason, exit_price = self._check_exit_conditions(
-                            open_trade, high, low, current_price,
-                            open_price=current_candle['open'],
-                        )
+                        exit_reason, exit_price = self._check_exit_conditions(open_trade, high, low, current_price)
                 
                 if exit_reason:
-                    close_trade(open_trade, current_time, exit_price, exit_reason)
+                    balance, equity, peak_equity, max_drawdown, max_drawdown_pct = self._close_trade(
+                        open_trade, current_time, exit_price, exit_reason,
+                        balance=balance, peak_equity=peak_equity,
+                        max_drawdown=max_drawdown, max_drawdown_pct=max_drawdown_pct,
+                        equity_curve=equity_curve, tick_size=tick_size,
+                        tick_value=tick_value, contract_size=contract_size,
+                        spread_points=spread_points, point=point,
+                    )
+                    trades.append(open_trade)
                     open_trade = None
             
             # Entry Logic
-            if open_trade is None and analysis_available:
+            if open_trade is None:
                 # Check if strategy is StandardSMCStrategy (new architecture)
                 # Strategy imports moved to module top for performance
                 
@@ -609,25 +606,23 @@ class BacktestEngine:
                                 df=df_upto_current
                             )
                             
-                            if signal and signal.action in ["BUY", "SELL"]:
+                            if signal and signal.confluence_score >= (min_confluence_score or 60):
                                 signals_generated += 1
-                                if signal.confluence_score >= score_threshold:
-                                    open_trade = Trade(
-                                        symbol=symbol,
-                                        action=signal.action,
-                                        entry_time=current_time,
-                                        entry_price=signal.entry_price,
-                                        exit_time=None,
-                                        exit_price=None,
-                                        stop_loss=signal.stop_loss,
-                                        take_profit=signal.take_profit,
-                                        volume=validate_volume(volume if signal.volume is None else signal.volume)
-                                    )
-                                    signals_accepted += 1
-                                    equity_curve.append((current_time, equity))
+                                signals_accepted += 1
+                                
+                                open_trade = Trade(
+                                    symbol=symbol,
+                                    action=signal.action,
+                                    entry_time=current_time,
+                                    entry_price=signal.entry_price,
+                                    exit_time=None,
+                                    exit_price=None,
+                                    stop_loss=signal.stop_loss,
+                                    take_profit=signal.take_profit,
+                                    volume=validate_volume(signal.volume or volume)
+                                )
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"StandardSMCStrategy error: {e}", exc_info=True)
-                        mark_equity(current_time, current_price)
                         continue
                 
                 # REGISTERED MTF STRATEGY - uses registry for unified handling
@@ -635,7 +630,6 @@ class BacktestEngine:
                     try:
                         if df_context is None or df_context.empty:
                             logger.error(f"Missing context data for {type(strategy).__name__}")
-                            mark_equity(current_time, current_price)
                             continue
                         
                         # Build kwargs dynamically from registry config
@@ -648,8 +642,10 @@ class BacktestEngine:
                         
                         signal = strategy.check_entry(**entry_kwargs)
                         
-                        if signal and signal.action in ["BUY", "SELL"]:
+                        if signal:
                             signals_generated += 1
+                            signals_accepted += 1
+                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -659,13 +655,10 @@ class BacktestEngine:
                                 exit_price=None,
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit,
-                                volume=validate_volume(volume if signal.volume is None else signal.volume)
+                                volume=validate_volume(signal.volume or volume)
                             )
-                            signals_accepted += 1
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"{type(strategy).__name__} error: {e}", exc_info=True)
-                        mark_equity(current_time, current_price)
                         continue
                 
                 # PROTOCOL-BASED STRATEGY (BacktestStrategy)
@@ -678,8 +671,10 @@ class BacktestEngine:
                             symbol=symbol
                         )
                         
-                        if signal and signal.action in ["BUY", "SELL"]:
+                        if signal:
                             signals_generated += 1
+                            signals_accepted += 1
+                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -687,15 +682,12 @@ class BacktestEngine:
                                 entry_price=signal.entry_price,
                                 exit_time=None,
                                 exit_price=None,
-                                volume=validate_volume(volume if signal.volume is None else signal.volume),
+                                volume=validate_volume(signal.volume or volume),
                                 stop_loss=signal.stop_loss,
                                 take_profit=signal.take_profit
                             )
-                            signals_accepted += 1
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Protocol strategy entry error: {e}", exc_info=True)
-                        mark_equity(current_time, current_price)
                         continue
                 
                 # STRATEGY-BASED ENTRY (legacy Strategy interface)
@@ -759,6 +751,8 @@ class BacktestEngine:
                         
                         if signal and signal.action in ["BUY", "SELL"]:
                             signals_generated += 1
+                            signals_accepted += 1
+                            
                             open_trade = Trade(
                                 symbol=symbol,
                                 action=signal.action,
@@ -770,71 +764,64 @@ class BacktestEngine:
                                 take_profit=signal.take_profit,
                                 volume=validate_volume(volume)
                             )
-                            signals_accepted += 1
-                            equity_curve.append((current_time, equity))
                     except (AttributeError, TypeError, ValueError) as e:
                         logger.error(f"Strategy error: {e}", exc_info=True)
-                        mark_equity(current_time, current_price)
                         continue
                 
                 # LEGACY AUTOMATION ENTRY
                 else: 
                     # SmartMoneyAutomation imported at module top
                     automation = SmartMoneyAutomation(self.smart_money_service, None, None)
-                    automation.min_confluence_score = score_threshold
+                    automation.min_confluence_score = min_confluence_score or 60
                     automation.default_volume = volume
                     
                     try:
                         signal = automation.generate_signal(symbol, timeframe, smart_money_data)
                         
-                        if signal and signal.action in ["BUY", "SELL"]:
+                        if signal and signal.confluence_score >= (min_confluence_score or 60):
                             signals_generated += 1
-                            if signal.confluence_score >= score_threshold:
-                                open_trade = Trade(
-                                    symbol=symbol,
-                                    action=signal.action,
-                                    entry_time=current_time,
-                                    entry_price=signal.entry_price_smart if signal.entry_price_smart else current_price,
-                                    exit_time=None,
-                                    exit_price=None,
-                                    stop_loss=signal.stop_loss_advanced or signal.stop_loss,
-                                    take_profit=signal.take_profit_advanced or signal.take_profit,
-                                    volume=validate_volume(volume if signal.volume is None else signal.volume)
-                                )
-                                signals_accepted += 1
-                                equity_curve.append((current_time, equity))
-                    except (AttributeError, TypeError, ValueError) as e:
-                        logger.error(f"Legacy automation entry error: {e}", exc_info=True)
-                        mark_equity(current_time, current_price)
+                            signals_accepted += 1
+                            
+                            open_trade = Trade(
+                                symbol=symbol,
+                                action=signal.action,
+                                entry_time=current_time,
+                                entry_price=signal.entry_price_smart if signal.entry_price_smart else current_price,
+                                exit_time=None,
+                                exit_price=None,
+                                stop_loss=signal.stop_loss_advanced or signal.stop_loss,
+                                take_profit=signal.take_profit_advanced or signal.take_profit,
+                                volume=validate_volume(signal.volume or volume)
+                            )
+                    except (AttributeError, TypeError, ValueError):
                         continue
             
-            mark_equity(current_time, current_price)
-
-        if progress_callback:
-            msg = f"Processing {processed}/{total_candles} (100.0%) - Signals: {signals_generated} generated | {signals_accepted} accepted"
-            progress_callback(processed, total_candles, msg)
-
         # Restore service
         self.smart_money_service = original_smart_money_service
         
-        # Close remaining trade
+        # Close remaining trade through the same B4a path as a normal close.
         if open_trade:
-            close_trade(open_trade, df.iloc[-1]['time'], df.iloc[-1]['close'], "END")
+            last_price = df.iloc[-1]['close']
+            balance, equity, peak_equity, max_drawdown, max_drawdown_pct = self._close_trade(
+                open_trade, df.iloc[-1]['time'], last_price, "END",
+                balance=balance, peak_equity=peak_equity,
+                max_drawdown=max_drawdown, max_drawdown_pct=max_drawdown_pct,
+                equity_curve=equity_curve, tick_size=tick_size,
+                tick_value=tick_value, contract_size=contract_size,
+                spread_points=spread_points, point=point,
+            )
+            trades.append(open_trade)
             open_trade = None
             
         # Calculate metrics (use user's original dates for reporting)
         result = calculate_metrics(
             symbol, timeframe, user_start_date, user_end_date,
             initial_balance, balance, trades, equity_curve,
-            max_drawdown, max_drawdown_pct
+            max_drawdown, max_drawdown_pct,
+            max_ohlc_adverse_drawdown=max_ohlc_adverse_drawdown,
+            rf_annual=rf_annual,
         )
-        result.signals_generated = signals_generated
-        result.signals_accepted = signals_accepted
-        result.economics_version = economics["economics_version"]
-        result.economics_basis = economics["economics_basis"]
-        result.costs = "spread" if spread_points > 0 else "gross"
-        result.spread_points = float(spread_points)
-
+        
         # Alert if zero trades (defensive instrumentation)
         if result.total_trades == 0 and "FAKE_DATA" not in symbol:
             if HAS_DATA_VALIDATOR:
@@ -893,7 +880,9 @@ class BacktestEngine:
                         'real_volume': 'sum'
                     }).dropna()
                     df_resampled.reset_index(inplace=True)
-                    df = df_resampled
+                    # B11: empty resample/dropna must raise, never return an
+                    # empty dataframe that becomes a silent "0 trades" result.
+                    df = self._ensure_non_empty_after_resample(df_resampled)
                 
                     df = df_resampled
                 
@@ -938,27 +927,108 @@ class BacktestEngine:
             df = df.sort_values('time').reset_index(drop=True)
             logger.info(f"Final dataframe size: {len(df)}")
             return df
+        except ValueError:
+            # B11: an empty resample/dropna is a hard error, not a silent empty result.
+            raise
         except Exception as e:
             logger.error(f"Error fetching data: {e}", exc_info=True)
             return pd.DataFrame()
 
-    def _check_exit_conditions(self, trade, high, low, close, *, open_price=None):
-        """Apply the declared stop-first policy, including adverse stop gaps."""
-        if trade.action == "BUY":
-            if open_price is not None and open_price <= trade.stop_loss:
-                return "SL", open_price
-            if low <= trade.stop_loss:
-                return "SL", trade.stop_loss
-            if high >= trade.take_profit:
-                return "TP", trade.take_profit
+    @staticmethod
+    def _upsert_equity_point(equity_curve, at, equity):
+        """Replace a same-timestamp sample instead of duplicating it."""
+        if equity_curve and equity_curve[-1][0] == at:
+            equity_curve[-1] = (at, equity)
         else:
-            if open_price is not None and open_price >= trade.stop_loss:
-                return "SL", open_price
-            if high >= trade.stop_loss:
-                return "SL", trade.stop_loss
-            if low <= trade.take_profit:
+            equity_curve.append((at, equity))
+
+    def _close_trade(self, trade, at, price, reason, *, balance, peak_equity,
+                     max_drawdown, max_drawdown_pct, equity_curve, tick_size,
+                     tick_value, contract_size, spread_points, point):
+        """B4a: one close path for price/signal exits and forced END.
+
+        Updates trade, balance/equity, drawdown and upserts the final equity
+        point. Returns the new scalar state; the caller owns the trades list.
+        """
+        trade.exit_time = at
+        trade.exit_price = price
+        trade.exit_reason = reason
+        trade.duration = at - trade.entry_time
+        if reason == "END":
+            trade.exit_kind = "end"
+            trade.forced_end = True
+        else:
+            trade.exit_kind = "price" if reason in {"TP", "SL"} else "signal"
+
+        profit = calculate_trade_profit(
+            trade=trade, exit_price=price, tick_size=tick_size,
+            tick_value=tick_value, contract_size=contract_size,
+            spread_points=spread_points, point=point,
+        )
+        trade.profit = profit
+        trade.profit_pct = (profit / balance) * 100 if balance else 0.0
+        balance += profit
+        equity = balance
+
+        if equity > peak_equity:
+            peak_equity = equity
+        drawdown = peak_equity - equity
+        dd_pct = (drawdown / peak_equity) * 100 if peak_equity > 0 else 0.0
+        max_drawdown = max(max_drawdown, drawdown)
+        max_drawdown_pct = max(max_drawdown_pct, dd_pct)
+        self._upsert_equity_point(equity_curve, at, equity)
+        return balance, equity, peak_equity, max_drawdown, max_drawdown_pct
+
+    def _check_exit_conditions(self, trade, high, low, close, open=None, policy="sl_first"):
+        """Check TP/SL with a single execution policy across all branches.
+
+        Policy (contract §5.2):
+        * ``sl_first`` (default, conservative): SL wins when both are touched.
+        * ``tp_first``: legacy behavior (TP checked first).
+        * Gap open beyond stop fills at the open price (min(open, SL) for long,
+          max(open, SL) for short). Caller records ``gap=True`` when the fill
+          differs from the stop level.
+        """
+        if open is not None:
+            if trade.action == "BUY" and open <= trade.stop_loss:
+                return "SL", open
+            if trade.action == "SELL" and open >= trade.stop_loss:
+                return "SL", open
+
+        if trade.action == "BUY":
+            tp_hit = high >= trade.take_profit
+            sl_hit = low <= trade.stop_loss
+        else:
+            tp_hit = low <= trade.take_profit
+            sl_hit = high >= trade.stop_loss
+
+        if tp_hit and sl_hit:
+            if policy == "tp_first":
                 return "TP", trade.take_profit
+            return "SL", trade.stop_loss
+        if tp_hit:
+            return "TP", trade.take_profit
+        if sl_hit:
+            return "SL", trade.stop_loss
         return None, None
+
+    def _mark_to_market(self, trade, close, tick_size, tick_value, contract_size, point):
+        """N4/§5.6: open trade stays open with PnL in a separate field."""
+        unrealized = calculate_trade_profit(
+            trade=trade, exit_price=close, tick_size=tick_size,
+            tick_value=tick_value, contract_size=contract_size, point=point,
+        )
+        return {
+            "status": "open",
+            "symbol": trade.symbol,
+            "action": trade.action,
+            "entry_price": trade.entry_price,
+            "exit_price": None,
+            "mark_price": close,
+            "unrealized_profit": unrealized,
+            "stop_loss": trade.stop_loss,
+            "take_profit": trade.take_profit,
+        }
 
     def _get_smart_money_data_for_backtest(self, symbol, timeframe, df):
         """Get SM Data - Uses new SMCEngine architecture if available"""

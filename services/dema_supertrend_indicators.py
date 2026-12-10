@@ -323,7 +323,8 @@ def _summarize_trades(trades: List[BtTrade]) -> BtStats:
 
 def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 200,
                  atr_period: int = 12, atr_multiplier: float = 3.0,
-                 exit_mode: str = "flip", min_hold_bars: int = 0) -> Dict[str, Any]:
+                 exit_mode: str = "flip", min_hold_bars: int = 0,
+                 timeframe: str = "") -> Dict[str, Any]:
     """Replay the strategy over closed bars and return trades + stats.
 
     Rules (operator spec):
@@ -339,6 +340,8 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
     """
     if exit_mode not in {"flip", "stop_only"} or min_hold_bars < 0:
         raise ValueError("Invalid replay exit policy")
+    from services.backtest_contract import normalize_timeframe
+    timeframe = normalize_timeframe(timeframe)
     closes = [float(b.get("close") or 0.0) for b in bars]
     dema_series = dema(closes, dema_length)
     st = supertrend(bars, atr_period, atr_multiplier)
@@ -387,9 +390,36 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
         open_trade.exit_reason = "end_of_data"
         trades.append(open_trade)
 
-    stats = _summarize_trades(trades)
+    stats = BtStats()
+    equity = 0.0
+    peak = 0.0
+    gross_win = gross_loss = 0.0
+    for t in trades:
+        stats.trades += 1
+        if t.outcome == "WIN":
+            stats.wins += 1
+            gross_win += t.profit_r
+        elif t.outcome == "LOSS":
+            stats.losses += 1
+            gross_loss += abs(t.profit_r)
+        elif t.outcome == "OPEN":
+            stats.open_trades += 1
+        stats.total_r += t.profit_r
+        equity += t.profit_r
+        peak = max(peak, equity)
+        stats.max_drawdown_r = max(stats.max_drawdown_r, peak - equity)
+        key = (f"{t.symbol}|{timeframe}|{t.direction}" if timeframe
+                       else f"{t.symbol}|{t.direction}")
+        bucket = stats.by_key.setdefault(key, {"trades": 0, "wins": 0, "total_r": 0.0})
+        bucket["trades"] += 1
+        bucket["wins"] += 1 if t.outcome == "WIN" else 0
+        bucket["total_r"] = round(bucket["total_r"] + t.profit_r, 2)
+    closed_count = stats.trades - stats.open_trades
+    stats.win_rate = stats.wins / closed_count if closed_count else 0.0
+    stats.expectancy_r = stats.total_r / closed_count if closed_count else 0.0
+    stats.profit_factor = gross_win / gross_loss if gross_loss else (float("inf") if gross_win else 0.0)
     return {
-        "symbol": symbol, "bars": len(bars),
+        "symbol": symbol, "timeframe": timeframe, "bars": len(bars),
         "config": {"dema_length": dema_length, "atr_period": atr_period, "atr_multiplier": atr_multiplier,
                    "exit_mode": exit_mode, "min_hold_bars": min_hold_bars},
         "stats": stats.as_dict(),

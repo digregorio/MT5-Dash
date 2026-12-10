@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import List, Optional, Tuple, Any
 
+from services.backtest_contract import METRICS_VERSION, SHARPE_BASIS
+
 @dataclass
 class Trade:
     """Represents a simulated trade"""
@@ -19,6 +21,10 @@ class Trade:
     profit_pct: Optional[float] = None
     exit_reason: Optional[str] = None  # "TP", "SL", "END"
     duration: Optional[timedelta] = None
+    # Contract v1: explicit exit kind and forced-end flag.
+    exit_kind: Optional[str] = None  # "price", "signal", "end"
+    forced_end: bool = False
+    gap: bool = False
 
 
 @dataclass
@@ -39,18 +45,15 @@ class BacktestResult:
     profit_factor: Optional[float]
     max_drawdown: float
     max_drawdown_pct: float
-    sharpe_ratio: Optional[float]
     trades: List[Trade]
     equity_curve: List[Tuple[datetime, float]]
-    error: Optional[str] = None
-    signals_generated: int = 0
-    signals_accepted: int = 0
-    max_ohlc_adverse_drawdown: Optional[float] = None
-    drawdown_basis: str = 'observed_close'
     breakeven_trades: int = 0
-    metrics_version: str = '2'
-    sharpe_basis: str = 'observed_daily_close_252'
-    economics_version: str = '1'
-    economics_basis: str = 'blocked'
-    costs: str = 'gross'
-    spread_points: float = 0.0
+    pf_state: Optional[str] = None
+    # Legacy mirror of risk_stats["sharpe"], never an independent formula.
+    sharpe_ratio: Optional[float] = None
+    sharpe_basis: str = SHARPE_BASIS
+    metrics_version: str = METRICS_VERSION
+    sharpe_sample_days: int = 0
+    risk_stats: Optional[dict[str, Any]] = None
+    # Intrabar adverse excursion; never presented as observed close drawdown.
+    max_ohlc_adverse_drawdown: Optional[float] = None

@@ -9,7 +9,7 @@ from services.smart_money_automation.strategy_ivr import IVRStrategy
 class StrategyMeta:
     """
     Centralized metadata for a trading strategy.
-    
+
     ADD NEW STRATEGIES HERE - This is the ONLY place you need to update!
     The UI (sidebar checkboxes, diagnostics panel) will automatically pick up new strategies.
     """
@@ -18,6 +18,10 @@ class StrategyMeta:
     short_name: str       # e.g., "IVR" (for sidebar checkbox)
     icon: str             # e.g., "📊" (for diagnostics panel)
     session_key: str      # e.g., "strat_ivr" (for session state)
+    # N7/ADR-6: certification for backtest. False until the causality gate
+    # and strategy tests pass; only certified strategies appear in the UI.
+    certified: bool = False
+    deprecated: bool = False
 
 
 # =============================================================================
@@ -36,7 +40,8 @@ STRATEGY_REGISTRY: List[StrategyMeta] = [
         display_name="IVR Scalping (M15/M1)",
         short_name="IVR Scalp",
         icon="⚡",
-        session_key="strat_ivr_scalp"
+        session_key="strat_ivr_scalp",
+        deprecated=True,
     ),
     StrategyMeta(
         class_name="SMCLiquidityRaidsStrategy",
@@ -97,6 +102,11 @@ class StrategyFactory:
     def get_registry() -> List[StrategyMeta]:
         """Get the full strategy registry with all metadata."""
         return STRATEGY_REGISTRY
+
+    @staticmethod
+    def get_certified_strategies() -> Dict[str, str]:
+        """Only certified strategies may run in backtest (ADR-6)."""
+        return {m.class_name: m.display_name for m in STRATEGY_REGISTRY if m.certified and not m.deprecated}
     
     @staticmethod
     def get_available_strategies() -> Dict[str, str]:
