@@ -109,28 +109,128 @@ o novo a ele ("does not retroactively rewrite earlier approvals",
 ritual:
 
 ```bash
-# 1) gerar o manifesto aditivo: 522 hashes herdados VERBATIM + 6..17 novos com sha256 atual
-python - <<'EOF'
-import json, hashlib, subprocess
+# 1) gerar o manifesto aditivo — árvore LIMPA e commitada, clausura calculada (nunca lista manual)
+python - <<'PYEOF'
+import hashlib, json, os, subprocess
 from pathlib import Path
+
+# 0) árvore limpa: o campo commit precisa corresponder aos bytes hasheados
+assert subprocess.run(['git','status','--porcelain'],capture_output=True,text=True).stdout.strip() == '', \
+    'árvore não está limpa — commite antes de gerar o manifesto'
+HEAD = subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip()
+
+def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
 base = json.loads(Path('docs/research/baselines/2026-12-01.json').read_text(encoding='utf-8'))
-novos = [ ...17 arquivos acima... ]
-man = dict(base['source_manifest'])                      # herdados intocados
-for p in novos:
-    man[p] = hashlib.sha256(Path(p).read_bytes()).hexdigest()
-out = {
-  'approval_reference': 'branch-consolidation:2026-12-10:integration-additive-superset',
-  'approved_patch_hashes': [],
-  'commit': subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip(),
-  'schema_version': 1,
-  'source_manifest': man,
-  'predecessor': 'docs/research/baselines/2026-12-01.json',
-  'added_sources': sorted(novos),
+man0 = base['source_manifest']
+
+# 1) clausura calculada (mesma regra do capture_code: imports estáticos de fontes declaradas)
+import sys; sys.path.insert(0, '.')
+from services.research.fingerprints import _imports_and_resources, _local_paths
+ROOT = Path('.').resolve()
+declared = set(man0)
+for d in ('services/research', 'tests/research'):
+    declared.update(x.relative_to(ROOT).as_posix() for x in (ROOT/d).rglob('*.py'))
+declared.update(('services/ict/replay.py','scripts/benchmark_research.py','api/research.py',
+                 'services/research_dashboard.py','scripts/research_dashboard.py',
+                 'tests/test_research_dashboard.py','tests/test_research_api.py'))
+inventory = set()
+for root, dirs, files in os.walk(ROOT):
+    dirs[:] = [d for d in dirs if d not in ('.git','__pycache__','node_modules')]
+    for fn in files:
+        if fn.endswith('.py'): inventory.add((Path(root)/fn).relative_to(ROOT).as_posix())
+novos = set()
+while True:
+    frontier = set()
+    for name in declared | novos:
+        for mod in _imports_and_resources(name, (ROOT/name).read_text(encoding='utf-8-sig'))[0]:
+            for local in _local_paths(mod, name.rpartition('/')[0], inventory):
+                if local not in declared and local not in novos: frontier.add(local)
+    if not frontier: break
+    novos |= frontier
+assert not (novos & set(man0)), 'colisão: novo já declarado'
+
+# 2) supersede explícita: hash antigo == predecessor E bytes realmente mudaram.
+#    Qualquer divergência fora desta lista ABORTA (não vira aprovação silenciosa).
+SUPERSEDE = {
+    'api/main.py': '103d7e2f46920cce2539359a3cbc9e360a9d044879fdecaa77e92504810de458',
+    'config.py': 'd48d660d3cf3358fb8e8fb545d77f5c9313af9993077d2a3dcdee2c3810add47',
+    'services/ai/drex_adapter.py': '272130971c92fd409bc689871c90a12b6a06e0a7b9d517d5385b2b173e566cce',
+    'services/ai/settings.py': '4e8b03293ca5e0b3dc642d38927c53c0dd9849fb1e7c289d0915c6d60115c81f',
+    'services/ai/vyce_client.py': 'bf38264e5825f75bd4d6f0af2f5c1edd8768b820f7b2a5aac80eaf88634be37a',
+    'services/alert_service.py': '13765eccb8c8283e08c108efd3aac2bebbc176b399afa65783dc878370940fdc',
+    'services/automation_control.py': '1fbd72b1250ef10b334da4103d45d842295536575cefca5f7ba7b8b21f1ebecb',
+    'services/automation_domain.py': 'b28823a941684e3902c9297a511ca49c45be16293da8f8f181ea75928a7af9b1',
+    'services/automation_watch.py': '1cc4f1ca79821d6669748e1ff3c734a7499a9766c65746ece6f9874a48e71207',
+    'services/backtest/engine.py': 'ac5ebcc991dfd1af89eac1fb1838ad7bc2cd82164f9a045ba13735e857606059',
+    'services/backtest/facade.py': '00f076c4d6d407091d6610f5ae288c3d7dacd6bbdd747c4e8f86a37b88264d4a',
+    'services/backtest/metrics.py': 'f4cc1aa3779d82db7930c22cd811304fc8ddb3790e5688e24280e1b3ce6676d8',
+    'services/backtest/models.py': '9499c51c5f5a6d9e3aaa47e16759c1c9687f606355556d739be71fc80e2043fc',
+    'services/backtest/profit.py': '27d39d725027dc54df8fe9a74bc1704fc8c722b28820dd5b1be4ec41a02a7bdc',
+    'services/backtest/reporting.py': '5fca8d6434660e307c853f66478d4f3f94dfec42aef18609cb24af95319d6666',
+    'services/dema_supertrend_indicators.py': 'b5bfeac4f944341990160f927e1dfe5bddca6bc9888bd65bb478de2996022edc',
+    'services/dema_supertrend_tracker.py': '8acbe6c4aa503256f9347b605bcada60f002632be00f83d6cd9f3af2b328d6ea',
+    'services/economic_calendar_service.py': '92ebf2c03057c903b5b2a2f58e93c41fe2ff3475528211da6b86f0d9a2b4b62f',
+    'services/ict/ai_maintenance.py': '823ddcb3ff2f8d7b132ab0e677d1f0a89c2aa9bf2e755e16f26652310f284077',
+    'services/ict/ai_reviewer.py': 'ac409814676a07dbdf14086bcc16333b661d2195232d0b332a69d52b5db7deb3',
+    'services/ict/alert_worker.py': 'b64f73b19ed2899c2fb5b8316d235c4ae1123a970f0a2d51c51225da7ddd290e',
+    'services/ict/backfill.py': 'b2b80d00e85d1167823fd2f6d22d13c6ecd71e1fa8cb96af975d0d25d80dc67c',
+    'services/ict/reports.py': '5f426072ebb9d5c4ea03be35b90321994a127d72d9f99a6c7a7e7f2fd5795d47',
+    'services/ict/review_payload.py': '40f199401b43cae92d0944ecd8129536d29c4010b49299a1c444ffb97c12bf89',
+    'services/ict/shadow.py': '3bd3beb6d957646a3be740ff05637abcb0b788c31bff5dc17af49f2052aef2dc',
+    'services/market_close_service.py': '3dab8271032a24a97b0b8ea711871964afc92df8e881602f4701f3b49165c547',
+    'services/mt5_service.py': 'f83ebbedf47fc37c2115b933aaf5078d504b58b466c7239f8ee9a29daca09cd4',
+    'services/notification_service.py': 'cf74042e1bc5f58fe14497d1b00d1ee82a58ee40ab5eb599d0d32bd23aaab21c',
+    'services/operational_runtime.py': '4b8a78a451ba0058d8ea1bafa9adefc8edd00992acdd1bb0f96a4a7bfb2e1702',
+    'services/pre_trade_risk.py': '4787f5af302e0d1b83a853331f835b25581d3f454f0a2c6aa108eb44f04afc25',
+    'services/smart_money_automation/strategy_smt_divergence.py': 'c390c99bdd504ce297f0cd392f8d0ba2182448f8306d825295c4099d34a2b5ec',
+    'services/storage/sqlite_store.py': '3203e7659652366816ad1c5d530b9712b12f5fe88661430ae19b0a49f3abe3b8',
+    'services/strategy_factory.py': '785e6570da0567c170d8561dc0c0ffa7d4f8b58787038052b2f73f529e071985',
+    'services/tp_calculator.py': 'd872ca80bebbbf9a805ab89c36a5d58a4ed8dbd20a01caa3bb19dcd4c53e5b34',
+    'tests/test_automation_plan_lifecycle.py': 'adeff0aa92a91c37c90f6cd42c48898f266343c5475229ba4671bcd1a0e5716a',
+    'tests/test_dema_supertrend.py': '9c1502a4de1dd3eb6d7390022c09e9f60be8651fa27bf69e1e8269195ad81ddf',
+    'tests/test_dema_supertrend_board.py': '439b9c1e555adb59082ebc306b32d804b2072657f16281fe17ac5fc5b64d545d',
+    'tests/test_dema_supertrend_tracker.py': '78461b51f5ab04713766506811ddbde5b2025b37a21a12e70d6768d03978bb5c',
+    'tests/test_drex_battery.py': 'd218c0098ad8f5cb3eb8785d34718e654c0bb1678102f1f162160b3d38536e84',
+    'tests/test_fase2_pretrade_budget.py': '519c39791223747728c0b15b8b1c7a389cfe883921df8ca1f41fc72d692f758a',
+    'tests/test_ict_ai_api.py': 'e1a6810a7ea4a45240b24e39e766cc04df38015c9ced528b6782c7a8ec57117c',
+    'tests/test_ict_ai_reviewer.py': '864be4353d5c1be13803dcd4ddc122b0c4a75bd14411f4e44d668f554ccae0d3',
+    'tests/test_ict_alert_worker.py': '852662ce5923a1e53ea91f1a09552f2720956ed19829e1ddda0aa3ac9694ca6e',
+    'tests/test_ict_api.py': '3e8c2f7235952465c7c7a58d2a674b5775c5e72e776105fd5483c8686d858d73',
+    'tests/test_ict_audit_delivery_regressions.py': '93b2d101d5584dddf0f23c24b8f10f6f73fa25ec91b33ca153b3a2f8cef49f03',
+    'tests/test_ict_performance_api.py': '541abd8e12b628cb5aff2e915996d75d86dafa99821a698020322e697a306a01',
+    'tests/test_ict_review_p1_regressions.py': '079443eeccef74756d314b4bffe4225c61dde9e24954673c2f572cdd4cfc4a1c',
+    'tests/test_notification_deals_contract.py': 'bb7b2e6bda3e99a7f802708eeaf8120efa4f6bccc7ac5f56b43f65e4988f1555',
+    'tests/test_server_side_tp.py': '2802908555533fd34106eec7e3da62f2bc8421accabde8ae39c53444671b2536',
+    'tests/test_sqlite_store.py': '742ecc895ca88c1a6fc9e5787b8a341db5295f7ba32502c877424b63d5f5c2fc',
+    'tests/test_tp_calculator_cash_sensitivity.py': 'be8539bf3b2f5ace4663255614395d839bf5750682dde69c9b25128e3bbe1266',
+    'tests/test_tp_calculator_multi_asset.py': '64231d3c61b5065451c2a8e53c800b9a1eb22808ebfaaf88b69e5ed8c8d1fdca',
+    'tests/test_trade_analytics_periods.py': 'c6d755a017e185dae365dbf8fb5425d1cfb7acf76bfb3fd9d29fc7fbf5dabbb9',
+    'tests/test_trade_history_analytics.py': 'eb368253cf1df5666895bf5a7d43cd8cdb1f88ae741c18201b034b7ddf865a77',
 }
+for path, old in SUPERSEDE.items():
+    assert man0.get(path) == old, f'supersede diverge do predecessor: {path}'
+    assert sha(path) != old, f'listado como supersede mas não mudou: {path}'
+for path, old in man0.items():
+    if path not in SUPERSEDE:
+        assert sha(path) == old, f'divergência fora da supersede: {path}'
+
+# 3) manifesto novo: re-hash das 539 chaves (522 herdadas re-hasheadas + 17 novas)
+man = {k: sha(k) for k in sorted(set(man0) | novos)}
+out = {'approval_reference': 'branch-consolidation:2026-12-10:integration-additive-superset',
+       'approved_patch_hashes': [], 'commit': HEAD, 'schema_version': 1,
+       'source_manifest': man,
+       'predecessor': 'docs/research/baselines/2026-12-01.json',
+       'added_sources': sorted(novos), 'superseded_sources': sorted(SUPERSEDE)}
 Path('docs/research/baselines/2026-12-10-integration-sources.json').write_text(
     json.dumps(out, indent=1, sort_keys=True) + '\n', encoding='utf-8')
-EOF
-git add -f docs/research/baselines/2026-12-10-integration-sources.json   # *.json é ignorado no .gitignore
+print('manifesto:', len(man), 'entradas | novas:', len(novos), '| supersede:', len(SUPERSEDE))
+PYEOF
+git add -f docs/research/baselines/2026-12-10-integration-sources.json
+# 4) check pós-geração (independente): re-hashar tudo e conferir + registrar sha append-only
+python -c "import json,hashlib; m=json.load(open('docs/research/baselines/2026-12-10-integration-sources.json'))['source_manifest']; bad=[k for k,v in m.items() if hashlib.sha256(open(k,'rb').read()).hexdigest()!=v]; assert not bad, bad; print('check OK:', len(m), 'entradas conferem')"
+echo "$(sha256sum docs/research/baselines/2026-12-10-integration-sources.json)" >> docs/research/evidence/2026-12-10-integration-sources-sha256.csv
+git add docs/research/baselines/2026-12-10-integration-sources.json docs/research/evidence/2026-12-10-integration-sources-sha256.csv
 ```
 
 ```python
@@ -240,16 +340,20 @@ alertas/gate continuam sendo do fluxo ledger, o shadow só observa):
                     try:
                         from services.dst_shadow_capture import checkpoint
                         shadow_before = checkpoint(self._dst_ledger(), symbol, tf)
-                    except Exception as exc:
-                        logger.warning("DST shadow checkpoint failed for %s (fail-open): %s", symbol, exc)
+                    except Exception as exc:  # estreito: nunca BaseException
+                        self._dst_shadow_failures = getattr(self, "_dst_shadow_failures", 0) + 1
+                        logger.warning("DST shadow checkpoint failed for %s (fail-open, count=%s): %s",
+                                       symbol, self._dst_shadow_failures, exc)
                 events = self._dst_ledger().process_bars(symbol, tf, sigs, intent_factory=intent_inputs)
                 if shadow_before is not None:
                     try:
                         from services.dst_shadow_capture import capture_from_worker
                         capture_from_worker(self, symbol=symbol, timeframe=tf, bars=bars, signals=sigs,
                                             before=shadow_before, events=events)
-                    except Exception as exc:
-                        logger.warning("DST shadow capture failed for %s (fail-open): %s", symbol, exc)
+                    except Exception as exc:  # estreito: nunca BaseException
+                        self._dst_shadow_failures = getattr(self, "_dst_shadow_failures", 0) + 1
+                        logger.warning("DST shadow capture failed for %s (fail-open, count=%s): %s",
+                                       symbol, self._dst_shadow_failures, exc)
 ```
 
 Detalhes que sustentam a compatibilidade: `checkpoint(tracker, symbol, timeframe)`
@@ -300,27 +404,19 @@ Risco se não fizer: o experimento shadow (filtro em modo sombra) morre silencio
 
 ## 3. `intent_inputs` e os stubs de warmup — RESOLVIDO na árvore final (não aplicar nada)
 
-### O que foi observado durante o merge
+### Histórico medido (duas árvores, não misturar)
 
-Num estado intermediário (após o merge do ict-ai, antes do forensic), o
-`intent_inputs` do fluxo ledger fazia acesso direto por chave:
-
-```python
-index = next(i for i, value in enumerate(sigs) if value["time"] == open_sig["time"])
-# KeyError: 'time'  (logado como "dema supertrend alert failed for EURUSD: 'time'")
-```
-
-E o `signal_series` real devolve stubs sem `time` no warmup
-(`services/dema_supertrend_indicators.py`: `{"ready": False}` enquanto os
-indicadores não existem; medido: 398 de 702 sinais são stubs). Os testes do
-ledger nunca expuseram isso porque trocam `signal_series` por dicts sintéticos
-sempre completos (`tests/test_dst_recovery_regressions.py:18-21`, helper `sig()`).
-
-### Estado final verificado (HEAD contém a correção)
-
-O merge do forensic (etapa R4) trouxe uma versão posterior e endurecida de
-`intent_inputs`, auto-mergeada sem conflito. Na árvore final
-(`services/ict/alert_worker.py:1365-1369`):
+- **Árvore intermediária (pós-merge ict-ai, antes do forensic):** o
+  `intent_inputs` mantido fazia `value["time"]` direto e o `signal_series`
+  dessa árvore devolvia stubs **sem** `time` — medido: 398 de 702 sinais sem a
+  chave (helper `bars(702)` de `tests/test_dst_shadow_filters.py`).
+  Resultado: `KeyError: 'time'` engolido pelo `except` por símbolo.
+- **Árvore final (`6d2eb86`):** as duas camadas mudaram — o `signal_series`
+  mantido emite stubs **com** `time`
+  (`services/dema_supertrend_indicators.py:241`:
+  `return {"ready": False, "time": str(bars[i].get("time") or "")}`; medido:
+  0 de 702 sem `time`) **e** o `intent_inputs` mantido tolera ausência
+  (`services/ict/alert_worker.py:1365-1369`):
 
 ```python
                 def intent_inputs(open_sig):
@@ -328,38 +424,38 @@ O merge do forensic (etapa R4) trouxe uma versão posterior e endurecida de
                     open_time = str(open_sig.get("time") or "")
                     index = next(i for i, value in enumerate(sigs) if str(value.get("time") or "") == open_time)
                     prefix = [b for b in bars if str(b.get("time") or "") <= open_time]
+                 ...
+                self._dst_ledger().process_bars(symbol, tf, sigs, intent_factory=intent_inputs)   # :1392
 ```
 
-Stubs são ignorados com segurança (`.get` → `""`, nunca casam com um sinal real
-de abertura) e o restante do corpo já usava `.get` em `sigs[-1]`. **Nenhuma
-correção é necessária aqui** — este item fica registrado para o revisor não
-"consertar" o que já está certo, e porque a verificação importa:
+Mutação executada em nível de linha: com o `signal_series` final, trocar
+`.get("time")` por `["time"]` **não** falha (stubs têm `time`); com um stub
+sintético sem `time` injetado à mão, o acesso direto levanta `KeyError` e o
+`.get` não. Ou seja: a tolerância do `.get` só é pinável com stub injetado.
 
-### Verificação recomendada (guarda de regressão, não correção)
+### Testes de guarda propostos (dois, unificados)
 
-Adicionar um teste que exercite o caminho com o `signal_series` **real**
-(702 barras sintéticas bastam), afirmando que a abertura é processada e a
-intenção é registrada no tracker, sem o log `dema supertrend alert failed`.
-Isso impede que uma futura troca do helper reintroduza o acesso direto.
+```python
+def test_intent_inputs_tolerates_stub_without_time(monkeypatch):
+    # injeta um stub {"ready": False} SEM "time" no início de sigs e um
+    # open_sig real no fim: intent_inputs deve achar o índice certo do sinal
+    # real (não o do stub) e montar o prefixo causal correto.
+    ...
 
----
+def test_real_signal_series_stub_carries_time():
+    sigs = signal_series(bars(702))
+    assert all("time" in s for s in sigs)   # pina o formato do stub real
+```
 
-### Adendo de verificação (executado na árvore final)
+### Caso de borda a decidir pelos donos
 
-Duas defesas independentes já presentes, medidas executando:
-
-1. O `signal_series` mantido emite stubs **com** `time`
-   (`services/dema_supertrend_indicators.py:241`:
-   `return {"ready": False, "time": str(bars[i].get("time") or "")}`) —
-   os 398 stubs de warmup têm `time`; só `ready=False` os distingue.
-2. O `intent_inputs` mantido usa `.get("time")` (acima).
-
-Mutação executada em nível de linha: trocar `.get("time")` por `["time"]`
-**não** falha mais com o `signal_series` real atual (stubs têm `time`), mas
-falha com `KeyError` diante de um stub sem `time` injetado à mão — ou seja, o
-teste de guarda proposto deve injetar o stub sem `time` para pinar a
-tolerância do `.get`, e pinar separadamente o formato do stub. Sem isso, o
-teste verde não prova nada sobre a linha 1368.
+Se o **sinal de abertura** não tiver `time`, `open_time` vira `""` e casa com
+o primeiro stub sem `time` → índice errado em silêncio e prefixo vazio.
+A tolerância atual protege os stubs na lista, **não** um `open_sig` inválido.
+Proposta para os donos decidirem (com teste pinando a escolha): guarda
+explícita no início de `intent_inputs` — `if not open_time: raise ValueError(...)`
+(erro visível no log por símbolo) em vez de casamento silencioso com `""`.
+Não aplicar sem essa decisão.
 
 ---
 
@@ -419,7 +515,8 @@ No ponto de extração de `symbol_info` do engine modular (hoje em
             economics = self.economics_policy.resolve(
                 symbol=symbol, server=account_server, account_currency=account_currency)
             if economics.get("economics_basis") != "verified_metadata":
-                return failed_run("ECONOMICS_BLOCKED",
+                return create_empty_result(symbol, timeframe, user_start_date, user_end_date,
+                    error=f"ECONOMICS_BLOCKED: 
                     f"Unverified economics for '{symbol}': {economics.get('economics_reason', 'blocked')}",
                     symbol=symbol, timeframe=timeframe,
                     strategy=type(strategy).__name__ if strategy else "")
@@ -428,7 +525,8 @@ No ponto de extração de `symbol_info` do engine modular (hoje em
             if economics.get("directional") and (
                     tick_value_profit is None or tick_value_profit <= 0
                     or tick_value_loss is None or tick_value_loss <= 0):
-                return failed_run("ECONOMICS_BLOCKED",
+                return create_empty_result(symbol, timeframe, user_start_date, user_end_date,
+                    error=f"ECONOMICS_BLOCKED: 
                     f"Directional tick values are required for '{symbol}'.", ...)
             if tick_value_profit is None or tick_value_profit <= 0:
                 tick_value_profit = tick_value
@@ -443,6 +541,47 @@ fallback `tick_value` (símbolo direcional JPY com `profit=12.0/loss=20.0` deve
 fechar prejuízo em `-10.0`, caso do teste descartado): adicionar os dois
 parâmetros à assinatura de `_close_trade` (default `None`) e os kwargs nas
 chamadas fecha o circuito mantendo compatibilidade com chamadores antigos.
+
+**Vocabulário único de falha (decisão desta proposta):** `failed_run`
+(`services/backtest_contract.py`) devolve um **envelope dict**
+(`status="failed"`, `error={code,message}`) para a camada API/fachada — é o que
+o caminho `SYMBOL_INFO_UNAVAILABLE` (`engine.py:403-408`) já retorna hoje.
+O guard, porém, roda **dentro** do engine, cujos demais caminhos devolvem
+`BacktestResult`; misturar dict ali quebraria persistência/matriz/UI que
+consomem `BacktestResult`. Portanto o guard usa **um só** mecanismo:
+`create_empty_result(..., error=msg)` estendido (parâmetro opcional,
+retrocompatível) sobre um `BacktestResult` que ganha o campo `error`
+— aliás hoje o modelo modular nem tem o campo `error` (ver classificação RED
+abaixo). Matriz/UI devem excluir células com `error` presente de médias e
+rankings: hoje `services/backtest_matrix.py` não referencia `error`/`failed`/
+`status` (grep vazio) — essa exclusão precisa ser implementada **e testada**
+(célula bloqueada fora de média/ranking, demais células intactas), não presumida.
+A falha é **por run/símbolo** (retorna resultado, não levanta): numa matriz
+N×M a célula correspondente falha isolada e o lote continua.
+
+**Snapshot cambial (semântica temporal honesta):** os valores de
+`symbol_info` são um retrato do início do run —.tick values e câmbio de
+**hoje** aplicados a uma janela histórica (e o mesmo backtest repetido outro
+dia diverge, porque o regime de tick-value/câmbio do ativo muda). Não é
+look-ahead no sentido de usar barras futuras, mas é anacronismo de metadata.
+Gravar no envelope do run: `economics_snapshot = {symbol, server,
+account_currency, profit_currency, tick_value, tick_value_profit,
+tick_value_loss, directional, source="symbol_info@run_start", captured_at}`
+e documentar que P/L em moeda da conta fora de `verified_metadata` é
+**aproximado por construção** — mais um motivo para o fail-closed quando a
+metadata não está verificada no contrato versionado.
+
+**Classificação dos REDs (executado, engine modular atual):** 10F/4P.
+Nove falhas são `AttributeError: 'BacktestResult' object has no attribute
+'error'` — incluindo os casos de sucesso (`verified_foreign...`,
+`same_usd...`, `same_jpy...`): **não** é quebra da identidade cambial
+(taxa 1), é o campo `error` ausente no modelo, mascarando as asserções
+seguintes. A décima é `KeyError: 'economics_version'` no relatório
+(chaves econômicas ausentes no reporting modular). Depois de restaurado o
+campo, o caso direcional (`test_directional_symbol_uses_loss_value`, espera
+`-10.0` com loss=20/profit=12) ainda depende do repasse de kwargs acima —
+classificar de novo nesse ponto. Nenhum assert restaurado pressupõe série
+temporal de câmbio (conferido nos dois arquivos).
 
 Rejeitada: manter as taxas hardcoded (viola a decisão G2); ligar o guard só na
 fachada (quem chama `engine.run` direto escapa — a recusa tem de ser fail-closed
@@ -464,20 +603,23 @@ no ponto de cálculo).
   retorna esse resultado por run/símbolo (não levanta exceção): numa matriz
   N×M a célula falha isolada e as demais continuam — nunca derruba o lote.
 - **Direcional definido:** o valor direcional é o do `symbol_info` no início
-  do run (não há série temporal de tick-values nas barras — não existe
-  look-ahead possível aqui); o lado profit/loss vem do próprio MT5
+  do run — um **snapshot** (semântica e registro no envelope na proposta
+  acima); o lado profit/loss vem do próprio MT5
   (`trade_tick_value_profit/loss`), coerente com a direção, e a **mesma**
   função (`calculate_trade_profit`) e a **mesma** fonte servem fechamento e
   MTM. Teste de reconciliação que cobre: fechar exatamente no preço do MTM
   do último bar deve reproduzir o unrealized marcado (mesmo número).
   Pares sem metadata verificada no contrato de economia → `blocked`
   (fail-closed), nunca conversão estimada.
-- **Evidência RED executada:** os testes do guard extraídos dos commits
-  forenses (scratch, sem tocar no repo) contra o engine modular atual:
-  **10 failed / 4 passed** (`test_backtest_economics_policy` 5F,
-  `test_currency_guard` 5F). Devem ficar verdes após a fiação; atenção —
-  ao restaurar, conferir falha a falha (duas das falhas de mesmo-moeda podem
-  ser drift de fixture `engine_env`, não do guard).
+- **Evidência RED executada e classificada:** os testes do guard extraídos
+  dos commits forenses (scratch, sem tocar no repo) contra o engine modular
+  atual: **10 failed / 4 passed**. Classificação falha a falha (abaixo):
+  9× `AttributeError: 'BacktestResult' object has no attribute 'error'`
+  (inclusive os casos de sucesso `verified_foreign`, `same_usd`, `same_jpy`
+  — **não** é quebra da identidade cambial, é o campo ausente mascarando os
+  asserts seguintes) e 1× `KeyError: 'economics_version'` no relatório.
+  Devem ficar verdes após a fiação; o caso direcional (`-10.0`) só é
+  avaliável depois do campo `error` existir (aí entra o repasse de kwargs).
 
 ### Verificação
 
@@ -586,12 +728,24 @@ não substitui a baseline do step0, é uma fotografia nova:
 | JS (`node --test tests/*.test.mjs` + presentation) | 105/105 |
 | `vite build` | OK |
 
+Soma dos chunks acima: 540 + 1012 + 340 + 786 + 7 = **2685 passed** como
+executados (mais 2 verdes pós-flip do dema na R5 → 2687 efetivos), contra
+45F+3E fingerprint + 1F ambiental. Não comparável ao step0 (1401P/5F) —
+registrar cada fotografia futura com seu commit, sem sobrescrever esta.
+
 Total de falhas residuais ativas: **45F+3E fingerprint (item 1) + 1F ambiental
 (item 5)**. Itens 2 e 4 não têm teste vermelho hoje porque os testes que os
 exercitavam foram descartados com o legado — restaurá-los é parte das propostas.
 
 ---
 
+
+
+**Complemento (condição do revisor):** B só é bug-fix se o braço drex **não**
+chama o provider a jusante. O teste próprio do B deve provar isso: drex com
+`provider_for` vazio retorna `valid` com `prompt_version` da bateria e
+**zero** chamadas de rede/provider (transport mockado e contador de chamadas
+zerado) — sem essa prova, B é mudança de comportamento não justificada.
 ## Encerramento
 
 Nenhum destes itens bloqueia o merge em si: a branch integrada está verde em
