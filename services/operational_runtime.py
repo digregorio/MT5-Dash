@@ -155,6 +155,17 @@ class OperationalRuntime:
         import time as _time
         return max(0.0, _time.time() - self._last_ok_time)
 
+    def _mt5_connection_status(self) -> dict[str, Any]:
+        """Publish session health independently of retained last-good values."""
+        try:
+            status = self.mt5.connection_status()
+            if isinstance(status, dict):
+                return status
+        except (AttributeError, TypeError):
+            pass
+        connected = bool(getattr(self.mt5, "connected", False))
+        return {"state": "connected" if connected else "disconnected", "connected": connected}
+
     def _publish_status(self) -> None:
         # Never raises: a status publish must never kill the poll thread.
         try:
@@ -178,6 +189,7 @@ class OperationalRuntime:
                 "running": self.running,
                 "worker_alive": bool(self.running and poll_alive),
                 "connected": bool(getattr(self.mt5, "connected", False)),
+                "mt5_connection": self._mt5_connection_status(),
                 "valid": False,
                 "stale_data": True,
                 "last_ok_age": last_age,
@@ -464,6 +476,7 @@ class OperationalRuntime:
             "running": self.running,
             "worker_alive": bool(self.running and poll_alive),
             "connected": bool(getattr(self.mt5, "connected", False)),
+            "mt5_connection": self._mt5_connection_status(),
             "valid": bool(valid),
             "stale_data": not bool(valid),
             "last_ok_age": last_ok_age,
@@ -728,11 +741,7 @@ class OperationalRuntime:
         if action == "GET_TICKS":
             return self._get_ticks(payload)
         if action == "GET_ASSETS":
-            import MetaTrader5 as mt5
-            try:
-                symbols = self.mt5.run_serialized(mt5.symbols_get, priority="bulk") or []
-            except TypeError:
-                symbols = self.mt5.run_serialized(mt5.symbols_get) or []
+            symbols = self.mt5.get_symbols()
             return [{"symbol": getattr(item, "name", ""), "description": getattr(item, "description", ""), "digits": getattr(item, "digits", None), "visible": getattr(item, "visible", None)} for item in symbols]
         if action == "GET_ASSET":
             import MetaTrader5 as mt5

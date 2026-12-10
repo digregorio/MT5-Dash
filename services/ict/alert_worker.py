@@ -496,7 +496,7 @@ class IctAlertWorker:
     # ------------------------------------------------------------- universe
     def refresh_universe(self, force: bool = False) -> None:
         now = time.time()
-        if not force and now - self.last_assets_at < 3600:
+        if not force and not self.universe_error and now - self.last_assets_at < 3600:
             return
         contract_canonicals = self.contracts.universe()
         watchlist_entries = [str(s).strip() for s in self.storage.load_watchlist() if str(s).strip()]
