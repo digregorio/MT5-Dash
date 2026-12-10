@@ -217,7 +217,7 @@ for path, old in man0.items():
         assert sha(path) == old, f'divergência fora da supersede: {path}'
 
 # 3) manifesto novo: re-hash das 539 chaves (522 herdadas re-hasheadas + 17 novas)
-man = {k: sha(k) for k in sorted(set(man0) | novos)}
+man = {k: sha(k) for k in sorted(declared | novos)}  # declarado = man0 + rglob research/testes + explicitos (611) + clausura (17) = 628
 # EOL: só as chaves do manifesto, ignorando vazios (w/none); base verificada do
 # predecessor = bytes do working tree em CRLF (468/468 intactos só conferem nela).
 eol = subprocess.run(['git','ls-files','--eol','--'] + sorted(man), capture_output=True, text=True).stdout
@@ -229,7 +229,7 @@ out = {'approval_reference': '',  # preenchido SÓ no commit de assinatura dos d
        'hash_basis': 'working-tree bytes (autocrlf=true, w/crlf; sem .gitattributes)',
        'source_manifest': man,
        'predecessor': 'docs/research/baselines/2026-12-01.json',
-       'added_sources': sorted(novos), 'superseded_sources': sorted(SUPERSEDE)}
+       'added_sources': sorted((declared | novos) - set(man0)), 'superseded_sources': sorted(SUPERSEDE)}
 Path('docs/research/baselines/2026-12-10-integration-sources.json').write_text(
     json.dumps(out, indent=1, sort_keys=True) + '\n', encoding='utf-8')
 print('manifesto:', len(man), 'entradas | novas:', len(novos), '| supersede:', len(SUPERSEDE))
@@ -238,8 +238,27 @@ for path in sorted(SUPERSEDE): print(f'  SUPERSEDE {path} {SUPERSEDE[path][:8]}-
 for path in sorted(novos): print(f'  NOVO {path} {man[path][:8]}')
 PYEOF
 git add -f docs/research/baselines/2026-12-10-integration-sources.json
-# 4) check pós-geração (independente): re-hashar tudo e conferir + registrar sha append-only
+# 4) check pós-geração (independente): re-hashar tudo e conferir
 python -c "import json,hashlib; m=json.load(open('docs/research/baselines/2026-12-10-integration-sources.json'))['source_manifest']; bad=[k for k,v in m.items() if hashlib.sha256(open(k,'rb').read()).hexdigest()!=v]; assert not bad, bad; print('check OK:', len(m), 'entradas conferem')"
+git add -f docs/research/baselines/2026-12-10-integration-sources.json
+git commit -m "research(baseline): proposed additive manifest (unsigned, pending owner review)"
+PYEOF
+```
+
+**Passo 2 (separado, só depois da revisão dos donos):** assinar e só então registrar o sha — porque a assinatura altera os bytes do manifesto, o sha registrado precisa ser o do arquivo **assinado**:
+
+```bash
+python - <<'PYEOF'
+import json
+from pathlib import Path
+p = Path('docs/research/baselines/2026-12-10-integration-sources.json')
+d = json.loads(p.read_text(encoding='utf-8'))
+d['approval_reference'] = '<referencia da aprovacao dos donos>'
+d['approval'] = {'status': 'approved', 'by': '<donos>', 'review_range': d['review_range']}
+p.write_text(json.dumps(d, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+PYEOF
+git add docs/research/baselines/2026-12-10-integration-sources.json
+git commit -m "research(baseline): sign additive manifest (owner approval)"   # o sha do passo seguinte é o DESTE commit
 python - <<'PYEOF'
 import csv, hashlib
 from pathlib import Path
@@ -252,7 +271,9 @@ with out.open('a', newline='', encoding='utf-8') as fh:
     if new: w.writerow(['path', 'bytes', 'sha256'])   # mesmo esquema do CSV de 02/12
     w.writerow(row)
 PYEOF
-git add docs/research/baselines/2026-12-10-integration-sources.json docs/research/evidence/2026-12-10-integration-sources-sha256.csv
+git add docs/research/evidence/2026-12-10-integration-sources-sha256.csv
+git commit -m "docs(research): record signed manifest sha (append-only)"
+```
 ```
 
 ```python
@@ -311,12 +332,32 @@ names.update(additive['source_manifest'])
   a clausura com a lista vinda das próprias mensagens de erro.
 
 - **`hash_basis` precisa de consumidor:** gravar sem ler não protege nada.
-  Proposta: `CodeBaseline` ganha `hash_basis: str = ""` (retrocompatível;
-  baseline antigo sem o campo = base desconhecida) e `capture_code` falha
-  cedo com mensagem clara quando a base registrada divergir da detectada:
-  `raise ResearchError('incompatible_hash_basis', f"{registrada} != {detectada}")`
-  — detectada = estilo de newline dos bytes de um arquivo coberto lido na
-  hora. O check pós-geração do script acima faz a mesma comparação no build.
+  Proposta: `CodeBaseline` (dataclass frozen, `contracts.py:613-618`) ganha
+  `hash_basis: str = ""` **com default no fim** (retrocompatível; baseline
+  antigo sem o campo = base desconhecida) e o `capture_code` falha cedo com
+  `ResearchError('incompatible_hash_basis', ...)` quando a base registrada
+  divergir da detectada. Detecção pela **totalidade**: o `capture_code` já lê
+  os bytes de todos os arquivos cobertos para hashear — no mesmo loop,
+  qualquer arquivo não-vazio divergente do modo registrado (CRLF esperado
+  mas LF puro presente, ou vice-versa) faz falhar; arquivo sem newline é
+  neutro. Amostra de um arquivo só não vale (arquivo de uma linha ou misto
+  passaria despercebido). O check pós-geração aplica a mesma regra no build.
+- **Ordem e dono dessa peça:** mexer em `CodeBaseline`/`capture_code` altera
+  `services/research/fingerprints.py` — código do próprio provador fail-closed.
+  Essa mudança vem **antes** da geração do manifesto, junto com os itens 2 e 4,
+  com assinatura dos donos do research e teste dedicado ao novo erro. Fato
+  verificado: `fingerprints.py`/`contracts.py` **não** estão nos 522 do
+  predecessor (entram no escopo via rglob do fixture: 39+43 arquivos), então
+  editá-los não dispara o abort de supersede — eles são hasheados normalmente
+  no manifesto novo. Já qualquer arquivo **dos 522** tocado depois da geração
+  sem entrar na supersede aborta o gerador, que é o comportamento desejado.
+- **`approval_reference` vazio não é baseline válido em produção:** a
+  validação de run recusa referência vazia (`configuration.py:135`:
+  `if not source_manifest or not approval_reference.strip(): _fail()`),
+  então o manifesto não-assinado **não** roda em produção — o portão é real,
+  não simbólico. Nos testes o fixture ignora o campo do JSON (hardcoda
+  `'synthetic-test-scope-only'`), por isso o passo 1 pode existir antes da
+  assinatura sem quebrar a suíte.
 - **Assinatura separada da geração:** gerar (com `approval_reference` vazio e
   `review_range` pendente) → donos revisam os diffs dos 54+17 impressos pelo
   script → commit de assinatura preenche `approval_reference`/aprovador →
@@ -646,6 +687,15 @@ exclusão de células com `error` de médias/rankings em `backtest_matrix.py`
 fora de médias/rankings e demais células intactas. Só o guard, sem a
 exclusão, faria runs bloqueados entrarem como zero trades nas médias.
 A falha é **por run/símbolo** (retorna resultado, não levanta).
+**Carimbo da estratégia:** o `BacktestResult` não carrega estratégia em
+nenhuma versão (grep no modelo: vazio) — quem identifica a célula é o
+envelope: a matriz agrupa por `run.get("strategy")`
+(`services/backtest_matrix.py:21`), carimbo que a camada fachada/adapters
+preenche a partir do objeto `strategy` do run (o engine recebe esse objeto
+em `facade.py`/`engine.run`). Ao migrar o call site
+`SYMBOL_INFO_UNAVAILABLE`, o carimbo precisa ser preservado **nessa camada**
+— e o teste de agregação exigido acima deve afirmar uma célula bloqueada
+atribuída à estratégia certa, não uma célula órfã/sem estratégia.
 
 **Snapshot cambial (semântica temporal honesta):** os valores de
 `symbol_info` são um retrato do início do run —.tick values e câmbio de
@@ -672,8 +722,10 @@ Classificação das 9 restantes:
 `unverified_blocked`, `directional_requires_both`,
 `foreign_rejected`, `missing_account`, `zero_tick` — *guard ausente*
 (esperavam rejeição; o engine prossegue);
-`verified_foreign` — *conversão USD aplicada apesar de metadata verificada*
-(valores divergem);
+`verified_foreign` — *dupla conversão*: a metadata verificada já entrega
+tick values na moeda da conta, e o bloco modular multiplica de novo por um
+`currency_conversion` inventado (fallback `1/150` etc.) — o teste espera
+sem lookup FX e `-5.0` exatos;
 `same_jpy` — **quebra de identidade real**: o engine assume conta em USD
 hardcoded e aplica `JPY→USD` mesmo com conta em JPY;
 `directional_uses_loss` (-10.0 esperado) — *sem repasse direcional*
@@ -716,7 +768,7 @@ no ponto de cálculo).
   scratch, sem tocar no repo; estágio B é o critério de aceite da correção):
   ver tabela na proposta acima. Ponto central: as 9 falhas por campo ausente
   não provam ausência do guard — o estágio A separa o que é campo (resolvido
-  com o  o campo) do que é comportamento (guard/repasse/matriz).
+  com o campo) do que é comportamento (guard/repasse/matriz).
 
 **Resultados persistidos antigos:** runs gravados antes desta mudança não têm
 `economics_version`/`economics_snapshot` — não dá para preenchê-los retroativamente
@@ -838,15 +890,15 @@ não substitui a baseline do step0, é uma fotografia nova:
 | JS (`node --test tests/*.test.mjs` + presentation) | 105/105 |
 | `vite build` | OK |
 
-Aritmética (sem misturar estados): os chunks somam
+Aritmética, sem registrar soma como medição: os chunks somam
 540 + 1012 + 340 + 786 + 7 = **2685 passed** como executados (contra
-45F+3E fingerprint + 1F ambiental), medidos **antes** do flip do dema no
-chunk a–d (as 2 falhas dali ficaram verdes depois). O gate de
-`tests/backtest` da R5 (57 passed) tem escopo misto (inclui arquivos
-top-level de economics já contados nos chunks) — somar com os chunks
-daria ~2742, mas isso **não é fotografia de um commit só** e não deve ser
-registrado como medição. A rodada completa final, num commit só, é a
-fotografia válida; registrar o resultado dela com o commit, sem
+45F+3E fingerprint + 1F ambiental), medidos em estados diferentes — o
+chunk a–d rodou **antes** do flip do dema (suas 2 falhas ficaram verdes
+depois, no gate da R5). O gate `tests/backtest` da R5 (57 passed) tem
+escopo misto e sobrepõe arquivos top-level de economics já contados nos
+chunks; somar 2685 + 57 = 2742 mistura estados e escopos, então **não**
+é registrado como fotografia. A rodada completa final, num commit só,
+é a fotografia válida — registrar o resultado dela com o commit, sem
 sobrescrever a baseline do step0 (1401P/5F). Os testes restaurados
 (itens 2/3/4) mudam a contagem de novo.
 
