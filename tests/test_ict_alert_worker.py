@@ -180,6 +180,29 @@ def test_universe_resolution_failure_preserves_previous_broker_names(tmp_path, m
     assert "universe_resolution_empty" in worker.universe_error
 
 
+def test_recovered_catalog_retries_without_hourly_wait_or_force(tmp_path, monkeypatch):
+    bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
+    worker, store, _ = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)
+    worker.refresh_universe(force=True)
+    previous = dict(worker.symbols)
+    command = worker._command
+    worker._command = lambda action, payload, timeout=20.: [] if action == "GET_ASSETS" else command(action, payload, timeout)
+    worker.refresh_universe(force=True)
+    assert worker.symbols == previous
+    assert worker.universe_error is not None
+    assert worker.maybe_stall_watchdog() == "universe_empty"
+
+    worker._command = command
+    worker.refresh_universe()  # ordinary next cycle, not force=True
+
+    assert worker.universe_error is None
+    assert worker.universe_catalog_count == 4
+    assert worker.symbols == previous
+    assert worker.maybe_stall_watchdog() is None
+    assert not worker._stall_active
+    assert store.list_alerts()  # recovery must not depend on deleting audit data
+
+
 def test_stall_watchdog_notifies_when_no_progress_and_no_market_alert(tmp_path, monkeypatch):
     bridge = FakeBridge(_bullish_setup_series(True), tick_time=_server_now_iso())
     worker, store, notifier = _worker(tmp_path, bridge, _contracts(tmp_path), monkeypatch)

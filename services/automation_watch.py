@@ -2,7 +2,7 @@
 import logging
 import threading
 
-from services.automation_domain import equity_seeker_profit_target
+from services.automation_domain import equity_seeker_profit_target, validate_sample
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,15 @@ class AutomationWatch:
             return
         if not self._ensure_armed(sample):
             return
+        runtime = getattr(self.control, 'runtime', None)
+        expected = getattr(runtime, 'account_key', None)
+        if getattr(runtime, 'armed', False) and expected is not None:
+            try:
+                if validate_sample(sample) != expected:
+                    raise ValueError('account_changed_rearm_required')
+            except ValueError as exc:
+                self.control.unavailable(str(exc))
+                return
         # Sempre tenta sincronizar o TP do servidor; uma falha de instalação
         # (ex.: conversão cambial indisponível) não pode bloquear o fechamento
         # pelo app (Equity Seeker / regra global), que é a proteção de reserva.

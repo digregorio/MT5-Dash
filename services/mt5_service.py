@@ -94,6 +94,15 @@ class MT5Service:
     
     def __init__(self):
         self.connected = False
+        self._connection_parameters: Dict[str, Any] = {}
+        self._session_identity: Optional[Tuple[int, str]] = None
+        self._connection_attempts = 0
+        self._connection_failures = 0
+        self._next_reconnect_at = 0.0
+        self._connection_initializing = False
+        self._connection_generation = 0
+        self._session_confirmations = 0
+        self._last_connection_error: Optional[Dict[str, Any]] = None
         # PERF: Short-lived cache for account info to reduce MT5 calls
         self._account_info_cache: Optional[Dict[str, Any]] = None
         self._account_info_cache_time: float = 0.0
@@ -235,7 +244,14 @@ class MT5Service:
                     self._queue_wait_total[lane] += max(0, time.monotonic() - item.get("queued_at", time.monotonic()))
                     self._queue_wait_count[lane] += 1
                     started = time.monotonic()
-                    future.set_result(func(*args))
+                    confirmations = self._session_confirmations
+                    result = func(*args)
+                    # Publish this task's probe outcome before waking its caller.
+                    # A later queued read cannot validate a cache/backoff result.
+                    with self._lock:
+                        item["session_confirmed"] = (
+                            self.connected and self._session_confirmations > confirmations)
+                    future.set_result(result)
                     if item.get("bulk"):
                         self._bulk_served += 1
                 except Exception as exc:
@@ -253,12 +269,15 @@ class MT5Service:
                 except Exception:
                     pass
 
-    def _run_with_timeout(self, func: Callable, *args, timeout: float = MT5_TIMEOUT_SECONDS, priority: str = "high") -> Any:
+    def _run_with_timeout(self, func: Callable, *args, timeout: float = MT5_TIMEOUT_SECONDS,
+                          priority: str = "high", session_task: bool = False) -> Any:
         """Queue one MT5 call and fail closed if the owner does not answer.
 
         On timeout raises TimeoutError so callers can distinguish it from a
         legitimate ``None`` (e.g. ``account_info() is None`` means no account).
         Callers that historically treated timeout as ``None`` should catch it.
+        Session tasks count as breaker successes only after a fresh confirmed
+        native read, never merely because cache/backoff returned normally.
         """
         from services.circuit_breaker import get_mt5_circuit_breaker
         cb = get_mt5_circuit_breaker()
@@ -270,8 +289,11 @@ class MT5Service:
             with self._mt5_call_lock:
                 if not hasattr(self, "_mt5_queue"):
                     # Compatibility for lightweight object-based test doubles.
+                    confirmations = getattr(self, "_session_confirmations", 0)
                     result = func(*args)
-                    cb.record_success()
+                    if not session_task or (self.connected and
+                            getattr(self, "_session_confirmations", 0) > confirmations):
+                        cb.record_success()
                     return result
                 self._ensure_mt5_owner()
                 future = Future()
@@ -293,7 +315,8 @@ class MT5Service:
                 else:
                     self._mt5_queue.put(item)
             result = future.result(timeout=timeout)
-            cb.record_success()
+            if not session_task or item.get("session_confirmed", False):
+                cb.record_success()
             return result
         except FutureTimeoutError as exc:
             try:
@@ -312,51 +335,157 @@ class MT5Service:
             return None
 
     
-    def initialize(self, path: str = "", login: Optional[int] = None, 
-                   password: str = "", server: str = "") -> Tuple[bool, str]:
-        """Initialize MT5 connection
-        
-        Returns:
-            tuple: (success: bool, error_message: str)
-        """
-        self._ensure_mt5_owner()
+    def connection_status(self) -> Dict[str, Any]:
+        """Credential-free session diagnosis; does not touch the native bridge."""
+        with self._lock:
+            retry = max(0.0, self._next_reconnect_at - time.monotonic())
+            state = ("recovering" if self._connection_initializing else
+                     "connected" if self.connected else
+                     "backoff" if retry else "disconnected")
+            return {"state": state, "connected": bool(self.connected),
+                    "attempts": self._connection_attempts,
+                    "consecutive_failures": self._connection_failures,
+                    "retry_in_seconds": round(retry, 3),
+                    "last_error": dict(self._last_connection_error) if self._last_connection_error else None}
 
-        def _initialize_task():
-            # This entire sequence runs on the MT5 owner thread.
-            init_params = {}
-            if path:
-                init_params['path'] = path
-            if login:
-                init_params['login'] = login
-            if password:
-                init_params['password'] = password
-            if server:
-                init_params['server'] = server
-            initialized = mt5.initialize(**init_params) if init_params else mt5.initialize()
-            if not initialized:
-                return False, f"MT5 initialization failed: {mt5.last_error()}"
-            if mt5.account_info() is None:
-                error = mt5.last_error()
+    def _invalidate_session(self, operation: str, error: tuple = (None, "MT5 read timed out")) -> None:
+        """Revoke live caches, not the runtime's last-good or protection intent."""
+        with self._lock:
+            self.connected = False
+            self._connection_generation += 1
+            self._account_info_cache = None
+            self._account_info_cache_time = 0.0
+            self._positions_cache = None
+            self._positions_cache_time = 0.0
+            # Queue timeouts have no native diagnosis: preserve the last one.
+            if error[0] is not None or self._last_connection_error is None:
+                self._last_connection_error = {
+                    "operation": operation, "code": error[0],
+                    "message": str(error[1]), "at": time.time(),
+                }
+
+    def _native_session_failure(self, operation: str) -> None:
+        """Owner only: last_error must be the very next native call."""
+        try:
+            error = mt5.last_error()
+        except Exception:
+            error = (None, "MT5 native diagnostic unavailable")
+        self._invalidate_session(operation, error)
+
+    def _ensure_session_on_owner(self) -> Tuple[bool, str]:
+        """One shared, bounded-backoff handshake, entirely on the native owner."""
+        with self._lock:
+            if self.connected:
+                return True, "Connection successful"
+            if time.monotonic() < self._next_reconnect_at:
+                return False, f"MT5 reconnect backoff: {self._last_connection_error}"
+            reset = self._connection_attempts > 0 or self._connection_generation > 0
+            self._connection_attempts += 1
+            self._connection_initializing = True
+            generation = self._connection_generation
+            params = dict(self._connection_parameters)
+        success = False
+        try:
+            if reset:
                 mt5.shutdown()
-                return False, f"MT5 initialized but cannot get account info: {error}"
+            if not mt5.initialize(**params):
+                self._native_session_failure("initialize")
+            elif (account := mt5.account_info()) is None:
+                self._native_session_failure("account_info")
+            elif self._session_identity is not None and (account.login, account.server) != self._session_identity:
+                self._invalidate_session("account_identity", ("account_changed", "MT5 account changed; recovery refused"))
+            elif mt5.positions_get() is None:
+                self._native_session_failure("positions_get")
+            else:
+                with self._lock:
+                    # A timeout can revoke this attempt while native init runs.
+                    # Its late result must not silently restore liveness.
+                    success = generation == self._connection_generation
+                    if success:
+                        self._session_identity = (account.login, account.server)
+                        self._session_confirmations += 1
+                        self.connected = True
+                        self._connection_failures = 0
+                        self._next_reconnect_at = 0.0
+        except Exception:
+            self._native_session_failure("initialize")
+        finally:
+            with self._lock:
+                self._connection_initializing = False
+                if not success:
+                    self.connected = False
+                    self._connection_failures += 1
+                    delay = min(30.0, 2.0 ** min(self._connection_failures, 5))
+                    self._next_reconnect_at = time.monotonic() + delay
+        if success:
+            logger.info("MT5 session confirmed by account and positions (attempt %s)", self._connection_attempts)
             return True, "Connection successful"
+        return False, f"MT5 connection failed: {self._last_connection_error}"
+
+    def _read_session_on_owner(self, operation: str, func: Callable, *args,
+                               generation: Optional[int] = None) -> Any:
+        """Only authoritative reads use recovery; never replay a trade command."""
+        if generation is None:
+            if not self._ensure_session_on_owner()[0]:
+                return None
+            with self._lock:
+                generation = self._connection_generation
+        with self._lock:
+            if not self.connected or generation != self._connection_generation:
+                return None
+        try:
+            value = func(*args)
+        except Exception:
+            self._native_session_failure(operation)
+            return None
+        if value is None:
+            self._native_session_failure(operation)
+        with self._lock:
+            if not self.connected or generation != self._connection_generation:
+                return None
+            self._session_confirmations += 1
+        return value
+
+    def initialize(self, path: str = "", login: Optional[int] = None,
+                   password: str = "", server: str = "") -> Tuple[bool, str]:
+        """Remember configuration even if the first call times out/is rejected."""
+        params = {key: value for key, value in {
+            "path": path, "login": login, "password": password, "server": server,
+        }.items() if value}
+        if params:
+            with self._lock:
+                if params != self._connection_parameters:
+                    self._connection_parameters = params
+                    self._invalidate_session("configure", (None, "MT5 connection configured"))
+                    self._next_reconnect_at = 0.0
+        try:
+            result = self._run_with_timeout(self._ensure_session_on_owner, timeout=5.0, session_task=True)
+        except TimeoutError as exc:
+            self._invalidate_session("initialize", (None, str(exc)))
+            return False, str(exc)
+        return result or (False, "MT5 initialization failed")
+
+    def get_symbols(self):
+        """Acquire the catalog in bulk; an unavailable catalog is not empty.
+
+        Return the failure envelope from the callback: _run_with_timeout's
+        legacy exception fallback must not turn a raised acquisition error into
+        a successful empty result. The envelope also pins the native diagnostic
+        before another queued caller can replace it.
+        """
+        def _symbols_task():
+            symbols = self._read_session_on_owner("symbols_get", mt5.symbols_get)
+            return symbols, self.connection_status()["last_error"] if symbols is None else None
 
         try:
-            result = self._run_with_timeout(_initialize_task, timeout=5.0)
-        except TimeoutError:
-            # Cold terminal: initialize() is retried by get_account_info() on the
-            # next poll, so a timeout is a "not yet", not a crash.
-            result = None
-        if not result:
-            self.connected = False
-            return False, "MT5 initialization timed out or failed"
-        success, message = result
-        self.connected = bool(success)
-        if success:
-            info = self.get_account_info()
-            if info:
-                logger.info("MT5 connected. Login: %s, Server: %s", info.get("login"), info.get("server"))
-        return success, message
+            result = self._run_with_timeout(_symbols_task, timeout=5.0, priority="bulk", session_task=True)
+        except TimeoutError as exc:
+            self._invalidate_session("symbols_get", (None, str(exc)))
+            raise
+        if result is None or result[0] is None:
+            error = result[1] if result else "owner call failed"
+            raise RuntimeError(f"MT5 symbols_get acquisition failed: {error}")
+        return result[0]
     
     def shutdown(self):
         """Shutdown MT5 on the owner thread, then stop that owner."""
@@ -375,27 +504,17 @@ class MT5Service:
     
     def get_account_info(self) -> Optional[Dict[str, Any]]:
         """Get account information with short-lived cache"""
-        # PERF: Return cached data if fresh (< 500ms old)
-        now = time.time()
-        with self._lock:
-            if self._account_info_cache and (now - self._account_info_cache_time) < self._cache_ttl:
-                return dict(self._account_info_cache)
-        
-        if not self.connected:
-            success, error = self.initialize()
-            if not success:
-                logger.error(f"Failed to initialize MT5: {error}")
+        def _account_task():
+            now = time.time()
+            with self._lock:
+                if self.connected and self._account_info_cache and (now - self._account_info_cache_time) < self._cache_ttl:
+                    return dict(self._account_info_cache)
+            if not self._ensure_session_on_owner()[0]:
                 return None
-        
-        try:
-            # _run_with_timeout raises TimeoutError on timeout (P0-8), so None here
-            # genuinely means "no account" — not a hung MT5 call.
-            try:
-                account_info = self._run_with_timeout(mt5.account_info)
-            except TimeoutError as exc:
-                logger.warning("get_account_info timed out: %s", exc)
-                return None
-            
+            with self._lock:
+                generation = self._connection_generation
+            account_info = self._read_session_on_owner("account_info", mt5.account_info,
+                                                        generation=generation)
             if account_info is None:
                 return None
             
@@ -422,10 +541,19 @@ class MT5Service:
             
             # Cache the result
             with self._lock:
+                if not self.connected or generation != self._connection_generation:
+                    return None
                 self._account_info_cache = result
                 self._account_info_cache_time = now
-            
-            return result
+            return dict(result)
+
+        try:
+            return self._run_with_timeout(_account_task, timeout=5.0 if not self.connected else MT5_TIMEOUT_SECONDS,
+                                          session_task=True)
+        except TimeoutError as exc:
+            self._invalidate_session("account_info", (None, str(exc)))
+            logger.warning("get_account_info timed out: %s", exc)
+            return None
         except Exception as e:
             logger.error(f"Error getting account info: {e}")
             return None
@@ -524,63 +652,31 @@ class MT5Service:
         The unfiltered result is shared briefly between operational monitors so
         concurrent safety/notification cycles do not issue duplicate MT5 calls.
         """
-        now = time.time()
-        if symbol is None and not force_refresh:
-            with self._lock:
-                if self._positions_cache is not None:
-                    if now - self._positions_cache_time < self._positions_cache_ttl:
-                        self._mark_positions_snapshot(True)
-                        return self._positions_cache.copy()
-
-        if not self.connected:
-            success, _ = self.initialize()
-            if not success:
+        def _get_positions_task():
+            now = time.time()
+            if symbol is None and not force_refresh:
                 with self._lock:
-                    self._mark_positions_snapshot(False)
-                logger.warning("MT5 not connected, cannot get positions")
-                return pd.DataFrame()
-        
-        try:
-            # First check total positions count logic
-            # Define inner task to run in thread
-            def _get_positions_task():
-                # positions_get() is the authoritative list. Avoid the old
-                # symbols_get() + per-symbol scan on the normal hot path.
-                positions = (
-                    mt5.positions_get(symbol=symbol)
-                    if symbol
-                    else mt5.positions_get()
-                )
-                return positions
+                    if self.connected and self._positions_cache is not None:
+                        if now - self._positions_cache_time < self._positions_cache_ttl:
+                            return self._positions_cache.copy()
 
-            # Execute with timeout — TimeoutError is distinct from "no positions"
-            try:
-                result = self._run_with_timeout(_get_positions_task, timeout=3.0)
-            except TimeoutError:
-                self._mark_positions_snapshot(False)
-                logger.warning("get_positions timed out — treating as invalid snapshot, not flat")
-                return pd.DataFrame()
-            
-            if result is None:
-                self._mark_positions_snapshot(False)
-                return pd.DataFrame()
-                
-            positions = result
-            
-            # None means MT5 failed to return a snapshot; do not run an
-            # expensive symbol scan here. The next cycle will retry.
+            def _read():
+                return mt5.positions_get(symbol=symbol) if symbol else mt5.positions_get()
+
+            if not self._ensure_session_on_owner()[0]:
+                return None
+            with self._lock:
+                generation = self._connection_generation
+            positions = self._read_session_on_owner("positions_get", _read, generation=generation)
             if positions is None:
-                # MT5 returned no snapshot. Keep this distinct from a valid
-                # empty positions list so safety never disables protection on
-                # a transient bridge failure.
-                self._mark_positions_snapshot(False)
-                return pd.DataFrame()
+                return None
             
             if len(positions) == 0:
                 empty = pd.DataFrame()
-                self._mark_positions_snapshot(True)
-                if symbol is None:
-                    with self._lock:
+                with self._lock:
+                    if not self.connected or generation != self._connection_generation:
+                        return None
+                    if symbol is None:
                         self._positions_cache = empty
                         self._positions_cache_time = time.time()
                 return empty
@@ -588,8 +684,14 @@ class MT5Service:
             # Convert to DataFrame
             positions_dict = []
             cache: dict = {}
-            account = mt5.account_info()
+            account = self._read_session_on_owner("account_info", mt5.account_info,
+                                                   generation=generation)
+            if account is None:
+                return None
             for pos in positions:
+                with self._lock:
+                    if not self.connected or generation != self._connection_generation:
+                        return None
                 # Read symbol economics in the same MT5 owner thread as the
                 # position snapshot. The TP calculator must use the broker's
                 # real tick values, not a generic pip assumption.
@@ -635,12 +737,25 @@ class MT5Service:
                 })
             
             result_df = pd.DataFrame(positions_dict)
-            self._mark_positions_snapshot(True)
-            if symbol is None:
-                with self._lock:
+            with self._lock:
+                if not self.connected or generation != self._connection_generation:
+                    return None
+                if symbol is None:
                     self._positions_cache = result_df
                     self._positions_cache_time = time.time()
             return result_df
+
+        try:
+            result = self._run_with_timeout(_get_positions_task, timeout=5.0 if not self.connected else 3.0,
+                                            session_task=True)
+            # Record validity on the caller, never the owner or another reader.
+            self._mark_positions_snapshot(result is not None)
+            return result.copy() if result is not None else pd.DataFrame()
+        except TimeoutError as exc:
+            self._invalidate_session("positions_get", (None, str(exc)))
+            self._mark_positions_snapshot(False)
+            logger.warning("get_positions timed out — invalid snapshot, not flat")
+            return pd.DataFrame()
         except Exception as e:
             self._mark_positions_snapshot(False)
             logger.error(f"Error getting positions: {e}")
