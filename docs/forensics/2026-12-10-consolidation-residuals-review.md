@@ -216,7 +216,7 @@ for path, old in man0.items():
     if path not in SUPERSEDE:
         assert sha(path) == old, f'divergência fora da supersede: {path}'
 
-# 3) manifesto novo: re-hash das 539 chaves (522 herdadas re-hasheadas + 17 novas)
+# 3) manifesto novo: re-hash das 628 chaves (522 herdadas re-hasheadas + 89 do escopo do fixture + 17 de clausura)
 man = {k: sha(k) for k in sorted(declared | novos)}  # declarado = man0 + rglob research/testes + explicitos (611) + clausura (17) = 628
 # EOL: só as chaves do manifesto, ignorando vazios (w/none); base verificada do
 # predecessor = bytes do working tree em CRLF (468/468 intactos só conferem nela).
@@ -232,30 +232,37 @@ out = {'approval_reference': '',  # preenchido SÓ no commit de assinatura dos d
        'added_sources': sorted((declared | novos) - set(man0)), 'superseded_sources': sorted(SUPERSEDE)}
 Path('docs/research/baselines/2026-12-10-integration-sources.json').write_text(
     json.dumps(out, indent=1, sort_keys=True) + '\n', encoding='utf-8')
-print('manifesto:', len(man), 'entradas | novas:', len(novos), '| supersede:', len(SUPERSEDE))
-print('-- delta para revisão (54 superseded: path hash_antigo->hash_atual; 17 novos) --')
+added = sorted((declared | novos) - set(man0))
+print('manifesto:', len(man), 'entradas | adicionadas vs predecessor:', len(added), '| supersede:', len(SUPERSEDE))
+print('-- delta para revisão (54 superseded: path hash_antigo->hash_atual; 106 novas no manifesto) --')
 for path in sorted(SUPERSEDE): print(f'  SUPERSEDE {path} {SUPERSEDE[path][:8]}->{man[path][:8]}')
-for path in sorted(novos): print(f'  NOVO {path} {man[path][:8]}')
+for path in added: print(f'  NOVO {path} {man[path][:8]}')
 PYEOF
 git add -f docs/research/baselines/2026-12-10-integration-sources.json
 # 4) check pós-geração (independente): re-hashar tudo e conferir
 python -c "import json,hashlib; m=json.load(open('docs/research/baselines/2026-12-10-integration-sources.json'))['source_manifest']; bad=[k for k,v in m.items() if hashlib.sha256(open(k,'rb').read()).hexdigest()!=v]; assert not bad, bad; print('check OK:', len(m), 'entradas conferem')"
-git add -f docs/research/baselines/2026-12-10-integration-sources.json
 git commit -m "research(baseline): proposed additive manifest (unsigned, pending owner review)"
-PYEOF
 ```
 
 **Passo 2 (separado, só depois da revisão dos donos):** assinar e só então registrar o sha — porque a assinatura altera os bytes do manifesto, o sha registrado precisa ser o do arquivo **assinado**:
 
 ```bash
 python - <<'PYEOF'
-import json
+import hashlib, json, os, subprocess
 from pathlib import Path
 p = Path('docs/research/baselines/2026-12-10-integration-sources.json')
 d = json.loads(p.read_text(encoding='utf-8'))
-d['approval_reference'] = '<referencia da aprovacao dos donos>'
-d['approval'] = {'status': 'approved', 'by': '<donos>', 'review_range': d['review_range']}
+# assinar exatamente o que foi revisado: re-verificar TODOS os hashes antes de carimbar
+for path, h in d['source_manifest'].items():
+    assert hashlib.sha256(Path(path).read_bytes()).hexdigest() == h, f'diverge desde a geracao: {path}'
+ref = os.environ.get('APPROVAL_REFERENCE', '').strip(); by = os.environ.get('APPROVER', '').strip()
+assert ref and by, 'defina APPROVAL_REFERENCE e APPROVER (identidade da aprovacao)'
+d['approval_reference'] = ref
+d['approval'] = {'status': 'approved', 'by': by,
+                 'commit': subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip(),
+                 'review_range': d['review_range']}
 p.write_text(json.dumps(d, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+print('assinado apos re-verificacao de', len(d['source_manifest']), 'hashes')
 PYEOF
 git add docs/research/baselines/2026-12-10-integration-sources.json
 git commit -m "research(baseline): sign additive manifest (owner approval)"   # o sha do passo seguinte é o DESTE commit
@@ -274,7 +281,6 @@ PYEOF
 git add docs/research/evidence/2026-12-10-integration-sources-sha256.csv
 git commit -m "docs(research): record signed manifest sha (append-only)"
 ```
-```
 
 ```python
 # 2) fixture: união aditiva das chaves (tests/research/runner_fixture.py, após a linha 23)
@@ -291,10 +297,20 @@ names.update(additive['source_manifest'])
   `backtest_matrix`) + `context/shared_contract` 1 + `economics_policy` 1 +
   dst-shadow 2 (`dst_shadow_dashboard`, `dst_shadow_filters`) + store 1
   (`storage/dst_shadow_store`) = **17**. Recalculado sobre a árvore final.
+  Nota de escopo: os 17 são os que faltavam **no escopo do fixture**; contra o
+  predecessor são **106** chaves novas (17 de clausura + 39 `services/research/*`
+  + 43 `tests/research/*` + 7 explícitos), e o manifesto passa a fixar o próprio
+  pacote de research — necessário para o `capture_code` **em produção** rodar
+  sobre a árvore integrada (as fontes declaradas incluem os módulos do próprio
+  runner; os testes sempre os incluíram via rglob do fixture, a produção não).
+  O delta impresso pelo gerador lista as 106, para os donos revisarem também
+  `fingerprints.py`/`contracts.py` (o código do provador) antes de assinar.
 - **Declarados também mudaram:** dos 522 do manifesto de 01/12, **54 mudaram**
   de conteúdo, **468 estão byte-idênticos**, 0 ausentes (sha256 conferido um a um).
-  Ou seja: a geração do manifesto aditivo deve **re-hashar as 539 chaves** com os
-  bytes atuais e listar os 54 alterados + 17 novos como o delta re-aprovado;
+  Ou seja: a geração do manifesto aditivo deve **re-hashar as 628 chaves**
+  (522 herdadas + 89 do escopo do fixture + 17 de clausura) com os
+  bytes atuais e listar os 54 alterados + 106 adicionados vs. predecessor
+  como o delta re-aprovado;
   os 468 intactos funcionam como checksum de sanidade da geração (devem bater
   com o predecessor). Manter os hashes antigos dos 54 seria aprovar um código
   que não é o que está na árvore.
@@ -592,7 +608,16 @@ if profit_currency and profit_currency.upper() != "USD":
 
 A decisão forense G2 (09/12, `docs/forensics/2026-12-08-forensic-g2-economy-decision.md`)
 foi oposta: **recusar** o P/L quando a metadata econômica não está verificada
-(fail-closed), em vez de estimar câmbio.
+(fail-closed), em vez de estimar câmbio. Fatores hoje hardcoded no caminho
+modular (`engine.py:373-380`, conferidos na árvore final): `JPY 1/150.0`,
+`EUR 1.08`, `GBP 1.27`, `CHF 1.13`, `AUD 0.65`, `CAD 0.74` — aplicados sempre
+que o par USD↔moeda-símbolo não resolve no MT5, com apenas um
+`logger.warning`. **Inventário devido (antes de usar números antigos):**
+listar runs/matrizes/relatórios produzidos pelo engine modular desde 08/12
+em símbolos fora de USD — esses P/Ls carregam conversão estimada e qualquer
+decisão ou evidência que os tenha usado (rankings, cutoffs, seleções de
+estratégia) precisa ser marcada como aproximada ou re-executada sob o guard.
+Sem essa lista, o defeito continua invisível nos resultados já publicados.
 
 ### O que existe e o que foi descartado
 
