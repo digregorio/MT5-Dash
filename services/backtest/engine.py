@@ -24,6 +24,7 @@ from services.smart_money_automation.models import TradingSignal
 from services.smart_money_automation.strategy_ivr import IVRStrategy
 from services.smart_money_automation import SmartMoneyAutomation
 from services.smart_money_service import SmartMoneyService
+from services.economics_policy import default_economics_policy
 
 # Persistent indicator cache for disk persistence (optional)
 try:
@@ -69,9 +70,10 @@ class BacktestEngine:
     _context_cache = {}
     _cache_strategy_name = None  # Track which strategy's indicators are cached
     
-    def __init__(self, smart_money_service, asset_service):
+    def __init__(self, smart_money_service, asset_service, economics_policy=None):
         self.smart_money_service = smart_money_service
         self.asset_service = asset_service
+        self.economics_policy = economics_policy or default_economics_policy()
     
     @classmethod
     def clear_context_cache(cls):
@@ -302,6 +304,8 @@ class BacktestEngine:
             point = symbol_info.point
             contract_size = symbol_info.trade_contract_size
             tick_value = symbol_info.trade_tick_value  # Value of 1 tick movement per lot
+            tick_value_profit = getattr(symbol_info, "trade_tick_value_profit", None)
+            tick_value_loss = getattr(symbol_info, "trade_tick_value_loss", None)
             tick_size = symbol_info.trade_tick_size    # Size of 1 tick
             volume_min = symbol_info.volume_min
             volume_max = symbol_info.volume_max
@@ -315,13 +319,11 @@ class BacktestEngine:
                     symbol, timeframe, user_start_date, user_end_date, error=error_msg
                 )
 
-            # Never invent FX or assume the tick metadata's currency. Until a
-            # broker-specific verified rule exists, only same-currency P&L runs.
             account_info = mt5.account_info()
             account_currency = getattr(account_info, "currency", None)
+            account_server = getattr(account_info, "server", None)
             profit_currency = symbol_info.currency_profit
-            if (not account_currency or not profit_currency
-                    or str(account_currency).upper() != str(profit_currency).upper()):
+            if not account_currency or not profit_currency:
                 error_msg = (
                     f"Unverified currency for '{symbol}': "
                     f"currency_profit={profit_currency!r}, account_currency={account_currency!r}. "
@@ -331,6 +333,33 @@ class BacktestEngine:
                 return create_empty_result(
                     symbol, timeframe, user_start_date, user_end_date, error=error_msg
                 )
+
+            economics = self.economics_policy.resolve(
+                symbol=symbol, server=account_server, account_currency=account_currency,
+            )
+            if economics.get("economics_basis") != "verified_metadata":
+                error_msg = (
+                    f"Unverified economics for '{symbol}': "
+                    f"{economics.get('economics_reason', 'blocked')} "
+                    f"(currency_profit={profit_currency!r}, account_currency={account_currency!r}). "
+                    "P&L is refused."
+                )
+                logger.error(error_msg)
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
+                )
+            if economics.get("directional") and (
+                    tick_value_profit is None or tick_value_profit <= 0
+                    or tick_value_loss is None or tick_value_loss <= 0):
+                error_msg = f"Directional tick values are required for '{symbol}'."
+                logger.error(error_msg)
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date, error=error_msg
+                )
+            if tick_value_profit is None or tick_value_profit <= 0:
+                tick_value_profit = tick_value
+            if tick_value_loss is None or tick_value_loss <= 0:
+                tick_value_loss = tick_value
 
             logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={account_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
         else:
@@ -379,6 +408,8 @@ class BacktestEngine:
                 contract_size=contract_size,
                 spread_points=spread_points,
                 point=point,
+                tick_value_profit=tick_value_profit,
+                tick_value_loss=tick_value_loss,
             )
             if len(trades) < 3:
                 logger.info(f"TRADE CALC: entry={trade.entry_price:.5f}, exit={price:.5f}, "
@@ -413,6 +444,8 @@ class BacktestEngine:
                     contract_size=contract_size,
                     spread_points=spread_points,
                     point=point,
+                    tick_value_profit=tick_value_profit,
+                    tick_value_loss=tick_value_loss,
                 )
             equity = marked
             peak_equity = max(peak_equity, equity)
@@ -797,6 +830,10 @@ class BacktestEngine:
         )
         result.signals_generated = signals_generated
         result.signals_accepted = signals_accepted
+        result.economics_version = economics["economics_version"]
+        result.economics_basis = economics["economics_basis"]
+        result.costs = "spread" if spread_points > 0 else "gross"
+        result.spread_points = float(spread_points)
 
         # Alert if zero trades (defensive instrumentation)
         if result.total_trades == 0 and "FAKE_DATA" not in symbol:

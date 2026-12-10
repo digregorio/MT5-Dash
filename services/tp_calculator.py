@@ -56,6 +56,28 @@ def _round_to_tick(price: float, tick_size: float | None, digits: int) -> float:
     return round(round(price / tick_size) * tick_size, digits)
 
 
+def _input_economics_basis(item: dict[str, Any]) -> str:
+    if item.get("economics_version") == "1" and item.get("economics_basis") == "verified_metadata":
+        return "verified_metadata"
+    return "blocked"
+
+
+def _with_economics(result: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    bases: dict[str, str] = {}
+    for row in rows:
+        symbol = str(row.get("symbol") or "—")
+        basis = row.get("economics_basis") or "blocked"
+        if symbol in bases and bases[symbol] != basis:
+            bases[symbol] = "mixed"
+        else:
+            bases[symbol] = basis
+    unique = set(bases.values())
+    result["economics_version"] = "1"
+    result["economics_bases"] = bases
+    result["economics_basis"] = unique.pop() if len(unique) == 1 else "mixed" if unique else "blocked"
+    return result
+
+
 def _invalid_row(item: dict[str, Any], error: str) -> dict[str, Any]:
     return {
         "ticket": item.get("ticket"),
@@ -67,6 +89,8 @@ def _invalid_row(item: dict[str, Any], error: str) -> dict[str, Any]:
         "projected_profit": None,
         "valid": False,
         "error": error,
+        "economics_version": "1",
+        "economics_basis": _input_economics_basis(item),
     }
 
 
@@ -92,7 +116,7 @@ def calculate_aggregate_take_profit(
 
     rows = list(positions or [])
     if not rows:
-        return {
+        return _with_economics({
             "target_profit": target,
             "protected_target_profit": protected_target,
             "current_profit": 0.0,
@@ -104,7 +128,7 @@ def calculate_aggregate_take_profit(
             "positions": [],
             "warnings": ["Não há operações abertas para calcular TP"],
             "valid": False,
-        }
+        }, [])
 
     prepared: list[dict[str, Any]] = []
     current_profit = 0.0
@@ -132,19 +156,30 @@ def calculate_aggregate_take_profit(
             warnings.append(f"{symbol}: P/L/preço/volume real ausente no snapshot")
             prepared.append(_invalid_row(item, "Snapshot real incompleto para esta operação"))
             continue
-        # Some MT5 adapters publish no entry field. Infer it from the
-        # already available current P/L and tick economics so the calculator
-        # can still operate on the open-position snapshot.
+        # Some MT5 adapters publish no entry field. Infer it only from
+        # verified economics; blocked metadata must not become an observed-
+        # sensitivity bypass. A valid native projection does not need entry.
         if entry_price is None:
-            fallback_tick = _finite(item.get("tick_size")) or _finite(item.get("trade_tick_size"))
-            fallback_value = _finite(item.get("tick_value")) or _finite(item.get("trade_tick_value"))
-            if fallback_tick and fallback_value and abs(profit) > 0 and volume:
-                price_change = abs(profit) * fallback_tick / (abs(volume) * fallback_value)
-                entry_price = current_price - _direction(item.get("type")) * price_change
-            else:
-                warnings.append(f"{symbol}: preço de entrada não disponível no snapshot")
-                prepared.append(_invalid_row(item, "Preço de entrada não disponível"))
+            native_available = any(
+                (_finite(item.get(name)) or 0.0) > 0
+                for name in ("account_sensitivity_profit", "account_sensitivity_loss")
+            )
+            if _input_economics_basis(item) != "verified_metadata" and not native_available:
+                warnings.append(f"{symbol}: preço de entrada ausente e economia não verificada")
+                prepared.append(_invalid_row(item, "Preço de entrada indisponível e economia não verificada"))
                 continue
+            if native_available:
+                entry_price = current_price
+            else:
+                fallback_tick = _finite(item.get("tick_size")) or _finite(item.get("trade_tick_size"))
+                fallback_value = _finite(item.get("tick_value")) or _finite(item.get("trade_tick_value"))
+                if fallback_tick and fallback_value and abs(profit) > 0 and volume:
+                    price_change = abs(profit) * fallback_tick / (abs(volume) * fallback_value)
+                    entry_price = current_price - _direction(item.get("type")) * price_change
+                else:
+                    warnings.append(f"{symbol}: preço de entrada não disponível no snapshot")
+                    prepared.append(_invalid_row(item, "Preço de entrada não disponível"))
+                    continue
         if swap is None:
             # MT5 normally publishes swap. A missing swap is not silently
             # treated as zero because the requested result must be auditable.
@@ -170,6 +205,8 @@ def calculate_aggregate_take_profit(
             "account_sensitivity_required": _required_flag(item.get("account_sensitivity_required")),
             "account_sensitivity_profit": _finite(item.get("account_sensitivity_profit")),
             "account_sensitivity_loss": _finite(item.get("account_sensitivity_loss")),
+            "economics_version": "1",
+            "economics_basis": _input_economics_basis(item),
         })
 
     # This is the real P/L represented by the open positions, including swap.
@@ -189,10 +226,11 @@ def calculate_aggregate_take_profit(
         if native_sensitivity is not None and native_sensitivity > 0:
             row['profit_per_price'] = native_sensitivity
             row['ratio_source'] = 'mt5_account_currency'
+            row['economics_basis'] = 'account_currency_projection'
             row["sensitivity"] = row["profit_per_price"]
             total_sensitivity += row["sensitivity"]
             continue
-        if row['account_sensitivity_required']:
+        if row['account_sensitivity_required'] and row['economics_basis'] != 'verified_metadata':
             # A known foreign-currency instrument must not silently fall back
             # to unconverted ticks (or a cent-rounded near-entry observation).
             row.update(valid=False, recommended_tp=None, projected_profit=None,
@@ -212,7 +250,13 @@ def calculate_aggregate_take_profit(
             # falling back merely because a trade is losing misprices its TP.
             row["profit_per_price"] = observed_profit / observed_move
             row["ratio_source"] = "observed_mt5_move"
+            row["economics_basis"] = "account_currency_projection"
         else:
+            if row["economics_basis"] != "verified_metadata":
+                row.update(valid=False, recommended_tp=None, projected_profit=None,
+                           error="Economia por metadados não verificada")
+                warnings.append(f"{row['symbol']}: {row['error']}")
+                continue
             # Tick-metadata fallback: money per price unit is
             # (tick_value / tick_size) * volume. Use the direction-correct
             # tick value so shorts/longs both get a positive sensitivity.
@@ -222,7 +266,7 @@ def calculate_aggregate_take_profit(
         total_sensitivity += row["sensitivity"]
 
     if total_sensitivity <= 0:
-        return {
+        return _with_economics({
             "target_profit": target,
             "protected_target_profit": protected_target,
             "current_profit": current_profit,
@@ -246,7 +290,7 @@ def calculate_aggregate_take_profit(
             "warnings": warnings or ["Não foi possível calcular a sensibilidade dos ativos"],
             "valid": False,
             "method": "TP por posição: alocacao igual em dolares, validacao de lado e preco positivo",
-        }
+        }, prepared)
 
     # One TP per asset: positions of the same symbol and direction share a
     # single price level — a single asset must have a single TP that reaches
@@ -261,7 +305,7 @@ def calculate_aggregate_take_profit(
     # price displacement (which sensitivity-proportional allocation would do).
     valid_candidates = [row for row in prepared if "sensitivity" in row]
     if not valid_candidates:
-        return {
+        return _with_economics({
             "target_profit": target,
             "protected_target_profit": protected_target,
             "current_profit": current_profit,
@@ -275,7 +319,7 @@ def calculate_aggregate_take_profit(
             "warnings": warnings or ["Não foi possível calcular a sensibilidade dos ativos"],
             "valid": False,
             "method": "TP único por ativo (símbolo+direção), validação de lado e preço positivo",
-        }
+        }, prepared)
     groups: dict[tuple[str, int], dict[str, Any]] = {}
     for row in valid_candidates:
         key = (str(row["symbol"]), int(row["direction"]))
@@ -333,7 +377,7 @@ def calculate_aggregate_take_profit(
 
     target_error = target - projected_total
 
-    return {
+    return _with_economics({
         "target_profit": target,
         "protected_target_profit": protected_target,
         "current_profit": current_profit,
@@ -347,4 +391,4 @@ def calculate_aggregate_take_profit(
         "warnings": warnings,
         "valid": valid_count > 0 and valid_count == len(prepared),
         "method": "TP único por ativo (símbolo+direção): alocação igual em dólares por grupo, deslocamento pela sensibilidade agregada do grupo",
-    }
+    }, prepared)

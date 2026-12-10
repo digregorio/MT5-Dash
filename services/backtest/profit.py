@@ -4,9 +4,11 @@ from .models import Trade
 
 logger = logging.getLogger(__name__)
 
-def calculate_trade_profit(trade: Trade, exit_price: float, tick_size: float, 
-                          tick_value: float, contract_size: float, 
-                          spread_points: float = 0.0, point: float = 0.0) -> float:
+def calculate_trade_profit(trade: Trade, exit_price: float, tick_size: float,
+                          tick_value: float, contract_size: float,
+                          spread_points: float = 0.0, point: float = 0.0,
+                          tick_value_profit: float = None,
+                          tick_value_loss: float = None) -> float:
     """
     Calculate net profit for a trade, accounting for spread.
     
@@ -27,9 +29,13 @@ def calculate_trade_profit(trade: Trade, exit_price: float, tick_size: float,
     else:
         price_diff = trade.entry_price - exit_price
     
+    directional_value = tick_value_profit if price_diff >= 0 else tick_value_loss
+    if directional_value is None or directional_value <= 0:
+        directional_value = tick_value
+
     # Gross Profit
     if tick_size > 0:
-        profit = (price_diff / tick_size) * tick_value * trade.volume
+        profit = (price_diff / tick_size) * directional_value * trade.volume
     else:
         # Fallback for when tick data is missing or zero
         profit = price_diff * trade.volume * contract_size
@@ -46,6 +52,6 @@ def calculate_trade_profit(trade: Trade, exit_price: float, tick_size: float,
     # Cost = (SpreadPoints * Point / TickSize) * TickValue * Volume
     spread_cost = 0.0
     if spread_points > 0 and tick_size > 0:
-        spread_cost = (spread_points * point / tick_size) * tick_value * trade.volume
+        spread_cost = (spread_points * point / tick_size) * directional_value * trade.volume
     
     return profit - spread_cost

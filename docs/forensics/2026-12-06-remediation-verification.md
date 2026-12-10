@@ -164,4 +164,32 @@ Revisar o JSON, `script_sha256`, `terminal.build` e `account.currency_digits` an
 - Não medidos: EURJPY/EURCHF e outros fora do Market Watch; JP225/US100/EU50/USOIL/WTI/SILVER ausentes; BTCUSD/ETHUSD com `native_zero` nas sondas pequenas. Nenhum ratio foi inventado para esses casos.
 - Suíte completa após as correções: **1711 passed, 6 skipped in 1014.25s**, em `g2-real-collection-full.log`.
 
-A Trilha C continua bloqueada para revisão humana dos dois JSONs e decisão explícita por ativo. Nenhuma regra de desbloqueio foi implementada, e slippage/comissão/histórico de deals permanecem fora desta autorização.
+Neste ponto, a Trilha C ainda aguardava revisão humana. Nenhuma regra de desbloqueio havia sido implementada, e slippage/comissão/histórico de deals permaneciam fora desta autorização.
+
+## G2 — Matriz confirmada, histórico realizado e decisão para prosseguir
+
+- O usuário confirmou a inclusão de EURJPY, EURCHF, AUS200, FRA40 e SWI20 no Market Watch, confirmou os equivalentes JPN225/NAS100/XAGUSD e decidiu excluir EU50, USOIL e WTI por não existirem equivalentes na plataforma. A matriz explícita passou a ter 20 símbolos, sem JP225/US100/SILVER duplicados.
+- Execução 4, em `2026-12-09T20:29:19Z`, preservada como `2026-12-09-mt5-economics-pepperstonebs-mt5-live01-run4.json`: **18 verificados e 2 não medidos**, sem falhas.
+- Execução 5, em `2026-12-09T20:34:21Z`, preservada como `2026-12-09-mt5-economics-pepperstonebs-mt5-live01.json`: os mesmos **18 verificados e 2 não medidos**, sem falhas; todas as classificações e razões coincidiram com a execução 4.
+- Verificados nas duas execuções: USDJPY, EURJPY, EURCHF, EURUSD, GBPUSD, AUDUSD, XAUUSD, JPN225, HK50, GER40, UK100, AUS200, US30, NAS100, US500, FRA40, SWI20 e XAGUSD. SWI20 teve apenas P1 informativa com `native_zero`; 10 ticks e movimento grande foram verificados. USDJPY continua `asymmetric=true` e exige regra direcional na Trilha C.
+- BTCUSD/ETHUSD permanecem `not_measured/native_zero` nos JSONs brutos porque 1 e 10 ticks no volume mínimo valem menos de um centavo; a sonda grande foi verificada nos dois. Nenhum valor foi substituído ou reclassificado no arquivo.
+- Validação complementar autorizada do `data/ops.sqlite` já persistido, aberto em modo read-only, usando somente operações completas (`deal_count=2`, `partial_exits=0`), `gross_profit`, direção, entrada, saída e volume. Não houve nova chamada `history_deals_get`, escrita ou restart.
+- BTCUSD: **269/269** operações de 0,01 lote da conta atual, mesmo servidor e USD, dentro de `0,01 + 1% do esperado`; 72 BUY e 197 SELL; erro absoluto máximo **0,005 USD**. Movimentos entre 10,55 e 1417,29 no preço confirmaram a sensibilidade em escala real.
+- ETHUSD: **10/10** operações de 0,01 lote do mesmo servidor e USD dentro da tolerância, com erro máximo **0,0048 USD**. Evidência secundária: outro login e somente SELL; não há 10 registros da conta atual nem cobertura BUY histórica. A sonda grande BUY/SELL já estava verificada.
+- A alavancagem 1:1000 reduz margem, não multiplica o P&L. A conciliação é a quantidade de ticks percorrida: por exemplo, BTCUSD BUY 0,01 com movimento desfavorável de 259,04 produziu esperado -2,5904 e bruto real -2,59; ETHUSD SELL 0,01 com movimento favorável de 10,27 produziu esperado 0,1027 e bruto real 0,10.
+- Decisão explícita do usuário: **prosseguir com a solução existente, sem bloquear o projeto nem criar outra rodada de ajustes por milésimos de centavo**. O histórico realizado é evidência complementar para a Trilha C; as limitações de escopo do ETHUSD continuam declaradas.
+
+A coleta da matriz e a revisão humana estão concluídas. A Trilha C pode ser planejada com as 18 verificações estáveis e a evidência histórica complementar, mantendo versionamento por servidor/ativo e tratamento direcional de USDJPY. Nenhuma regra monetária de produção, `economics_version` ou `economics_basis` foi implementada nesta etapa; slippage e comissão realizada continuam fora do escopo.
+
+## G2 — Trilha C implementada e verificada em 2026-12-10
+
+- `services/economics_policy.py` e `shared-contracts/mt5_economics.v1.json` implementam a resolução exata por servidor, moeda e nome bruto do símbolo. O contrato contém os 20 ativos revisados, sem login, preços ou tick values congelados; divergência/ausência produz `blocked`. `.gitignore` tem exceção específica para esse contrato, sem liberar dados operacionais ou os JSONs forenses brutos.
+- Backtest clássico: `BacktestEngine(..., economics_policy=None)` exige `verified_metadata` também para mesma moeda, não consulta FX e retorna erro estruturado para ativo desconhecido. `trade_tick_value_profit/loss` são usados pelo sinal do P&L; USDJPY direcional exige ambos válidos.
+- `BacktestResult` e `generate_report` declaram `economics_version`, `economics_basis`, `costs` e `spread_points`; sem spread informado, o resultado fica explicitamente `costs='gross'`.
+- TP vivo: `MT5Service` anexa a policy às posições e à instalação. A prioridade permanece projeção nativa → sensibilidade observada → metadado verificado. Nativa/observada declara `account_currency_projection`; fallback exige `verified_metadata`. Metadado bloqueado não pode mais inferir entrada e virar um desvio de validação. O agregado declara `economics_bases` por símbolo e `mixed` apenas no sumário quando necessário.
+- Swap em pontos: mesma moeda preservado; cross só usa metadado com versão/base verificadas. `NotificationService` e `OperationalRuntime` propagam esses campos no payload existente. Ausência ou versão/base divergente mantém `amount=None, exact=False`.
+- Não houve nova sessão/coleta MT5, ordem, `history_deals_get`, alteração de `data/`, mudança no coletor ou reclassificação dos JSONs brutos. DEMA Supertrend, UI clássica e G3–G8 não foram alterados.
+- Verificação focada: policy 10 passed; backtest 116 passed/3 skipped; TP 41 passed; market close/swap 19 passed.
+- Suíte completa final: **1738 passed, 6 skipped in 748.66s (12m28s)**, registrada em `g2-track-c-full.log`. `git diff --check` dos arquivos da Trilha C retornou 0.
+
+A limitação da evidência secundária de ETHUSD permanece registrada no contrato (`same_server_secondary_sell_only`); isso não foi ocultado pelo desbloqueio. USDJPY só admite o caminho direcional. Slippage, comissão realizada, calibração de `execution_margin_rate`, UI clássica e G3–G8 continuam como trabalhos separados.

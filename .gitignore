@@ -60,6 +60,8 @@ dist/
 # and every P1 item in docs/PARITY_REGISTER.md depends on it, so every JSON
 # under it is versioned (D-50). Runtime stores (data/) stay ignored.
 !edgefinder-clone/fixtures/**/*.json
+# Versioned economics policy: reviewed evidence, not a runtime data store.
+!shared-contracts/mt5_economics.v1.json
 
 # Temp/local vite configs
 vite.tmp.config.js

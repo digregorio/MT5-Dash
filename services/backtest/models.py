@@ -50,3 +50,7 @@ class BacktestResult:
     breakeven_trades: int = 0
     metrics_version: str = '2'
     sharpe_basis: str = 'observed_daily_close_252'
+    economics_version: str = '1'
+    economics_basis: str = 'blocked'
+    costs: str = 'gross'
+    spread_points: float = 0.0

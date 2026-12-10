@@ -36,5 +36,9 @@ def generate_report(result: BacktestResult) -> Dict:
             f"{result.sharpe_ratio:.2f}" if result.sharpe_ratio is not None else "N/D"
         ),
         'trades_count': len(result.trades),
+        'economics_version': result.economics_version,
+        'economics_basis': result.economics_basis,
+        'costs': result.costs,
+        'spread_points': result.spread_points,
         'error': result.error,
     }

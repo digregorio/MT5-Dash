@@ -38,3 +38,28 @@ def test_swap_point_value_same_currency_is_preserved():
     assert result["amount"] == -4.0
     assert result["exact"] is True
     assert result["currency"] == "JPY"
+
+
+def test_swap_point_value_allows_verified_cross_metadata():
+    info = {
+        **_info("USD", "JPY"),
+        "economics_version": "1",
+        "economics_basis": "verified_metadata",
+    }
+
+    result = swap_one_night(info, "long", 2.0)
+
+    assert result["amount"] == -4.0
+    assert result["exact"] is True
+
+
+def test_swap_point_value_rejects_missing_or_blocked_cross_evidence():
+    for economics in (
+        {},
+        {"economics_version": "1", "economics_basis": "blocked"},
+        {"economics_version": "2", "economics_basis": "verified_metadata"},
+    ):
+        result = swap_one_night({**_info("USD", "JPY"), **economics}, "long", 2.0)
+
+        assert result["amount"] is None
+        assert result["exact"] is False
