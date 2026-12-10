@@ -429,12 +429,13 @@ names.update(additive['source_manifest'])
   `hash_basis: str = ""` **com default no fim** (retrocompatível; baseline
   antigo sem o campo = base desconhecida) e o `capture_code` falha cedo com
   `ResearchError('incompatible_hash_basis', ...)` quando a base registrada
-  divergir da detectada. Detecção pela **totalidade**: o `capture_code` já lê
-  os bytes de todos os arquivos cobertos para hashear — no mesmo loop,
-  qualquer arquivo não-vazio divergente do modo registrado (CRLF esperado
-  mas LF puro presente, ou vice-versa) faz falhar; arquivo sem newline é
-  neutro. Amostra de um arquivo só não vale (arquivo de uma linha ou misto
-  passaria despercebido). O check pós-geração aplica a mesma regra no build.
+  divergir da detectada. Detecção pela **totalidade**, com a regra explícita
+  por arquivo: ele só é `crlf` se **todas** as quebras forem `\r\n`; **misto**
+  (CRLF e LF puro no mesmo arquivo) diverge de qualquer base registrada e
+  falha; sem nenhuma quebra é **neutro** (passa em qualquer base). O
+  `capture_code` já lê os bytes de todos os arquivos cobertos para hashear —
+  a classificação roda nesse mesmo loop, arquivo a arquivo; amostra de um
+  arquivo só não vale. O check pós-geração aplica a mesma regra no build.
 - **Ordem e dono dessa peça:** mexer em `CodeBaseline`/`capture_code` altera
   `services/research/fingerprints.py` — código do próprio provador fail-closed.
   Essa mudança vem **antes** da geração do manifesto, junto com os itens 2 e 4,
