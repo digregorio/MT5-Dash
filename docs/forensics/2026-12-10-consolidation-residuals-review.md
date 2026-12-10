@@ -122,8 +122,8 @@ HEAD = subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).
 
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-base = json.loads(Path('docs/research/baselines/2026-12-01.json').read_text(encoding='utf-8'))
-man0 = base['source_manifest']
+base = json.loads(Path('docs/research/baselines/2026-12-03-integration-sources.json').read_text(encoding='utf-8'))
+man0 = base['source_hashes']  # predecessor = FIM DA CADEIA (587 chaves), nao o manifesto de 01/12
 
 # 1) clausura calculada (mesma regra do capture_code: imports estáticos de fontes declaradas)
 import sys; sys.path.insert(0, '.')
@@ -156,6 +156,7 @@ assert not (novos & set(man0)), 'colisão: novo já declarado'
 SUPERSEDE = {
     'api/main.py': '103d7e2f46920cce2539359a3cbc9e360a9d044879fdecaa77e92504810de458',
     'config.py': 'd48d660d3cf3358fb8e8fb545d77f5c9313af9993077d2a3dcdee2c3810add47',
+    'scripts/benchmark_research.py': '857d5251e2d29a5e2ba84e4749d65aa4ea2f4c73482316af2a8e0bc6c017f697',
     'services/ai/drex_adapter.py': '272130971c92fd409bc689871c90a12b6a06e0a7b9d517d5385b2b173e566cce',
     'services/ai/settings.py': '4e8b03293ca5e0b3dc642d38927c53c0dd9849fb1e7c289d0915c6d60115c81f',
     'services/ai/vyce_client.py': 'bf38264e5825f75bd4d6f0af2f5c1edd8768b820f7b2a5aac80eaf88634be37a',
@@ -175,7 +176,8 @@ SUPERSEDE = {
     'services/ict/ai_maintenance.py': '823ddcb3ff2f8d7b132ab0e677d1f0a89c2aa9bf2e755e16f26652310f284077',
     'services/ict/ai_reviewer.py': 'ac409814676a07dbdf14086bcc16333b661d2195232d0b332a69d52b5db7deb3',
     'services/ict/alert_worker.py': 'b64f73b19ed2899c2fb5b8316d235c4ae1123a970f0a2d51c51225da7ddd290e',
-    'services/ict/backfill.py': 'b2b80d00e85d1167823fd2f6d22d13c6ecd71e1fa8cb96af975d0d25d80dc67c',
+    'services/ict/backfill.py': 'a5796ad222896b91145a81e2c1140e8cc7a93b4d64ad689a2f7d79f5494ee0ee',
+    'services/ict/replay.py': 'dd118389d0f740874f430edbff4323140fcd3c381ca607f71acf9258e43b4c25',
     'services/ict/reports.py': '5f426072ebb9d5c4ea03be35b90321994a127d72d9f99a6c7a7e7f2fd5795d47',
     'services/ict/review_payload.py': '40f199401b43cae92d0944ecd8129536d29c4010b49299a1c444ffb97c12bf89',
     'services/ict/shadow.py': '3bd3beb6d957646a3be740ff05637abcb0b788c31bff5dc17af49f2052aef2dc',
@@ -184,10 +186,72 @@ SUPERSEDE = {
     'services/notification_service.py': 'cf74042e1bc5f58fe14497d1b00d1ee82a58ee40ab5eb599d0d32bd23aaab21c',
     'services/operational_runtime.py': '4b8a78a451ba0058d8ea1bafa9adefc8edd00992acdd1bb0f96a4a7bfb2e1702',
     'services/pre_trade_risk.py': '4787f5af302e0d1b83a853331f835b25581d3f454f0a2c6aa108eb44f04afc25',
+    'services/research/__init__.py': '60aed83226f2b9e1714578a9f7f4f710f2d8c17ce1b9c5b3161c5799564ca300',
+    'services/research/__main__.py': 'ccc3346a020d41e760ac2df054fe0576a8f13dcc71720bfdbd650bf7b302dba4',
+    'services/research/acquisition.py': '0317f3087efd2490f4bd4b6da7ec2b5281e0d077a718034e20d0e03db9899bc1',
+    'services/research/adapters/__init__.py': 'c225c99d973c815432a1a39e5b2a899b3773e4e0cac4fb217b35a4509297229d',
+    'services/research/adapters/base.py': 'cb9fdcc02341d594ffd7fc47507b5676797368e6ee8d4d0caf490e3f0e4d005a',
+    'services/research/adapters/dst.py': '700639f9f5fb99c8ea01ec59b943553eb082bacaf072ea17a82e2300d86e7037',
+    'services/research/adapters/ict.py': 'f553108f67c1b3a68e47cfc1c0cba50e191b83a112eedc1f4d7edbbd57745e64',
+    'services/research/archive.py': 'f22a540c396cde6592bfebec5852c826eb2927bffb65a9f1bde7d3a7314e6a96',
+    'services/research/artifacts.py': 'bb3ee7610ad2c1608ef0d04f704f22594a87d32bf963097c9a8f35523e7116a0',
+    'services/research/cli.py': 'e63180858eec2322950638d89e49a5f0640aba4fb5c65c8bcb76267352fcb1ab',
+    'services/research/clock.py': 'ae2b31770b36eb9eee4f0e75af813ed59b4d29885857206e031174a3b6b4aac2',
+    'services/research/configuration.py': '23cc46dc3671ad6bd0f2986321b869bb1d5517677a1133269e327c2c3d8fff9a',
+    'services/research/contracts.py': '2afcc45ac413d43f66a727df5f0f468561fdeb3103f1839834eeed786f48a729',
+    'services/research/costs.py': '60324b27356f8b3944d2fdb9b9188ba9f86e301297cbf6dbcebe3332f3eb8ad0',
+    'services/research/datasets.py': 'f435d1ffbcc3a5632e61f420a9261c4e43a7163862f1d6e88f87d7d3f3479d49',
+    'services/research/evaluation.py': '5b917293ee2f164ac8649b2532f265b809069be5d50b111f0b5282ffc2325eeb',
+    'services/research/fingerprints.py': '467ae7769709ddd2cdd4f7e8282ac21cc7109658f28506317d5d4ad2ae84bed9',
+    'services/research/identity.py': '0b87180da4c92defd78b08f6bd2f81931cd2453d5d36dd1644cfb531f48fb7af',
+    'services/research/metrics.py': 'e08a7928c381fa9c7018db9c61d9eb4c7d341564b0cecf9751629dec047a0c29',
+    'services/research/provenance.py': '5806835451b60e80084e99e072391f4b3a10af114b0aaa83ff93eb13ff2f3d86',
+    'services/research/providers/__init__.py': '14558826fd47a23ea84e3bcf5566e5813b266bf86a3498feb99600204ebcf200',
+    'services/research/providers/base.py': '6ef86a27f2df8aad3a9e8fdc73a5405009043b60a2d781bcd74eb72ead37d96a',
+    'services/research/providers/mt5.py': '43b3492cf3b93250d022a2ac98b30c4efff526836baaed31ee5e1d0bb1f3cb15',
+    'services/research/registry.py': '7ff1c940a079a9674da75cd44a58a29a4d5090a521ae669a8da0f895f93f2c11',
+    'services/research/reporting.py': '6b38f15ea9fd179c05c5764e56fd15e6dc580d70b37a266624d869f430362e38',
+    'services/research/runner.py': '80d4843016c9af28781c058485e8cda27cd864a541d22dc4db66d60a430bdb4b',
+    'services/research/validation.py': '97ea51247adbe9a06272542d1be05034423c4144cce4812be187cdcdde694a78',
     'services/smart_money_automation/strategy_smt_divergence.py': 'c390c99bdd504ce297f0cd392f8d0ba2182448f8306d825295c4099d34a2b5ec',
     'services/storage/sqlite_store.py': '3203e7659652366816ad1c5d530b9712b12f5fe88661430ae19b0a49f3abe3b8',
     'services/strategy_factory.py': '785e6570da0567c170d8561dc0c0ffa7d4f8b58787038052b2f73f529e071985',
     'services/tp_calculator.py': 'd872ca80bebbbf9a805ab89c36a5d58a4ed8dbd20a01caa3bb19dcd4c53e5b34',
+    'tests/research/cli_fixture.py': '42adc30d2f5ef532bfcd9785997c05bbd36d91ef6385502850c81a497cdd188b',
+    'tests/research/cost_fixture.py': '5468c2e772cb3b99275abe036102251c5ea417e6d6f47ac6b14deeeab74a343a',
+    'tests/research/evaluation_fixture.py': '91f76f341d3438ff06b47da03c5c05d88f138437b328a7e46509c180edd6ab07',
+    'tests/research/helpers.py': 'ff58d35c1cefab4ee3e5398054796a696133e190588a2f1f6701a882d1f9a846',
+    'tests/research/ict_fixture.py': 'ed02d9a1b65406e1bd0239151308b5e354dc32c13849482e55f3ffd3b6c46e87',
+    'tests/research/resource_fixture.py': '0cdb541234f3d3df6d0f26135ded6f50130da787e9f6f4004c1e3380219c5688',
+    'tests/research/runner_fixture.py': 'ff34994b856b92345b3e2c66564a867fd6331763d6e55c14f1311d68604259f5',
+    'tests/research/test_acquisition.py': 'f27959efe23ab9d3d256f86caf8af79a2b3e69a126de16f9a22a6a14970ae0f7',
+    'tests/research/test_archive.py': '01e5e29c6377169467feab05838bb953d51d23686db35e9683ab6c3e67592c56',
+    'tests/research/test_artifacts.py': '89f1bf8d3f6bdb9d4c38f59e1d94cb50c2142cfb50b7c4f716b5d606f3a7a7bf',
+    'tests/research/test_bootstrap.py': '9b4ecda098ce3c2287d602ea2f34ba6b09b04d74fc1c8840e0e2a7b2f245e4ba',
+    'tests/research/test_cli.py': '46b7c647bd5632c404cc194f4a9a89d881b124700bc76fcf7771327f5e750257',
+    'tests/research/test_clock.py': '4ec8b9ce359f418e5ae24646532a2d20956b07b2ed02580d3f8210e0448fa941',
+    'tests/research/test_contracts.py': '0702465272515061bea6200ef3335ad3753be1722b80f356d4ea2b113e6cb7d5',
+    'tests/research/test_cost_regimes.py': '62916e4b15c1b1f4dd749a9bc100f84511721ef7eb6671a396d24de37f206653',
+    'tests/research/test_costs.py': '4c106995e3e9aaa0f17d27391f118d47a9ef2197ab533f58420a4386ad9260cc',
+    'tests/research/test_coverage.py': '4a7bfaf1dc1dd61586132da0327e7ceac289126fcae6f422f56eaee1a9a8da9f',
+    'tests/research/test_datasets.py': '30d4685d9095e0ad7c82652ee0b1a27a53d7d4499613bd1b36188e0f868d9c14',
+    'tests/research/test_dst_adapter.py': '4b1dc902cdcc9c10c59c4d0870392605b5094b17a5eac8c5514380ea035a6f7e',
+    'tests/research/test_end_to_end.py': '2981bbb003af6e56558adf8d6fab49c846523e86c13866b2e0301b174707e2c1',
+    'tests/research/test_evaluation.py': '15eec42128787aaa87cb0f66a9778481f320915b05f6e0390893a7a28d8323db',
+    'tests/research/test_execution_isolation.py': '96f31367ea95ea77a2a40eb525ffac916fc698aca57d9e12422d3dd381dc1ce2',
+    'tests/research/test_extension_contract.py': '7fa4ce427f46a6b419b315c3dd9395f579947cc7d7f1133ebb6f08e4f2ded11b',
+    'tests/research/test_fingerprints.py': 'd25a329df66e869ff8bcdeba616c1d91a06639a269f1f0678cedf2f2d2fb9333',
+    'tests/research/test_ict_adapter.py': '7fe12e007374351ee853f8737178b05823bd2588e3df4e03ee2036acc682fde5',
+    'tests/research/test_ict_normalization.py': '13cb8e5a772d5a1184386aba197bf5e27689eb8ba7e684dc56d2f91773d39345',
+    'tests/research/test_ict_pure_replay.py': 'aabb9c0842cd7cc269006bddf4807686210813657791e73e2694b8df93747ff6',
+    'tests/research/test_import_boundary.py': '45e29b68c124a0f32ecd830b8aa95e2613dfff398a72487606978d3d0066fc53',
+    'tests/research/test_metrics.py': 'e1d595c8e6e9110dbc864b01a35893c86b2e213db20dea248688c31299a4104d',
+    'tests/research/test_mt5_provider.py': '6436c092075444fb7ffd683bfde47d7e197e1d737df5946519cfc77e09e477c0',
+    'tests/research/test_partitions.py': 'cc7ffe4961c2692868043beeef35b1582aae18f31238e177879ab61a98333f1e',
+    'tests/research/test_quality_scopes.py': 'c08befd3f5fea45023a14e7ec385e2d8c17ce76b9232c9cb6c3f4883c56da67f',
+    'tests/research/test_reporting.py': '41591e2db854c4e0a34e7902502399e6e1c4ea9537857fcf3519155c9b50241e',
+    'tests/research/test_runner.py': '55058e8ef20910d8844bd788139e8152c077e351f9f3dcfc561fc9c7c82fc0dc',
+    'tests/research/test_scheduling.py': '352b701738502a8aacae1614d849f66a04439524f535a2b7be9ccd07f82c749e',
     'tests/test_automation_plan_lifecycle.py': 'adeff0aa92a91c37c90f6cd42c48898f266343c5475229ba4671bcd1a0e5716a',
     'tests/test_dema_supertrend.py': '9c1502a4de1dd3eb6d7390022c09e9f60be8651fa27bf69e1e8269195ad81ddf',
     'tests/test_dema_supertrend_board.py': '439b9c1e555adb59082ebc306b32d804b2072657f16281fe17ac5fc5b64d545d',
@@ -225,10 +289,11 @@ cobertos = [l for l in eol.splitlines() if 'w/none' not in l]
 assert cobertos and all('w/crlf' in l for l in cobertos), 'EOL divergente nos arquivos cobertos: abortar'
 out = {'approval_reference': '',  # preenchido SÓ no commit de assinatura dos donos
        'approved_patch_hashes': [], 'commit': HEAD, 'schema_version': 1,
-       'predecessor_commit': base['commit'], 'review_range': f"{base['commit']}..{HEAD}",
+       'predecessor_commit': base.get('commit') or base.get('target_head'),
+       'review_range': f"{base.get('commit') or base.get('target_head')}..{HEAD}",
        'hash_basis': 'working-tree bytes (autocrlf=true, w/crlf; sem .gitattributes)',
        'source_manifest': man,
-       'predecessor': 'docs/research/baselines/2026-12-01.json',
+       'predecessor': 'docs/research/baselines/2026-12-03-integration-sources.json',
        'added_sources': sorted((declared | novos) - set(man0)), 'superseded_sources': sorted(SUPERSEDE)}
 Path('docs/research/baselines/2026-12-10-integration-sources.json').write_text(
     json.dumps(out, indent=1, sort_keys=True) + '\n', encoding='utf-8')
@@ -297,6 +362,8 @@ names.update(additive['source_manifest'])
   `backtest_matrix`) + `context/shared_contract` 1 + `economics_policy` 1 +
   dst-shadow 2 (`dst_shadow_dashboard`, `dst_shadow_filters`) + store 1
   (`storage/dst_shadow_store`) = **17**. Recalculado sobre a árvore final.
+  (17 = ausentes do escopo do *fixture*; contra o predecessor fim-de-cadeia
+  são só **41** chaves novas — ver bullet da cadeia abaixo.)
   Nota de escopo: os 17 são os que faltavam **no escopo do fixture**; contra o
   predecessor são **106** chaves novas (17 de clausura + 39 `services/research/*`
   + 43 `tests/research/*` + 7 explícitos), e o manifesto passa a fixar o próprio
@@ -305,15 +372,25 @@ names.update(additive['source_manifest'])
   runner; os testes sempre os incluíram via rglob do fixture, a produção não).
   O delta impresso pelo gerador lista as 106, para os donos revisarem também
   `fingerprints.py`/`contracts.py` (o código do provador) antes de assinar.
-- **Declarados também mudaram:** dos 522 do manifesto de 01/12, **54 mudaram**
-  de conteúdo, **468 estão byte-idênticos**, 0 ausentes (sha256 conferido um a um).
-  Ou seja: a geração do manifesto aditivo deve **re-hashar as 628 chaves**
-  (522 herdadas + 89 do escopo do fixture + 17 de clausura) com os
-  bytes atuais e listar os 54 alterados + 106 adicionados vs. predecessor
-  como o delta re-aprovado;
-  os 468 intactos funcionam como checksum de sanidade da geração (devem bater
-  com o predecessor). Manter os hashes antigos dos 54 seria aprovar um código
-  que não é o que está na árvore.
+- **Declarados também mudaram (contra o fim da cadeia):** dos 587 do
+  predecessor `2026-12-03-integration-sources.json`, **118 mudaram** de
+  conteúdo e **469 estão byte-idênticos**, 0 ausentes do nosso conjunto
+  (sha256 conferido um a um; contra o manifesto de 01/12 seriam 54/468).
+  Ou seja: a geração deve **re-hashar as 628 chaves** com os bytes atuais e
+  listar os **118 superseded** (hash do predecessor -> atual) + **41 novos**
+  como o delta re-aprovado; os 469 intactos funcionam como checksum de
+  sanidade da geração (devem bater com o predecessor). Manter os hashes
+  antigos dos 118 seria aprovar um código que não é o que está na árvore.
+- **Predecessor é o fim da cadeia (522 -> 568 -> 570 -> 576 -> 587):**
+  os manifestos aditivos de 02–03/12 são monotônicos (união = 587 = último);
+  o pipeline offline G1–G5 já rodou com os pacotes de research declarados
+  neles. Dos nossos 106 "novos vs. 01/12", **65 já constavam na cadeia** —
+  e 64 deles **mudaram** desde o hash da cadeia: devem aparecer como
+  *supersede* (sinal de "mudou desde a última aprovação", inclusive no código
+  do provador), não como NOVO. Gerar contra 01/12 apagaria esse sinal.
+  Por isso o script carrega o predecessor de `2026-12-03-integration-sources.json`
+  (`source_hashes`, 587); o fixture de teste pode manter carregar 01/12 +
+  o novo (a união cobre tudo, pois o novo é superset da cadeia), sem prejuízo.
 - **Colisão de chaves falha, não escolhe:** o script de geração deve afirmar
   `novos ∩ herdados = ∅`; se um dia houver sobreposição, valores divergentes
   para a mesma chave devem **abortar** (no gerador e no loader), nunca resolver
@@ -606,18 +683,23 @@ if profit_currency and profit_currency.upper() != "USD":
     tick_value = tick_value * currency_conversion
 ```
 
-A decisão forense G2 (09/12, `docs/forensics/2026-12-08-forensic-g2-economy-decision.md`)
+A decisão forense G2 (documento de 08/12, registrado em 09/12 — commit `313dfba`)
 foi oposta: **recusar** o P/L quando a metadata econômica não está verificada
 (fail-closed), em vez de estimar câmbio. Fatores hoje hardcoded no caminho
 modular (`engine.py:373-380`, conferidos na árvore final): `JPY 1/150.0`,
 `EUR 1.08`, `GBP 1.27`, `CHF 1.13`, `AUD 0.65`, `CAD 0.74` — aplicados sempre
 que o par USD↔moeda-símbolo não resolve no MT5, com apenas um
-`logger.warning`. **Inventário devido (antes de usar números antigos):**
-listar runs/matrizes/relatórios produzidos pelo engine modular desde 08/12
-em símbolos fora de USD — esses P/Ls carregam conversão estimada e qualquer
-decisão ou evidência que os tenha usado (rankings, cutoffs, seleções de
-estratégia) precisa ser marcada como aproximada ou re-executada sob o guard.
-Sem essa lista, o defeito continua invisível nos resultados já publicados.
+`logger.warning`. **Inventário devido (antes de usar números antigos):** o bloco de conversão
+aproximada é anterior à decisão G2 — nasceu em **2025-12-25**
+(`git log -S fallback_rates -- services/backtest/engine.py` → `b5bfc17`).
+Listar runs/matrizes/relatórios produzidos pelo engine (legado ou modular)
+**desde 2025-12-25** em todo símbolo com moeda de lucro ≠ USD — não só os que
+caíram no fallback: quando o par resolve no MT5 o engine também converte
+(é a dupla conversão do caso verificado), e quando não resolve inventa a
+taxa. Qualquer decisão ou evidência que tenha usado esses P/Ls (rankings,
+cutoffs, seleções de estratégia) precisa ser marcada como aproximada ou
+re-executada sob o guard. Sem essa lista, o defeito continua invisível nos
+resultados já publicados.
 
 ### O que existe e o que foi descartado
 
