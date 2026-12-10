@@ -15,14 +15,9 @@ import math
 from typing import Any, Iterable
 
 
-# Calibrated from the observed result: a target of 22.00 ended at 21.86.
-# Keep the correction proportional so the same execution shortfall scales with
-# the requested target instead of adding a fixed amount to every trade.
-AGGREGATE_TARGET_REFERENCE = 22.00
-AGGREGATE_TARGET_OBSERVED = 21.86
-AGGREGATE_TARGET_BUFFER_RATE = (
-    AGGREGATE_TARGET_REFERENCE - AGGREGATE_TARGET_OBSERVED
-) / AGGREGATE_TARGET_REFERENCE
+# Versioned execution margin. Zero until realized slippage is measured in a
+# separate, authorized history-deals review; it is not a claim of zero cost.
+execution_margin_rate = 0.0
 
 
 def _finite(value: Any) -> float | None:
@@ -92,9 +87,8 @@ def calculate_aggregate_take_profit(
     target = _finite(target_profit)
     if target is None:
         raise ValueError("target_profit must be a finite number")
-    # Keep the displayed target unchanged while compensating proportionally
-    # for the observed execution shortfall.
-    protected_target = target * (1.0 + AGGREGATE_TARGET_BUFFER_RATE)
+    # Keep the API field while making the execution-margin version explicit.
+    protected_target = target * (1.0 + execution_margin_rate)
 
     rows = list(positions or [])
     if not rows:

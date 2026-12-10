@@ -154,6 +154,10 @@ def _point_value(info: dict[str, Any]) -> Optional[float]:
     point = info.get("point")
     tick_size = info.get("trade_tick_size")
     tick_value = info.get("trade_tick_value")
+    account_currency = str(info.get("account_currency") or "").upper()
+    profit_currency = str(info.get("currency_profit") or "").upper()
+    if not account_currency or not profit_currency or account_currency != profit_currency:
+        return None
     try:
         if point and tick_size and tick_value:
             return float(tick_value) * (float(point) / float(tick_size))

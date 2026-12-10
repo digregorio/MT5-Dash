@@ -103,6 +103,19 @@ def test_bt_stats_as_dict_is_json_safe_on_infinite_profit_factor():
     json.dumps(out)  # must not raise
 
 
+def test_bucket_with_only_open_trades_has_json_safe_zero_expectancy():
+    import json
+    from services.dema_supertrend_indicators import BtStats
+
+    stats = BtStats()
+    stats.by_key = {"X|long": {"trades": 1, "wins": 0, "total_r": 0.0, "open_trades": 1}}
+    row = stats.as_dict()["ranking"][0]
+
+    assert row["closed_trades"] == 0 and row["open_trades"] == 1
+    assert row["expectancy_r"] == 0.0
+    json.dumps(row, allow_nan=False)
+
+
 def test_backtest_route_survives_infinite_profit_factor(client, monkeypatch):
     api, store = client
     store.upsert_bars("XAUUSD", "M15", _m5_bars(260), keep=0)

@@ -12,6 +12,7 @@ Definitions match the operator's TradingView scripts:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -130,6 +131,22 @@ def supertrend(bars: List[Dict[str, Any]], period: int, multiplier: float) -> Li
 
 
 # ------------------------------------------------------------------ backtest
+def valid_initial_stop(direction: str, entry: float, stop: Optional[float]) -> bool:
+    """Return whether an entry has finite, positive prices and usable risk."""
+    try:
+        entry = float(entry)
+        stop = float(stop)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(entry) or not math.isfinite(stop) or entry <= 0 or stop <= 0:
+        return False
+    if direction == "long":
+        return stop < entry
+    if direction == "short":
+        return stop > entry
+    return False
+
+
 @dataclass
 class BtTrade:
     symbol: str
@@ -161,22 +178,35 @@ class BtStats:
     total_r: float = 0.0
     max_drawdown_r: float = 0.0
     profit_factor: float = 0.0
+    closed_trades: int = 0
     open_trades: int = 0
+    breakevens: int = 0
     by_key: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
     def as_dict(self) -> Dict[str, Any]:
         # profit_factor=inf (all-wins backtest) is not JSON-serializable — the
         # route would 500. None reads as "no losing trade" downstream.
         pf = round(self.profit_factor, 3) if self.profit_factor != float("inf") else None
+        ranking = []
+        for key, value in self.by_key.items():
+            row = {"key": key, **value}
+            row["open_trades"] = row.get("open_trades", 0)
+            row["closed_trades"] = row.get(
+                "closed_trades", row.get("trades", 0) - row["open_trades"]
+            )
+            row["breakevens"] = row.get("breakevens", 0)
+            row["losses"] = row.get("losses", 0)
+            closed = row["closed_trades"]
+            row["expectancy_r"] = round(row.get("total_r", 0.0) / closed, 3) if closed else 0.0
+            ranking.append(row)
+        ranking.sort(key=lambda row: (-row["expectancy_r"], -row.get("total_r", 0.0), row["key"]))
         return {
             "trades": self.trades, "wins": self.wins, "losses": self.losses,
             "win_rate": round(self.win_rate, 3), "expectancy_r": round(self.expectancy_r, 3),
             "total_r": round(self.total_r, 2), "max_drawdown_r": round(self.max_drawdown_r, 2),
             "profit_factor": pf, "open_trades": self.open_trades,
-            "ranking": sorted(
-                ({"key": k, **v} for k, v in self.by_key.items()),
-                key=lambda r: -r.get("expectancy_r", 0.0),
-            ),
+            "closed_trades": self.closed_trades, "breakevens": self.breakevens,
+            "ranking": ranking,
         }
 
 
@@ -241,6 +271,56 @@ def signal_series(bars: List[Dict[str, Any]], *, dema_length: int = 200,
     return [_signal_at(bars, i, closes, dema_series, st) for i in range(len(bars))]
 
 
+def _summarize_trades(trades: List[BtTrade]) -> BtStats:
+    """Aggregate closed and open trades without hiding breakeven outcomes."""
+    stats = BtStats()
+    equity = 0.0
+    peak = 0.0
+    gross_win = gross_loss = 0.0
+    for trade in trades:
+        outcome = trade.outcome
+        stats.trades += 1
+        if trade.exit_price is not None:
+            stats.closed_trades += 1
+        else:
+            stats.open_trades += 1
+        if outcome == "WIN":
+            stats.wins += 1
+            gross_win += trade.profit_r
+        elif outcome == "LOSS":
+            stats.losses += 1
+            gross_loss += abs(trade.profit_r)
+        elif outcome == "BREAKEVEN":
+            stats.breakevens += 1
+        stats.total_r += trade.profit_r
+        equity += trade.profit_r
+        peak = max(peak, equity)
+        stats.max_drawdown_r = max(stats.max_drawdown_r, peak - equity)
+
+        key = f"{trade.symbol}|{trade.direction}"
+        bucket = stats.by_key.setdefault(key, {
+            "trades": 0, "wins": 0, "losses": 0, "total_r": 0.0,
+            "closed_trades": 0, "open_trades": 0, "breakevens": 0,
+            "expectancy_r": 0.0,
+        })
+        bucket["trades"] += 1
+        bucket["wins"] += 1 if outcome == "WIN" else 0
+        bucket["losses"] += 1 if outcome == "LOSS" else 0
+        bucket["closed_trades"] += 1 if trade.exit_price is not None else 0
+        bucket["open_trades"] += 1 if trade.exit_price is None else 0
+        bucket["breakevens"] += 1 if outcome == "BREAKEVEN" else 0
+        bucket["total_r"] = round(bucket["total_r"] + trade.profit_r, 2)
+
+    for bucket in stats.by_key.values():
+        closed = bucket["closed_trades"]
+        bucket["expectancy_r"] = bucket["total_r"] / closed if closed else 0.0
+    closed = stats.closed_trades
+    stats.win_rate = stats.wins / closed if closed else 0.0
+    stats.expectancy_r = stats.total_r / closed if closed else 0.0
+    stats.profit_factor = gross_win / gross_loss if gross_loss else (float("inf") if gross_win else 0.0)
+    return stats
+
+
 def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 200,
                  atr_period: int = 12, atr_multiplier: float = 3.0,
                  exit_mode: str = "flip", min_hold_bars: int = 0) -> Dict[str, Any]:
@@ -292,45 +372,22 @@ def run_backtest(bars: List[Dict[str, Any]], *, symbol: str, dema_length: int = 
             # No continue: the flip bar may open the opposite trade below.
 
         if open_trade is None and point.flipped:
-            entry_index = i
+            direction = None
+            stop = None
             if point.trend == 1 and close > d:      # buy signal above DEMA
-                open_trade = BtTrade(symbol=symbol, direction="long", entry_time=t_iso,
-                                     entry_price=close, stop_loss=point.up or close)
+                direction, stop = "long", point.up
             elif point.trend == -1 and close < d:   # sell signal below DEMA
-                open_trade = BtTrade(symbol=symbol, direction="short", entry_time=t_iso,
-                                     entry_price=close, stop_loss=point.dn or close)
+                direction, stop = "short", point.dn
+            if direction is not None and valid_initial_stop(direction, close, stop):
+                entry_index = i
+                open_trade = BtTrade(symbol=symbol, direction=direction, entry_time=t_iso,
+                                     entry_price=close, stop_loss=float(stop))
 
     if open_trade is not None:
         open_trade.exit_reason = "end_of_data"
         trades.append(open_trade)
 
-    stats = BtStats()
-    equity = 0.0
-    peak = 0.0
-    gross_win = gross_loss = 0.0
-    for t in trades:
-        stats.trades += 1
-        if t.outcome == "WIN":
-            stats.wins += 1
-            gross_win += t.profit_r
-        elif t.outcome == "LOSS":
-            stats.losses += 1
-            gross_loss += abs(t.profit_r)
-        elif t.outcome == "OPEN":
-            stats.open_trades += 1
-        stats.total_r += t.profit_r
-        equity += t.profit_r
-        peak = max(peak, equity)
-        stats.max_drawdown_r = max(stats.max_drawdown_r, peak - equity)
-        key = f"{t.symbol}|{t.direction}"
-        bucket = stats.by_key.setdefault(key, {"trades": 0, "wins": 0, "total_r": 0.0})
-        bucket["trades"] += 1
-        bucket["wins"] += 1 if t.outcome == "WIN" else 0
-        bucket["total_r"] = round(bucket["total_r"] + t.profit_r, 2)
-    closed_count = stats.trades - stats.open_trades
-    stats.win_rate = stats.wins / closed_count if closed_count else 0.0
-    stats.expectancy_r = stats.total_r / closed_count if closed_count else 0.0
-    stats.profit_factor = gross_win / gross_loss if gross_loss else (float("inf") if gross_win else 0.0)
+    stats = _summarize_trades(trades)
     return {
         "symbol": symbol, "bars": len(bars),
         "config": {"dema_length": dema_length, "atr_period": atr_period, "atr_multiplier": atr_multiplier,

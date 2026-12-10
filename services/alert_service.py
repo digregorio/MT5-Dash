@@ -4,6 +4,7 @@ This service orchestrates alert delivery across multiple notification channels
 and manages account monitoring logic.
 """
 import logging
+import math
 import time
 from typing import Optional, Dict, Any, List, Tuple
 
@@ -1182,8 +1183,18 @@ class AlertService:
         
         self.last_position_count = current_position_count
     
-    def check_financial_alerts(self, current_profit: float, account_equity: float):
-        """Check if current profit triggers any financial alerts."""
+    def check_financial_alerts(self, current_profit: Optional[float], account_equity: Optional[float]):
+        """Check financial alerts without treating unknown readings as zero."""
+        current_profit = _as_float(current_profit)
+        if current_profit is None or not math.isfinite(current_profit):
+            return
+
+        account_equity = _as_float(account_equity)
+        equity_known = (
+            account_equity is not None
+            and math.isfinite(account_equity)
+            and account_equity > 0
+        )
         config = self.data_storage.load_alerts_config()
         financial_alerts = config.get('financial_alerts', [])
         
@@ -1193,7 +1204,12 @@ class AlertService:
             
             alert_id = alert.get('id')
             alert_type = alert.get('type')
-            threshold_value = alert.get('value', 0)
+            if alert_type in {'profit_pct', 'loss_pct'} and not equity_known:
+                continue
+
+            threshold_value = _as_float(alert.get('value', 0))
+            if threshold_value is None or not math.isfinite(threshold_value):
+                continue
             
             triggered = False
             
@@ -1222,7 +1238,7 @@ class AlertService:
     def _trigger_financial_alert(self, alert: Dict, current_profit: float, account_equity: float):
         """Trigger a financial alert."""
         alert_type = alert.get('type')
-        threshold_value = alert.get('value', 0)
+        threshold_value = _as_float(alert.get('value', 0))
         sound_config = alert.get('sound', {})
         
         if alert_type == 'profit':
