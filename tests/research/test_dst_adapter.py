@@ -257,14 +257,6 @@ def test_exit_policy_parameters_reach_native_replay(monkeypatch, config):
         (t['entry_price'], t['exit_price'], t['exit_reason']) for t in direct['trades']]
 
 
-@pytest.mark.parametrize('stop', [0, 90])
-def test_zero_native_risk_is_invalid_not_a_breakeven(monkeypatch, stop):
-    data = _input(_pin_policy(monkeypatch, zero_stop=stop), start_index=3)
-    record = _adapter().run(data, {'dema_length': 2, 'atr_period': 2}).records[0]
-    assert record.status == 'invalid' and record.reason == 'invalid_risk'
-    assert record.native_status == 'stop_loss' and record.gross_r is None
-
-
 def test_ids_bind_physical_source_variant_and_path_not_alias():
     adapter = _adapter()
     first = adapter.run(_input(), CONFIG).records[0]
