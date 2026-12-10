@@ -7,10 +7,10 @@ project never reads it.
 
 * ``METATRADER_DASH_AI_API_KEY``   - the key (empty disables the caller)
 * ``METATRADER_DASH_AI_BASE_URL``  - default ``https://integrate.api.nvidia.com/v1``
-* ``METATRADER_DASH_AI_MODEL``     - default ``stepfun-ai/step-5-preview``
+* ``METATRADER_DASH_AI_MODEL``     - default ``minimaxai/minimax-m3.1-flash``
 * ``METATRADER_DASH_AI2_*``       - provider 2 (legacy anyrouter; no active arm)
-* ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (stepfun-ai/*,
-  minimaxai/*, moonshotai/* — also the default provider)
+* ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (minimaxai/*,
+  also the default provider)
 
 VyceAI arms were removed from the model race on 2026-11-25; the historical
 ``vyce_client.py`` module name is kept for the shared transport.
@@ -37,7 +37,10 @@ ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env.ai"
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_MODEL = "stepfun-ai/step-5-preview"
+DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
+# Exact operational identities, not provider-wide prefixes. Never route these
+# even if an old environment or an on-demand request still names them.
+REMOVED_MODELS = ("stepfun-ai/step-5-preview", "moonshotai/kimi-k3.1-pro")
 KEY_NAME = "METATRADER_DASH_AI_API_KEY"
 BASE_URL_NAME = "METATRADER_DASH_AI_BASE_URL"
 MODEL_NAME = "METATRADER_DASH_AI_MODEL"
@@ -54,7 +57,7 @@ PROVIDER2_PREFIXES = ("minimax/", "minimax-")
 KEY3_NAME = "METATRADER_DASH_AI3_API_KEY"
 BASE3_URL_NAME = "METATRADER_DASH_AI3_BASE_URL"
 DEFAULT_BASE3_URL = "https://integrate.api.nvidia.com/v1"
-PROVIDER3_PREFIXES = ("stepfun-ai/", "stepfun-", "minimaxai/", "moonshotai/")
+PROVIDER3_PREFIXES = ("minimaxai/",)
 
 # Provedor 4 (corrida de modelos): Nace.AI / Drex (decision model para finanças).
 KEY4_NAME = "METATRADER_DASH_AI4_API_KEY"
@@ -143,7 +146,12 @@ def base_url() -> str:
 
 
 def model() -> str:
-    return _get(MODEL_NAME, DEFAULT_MODEL)
+    name = _get(MODEL_NAME, DEFAULT_MODEL)
+    return DEFAULT_MODEL if is_removed_model(name) else name
+
+
+def is_removed_model(model: str) -> bool:
+    return str(model or "").strip().lower() in REMOVED_MODELS
 
 
 def api_key_2() -> str:
@@ -189,13 +197,15 @@ def base_url_6() -> str:
 def provider_for(model: str) -> tuple[str, str]:
     """(api_key, base_url) of the provider that serves ``model``.
 
-    NVIDIA NIM (provider 3) is the default: ``stepfun-ai/*``, ``minimaxai/*``
-    and ``moonshotai/*`` resolve to the NVIDIA credential, and any other
+    NVIDIA NIM (provider 3) is the default: ``minimaxai/*``
+    resolves to the NVIDIA credential, and any other
     model uses the default (NVIDIA) endpoint. Provider 4 (Nace/Drex) is for
     decision models in the financial sector; providers 5/6 are legacy
     (WusRouter / ExperientialLabs).
     """
     name = str(model or "")
+    if is_removed_model(name):
+        raise ValueError("removed model is not available")
     if name.startswith(PROVIDER4_PREFIXES):
         return api_key_4(), base_url_4()
     if name.startswith(PROVIDER5_PREFIXES):

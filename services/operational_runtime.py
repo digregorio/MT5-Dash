@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from config import MT5_LOGIN, MT5_PASSWORD, MT5_PATH, MT5_SERVER
 from services.data_storage import DataStorage
+from services.economics_policy import default_economics_policy
 from services.mt5_service import MT5Service
 from services.trade_journal_service import TradeJournalService
 from services.automation_control import AutomationControl
@@ -604,7 +605,8 @@ class OperationalRuntime:
         offset = self.mt5.get_server_utc_offset_hours(first)
         from services.trade_enrichment import server_now as server_now_from_offset
         server_now = server_now_from_offset(float(offset) if offset is not None else 0.0)
-        account_currency = (self._last_good_account or {}).get("currency")
+        account = self._last_good_account or {}
+        account_currency = account.get("currency")
 
         items: dict[str, Any] = {}
         for raw_name in symbols[:50]:
@@ -631,6 +633,9 @@ class OperationalRuntime:
             price = None
             if tick is not None:
                 price = float(getattr(tick, "bid", 0.0) or 0.0) or float(getattr(tick, "last", 0.0) or 0.0) or None
+            economics = default_economics_policy().resolve(
+                symbol=name, server=account.get("server"), account_currency=account_currency,
+            )
             payload_info = {
                 "point": getattr(info, "point", None),
                 "trade_tick_size": getattr(info, "trade_tick_size", None),
@@ -644,6 +649,7 @@ class OperationalRuntime:
                 "swap_rollover3days": getattr(info, "swap_rollover3days", None),
                 "price": price,
                 "account_currency": account_currency,
+                **economics,
             }
             # Neutral brief (side/volume irrelevant for the schedule part).
             brief = position_close_brief(name, "long", 1.0, payload_info, server_now)

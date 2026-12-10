@@ -151,23 +151,15 @@ def test_runner_does_no_profile_work_until_a_run_is_queued(tmp_path, monkeypatch
     assert store.list_vp_runs() == []
 
 
-def test_runner_empty_symbol_config_excludes_instead_of_computing_profiles(tmp_path, monkeypatch):
+def test_runner_empty_symbol_config_is_rejected_before_reading_ideas(tmp_path, monkeypatch):
     store = _store(tmp_path, monkeypatch, symbols={})
-    monkeypatch.setattr(
-        vp_observations, "build_session_profile",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("profile computation")),
-    )
-    run = _request(store)
+    monkeypatch.setattr(store, "list_ideas", lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("idea read")))
+    from services.ict.vp_runner import RunConfigurationError
 
-    result = run_chunk(store, max_seconds=30)
+    with pytest.raises(RunConfigurationError, match="no_symbols_configured"):
+        _request(store)
 
-    assert result["run_id"] == run["run_id"]
-    assert result["status"] == "completed"
-    assert (result["total"], result["processed"], result["included"], result["excluded"], result["failed"]) == (2, 2, 0, 2, 0)
-    observations = store.list_vp_observations(run["run_id"], limit=10)
-    assert len(observations) == 2
-    assert {row["exclusion_reason"] for row in observations} == {"missing_symbol_config"}
-    assert result["summary"]["partial"] is False
+    assert store.list_vp_runs() == []
 
 
 def test_runner_request_freezes_sorted_ids_cutoff_and_configuration(tmp_path, monkeypatch):

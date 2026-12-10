@@ -24,6 +24,7 @@ from services.events import (
     ProfitUpdatedEvent,
 )
 from services.metrics import MetricsService, get_metrics_service
+from services.economics_policy import default_economics_policy
 from services.state_store import StateStore, get_state_store
 
 from services.economic_calendar_service import get_calendar_service
@@ -327,6 +328,8 @@ class NotificationService:
                         else self._last_positions_profit
                     )
                     self._roll_day_realized_if_needed()
+                    if count == 0 and getattr(self._alert_service, "last_position_count", None):
+                        self._refresh_day_realized_from_history(account_info)
                     self._alert_service.check_new_positions(
                         count,
                         positions,
@@ -681,6 +684,52 @@ class NotificationService:
         self._roll_day_realized_if_needed()
         self._day_realized_profit += profit
         self._day_realized_trades += count
+
+    def _refresh_day_realized_from_history(self, account_info: dict) -> bool:
+        """Rebuild the day total from the same records used by Trade Analytics.
+
+        The in-memory accumulator only knows closures observed by this process,
+        so it omits trades closed before a worker restart. Refresh once on the
+        open->flat transition, after the journal has persisted its closures.
+        """
+        if not self._data_storage:
+            return False
+        try:
+            from services.instrument_identity import account_identity
+            from services.trade_analytics_service import TradeAnalyticsService
+
+            historical = list(self._data_storage.load_historical_trades() or [])
+            journal = self._data_storage.load_trade_journal() or {}
+            if not isinstance(journal, dict):
+                return False
+            records = journal.get("trades", [])
+            # DataStorage returns this untouched empty schema when the journal
+            # is missing/empty AND when its read fails. If this process already
+            # realized trades, do not replace their newer result with a
+            # historical-only total after a degraded journal read.
+            if not records and journal.get("updated_at") is None and self._day_realized_trades:
+                return False
+            items = historical + [
+                {**record, "account": record.get("account_identity") or {}, "source": "journal"}
+                for record in records
+                if isinstance(record, dict) and record.get("status") == "closed"
+            ]
+            today = datetime.now().strftime("%Y-%m-%d")
+            items = TradeAnalyticsService.filter_trades(
+                items,
+                account_key=account_identity(account_info)["account_key"],
+                date_from=today,
+                date_to=today,
+            )
+            items = TradeAnalyticsService.deduplicate_trades(items)
+            profit = round(sum(TradeAnalyticsService._profit(item) for item in items), 8)
+        except Exception as exc:  # noqa: BLE001 - retain the live accumulator when storage is unavailable
+            logger.warning("Could not rebuild realized day P/L from history: %s", exc)
+            return False
+        self._day_realized_date = today
+        self._day_realized_profit = profit
+        self._day_realized_trades = len(items)
+        return True
 
     def _has_withdrawal_since(self, since: Optional[float]) -> Optional[bool]:
         """WD no histórico de deals de balance desde ``since`` (tri-state; None = MT5 falhou).
@@ -1137,6 +1186,12 @@ class NotificationService:
             price = None
             if tick is not None:
                 price = float(getattr(tick, "bid", 0.0) or 0.0) or float(getattr(tick, "last", 0.0) or 0.0) or None
+            account_data = getattr(self._state_store, "account_data", lambda: {})() or {}
+            economics = default_economics_policy().resolve(
+                symbol=symbol,
+                server=account_data.get("server"),
+                account_currency=account_data.get("currency"),
+            )
             payload_info = {
                 "point": getattr(info, "point", None),
                 "trade_tick_size": getattr(info, "trade_tick_size", None),
@@ -1149,7 +1204,8 @@ class NotificationService:
                 "swap_short": getattr(info, "swap_short", None),
                 "swap_rollover3days": getattr(info, "swap_rollover3days", None),
                 "price": price,
-                "account_currency": (getattr(self._state_store, "account_data", lambda: {})() or {}).get("currency"),
+                "account_currency": account_data.get("currency"),
+                **economics,
             }
             brief = position_close_brief(symbol, side, vol, payload_info, server_now)
             is_24h = bool(brief.get("trades_24_7"))

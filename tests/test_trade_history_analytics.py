@@ -230,3 +230,24 @@ def test_filter_trades():
     assert len(TradeAnalyticsService.filter_trades(trades, session="overlap")) == 1
     assert len(TradeAnalyticsService.filter_trades(trades, date_from="2026-02-01")) == 1
     assert len(TradeAnalyticsService.filter_trades(trades, date_to="2026-01-31")) == 1
+
+
+def test_selected_period_curve_excludes_old_profit_and_includes_both_boundary_days():
+    trades = [
+        {"trade_id": str(i), "canonical_symbol": "EURUSD", "direction": "Buy",
+         "account": {"account_key": "A:1:s", "broker": "A", "currency": "USD"},
+         "exit_time": when, "entry_time": when, "net_profit": profit,
+         "outcome": "WIN" if profit > 0 else "LOSS"}
+        for i, (when, profit) in enumerate([
+            ("2026-11-05T23:59:59", 9000),
+            ("2026-11-06T00:00:00", 120),
+            ("2026-12-05T23:59:59", -40),
+            ("2026-12-06T00:00:00", 700),
+        ])
+    ]
+    filtered = TradeAnalyticsService.filter_trades(trades, date_from="2026-11-06", date_to="2026-12-05")
+    report = TradeAnalyticsService.analyze(filtered)
+    assert report["summary"]["trades"] == 2
+    assert report["summary"]["net_profit"] == 80
+    assert [row["cumulative_profit"] for row in report["equity_curve"]] == [120, 80]
+    assert report["equity_curve"][-1]["drawdown"] == -40

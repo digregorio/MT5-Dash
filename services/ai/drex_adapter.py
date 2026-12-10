@@ -216,6 +216,11 @@ def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str,
     ``timeout`` lets short-lived callers (e.g. the DST risk gate inside the
     alert worker loop) cap the wait instead of the default 60s.
     """
+    import config
+    from services.ai import runtime
+    from services.ai.vyce_client import AiError
+    if not api_key:
+        raise AiError("not_configured")
     body = json.dumps({"model": _MODEL, "state": state, "questions": questions}).encode("utf-8")
     req = urllib.request.Request(
         settings.base_url_4().rstrip("/") + "/systemone",
@@ -223,8 +228,27 @@ def _systemone(state: dict[str, Any], questions: dict[str, Any], api_key: str,
         method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=float(timeout or _TIMEOUT_SECONDS)) as resp:
-        return json.load(resp)
+    attempt = runtime.reserve_attempt(arm=_MODEL, model=_MODEL, base_url=settings.base_url_4(), source="drex",
+                                      daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                                      hourly_limit=config.ICT_AI_MAX_PER_HOUR,
+                                      per_arm_limit=config.ICT_AI_MAX_PER_ARM_PER_DAY,
+                                      probe_seconds=max(900, float(timeout or _TIMEOUT_SECONDS) + 30))
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=float(timeout or _TIMEOUT_SECONDS)) as resp:
+            result = json.load(resp)
+        if not isinstance(result, dict):
+            raise AiError("bad_response")
+    except Exception as exc:
+        status = exc.code if isinstance(exc, AiError) else _error_status(exc)[0].removeprefix("error:")
+        runtime.finish_attempt(attempt, status=status, latency_ms=int((time.monotonic() - started) * 1000),
+                               breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
+                               breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
+        raise
+    runtime.finish_attempt(attempt, status="success", latency_ms=int((time.monotonic() - started) * 1000),
+                           tokens=_usage(result)["tokens"], breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
+                           breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
+    return result
 
 
 def _usage(resp: dict[str, Any]) -> dict[str, int]:
@@ -239,6 +263,9 @@ def _usage(resp: dict[str, Any]) -> dict[str, int]:
 
 def _error_status(exc: Exception) -> tuple[str, str]:
     """Stable reviewer status and safely bounded detail for failed Drex calls."""
+    from services.ai.vyce_client import AiError
+    if isinstance(exc, AiError):
+        return f"error:{exc.code}", exc.code
     if isinstance(exc, urllib.error.HTTPError):
         detail = ""
         try:
@@ -347,6 +374,11 @@ def _state_from_idea(idea: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ reviewer arm
+def review_version() -> str:
+    """The deployed ICT question battery, not an unrelated chat prompt."""
+    return "drex-ict-battery-v1" if getattr(config, "DREX_BATTERY_ENABLED", True) else "drex-ict-verdict-v1"
+
+
 def review_idea(idea: dict[str, Any], idea_id: Optional[str] = None) -> dict[str, Any]:
     """Review one ICT idea with Drex (race-compatible verdict enum)."""
     api_key = settings.api_key_4()

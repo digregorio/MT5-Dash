@@ -22,15 +22,20 @@ Run with ``py -m services.ict.ai_reviewer``.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import os
 import signal
 import threading
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
+from types import SimpleNamespace
+from uuid import uuid4
 
 import config
 from services.ai import settings, vyce_client
@@ -92,16 +97,34 @@ class AiReviewer:
         self.errors: list[str] = []
         self.cycles = 0
         self.stats = {"reviews": 0, "cached": 0, "invalid": 0, "failed": 0, "skipped": 0, "fallback": 0}
-        self.hour_marks: list[float] = []
         self._stop = threading.Event()
+        self._condition = threading.Condition(threading.RLock())
+        self._executor = ThreadPoolExecutor(max_workers=config.ICT_AI_MAX_IN_FLIGHT, thread_name_prefix="ai-review")
+        self._queues = {}
+        self._active = {}
+        self._identities = set()
+        self._last_completed = {}
+        self._written = 0
+        self._closing = False
+
+    def _inc(self, key: str, count: int = 1) -> None:
+        with self._condition:
+            self.stats[key] += count
 
     # ------------------------------------------------------------- status
     def status(self) -> dict[str, Any]:
+        with self._condition:
+            scheduling = {
+                "in_flight": {m: int(m in self._active) for m in self.models()},
+                "queued": {m: len(self._queues.get(m, ())) for m in self.models()},
+                "last_completed_at": dict(self._last_completed),
+            }
         day = datetime.now().strftime("%Y-%m-%d")
         counts = self.store.ai_review_counts(day_prefix=day)
         key = settings.api_key()
         return {
             "state": self.state,
+            **scheduling,
             "enabled": bool(config.ICT_AI_ENABLED),
             "configured": bool(key),
             "provider": settings.provider_info(),
@@ -110,12 +133,11 @@ class AiReviewer:
             "models": self.models(),
             "gate": bool(config.ICT_AI_GATE),
             "budget": {"daily_limit": config.ICT_AI_MAX_REVIEWS_PER_DAY,
-                       "client_calls_today": vyce_client.calls_today(),
+                        **self.store.ai_budget_snapshot(now_epoch=time.time()),
                        "per_arm_limit": int(getattr(config, 'ICT_AI_MAX_PER_ARM_PER_DAY', 0) or 0),
-                       "calls_by_arm": {m: vyce_client.calls_today_for(m) for m in self.models()},
                        "reviews_today": counts.get("valid", 0) + counts.get("invalid", 0),
                        "max_per_hour": config.ICT_AI_MAX_PER_HOUR},
-            "breaker": {m: {**vyce_client.breaker_state(settings.provider_for(m)[1]),
+            "breaker": {m: {**self.client.breaker_state(settings.provider_for(m)[1], model=m, store=self.store),
                             "fallback_ready": self._fallback_ready(m)}
                         for m in self.models()},
             "stats": dict(self.stats),
@@ -140,9 +162,12 @@ class AiReviewer:
     # ------------------------------------------------------------- budget
     def _hour_slot(self) -> bool:
         """True when the hourly cap still has room."""
-        now = time.time()
-        self.hour_marks = [mark for mark in self.hour_marks if now - mark < 3600]
-        return len(self.hour_marks) < config.ICT_AI_MAX_PER_HOUR
+        from services.ai import runtime
+        try:
+            limit = config.ICT_AI_MAX_PER_HOUR
+            return not limit or runtime.budget_snapshot(store=self.store)['calls_last_hour'] < limit
+        except vyce_client.AiError:
+            return False
 
     # ---------------------------------------------------------- transport
     def _fallback_ready(self, arm: str) -> bool:
@@ -151,21 +176,17 @@ class AiReviewer:
         if not fallback:
             return False
         key, base = settings.provider_for(fallback)
-        return bool(key) and not self.client.breaker_state(base)["open"]
+        return bool(key) and not self.client.breaker_state(base, model=fallback, store=self.store)["open"]
 
     def _arm_unavailable(self, arm: str) -> bool:
         """An arm is unavailable only when its provider AND its fallback are down."""
         arm_key, arm_base = settings.provider_for(arm)
-        if arm_key and not self.client.breaker_state(arm_base)["open"]:
+        if arm_key and not self.client.breaker_state(arm_base, model=arm, store=self.store)["open"]:
             return False
         return not self._fallback_ready(arm)
 
     def _call_policy(self, arm: str) -> tuple[float, int]:
         """Bound slow arms independently so they do not distort faster arms."""
-        if arm.startswith("moonshotai/"):
-            return config.ICT_AI_KIMI_TIMEOUT, config.ICT_AI_SLOW_MAX_RETRIES
-        if arm.startswith("stepfun-ai/"):
-            return config.ICT_AI_SLOW_TIMEOUT, config.ICT_AI_SLOW_MAX_RETRIES
         if arm.startswith(("glm-", "minimaxai/")):
             return config.ICT_AI_MEDIUM_TIMEOUT, 1
         return config.ICT_AI_TIMEOUT, vyce_client.MAX_RETRIES
@@ -187,7 +208,8 @@ class AiReviewer:
             return self.client.chat(messages, max_tokens=config.ICT_AI_MAX_TOKENS, temperature=0.1,
                                     model=model, api_key=key or None, base_url=base or None,
                                     timeout=timeout, max_retries=retries,
-                                    daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                                     daily_limit=config.ICT_AI_MAX_REVIEWS_PER_DAY,
+                                     hourly_limit=config.ICT_AI_MAX_PER_HOUR, arm=arm, source="reviewer", store=self.store,
                                     per_arm_limit=int(getattr(config, 'ICT_AI_MAX_PER_ARM_PER_DAY', 0) or 0),
                                     breaker_threshold=config.ICT_AI_CIRCUIT_THRESHOLD,
                                     breaker_cooldown=config.ICT_AI_CIRCUIT_COOLDOWN)
@@ -198,14 +220,14 @@ class AiReviewer:
             except vyce_client.AiError as exc:
                 # daily_limit is a client-side budget shared by every provider —
                 # a second call would hit the same wall.
-                if exc.code == "daily_limit" or not self._fallback_ready(arm):
+                if exc.code in {"daily_limit", "hourly_limit", "arm_daily_limit", "budget_unavailable"} or not self._fallback_ready(arm):
                     raise
                 logger.warning("arm %s: primary provider failed (%s) — mapped fallback takes over",
                                arm, exc.code)
         fb_model = settings.fallback_model_for(arm)
         fb_key, fb_base = settings.provider_for(fb_model)
         call = _chat(fb_model, fb_key, fb_base)
-        self.stats["fallback"] += 1
+        self._inc("fallback")
         return call, "fallback"
 
     # --------------------------------------------------------- candidates
@@ -237,7 +259,7 @@ class AiReviewer:
             fresh = True
         return cached if fresh else None
 
-    def candidates(self, limit: int = 10) -> list[dict[str, Any]]:
+    def candidates(self, limit: int = 10, *, models=None) -> list[dict[str, Any]]:
         """Active ideas worth reviewing: deduped, news-clear, tier >= watch or probability.
 
         Replay ideas are excluded — the reviewer judges live decisions only.
@@ -247,9 +269,9 @@ class AiReviewer:
         # Select work that can actually run BEFORE applying the idea limit.
         # A missing review from a down provider is still owed, but must not pin
         # already-reviewed ideas ahead of fresh work for the healthy arms.
-        executable = [arm for arm in self.models() if not self._arm_unavailable(arm)]
+        executable = [arm for arm in (self.models() if models is None else models) if not self._arm_unavailable(arm)]
         if not executable:
-            self.stats["skipped"] += len(self.models())
+            self._inc("skipped", len(self.models() if models is None else models))
             return []
         out = []
         for idea in ideas:
@@ -266,7 +288,7 @@ class AiReviewer:
             for arm in executable:
                 prompt, _, digest = self._review_input(idea, arm)
                 cached = self.store.ai_review_by_input_hash(digest, arm)
-                hits.append(self.cache_decision(cached, prompt.VERSION) is not None)
+                hits.append(self._cohort_cache(cached, prompt.VERSION, idea.get("state")) is not None)
             if all(hits):
                 continue
             out.append(idea)
@@ -277,7 +299,7 @@ class AiReviewer:
     # ------------------------------------------------------------ review
     def models(self) -> list[str]:
         """Model arms of the race (plan Fase 5): same key, same payloads, independent verdicts."""
-        return list(config.ICT_AI_MODELS) or [settings.model()]
+        return [m for m in config.ICT_AI_MODELS if not settings.is_removed_model(m)] or [settings.model()]
 
     @property
     def research(self) -> bool:
@@ -299,35 +321,120 @@ class AiReviewer:
 
     def _review_input(self, idea: dict[str, Any], arm: str) -> tuple[Any, dict[str, Any], str]:
         """Canonical review identity shared by scheduling and execution."""
+        if arm.startswith("drex-"):
+            from services.ai.drex_adapter import review_version
+            payload = review_payload.build_payload(idea, probability=idea.get("probability"))
+            return SimpleNamespace(VERSION=review_version()), payload, review_payload.input_hash(payload)
         prompt = self.prompt_for(idea, model=arm)
+        shared = None
+        if prompt is review_v3 and not arm.startswith("drex-"):
+            from services.context.shared_contract import context_status
+            shared = context_status(config.SHARED_CONTRACTS_DIR, config.SHARED_CONTEXT_MAX_AGE_SECONDS)
         payload = review_payload.build_payload(idea, probability=idea.get("probability"),
-                                               include_context=(prompt is review_v3))
+                                               include_context=(prompt is review_v3), shared_context=shared)
         return prompt, payload, review_payload.input_hash(payload)
 
-    def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None) -> dict[str, Any]:
+    def _cohort_cache(self, cached, version, stage):
+        if cached and cached.get("status") == "valid" and (cached.get("cohort_id", "legacy") != config.ICT_AI_COHORT_ID
+                       or cached.get("review_stage", "legacy") != (stage or "legacy")):
+            return None
+        return self.cache_decision(cached, version)
+
+    def prepare_review(self, idea: dict[str, Any], arm: str) -> dict:
+        """Freeze the identity, payload and stage before a job enters its lane."""
+        frozen = copy.deepcopy(idea)
+        shared = None
+        if config.ICT_AI_PAIRED_PROMPTS and arm == "minimaxai/minimax-m3.1-flash":
+            from services.context.shared_contract import context_status
+            shared = context_status(config.SHARED_CONTRACTS_DIR, config.SHARED_CONTEXT_MAX_AGE_SECONDS)
+            prompt = self.prompt_for(frozen, model=arm)
+            payload = review_payload.build_payload(frozen, probability=frozen.get("probability"),
+                                                    include_context=prompt is review_v3, shared_context=shared)
+            digest = review_payload.input_hash(payload)
+        else:
+            prompt, payload, digest = self._review_input(frozen, arm)
+        return {"idea": frozen, "prompt": prompt, "payload": payload, "digest": digest,
+                "shared_context": shared, "prepared_epoch": time.time(),
+                "metadata": {"cohort_id": config.ICT_AI_COHORT_ID,
+                             "review_stage": frozen.get("state") or "legacy",
+                             "snapshot_hash": digest, "comparison_eligible": False}}
+
+    def review_pair(self, idea: dict[str, Any], *, model: str, source: str = "worker", _prepared=None) -> dict:
+        """Opt-in prospective MiniMax comparison; never promote historical rows."""
+        rejected = {"eligible": False, "status": "pair_unavailable"}
+        if not config.ICT_AI_PAIRED_PROMPTS or model != "minimaxai/minimax-m3.1-flash":
+            return rejected
+        from services.context.shared_contract import context_status
+        shared = (_prepared.get("shared_context") if _prepared else None)
+        if shared is None:
+            shared = context_status(config.SHARED_CONTRACTS_DIR, config.SHARED_CONTEXT_MAX_AGE_SECONDS)
+        age = (shared.get("age_seconds") or 0) + (time.time() - _prepared["prepared_epoch"] if _prepared else 0)
+        current = self.store.get_idea(idea.get("idea_id"))
+        if (not shared["usable"] or age > config.SHARED_CONTEXT_MAX_AGE_SECONDS
+                or not current or current.get("state") not in ("armada", "na_zona")
+                or current.get("outcome") or current.get("resolved_at")):
+            return rejected
+        frozen = copy.deepcopy(_prepared["idea"] if _prepared else current)
+        if frozen.get("state") != current.get("state"):
+            return rejected
+        comparison_id = uuid4().hex
+        snapshot_hash = review_payload.input_hash({"idea": frozen, "external": shared["payload"]})
+        results = []
+        for prompt in (review_v2, review_v3):
+            payload = review_payload.build_payload(frozen, probability=frozen.get("probability"),
+                                                    include_context=prompt is review_v3, shared_context=shared)
+            prepared = {"idea": frozen, "prompt": prompt, "payload": payload,
+                        "digest": review_payload.input_hash(payload),
+                        "metadata": {"cohort_id": config.ICT_AI_COHORT_ID, "review_stage": frozen["state"],
+                                     "snapshot_hash": snapshot_hash, "comparison_id": comparison_id,
+                                     "comparison_eligible": False}}
+            results.append(self.review_idea(frozen, source=source, model=model, _prepared=prepared))
+        eligible = (all(r.get("status") == "valid" and r.get("review_id") for r in results)
+                    and self.store.confirm_ai_comparison(comparison_id, idea_id=frozen["idea_id"],
+                                                         review_stage=frozen["state"]))
+        return {"eligible": bool(eligible), "status": "valid" if eligible else "pair_ineligible",
+                "comparison_id": comparison_id, "reviews": results}
+
+    def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None,
+                    _prepared=None) -> dict[str, Any]:
         """One idea × one model arm -> one stored review (cache first per arm)."""
         idea_id = idea.get("idea_id") or "unknown"
         arm = model or self.models()[0]
-        prompt, payload, digest = self._review_input(idea, arm)
+        if settings.is_removed_model(arm):
+            return {"idea_id": idea_id, "status": "removed_model", "error": "selected model has been removed"}
+        prepared = _prepared or self.prepare_review(idea, arm)
+        idea = prepared["idea"]
+        prompt, payload, digest = (prepared[k] for k in ("prompt", "payload", "digest"))
+        metadata = dict(prepared["metadata"])
         cached = self.store.ai_review_by_input_hash(digest, arm)
         # P1-04: single cache_decision helper shared with candidates().
-        hit = self.cache_decision(cached, prompt.VERSION)
+        hit = None if metadata.get("comparison_id") else self._cohort_cache(cached, prompt.VERSION, metadata["review_stage"])
         if hit is not None:
-            self.stats["cached"] += 1
+            self._inc("cached")
             return {**hit, "cached": True}
 
         arm_key, arm_base = settings.provider_for(arm)
         if not arm_key and not self._fallback_ready(arm):
             return {"idea_id": idea_id, "status": "not_configured",
                     "error": "the selected model provider is not configured"}
-        # Hourly cap applies to all arms EXCEPT Drex when DREX_BUDGET_UNLIMITED=True
-        if not (arm.startswith("drex-") and config.DREX_BUDGET_UNLIMITED):
-            if not self._hour_slot():
-                return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora atingido"}
+        if not self._hour_slot():
+            return {"idea_id": idea_id, "status": "rate_limited", "error": "limite por hora ou orçamento indisponível"}
+        # A queued snapshot freezes inputs, not permission to dispatch after its
+        # persisted outcome. Missing/ad-hoc ideas remain reviewable but cannot
+        # supply financial evidence; never infer dispatch provenance from stage.
+        current = self.store.get_idea(idea_id)
+        active = metadata["review_stage"] in ("armada", "na_zona")
+        verified = bool(current and active and current.get("state") == metadata["review_stage"]
+                        and not current.get("outcome") and not current.get("resolved_at"))
+        if current and active and not verified:
+            return {"idea_id": idea_id, "status": "stale_idea", "error": "idea changed or resolved before dispatch"}
+        metadata["dispatch_started_at_epoch"] = time.time() if verified else None
         # ── Drex decision-model path ──────────────────────────────────────────
         if arm.startswith("drex-"):
             from services.ai.drex_adapter import review_idea as _drex_review
-            result = _drex_review(idea, idea_id=idea_id)
+            from services.ai import runtime
+            with runtime.using_store(self.store):
+                result = _drex_review(idea, idea_id=idea_id)
             status = result.get("status", "invalid")
             policy = result.get("policy") if isinstance(result.get("policy"), dict) else {}
             reasons = list(result.get("reasons") or [])
@@ -342,6 +449,7 @@ class AiReviewer:
                 # blank row — the reason doubles as the error field.
                 reasons = [*reasons, str(result["reason"])]
             row = {
+                **metadata,
                 "idea_id": idea_id,
                 "input_hash": digest,
                 "status": status,
@@ -360,15 +468,13 @@ class AiReviewer:
                 "latency_ms": result.get("latency_ms"),
             }
             if status == "valid":
-                self.stats["reviews"] += 1
+                self._inc("reviews")
             elif str(status).startswith("error:"):
-                self.stats["failed"] += 1
+                self._inc("failed")
             else:
-                self.stats["invalid"] += 1
-            if not config.DREX_BUDGET_UNLIMITED:
-                self.hour_marks.append(time.time())  # legacy: Drex shares the hourly cap
+                self._inc("invalid")
             try:
-                self.store.insert_ai_review(row)
+                row["review_id"] = self.store.insert_ai_review(row)
             except Exception:  # noqa: BLE001 - persistence must not break the review
                 logger.warning("drex review %s: failed to insert_ai_review", idea_id, exc_info=True)
             return {**row, "review_id": row.get("review_id")}
@@ -390,27 +496,25 @@ class AiReviewer:
                 reply = _repair_glm_json(retry["content"]) if arm.startswith("glm-") else _json_block(retry["content"])
                 validated = review_payload.validate_review(reply, payload, digits=int(idea.get("digits") or 5))
         except vyce_client.AiError as exc:
-            self.stats["failed"] += 1
-            self.hour_marks.append(time.time())  # a failed call still spent budget
-            row = {"idea_id": idea_id, "input_hash": digest, "status": f"error:{exc.code}",
+            self._inc("failed")
+            row = {**metadata, "idea_id": idea_id, "input_hash": digest, "status": f"error:{exc.code}",
                    "error": exc.detail or exc.code, "source": source,
                    "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "fallback"}
             self.store.insert_ai_review(row)
             self.publish_status(error=f"{idea_id}: {exc.code}")
             return {**row, "review_id": row.get("review_id")}
         except review_payload.InvalidReview as exc:
-            self.stats["invalid"] += 1
-            self.hour_marks.append(time.time())  # the retry call also spent budget
-            row = {"idea_id": idea_id, "input_hash": digest, "status": "invalid",
+            self._inc("invalid")
+            row = {**metadata, "idea_id": idea_id, "input_hash": digest, "status": "invalid",
                    "error": "; ".join(exc.errors)[:400], "source": source,
                    "prompt_version": prompt.VERSION, "model": arm, "via_fallback": via == "fallback"}
             self.store.insert_ai_review(row)
             return {**row}
         except Exception as exc:  # noqa: BLE001 - one idea never stops the loop
-            self.stats["failed"] += 1
+            self._inc("failed")
             # Persist the failure too: an invisible error would be retried and
             # lost forever, with no trace in the arm's health.
-            row = {"idea_id": idea_id, "input_hash": digest, "status": "error:internal",
+            row = {**metadata, "idea_id": idea_id, "input_hash": digest, "status": "error:internal",
                    "error": str(exc)[:400], "source": source,
                    "prompt_version": prompt.VERSION, "model": arm, "via_fallback": False}
             try:
@@ -421,6 +525,7 @@ class AiReviewer:
             return {**row, "review_id": row.get("review_id")}
 
         row = {
+            **metadata,
             "idea_id": idea_id, "input_hash": digest, "prompt_version": prompt.VERSION,
             "model": arm, "verdict": validated["verdict"], "conviction": validated["conviction"],
             "reasons": validated["reasons"], "risks": validated["risks"],
@@ -432,13 +537,48 @@ class AiReviewer:
             "via_fallback": via == "fallback",
         }
         review_id = self.store.insert_ai_review(row)
-        self.stats["reviews"] += 1
-        self.hour_marks.append(time.time())
+        self._inc("reviews")
         return {**row, "review_id": review_id}
 
     # --------------------------------------------------------------- loop
-    def run_cycle(self, limit: int = 5) -> int:
-        """One pass: review up to ``limit`` candidates. Returns reviews written."""
+    def _pump_locked(self) -> None:
+        """Submit no more than one job per arm, two jobs overall; caller holds lock."""
+        for arm, queue in self._queues.items():
+            if len(self._active) >= config.ICT_AI_MAX_IN_FLIGHT:
+                break
+            if arm in self._active or not queue:
+                continue
+            identity, prepared = queue.popleft()
+            review = self.review_pair if config.ICT_AI_PAIRED_PROMPTS and arm == "minimaxai/minimax-m3.1-flash" else self.review_idea
+            future = self._executor.submit(review, prepared["idea"], model=arm, _prepared=prepared)
+            self._active[arm] = future
+            future.add_done_callback(lambda done, a=arm, key=identity: self._completed(a, key, done))
+
+    def _completed(self, arm, identity, future) -> None:
+        with self._condition:
+            try:
+                result = future.result()
+                if result.get("status") == "valid" and not result.get("cached"):
+                    self._written += 1
+            except Exception:
+                self._inc("failed")
+                logger.warning("review lane %s failed", arm, exc_info=True)
+            finally:
+                self._active.pop(arm, None)
+                self._identities.discard(identity)
+                self._last_completed[arm] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                self._pump_locked()
+                self._condition.notify_all()
+
+    def shutdown(self) -> None:
+        """Stop accepting cycles and drain accepted work; never fake HTTP cancellation."""
+        with self._condition:
+            self._closing = True
+            self._condition.wait_for(lambda: not self._active and not any(self._queues.values()))
+        self._executor.shutdown(wait=True)
+
+    def run_cycle(self, limit: int = 5, *, wait: bool = True) -> int:
+        """Enqueue bounded independent lanes; by default wait and return new valid rows."""
         self.cycles += 1
         if not config.ICT_AI_ENABLED:
             self.publish_status("disabled")
@@ -452,27 +592,29 @@ class AiReviewer:
         if not self._hour_slot():
             self.publish_status("running")
             return 0
-        candidates = self.candidates(limit=limit)
-        written = 0
-        # Rotate the starting arm each cycle: with a fixed order and a tight
-        # hourly budget, the first arms would always eat the budget and starve
-        # the last ones (observed: deepseek 40 samples, minimax 0).
         arms = self.models()
         offset = self.cycles % len(arms) if arms else 0
         ordered = arms[offset:] + arms[:offset]
-        for idea in candidates:
+        with self._condition:
+            before = self._written
+            if self._closing or self._stop.is_set():
+                return 0
             for arm in ordered:
-                if self._arm_unavailable(arm):
-                    self.stats["skipped"] += 1
+                # Do not append work every poll to an already occupied lane.
+                if arm in self._active or self._queues.get(arm):
                     continue
-                if not self._hour_slot():
-                    # The per-hour budget is spent — nothing more can be
-                    # reviewed this hour.
-                    self.publish_status("running")
-                    return written
-                result = self.review_idea(idea, model=arm)
-                if result.get("status") == "valid" and not result.get("cached"):
-                    written += 1
+                queue = self._queues.setdefault(arm, deque())
+                for idea in self.candidates(limit=max(0, limit), models=[arm]) if limit > 0 else []:
+                    prepared = self.prepare_review(idea, arm)
+                    identity = (idea.get("idea_id"), arm, prepared["prompt"].VERSION, prepared["digest"],
+                                prepared["metadata"]["cohort_id"])
+                    if identity not in self._identities:
+                        self._identities.add(identity)
+                        queue.append((identity, prepared))
+            self._pump_locked()
+            if wait:
+                self._condition.wait_for(lambda: not self._active and not any(self._queues.values()))
+            written = self._written - before
         self.publish_status("running")
         return written
 
@@ -482,13 +624,14 @@ class AiReviewer:
         while not self._stop.is_set():
             started = time.monotonic()
             try:
-                self.run_cycle()
+                self.run_cycle(wait=once)
             except Exception as exc:  # noqa: BLE001
                 self.publish_status("error", str(exc))
                 logger.warning("review cycle failed: %s", exc)
             if once:
                 break
             self._stop.wait(max(1.0, config.ICT_AI_POLL_SECONDS - (time.monotonic() - started)))
+        self.shutdown()
         self.publish_status("idle")
         return 0
 

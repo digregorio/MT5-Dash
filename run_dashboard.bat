@@ -34,11 +34,18 @@ goto worker_started
 :worker_running
 echo MT5 Operational Worker already running (worker.owner is alive) - skipping duplicate worker.
 :worker_started
-for /l %%N in (1,1,60) do (
+rem Cold-start budget: a cold MetaTrader5.initialize() can hold the worker for
+rem well over a minute (terminal launch/login/update) and the 5 s guard in
+rem mt5_service does not fire while the native call holds the GIL. 60 tries
+rem (~70 s) lost that race on 2026-12-02 23:57 and aborted before the API/web
+rem were started, leaving the dashboard pointing at a dead 127.0.0.1:8000.
+rem Wait up to ~4 min; the worker publishes MT5_UNAVAILABLE and the poll loop
+rem retries, so a late snapshot is still a healthy boot.
+for /l %%N in (1,1,180) do (
   %PY_EXE% -c "import json,time; p='data/operational_bridge/snapshot.json'; d=json.load(open(p,encoding='utf-8')); assert time.time()-float(d.get('published_at') or 0) < 90; assert d.get('state') in ('MONITORING','DEGRADED','MT5_UNAVAILABLE')" >nul 2>&1 && goto worker_ready
   timeout /t 1 /nobreak >nul
 )
-echo Worker failed to publish a snapshot. See worker.log.
+echo Worker failed to publish a snapshot after ~4 min. See worker.log.
 start "Worker log" notepad "%~dp0worker.log"
 pause
 exit /b 1

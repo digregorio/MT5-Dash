@@ -12,7 +12,7 @@ import json
 import math
 import time
 import uuid
-from typing import Callable, Iterator
+from typing import Any, Callable, Iterator
 
 import config
 from services.ict import backfill
@@ -30,6 +30,22 @@ _IDEA_BATCH_SIZE = 1000
 
 class RunConflictError(RuntimeError):
     """The store already has a queued or running diagnostic."""
+
+
+class RunConfigurationError(ValueError):
+    """The diagnostic cannot start without valid symbol configuration."""
+
+
+def _require_symbols_configuration(raw: Any) -> dict:
+    try:
+        symbols = json.loads(raw or "{}") if isinstance(raw, str) else deepcopy(raw)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        raise RunConfigurationError("invalid_symbols_config") from None
+    if not isinstance(symbols, dict):
+        raise RunConfigurationError("invalid_symbols_config")
+    if not symbols:
+        raise RunConfigurationError("no_symbols_configured")
+    return symbols
 
 
 def _now_iso() -> str:
@@ -97,6 +113,7 @@ def request_run(
     sources = tuple(dict.fromkeys(sources))
     if not sources or any(source not in {"live", "replay"} for source in sources):
         raise ValueError("sources must contain live and/or replay")
+    _require_symbols_configuration(getattr(config, "ICT_VP_SYMBOLS", "{}"))
 
     cutoff = datetime.now(tz=UTC).replace(microsecond=0)
     cutoff_at = cutoff.isoformat(timespec="seconds").replace("+00:00", "Z")

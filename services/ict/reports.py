@@ -106,6 +106,8 @@ def _ai_stats(store: Any, since: str) -> dict[str, Any]:
             "tokens_total": sum(tokens),
             "latency_ms_avg": round(sum(latency) / len(latency)) if latency else None,
         }
+    from services.ict.ai_cohorts import financial_projection
+    out["financial"] = financial_projection(store)
     return out
 
 
