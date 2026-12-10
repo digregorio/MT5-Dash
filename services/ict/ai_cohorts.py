@@ -35,7 +35,8 @@ def financial_projection(store, *, models=None, cohort_id=None) -> dict:
     from services.ict import shadow
     from services.ai import settings
     names = set(config.ICT_AI_MODELS if models is None else models)
-    names = {m for m in names if not settings.is_removed_model(m)}
+    excluded = {str(m).lower() for m in getattr(config, "ICT_AI_REMOVED_ARMS", ())}
+    names = {m for m in names if not settings.is_removed_model(m) and str(m).strip().lower() not in excluded}
     cohort = config.ICT_AI_COHORT_ID if cohort_id is None else cohort_id
     rows = select_rows(store.ai_reviews_for_training(None, models=names, cohort_id=cohort), models=names, cohort_id=cohort)
     report = shadow.shadow_report(rows, min_labelled=config.ICT_SHADOW_MIN_LABELLED)

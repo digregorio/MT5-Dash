@@ -255,3 +255,64 @@ def test_mismatched_cached_profile_metadata_is_recomputed(field, wrong_value):
     assert observation["status"] == "included"
     assert observation["profile"] == fresh["profile"]
     assert observation["profile"][field] != wrong_value
+
+
+def _srv_bar(day, clock, low, high, close, volume):
+    return {
+        "time": f"2026-03-{day:02d}T{clock}:00",
+        "open": close,
+        "low": low,
+        "high": high,
+        "close": close,
+        "tick_volume": volume,
+    }
+
+
+def _monday_idea():
+    idea = _idea()
+    # Monday 2026-03-23 19:15 server (UTC+2) -> 13:15 in New York.
+    idea["detected_at"] = "2026-03-23T19:15:00"
+    return idea
+
+
+def _thursday_session_bars():
+    # Thu 17h -> Fri 17h NY = Mar 19 21:00 UTC -> Mar 20 21:00 UTC
+    # (server Mar 19 23:00+). expected_m15_bars=3 in _config().
+    return [
+        _srv_bar(19, "23:00", 0.0, 3.0, 1.5, 12.0),
+        _srv_bar(19, "23:15", 1.0, 2.0, 1.5, 2.0),
+        _srv_bar(19, "23:30", 3.0, 4.0, 3.5, 1.0),
+    ]
+
+
+def test_monday_idea_steps_back_over_the_weekend_to_friday():
+    observation = _build(idea=_monday_idea(), bars=_thursday_session_bars())
+
+    assert observation["status"] == "included"
+    assert observation["profile"]["session_start_utc"] == "2026-03-19T21:00:00Z"
+    assert observation["profile"]["session_end_utc"] == "2026-03-20T21:00:00Z"
+    assert observation["profile"]["observed_bars"] == 3
+
+
+def test_friday_partial_session_does_not_halt_the_weekend_walk():
+    # One Friday-evening bar (Fri 17h-Sat 17h NY) is insufficient coverage,
+    # not a verdict: the walk must continue to Friday's full session.
+    bars = [
+        *_thursday_session_bars(),
+        _srv_bar(20, "23:00", 0.0, 1.0, 0.5, 5.0),  # Mar 20 21:00 UTC, Friday session open
+    ]
+    observation = _build(idea=_monday_idea(), bars=bars)
+
+    assert observation["status"] == "included"
+    assert observation["profile"]["session_end_utc"] == "2026-03-20T21:00:00Z"
+    assert observation["profile"]["observed_bars"] == 3
+
+
+def test_weekday_gap_is_excluded_without_stepping_back():
+    idea = _idea()
+    # Wednesday 2026-03-25 19:15 server -> Tuesday's session, a weekday.
+    idea["detected_at"] = "2026-03-25T19:15:00"
+    observation = _build(idea=idea, bars=[])
+
+    assert observation["status"] == "excluded"
+    assert observation["exclusion_reason"] == "no_profile_bars"

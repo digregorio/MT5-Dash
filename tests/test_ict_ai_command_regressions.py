@@ -10,7 +10,7 @@ import api.main as main
 import config
 from services.storage.sqlite_store import SQLiteStore
 
-MINIMAX = "minimaxai/minimax-m3.1-flash"
+LLM_FIXTURE = "fixture-llm"
 DREX = "drex-max-finance"
 
 
@@ -18,14 +18,14 @@ DREX = "drex-max-finance"
 def setup(tmp_path, monkeypatch):
     store = SQLiteStore(tmp_path / "command.sqlite")
     monkeypatch.setattr(main, "storage", SimpleNamespace(sql=store))
-    monkeypatch.setattr(config, "ICT_AI_MODELS", [MINIMAX, DREX])
+    monkeypatch.setattr(config, "ICT_AI_MODELS", [LLM_FIXTURE, DREX])
     monkeypatch.setattr(config, "SHARED_CONTRACTS_DIR", tmp_path)
     store.set_value("ict_ai_reviewer_status", {"state": "running", "budget": {"client_calls_today": 999},
-                                               "breaker": {MINIMAX: {"open": True}, DREX: {"open": False}}})
+                                               "breaker": {LLM_FIXTURE: {"open": True}, DREX: {"open": False}}})
     return TestClient(main.app), store
 
 
-def review(store, *, model=MINIMAX, idea_id="i", age=0, **extra):
+def review(store, *, model=LLM_FIXTURE, idea_id="i", age=0, **extra):
     epoch = time.time() - age
     return store.insert_ai_review({"idea_id": idea_id, "model": model, "input_hash": f"h-{age}-{model}",
         "status": "valid", "verdict": "operar", "prompt_version": "ict-review-v2",
@@ -35,7 +35,7 @@ def review(store, *, model=MINIMAX, idea_id="i", age=0, **extra):
 
 def test_newest_review_hash_error_and_agreement_are_not_overwritten(setup):
     client, store = setup
-    for model in (MINIMAX, DREX):
+    for model in (LLM_FIXTURE, DREX):
         review(store, model=model, age=100, verdict="descartar", error="old", status="error:timeout")
         review(store, model=model, age=50, verdict="descartar", snapshot_hash="old")
     review(store, age=1, verdict="operar", input_hash="newest-hash", snapshot_hash="new")
@@ -45,12 +45,12 @@ def test_newest_review_hash_error_and_agreement_are_not_overwritten(setup):
     assert arm["last_payload_hash"] == "newest-hash"
     assert arm["last_review_at"] == store.latest_ai_reviews(limit=1)[0]["created_at"]
     assert arm["last_error"] is None and arm["last_historical_error"] == "old"
-    assert body["agreement"]["|".join(sorted((MINIMAX, DREX)))]["rate"] == 0
+    assert body["agreement"]["|".join(sorted((LLM_FIXTURE, DREX)))]["rate"] == 0
 
 
 def test_command_and_status_share_persistent_utc_budget(setup):
     client, store = setup
-    store.reserve_ai_attempt(arm=MINIMAX, model=MINIMAX, base_url="offline", source="test", now_epoch=time.time(),
+    store.reserve_ai_attempt(arm=LLM_FIXTURE, model=LLM_FIXTURE, base_url="offline", source="test", now_epoch=time.time(),
                              daily_limit=15000, hourly_limit=1000, per_arm_limit=2500)
     command = client.get("/api/ict/ai/command").json()
     status = client.get("/api/ict/ai/status").json()
@@ -82,14 +82,14 @@ def test_gate_progress_matches_unique_shadow_sample(setup):
 def test_one_open_circuit_does_not_pause_peer(setup):
     client, store = setup
     from services.ai import settings, runtime
-    attempt = runtime.reserve_attempt(arm=MINIMAX, model=MINIMAX, base_url=settings.provider_for(MINIMAX)[1],
+    attempt = runtime.reserve_attempt(arm=LLM_FIXTURE, model=LLM_FIXTURE, base_url=settings.provider_for(LLM_FIXTURE)[1],
         source="test", daily_limit=15000, hourly_limit=1000, per_arm_limit=2500, store=store)
     store.finish_ai_attempt(attempt, status="error:timeout", latency_ms=1, breaker_threshold=1)
     review(store, model=DREX)
     body = client.get("/api/ict/ai/command").json()
     peer = next(r for r in body["models"] if r["model"] == DREX)
     assert peer["health"] == "ok"
-    empty = next(r for r in body["tech_ranking"] if r["model"] == MINIMAX)
+    empty = next(r for r in body["tech_ranking"] if r["model"] == LLM_FIXTURE)
     assert empty["tech_status"] == "pausado"
 
 
@@ -99,12 +99,12 @@ def test_sql_window_totals_survive_more_than_4000_reviews(setup):
     # One transaction avoids measuring 4,105 connection/fsync operations.
     with store._connect() as conn:
         conn.executemany("INSERT INTO ict_ai_reviews(review_id,idea_id,model,status,input_hash,created_at,created_at_epoch,latency_ms,tokens,prompt_version) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            [(str(i), str(i), MINIMAX, "valid", str(i), datetime.fromtimestamp(now-i, timezone.utc).isoformat(), now-i, 100, 2, "ict-review-v2")
+            [(str(i), str(i), LLM_FIXTURE, "valid", str(i), datetime.fromtimestamp(now-i, timezone.utc).isoformat(), now-i, 100, 2, "ict-review-v2")
              for i in range(4105)])
     body = client.get("/api/ict/ai/command").json()
     assert body["models"][0]["valid"] == 4105
     assert body["tech_ranking"][0]["attempts"] in (0, 4105)
-    assert next(r for r in body["tech_ranking"] if r["model"] == MINIMAX)["valid"] == 4105
+    assert next(r for r in body["tech_ranking"] if r["model"] == LLM_FIXTURE)["valid"] == 4105
     assert body["models"][0]["tokens"] == 8210
     assert body["windows"]["technical"]["complete"] is True
     assert body["windows"]["technical"]["latency_population"] == "valid_reviews_with_latency"
@@ -115,22 +115,22 @@ def test_agreement_does_not_join_uncomparable_snapshots(setup):
     review(store, snapshot_hash="a")
     review(store, model=DREX, snapshot_hash="b")
     body = client.get("/api/ict/ai/command").json()
-    assert body["agreement"]["|".join(sorted((MINIMAX, DREX)))]["shared"] == 0
+    assert body["agreement"]["|".join(sorted((LLM_FIXTURE, DREX)))]["shared"] == 0
 
 
 def test_api_uses_current_persistent_circuit_not_stale_worker_snapshot(setup):
     client, store = setup
     from services.ai import settings, runtime
     now = time.time()
-    attempt = runtime.reserve_attempt(arm=MINIMAX, model=MINIMAX, base_url=settings.provider_for(MINIMAX)[1],
+    attempt = runtime.reserve_attempt(arm=LLM_FIXTURE, model=LLM_FIXTURE, base_url=settings.provider_for(LLM_FIXTURE)[1],
         source="test", daily_limit=15000, hourly_limit=1000, per_arm_limit=2500, store=store, now_epoch=now-100)
     store.finish_ai_attempt(attempt, status="error:timeout", latency_ms=1, breaker_threshold=1,
                             breaker_cooldown=10, now_epoch=now-99)
     review(store)
     status = client.get('/api/ict/ai/status').json()
     command = client.get('/api/ict/ai/command').json()
-    assert status['reviewer']['breaker'][MINIMAX]['open'] is False
-    assert command['reviewer']['breaker'][MINIMAX]['open'] is False
+    assert status['reviewer']['breaker'][LLM_FIXTURE]['open'] is False
+    assert command['reviewer']['breaker'][LLM_FIXTURE]['open'] is False
     assert command['models'][0]['health'] == 'ok'
 
 

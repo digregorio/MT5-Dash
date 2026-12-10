@@ -15,7 +15,11 @@ from services.ict.ai_reviewer import AiReviewer
 from services.storage.sqlite_store import SQLiteStore
 
 REMOVED = ("stepfun-ai/step-5-preview", "moonshotai/kimi-k3.1-pro")
-KEPT = ("minimaxai/minimax-m3.1-flash", "drex-max-finance", "historical-other")
+# ICT central arms: Drex alone since MiniMax was removed on 2026-12-09.
+ACTIVE = ("drex-max-finance",)
+KEPT = (*ACTIVE, "historical-other")
+# Generic chat default (trade-history insights, outside the ICT central).
+GENERIC_CHAT_DEFAULT = "minimaxai/minimax-m3.1-flash"
 
 
 def seed(tmp_path):
@@ -28,9 +32,9 @@ def seed(tmp_path):
     return store
 
 
-@pytest.mark.parametrize("override", ["", ",".join((*REMOVED, *KEPT[:2]))])
+@pytest.mark.parametrize("override", ["", ",".join((*REMOVED, *ACTIVE))])
 def test_defaults_and_stale_overrides_cannot_activate_removed_models(override):
-    env = {**os.environ, "ICT_AI_MODELS": override or ",".join(KEPT[:2]),
+    env = {**os.environ, "ICT_AI_MODELS": override or ",".join(ACTIVE),
            "METATRADER_DASH_AI_MODEL": REMOVED[0]}
     if not override:
         env.pop("ICT_AI_MODELS")
@@ -38,15 +42,15 @@ def test_defaults_and_stale_overrides_cannot_activate_removed_models(override):
             "from services.ict.ai_reviewer import AiReviewer; "
             "print(json.dumps([AiReviewer().models(), settings.model(), config.AI_MODEL]))")
     active, default, alias = json.loads(subprocess.check_output([sys.executable, "-c", code], env=env, text=True))
-    assert active == list(KEPT[:2])
-    assert default == alias == KEPT[0]
+    assert active == list(ACTIVE)
+    assert default == alias == GENERIC_CHAT_DEFAULT
 
 
 def test_retirement_is_selective_idempotent_and_not_automatic(tmp_path):
     store = seed(tmp_path)
     ideas = store.list_ideas()
     store = SQLiteStore(store.path)
-    assert len(store.latest_ai_reviews()) == 5  # reopening/migration never purges
+    assert len(store.latest_ai_reviews()) == 4  # reopening/migration never purges
     result = store.retire_ai_review_models(REMOVED, normalize_verdicts=False)
     assert result["deleted"] == 2
     assert result["normalized_guardar"] == 0
@@ -64,7 +68,7 @@ def test_dry_run_preserves_all_rows(tmp_path):
     assert store.latest_ai_reviews() == before
     # Dry-run must not tombstone: the old writer still works until application.
     store.insert_ai_review({"idea_id": "another", "input_hash": "h2", "model": REMOVED[0], "prompt_version": "v2", "status": "valid", "source": "worker"})
-    assert len(store.latest_ai_reviews()) == 6
+    assert len(store.latest_ai_reviews()) == 5
 
 
 def test_tombstone_rejects_old_writer(tmp_path):
@@ -93,7 +97,7 @@ def test_cli_selects_only_authorized_models_and_dry_run(tmp_path, monkeypatch, c
     assert main(["--remove-underperformers", "--dry-run"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["deleted"] == 2
-    assert len(store.latest_ai_reviews()) == 5
+    assert len(store.latest_ai_reviews()) == 4
     assert main(["--remove-underperformers"]) == 0
     assert {r["model"] for r in store.latest_ai_reviews()} == set(KEPT)
     assert all(r["verdict"] == "guardar" for r in store.latest_ai_reviews())
@@ -104,7 +108,7 @@ def maintenance(tmp_path, monkeypatch):
     store = seed(tmp_path)
     store.upsert_ideas([{"idea_id": "resolved-keep", "source": "live", "state": "alvo",
         "symbol": "EURUSD", "timeframe": "M15", "outcome": "alvo", "result_r": 2.125}])
-    store.insert_drex_decision({"id": "preserved-decision", "model": KEPT[1], "state": {"price": 1.25},
+    store.insert_drex_decision({"id": "preserved-decision", "model": ACTIVE[0], "state": {"price": 1.25},
         "answers": {"verdict": "operar"}, "idea_id": "keep-idea"})
     monkeypatch.setattr("services.ict.ai_maintenance.get_store", lambda: store)
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
@@ -134,8 +138,8 @@ def test_mixed_report_market_section_is_unchanged(maintenance, tmp_path):
     main(["--remove-underperformers"])
     updated = json.loads(path.read_text(encoding="utf-8"))
     assert {k: v for k, v in updated.items() if k != "ai"} == {k: v for k, v in report.items() if k != "ai"}
-    assert updated["ai"]["reviews"] == 3
-    assert updated["ai"]["by_version"]["v2"]["total"] == 3
+    assert updated["ai"]["reviews"] == 2
+    assert updated["ai"]["by_version"]["v2"]["total"] == 2
     assert store.get_value("ict_weekly_report") == updated
     assert store.list_ideas() == ideas_before
     assert store.list_drex_decisions() == decisions_before
@@ -176,7 +180,7 @@ def test_purged_status_cannot_reintroduce_removed_models(maintenance):
     from services.ict.ai_command import observation
     status = observation(store)["reviewer"]
     assert not any(model in json.dumps(status) for model in REMOVED)
-    assert status["models"] == list(KEPT[:2])
+    assert status["models"] == list(ACTIVE)
 
 
 def test_derived_dry_run_and_repeated_cleanup_are_non_destructive(maintenance, tmp_path, capsys):

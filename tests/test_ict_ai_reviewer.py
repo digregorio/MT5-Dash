@@ -161,10 +161,11 @@ class FakeStore:
 
 @pytest.fixture()
 def no_key(monkeypatch):
-    # NVIDIA is the default provider now, so both keys must be absent for
-    # the not-configured path (primary + NVIDIA credential).
+    # No provider credential at all: generic/NVIDIA (chat) and Nace/Drex
+    # (the only ICT central arm) must all be absent for not-configured.
     monkeypatch.setattr(settings, "api_key", lambda: "")
     monkeypatch.setattr(settings, "api_key_3", lambda: "")
+    monkeypatch.setattr(settings, "api_key_4", lambda: "")
 
 
 @pytest.fixture()
@@ -523,9 +524,9 @@ def test_reviewer_hourly_cap(with_key, monkeypatch):
 
 def test_minimax_policy_is_bounded(with_key):
     reviewer = AiReviewer(store=FakeStore(), client=FakeClient([]))
-    timeout, retries = reviewer._call_policy("minimaxai/minimax-m3.1-flash")
+    timeout, retries = reviewer._call_policy("glm-5.3-flash")
     assert timeout == config.ICT_AI_MEDIUM_TIMEOUT and retries == 1
-    assert reviewer._call_policy("deepseek-4.1-flash-1017")[0] == config.ICT_AI_TIMEOUT
+    assert reviewer._call_policy("fixture-llm")[0] == config.ICT_AI_TIMEOUT
 
 
 def test_reviewer_cycle_respects_budget_and_publishes_status(with_key, monkeypatch):

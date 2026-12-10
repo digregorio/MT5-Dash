@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import math
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -83,9 +84,9 @@ class NotificationService:
         self._last_tp_check_time = 0.0
         # Time-ordered dedup: ticket -> monotonic first-seen time.  A sliding
         # 5-minute window keeps a deal visible for up to 5 minutes, so the
-        # dedup must outlive that; pruning by age (15 min) instead of an
-        # arbitrary count keeps a fresh ticket from being evicted while it is
-        # still within its freshness window.
+        # dedup must outlive that; pruning by age (6 hours) instead of an
+        # arbitrary count also covers a broker-clock/query fault that could
+        # replay a shifted history window.
         self._processed_tp_tickets: dict = {}
         # The first successful history read is a baseline, not a notification
         # source.  Otherwise every restart can replay an already-closed deal as
@@ -327,6 +328,8 @@ class NotificationService:
                         else self._last_positions_profit
                     )
                     self._roll_day_realized_if_needed()
+                    if count == 0 and getattr(self._alert_service, "last_position_count", None):
+                        self._refresh_day_realized_from_history(account_info)
                     self._alert_service.check_new_positions(
                         count,
                         positions,
@@ -682,6 +685,52 @@ class NotificationService:
         self._day_realized_profit += profit
         self._day_realized_trades += count
 
+    def _refresh_day_realized_from_history(self, account_info: dict) -> bool:
+        """Rebuild the day total from the same records used by Trade Analytics.
+
+        The in-memory accumulator only knows closures observed by this process,
+        so it omits trades closed before a worker restart. Refresh once on the
+        open->flat transition, after the journal has persisted its closures.
+        """
+        if not self._data_storage:
+            return False
+        try:
+            from services.instrument_identity import account_identity
+            from services.trade_analytics_service import TradeAnalyticsService
+
+            historical = list(self._data_storage.load_historical_trades() or [])
+            journal = self._data_storage.load_trade_journal() or {}
+            if not isinstance(journal, dict):
+                return False
+            records = journal.get("trades", [])
+            # DataStorage returns this untouched empty schema when the journal
+            # is missing/empty AND when its read fails. If this process already
+            # realized trades, do not replace their newer result with a
+            # historical-only total after a degraded journal read.
+            if not records and journal.get("updated_at") is None and self._day_realized_trades:
+                return False
+            items = historical + [
+                {**record, "account": record.get("account_identity") or {}, "source": "journal"}
+                for record in records
+                if isinstance(record, dict) and record.get("status") == "closed"
+            ]
+            today = datetime.now().strftime("%Y-%m-%d")
+            items = TradeAnalyticsService.filter_trades(
+                items,
+                account_key=account_identity(account_info)["account_key"],
+                date_from=today,
+                date_to=today,
+            )
+            items = TradeAnalyticsService.deduplicate_trades(items)
+            profit = round(sum(TradeAnalyticsService._profit(item) for item in items), 8)
+        except Exception as exc:  # noqa: BLE001 - retain the live accumulator when storage is unavailable
+            logger.warning("Could not rebuild realized day P/L from history: %s", exc)
+            return False
+        self._day_realized_date = today
+        self._day_realized_profit = profit
+        self._day_realized_trades = len(items)
+        return True
+
     def _has_withdrawal_since(self, since: Optional[float]) -> Optional[bool]:
         """WD no histórico de deals de balance desde ``since`` (tri-state; None = MT5 falhou).
 
@@ -756,11 +805,35 @@ class NotificationService:
             # the broker (observed: several hours of drift).  Deriving the
             # window from the local wall clock can pull deals hours old into
             # the "live" range; anchoring to the broker tick clock prevents
-            # that.  Fall back to local UTC only when no consistent tick is
-            # available (offline, illiquid market).
+            # that.  If the tick is unavailable, rebuild the same broker
+            # frame from the measured offset or fail closed.  A raw UTC
+            # fallback is unsafe because history timestamps use broker wall
+            # time encoded as UTC.
             server_now = self._mt5_service.get_server_time_utc() if self._mt5_service else None
             if server_now is None:
-                server_now = datetime.now(timezone.utc)
+                offset = None
+                try:
+                    offset_getter = getattr(self._mt5_service, "get_server_utc_offset_hours", None)
+                    if callable(offset_getter):
+                        offset = offset_getter()
+                except Exception:  # noqa: BLE001 - no trustworthy broker clock
+                    offset = None
+                if offset is None:
+                    logger.info("Skipping TP/SL history check: broker clock unavailable")
+                    return
+                try:
+                    offset = float(offset)
+                except (TypeError, ValueError):
+                    logger.info("Skipping TP/SL history check: broker offset is invalid")
+                    return
+                if not math.isfinite(offset):
+                    logger.info("Skipping TP/SL history check: broker offset is non-finite")
+                    return
+                try:
+                    server_now = datetime.now(timezone.utc) + timedelta(hours=offset)
+                except (OverflowError, ValueError):
+                    logger.info("Skipping TP/SL history check: broker offset is out of range")
+                    return
             end = server_now
             start = end - timedelta(minutes=5)
             # Fix: get_deals returns DataFrame, convert to records for iteration
@@ -792,7 +865,7 @@ class NotificationService:
                     self._mark_tp_seen(ticket)
                     continue
                 occurred_at = self._deal_time_utc(deal)
-                if occurred_at is None or (now_utc - occurred_at).total_seconds() > max_age:
+                if occurred_at is None or abs((now_utc - occurred_at).total_seconds()) > max_age:
                     self._mark_tp_seen(ticket)
                     logger.info("Suppressing stale TP/SL history deal ticket=%s symbol=%s occurred_at=%s", ticket, deal.get('symbol'), occurred_at)
                     continue
@@ -861,10 +934,11 @@ class NotificationService:
                     logger.info("automation close at loss: ticket=%s symbol=%s profit=%s (basket close, no SL sound)",
                                 ticket, symbol, profit)
                     
-            # Prune handled tickets by age (15 min, well past the 5-minute
+            # Prune handled tickets by age (6 hours, well past the 5-minute
             # sliding window) instead of an arbitrary count, so a fresh ticket
-            # is never evicted while it can still reappear in a later poll.
-            cutoff = time.monotonic() - 900.0
+            # is never evicted while it can still reappear in a later poll or
+            # after a transient broker-clock/query fault.
+            cutoff = time.monotonic() - 6 * 3600.0
             if len(self._processed_tp_tickets) > 100:
                 self._processed_tp_tickets = {
                     t: ts for t, ts in self._processed_tp_tickets.items() if ts > cutoff

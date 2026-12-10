@@ -69,6 +69,8 @@ O padrão `{}` não faz fallback: cada ideia sem entrada válida é preservada c
 - Seleciona-se somente a sessão 17:00→17:00 `America/New_York` imediatamente anterior, já fechada. `ZoneInfo` aplica o DST real de Nova York.
 - Timestamps naive do servidor são convertidos barra a barra com a regra histórica `backfill.offset_rule()`; limites persistidos `*_utc` são UTC explícito.
 - O perfil é válido de `session_end_utc`/`valid_from_utc` até as 17:00 NY seguintes (`valid_until_utc`). O overlay não se estende além desses limites.
+- Somente ativos 24/7 (crypto) negociam todas as sessões 17:00→17:00. Para os demais, uma sessão vazia **ou parcial** que feche num sábado ou domingo NY recua até a última sessão cheia (ideia de segunda usa o perfil de sexta); a `profile_id` reflete a sessão recuada. Falha em dia útil é lacuna real e exclui de imediato, sem recuo.
+- `expected_m15_bars` deve refletir a sessão real do ativo, não 24h: crypto e FX em dia útil preenchem 96 barras; índices/metais e petróleo WTI operam ~92 (pausa diária); Brent spot opera ~84. Com o padrão 96, o Brent (84/96 = 0,875 < 0,90) seria excluído mesmo em sessão cheia. Valores medidos do cache estão em `.env.example`.
 - A cohort primária usa apenas M15. Não há fallback automático para H1 nem mistura de M15/H1.
 
 ### Algoritmo `range_uniform_v1`

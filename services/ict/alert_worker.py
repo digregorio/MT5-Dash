@@ -610,8 +610,12 @@ class IctAlertWorker:
                                    last_closed_bar=str(data.get('last_closed_time') or ''), ok=True, error=None)
             bars_by_tf[tf] = data.get("bars", [])
             # Closed bars feed the chart from last-good and the idea lifecycle.
+            # M15 keeps ICT_VP_BARS_KEEP (90-day VP window); others stay bounded.
             try:
-                self.store.upsert_bars(symbol, tf, bars_by_tf[tf], keep=max(2000, config.ICT_BARS * 2))
+                keep = max(2000, config.ICT_BARS * 2)
+                if tf == "M15":
+                    keep = max(keep, int(getattr(config, "ICT_VP_BARS_KEEP", 10000)))
+                self.store.upsert_bars(symbol, tf, bars_by_tf[tf], keep=keep)
             except Exception:
                 logger.debug("closed-bar cache write failed for %s %s", symbol, tf, exc_info=True)
             server_offset = data.get("server_utc_offset_hours", server_offset)
@@ -1360,13 +1364,14 @@ class IctAlertWorker:
                     board_records[symbol] = sig
                 def intent_inputs(open_sig):
                     from services.dema_supertrend_indicators import dst_risk_context
-                    index = next(i for i, value in enumerate(sigs) if value["time"] == open_sig["time"])
-                    prefix = [b for b in bars if str(b.get("time") or "") <= str(open_sig["time"])]
+                    open_time = str(open_sig.get("time") or "")
+                    index = next(i for i, value in enumerate(sigs) if str(value.get("time") or "") == open_time)
+                    prefix = [b for b in bars if str(b.get("time") or "") <= open_time]
                     offset = self.offset()
                     seconds = TIMEFRAME_SECONDS.get(tf, 900)
-                    close = watermark_mod.broker_close_epoch(open_sig["time"], tf, offset)
+                    close = watermark_mod.broker_close_epoch(open_time, tf, offset)
                     current = watermark_mod.broker_close_epoch(server_now_from_offset(offset), tf, offset) - seconds
-                    actionable = (str(open_sig["time"]) == str(sigs[-1].get("time"))
+                    actionable = (open_time == str(sigs[-1].get("time"))
                                   and close is not None and close <= current <= close + seconds + 120)
                     # Freeze current news only for an actionable opening. Historical
                     # prefixes have no reliable news snapshot; retry reads this input,

@@ -177,7 +177,15 @@ def _worker_snapshot_resilient() -> dict[str, Any]:
 
 
 def _command(action: str, payload: Optional[dict[str, Any]] = None, *, wait: bool = True, request_id: Optional[str] = None) -> dict[str, Any]:
-    queued = bridge.submit_command(action, payload or {}, request_id=request_id)
+    try:
+        queued = bridge.submit_command(action, payload or {}, request_id=request_id)
+    except TimeoutError as exc:
+        # Bridge lock busy (command_queue.lock contention): retryable 503,
+        # not an unhandled 500 that kills the request handler.
+        raise HTTPException(503, f"Operational bridge busy, retry: {exc}") from exc
+    except ValueError as exc:
+        # request_id reused with a different payload (idempotency guard).
+        raise HTTPException(400, str(exc)) from exc
     if not wait:
         return {"status": "queued", "command": queued}
     result = bridge.wait_for_result(queued["id"], timeout=OPERATIONAL_COMMAND_TIMEOUT)
@@ -1247,10 +1255,15 @@ def _ict_vp_selected_run(run_id: Optional[str]) -> Optional[dict[str, Any]]:
 @app.post("/api/ict/vp/diagnostic/runs", status_code=202)
 def ict_vp_request_run(payload: ValueProfileRunRequest):
     """Freeze and queue a diagnostic; the ICT worker owns all profile work."""
-    from services.ict.vp_runner import RunConflictError, request_run
+    from services.ict.vp_runner import RunConfigurationError, RunConflictError, request_run
 
     try:
         return request_run(storage.sql, days=payload.days, sources=tuple(payload.sources))
+    except RunConfigurationError as exc:
+        code = str(exc)
+        message = ("Configure ICT_VP_SYMBOLS com price_step e expected_m15_bars para pelo menos um ativo antes de iniciar o diagnóstico."
+                   if code == "no_symbols_configured" else "ICT_VP_SYMBOLS deve ser um objeto JSON válido com configuração por ativo.")
+        raise HTTPException(422, detail={"code": code, "message": message}) from exc
     except RunConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
 

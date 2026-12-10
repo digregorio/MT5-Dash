@@ -10,14 +10,14 @@ from services.ict.ai_reviewer import AiReviewer
 from services.storage.sqlite_store import get_store
 from tests.test_ict_ai_reviewer import FakeClient, VALID_REPLY, make_idea
 
-MINIMAX = "minimaxai/minimax-m3.1-flash"
+LLM_FIXTURE = "fixture-llm"
 DREX = "drex-max-finance"
 
 
 @pytest.fixture
 def scheduled(monkeypatch):
     monkeypatch.setattr(config, "ICT_AI_ENABLED", True)
-    monkeypatch.setattr(config, "ICT_AI_MODELS", [MINIMAX, DREX])
+    monkeypatch.setattr(config, "ICT_AI_MODELS", [LLM_FIXTURE, DREX])
     monkeypatch.setattr(settings, "provider_for", lambda arm: ("offline", "https://offline.invalid"))
     store = get_store()
     store.list_ideas = lambda **kw: [make_idea(idea_id=f"idea-{i}", score=70 + i) for i in (1, 2)]
@@ -26,7 +26,7 @@ def scheduled(monkeypatch):
     reviewer.shutdown()
 
 
-def test_drex_progresses_while_minimax_is_blocked(scheduled, monkeypatch):
+def test_drex_progresses_while_llm_arm_is_blocked(scheduled, monkeypatch):
     started, release, done = threading.Event(), threading.Event(), threading.Event()
     completed = []
     client = scheduled.client
@@ -49,7 +49,7 @@ def test_drex_progresses_while_minimax_is_blocked(scheduled, monkeypatch):
         scheduled.run_cycle(limit=2, wait=False)
         assert started.wait(2) and done.wait(2)
         assert completed == ["idea-1", "idea-2"] and not release.is_set()
-        assert scheduled.status()["in_flight"][MINIMAX] == 1
+        assert scheduled.status()["in_flight"][LLM_FIXTURE] == 1
         assert scheduled.status()["last_completed_at"][DREX]
     finally:
         release.set()
@@ -103,7 +103,7 @@ def test_queue_and_workers_are_bounded(scheduled, monkeypatch):
             scheduled.run_cycle(limit=2, wait=False)
         status = scheduled.status()
         assert sum(status["queued"].values()) <= 2
-        assert peak["total"] == 2 and peak[MINIMAX] == peak[DREX] == 1
+        assert peak["total"] == 2 and peak[LLM_FIXTURE] == peak[DREX] == 1
     finally:
         release.set()
 
@@ -112,7 +112,7 @@ def test_one_arm_exception_does_not_stop_peer(scheduled, monkeypatch):
     done = []
 
     def review(idea, *, model, **kwargs):
-        if model == MINIMAX:
+        if model == LLM_FIXTURE:
             raise RuntimeError("offline failure")
         done.append(idea["idea_id"])
         return {"status": "valid"}

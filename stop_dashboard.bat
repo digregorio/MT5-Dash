@@ -11,6 +11,10 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction Silen
 
 echo Stopping API (port 8000)...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr :8000 ^| findstr LISTENING') do taskkill /PID %%P /F >nul 2>&1
+rem A zombie uvicorn (alive but not listening) has no LISTENING socket, so the
+rem port kill above misses it and it keeps api.log open, blocking the next
+rem start. Kill by command line too (own query process excluded via $PID).
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*uvicorn api.main:app*' -and $_.CommandLine -like '*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
 echo Stopping background workers...
 rem wmic was removed from Windows 11 24H2+; use PowerShell instead. The own

@@ -2,9 +2,7 @@
 
 **Data:** 1 de dezembro de 2026.
 
-**Estado após o parecer documental:** arquitetura aprovada com ressalvas; o plano continua **não liberado para execução integral**.
-
-**Autorização posterior de 01/12/2026:** tarefas **1–5 somente offline**, em worktree isolado a partir do HEAD limpo `15bb796614e10c74b12a97e7f1a5bbcef58a29df`, execução nativa/TDD e revisão independente antes de parar em G1. O `CodeBaseline` está em `docs/research/baselines/2026-12-01.json`. As proibições de implementação/commits da fase documental abaixo foram superadas apenas por essa autorização restrita. Nenhuma aquisição real, instalação, mudança operacional ou implementação de adaptadores está autorizada; o domínio ICT permanece proposto para decisão futura.
+**Estado após o parecer:** arquitetura aprovada com ressalvas pelo usuário; esta revisão documental propõe como tratá-las. O plano continua **não liberado para execução integral**. Não há sistema implementado ou validado, nem autorização de implementação, aquisição de dados ou mudança operacional.
 
 **Plano acompanhante:** `docs/superpowers/plans/2026-12-01-historical-research.md`.
 
@@ -189,6 +187,8 @@ Medir aquisição, leitura, simulação, relatório, barras/s, trades/s e tamanh
 
 ## 12. Métricas, pesquisa e interpretação
 
+**Diagnóstico de concentração (Task 10):** para cada coorte/variante/caminho/cenário, usar a mesma amostra de trades fechados elegíveis da expectativa líquida, sem novo replay. Remover até os cinco maiores `net_r` estritamente positivos (desempate por `record_id` crescente). Reportar quantidade e soma dos removidos, quantidade restante, total R e expectativa líquida restantes. Se só havia ganhos removidos, o total restante é zero e a expectativa é `null`; se não havia ganhos positivos, nada é removido. A fração dos ganhos removidos sobre o R líquido original só é reportada quando o total original é positivo; pode superar 100% e, perto de zero, deve ser lida junto com os valores absolutos. Sem amostra elegível ou com custo líquido incompleto, registrar indisponibilidade e motivo, sem calcular sobre um subconjunto. O diagnóstico não altera a amostra principal, o bootstrap nem a classificação; não cria veto de promoção.
+
 Recalcular métricas dos registros normalizados, sem confiar em buckets nativos incompletos: oportunidades, entradas, fechadas/abertas/censuradas, win rate, payoff, expectancy bruta/líquida em R, profit factor, total R, drawdown R, duração e distribuição por período/grupo. Variante, cenário de custo e caminho são dimensões obrigatoriamente separadas: duas hipóteses aplicadas ao mesmo trade não dobram a amostra. Sem trades, divisões indefinidas e profit factor sem perdas são `null` com motivo; JSON nunca contém NaN/Infinity. Drawdown segue saídas UTC com desempate determinístico e é curva de trades normalizados, não carteira financiada. Séries/caminhos alternativos não geram uma carteira agregada fictícia. Uma conclusão agrupada entre ativos exige escolha prévia de uma série primária por instrumento canônico; aliases/feeds adicionais continuam em diagnósticos separados, sem aumentar artificialmente a amostra de instrumentos.
 
 Protocolo inicial: desenvolvimento e holdout cronológicos definidos em instantes UTC antes do run, com embargo configurado. O embargo exclui decisões/entradas de desenvolvimento em `[holdout.start-embargo,holdout.start)`; não desloca o holdout. Qualquer trade de desenvolvimento cujo intervalo de vida alcance a fronteira do holdout é purgado da amostra de seleção; não consultar seus desfechos no holdout. Carry-in continua podendo bloquear entradas do motor e é mostrado. Não há busca automática de parâmetros nesta fase; toda variante comparada é contada num registro de tentativas, inclusive resultados desfavoráveis. Relatórios exigem um `campaign_id` e congelam splits, variantes e custos no primeiro registro da campanha. Nova alteração exige outra campanha e explicita que o mesmo período já foi consultado. Não existe prevenção técnica absoluta à seleção humana fora desse registro.
@@ -222,7 +222,7 @@ CLI futura: `python -m services.research {acquire,audit,freeze,run,report}`. `ac
 | G0 — base e escopo offline | Commit/manifesto de fontes acordados; domínio ICT proposto aceito ou reformulado; método de execução e primeiro lote autorizados | Pendente; nenhum código autorizado |
 | G1 — arquivo/dataset | Tarefas 1–5 com provider fake; retomada, evidência agregada e freeze reproduzível | Futuro; não autoriza aquisição real |
 | G2 — adaptadores | Tarefas 6 e 7A–7C; DST e modos ICT aprovados separadamente; paridade nativa não é certificado histórico | Futuro; ICT pode permanecer bloqueado sem impedir DST |
-| G3 — avaliação | Custos, runner, métricas e tarefas 11A–11C; contratos e classificação por coorte revistos | Futuro |
+| G3 — avaliação | Custos, runner, métricas (incluindo concentração na tarefa 10) e tarefas 11A–11C; contratos e classificação por coorte revistos | Futuro |
 | G4 — integração | Artefatos, CLI, regressões e benchmark não vazio offline | Futuro; não é aceite de campanha |
 | G5 — aquisição/campanha real | Exceção formal à política do worker, provisionamento verificado antes de initialize, fonte/universo/datas, relógio/calendário, custos/splits/orçamento e autorização explícita | Bloqueado e independente dos gates offline |
 

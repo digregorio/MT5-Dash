@@ -14,7 +14,6 @@ const VERDICT = { operar: 'ok', aguardar: 'warn', descartar: 'bad' };
 const MODEL_SHORT = name => {
   try {
     const n = String(name || '?');
-    if (n.includes('minimax')) return 'MiniMax';
     if (n.startsWith('drex-')) return 'Drex';
     if (n.includes('hy4')) return 'HY4';
     // GPT arms share the family name — keep the variant (terra/sol/luna) so
@@ -80,7 +79,7 @@ function ModelCard({ arm }) {
 
 function AgreementMatrix({ agreement, models }) {
   const names = models.map(m => m.model);
-  if (names.length < 2) return <div className="empty small">A corrida precisa de 2+ modelos.</div>;
+  if (names.length < 2) return <div className="empty small">Modelo único na central (Drex): não há concordância entre modelos.</div>;
   const cell = (a, b) => {
     if (a === b) return <td className="aic-own">—</td>;
     const key = [a, b].sort().join('|');
@@ -172,19 +171,19 @@ export default function AiCommand() {
           {(data.models || []).map(arm => <ModelCard key={arm.model} arm={arm} />)}
         </div>
         <p className="helper">
-          Braços independentes; MiniMax e Drex usam contratos próprios. Não há ranking financeiro entre populações distintas.
+          Apenas o Drex está ativo na central; ele usa contrato próprio (bateria de probabilidades).
           Coorte ativa: {data.windows?.financial?.cohort_id || 'desconhecido'} · unidade: ideias únicas por grupo.
         </p>
       </Panel>
 
-      <Panel title="Sombra prospectiva — promoção e pares v2×v3" className="aic-panel">
+      <Panel title="Sombra prospectiva — promoção" className="aic-panel">
         <div className="aic-state-row">
           <Badge tone={data.promotion?.ready_for_human_approval ? 'ok' : 'muted'}>
             {data.promotion?.ready_for_human_approval ? 'pronto p/ aprovação humana' : 'aguardando evidência'}
           </Badge>
           <span className="muted">critérios: {data.promotion?.criteria || '—'}</span>
           <span className="muted">{data.shadow?.labelled ?? '—'} ideias únicas rotuladas</span>
-          <span className="muted">pares MiniMax v2×v3: {data.paired_v2v3?.pairs ?? '—'} · Drex: não aplicável</span>
+          <span className="muted">pareamento v2×v3: não aplicável (sem braço LLM)</span>
         </div>
         {(data.promotion?.reasons || []).length > 0 && (
           <ul className="aic-errors">{data.promotion.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
@@ -198,7 +197,6 @@ export default function AiCommand() {
           ])} empty="Sem grupos financeiros elegíveis." />
         <p className="helper">
           Promoção nunca é automática: mesmo pronto, o gate só liga por decisão humana explícita.
-          {data.paired_v2v3?.pairs > 0 && ` Concordância v2×v3: ${Math.round((data.paired_v2v3.agreement_rate || 0) * 100)}% dos pares; ΔE[R] (v3−v2) dos “operar”: ${data.paired_v2v3.exp_r_diff_v3_minus_v2 ?? '—'}R.`}
         </p>
       </Panel>
 

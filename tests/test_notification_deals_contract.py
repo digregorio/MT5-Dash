@@ -13,6 +13,7 @@ and the worker logged the traceback every ~5 seconds, forever.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -40,6 +41,11 @@ def _history(monkeypatch, deals):
 def _window():
     end = datetime(2026, 10, 21, 10, 5)
     return end - timedelta(minutes=5), end
+
+
+def _utc_clock():
+    """Explicit zero-offset broker clock for tests without MT5 ticks."""
+    return SimpleNamespace(get_server_time_utc=lambda: datetime.now(timezone.utc))
 
 
 def test_account_timeout_does_not_crash_notification_cycle():
@@ -112,7 +118,7 @@ def test_tp_check_seeds_history_then_alerts_only_a_new_live_exit(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     # No historical deals at boot: this successful read establishes the silent
     # baseline.  A new deal must then be picked up on a later poll.
@@ -151,7 +157,7 @@ def test_tp_check_rejects_a_stale_stop_even_after_the_baseline(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     notifications._check_tp_execution()  # silent startup baseline
     stale = dict(DEALS[0], ticket=12, entry=1, reason=4, profit=-25.0,
@@ -191,7 +197,7 @@ def test_tp_check_never_fires_individual_loss_alerts(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     notifications._check_tp_execution()  # silent startup baseline
 
@@ -238,7 +244,7 @@ def test_tp_check_never_fires_sl_across_passes(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     notifications._check_tp_execution()  # silent startup baseline
 
@@ -278,7 +284,7 @@ def test_tp_check_still_fires_tp_alerts(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     notifications._check_tp_execution()  # silent startup baseline
     tp_deal = dict(DEALS[0], ticket=99, entry=1, reason=0, profit=50.0,
@@ -291,10 +297,202 @@ def test_tp_check_still_fires_tp_alerts(monkeypatch):
     assert alerts.tp == [(99, "EURUSD", 50.0)]
 
 
+def test_tp_check_rejects_broker_old_deal_when_tick_clock_is_unavailable(monkeypatch):
+    """A local-UTC fallback must not turn a broker-old deal into a live TP."""
+    current = []
+    service = _history(monkeypatch, current)
+
+    class Alerts:
+        def __init__(self):
+            self.tp = []
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    local_now = datetime.now(timezone.utc)
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._tp_history_seeded = False
+    notifications._alert_service = alerts
+    notifications._mt5_service = SimpleNamespace(
+        get_server_time_utc=lambda: None,
+        get_server_utc_offset_hours=lambda: 2.0,
+    )
+
+    notifications._check_tp_execution()  # silent startup baseline
+    current.append(dict(DEALS[0], ticket=101, entry=1, profit=9.32,
+                        symbol="XAUUSD", comment="tp", time=local_now.isoformat()))
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.tp == []
+    assert 101 in notifications._processed_tp_tickets
+
+
+def test_tp_check_fails_closed_without_a_broker_clock(monkeypatch):
+    """No tick and no offset must skip history rather than guess the time."""
+    calls = []
+    service = _history(monkeypatch, [])
+    monkeypatch.setattr(
+        service,
+        "_fetch_deals",
+        lambda date_from, date_to: calls.append((date_from, date_to)) or [],
+    )
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._tp_history_seeded = False
+    notifications._alert_service = None
+    notifications._mt5_service = SimpleNamespace(
+        get_server_time_utc=lambda: None,
+        get_server_utc_offset_hours=lambda: None,
+    )
+
+    notifications._check_tp_execution()
+
+    assert calls == []
+    assert notifications._tp_history_seeded is False
+
+
+def test_tp_check_uses_measured_offset_and_alerts_a_fresh_tp(monkeypatch):
+    """The offset fallback must preserve fresh TP delivery and broker windowing."""
+    current = []
+    queries = []
+    service = _history(monkeypatch, current)
+    monkeypatch.setattr(
+        service,
+        "_fetch_deals",
+        lambda date_from, date_to: queries.append((date_from, date_to)) or list(current),
+    )
+
+    class Alerts:
+        def __init__(self):
+            self.tp = []
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._tp_history_seeded = False
+    notifications._alert_service = alerts
+    notifications._mt5_service = SimpleNamespace(
+        get_server_time_utc=lambda: None,
+        get_server_utc_offset_hours=lambda: 2.0,
+    )
+
+    notifications._check_tp_execution()  # silent startup baseline
+    broker_now = datetime.now(timezone.utc) + timedelta(hours=2)
+    current.append(dict(DEALS[0], ticket=104, entry=1, profit=9.32,
+                        symbol="XAUUSD", comment="tp",
+                        time=(broker_now - timedelta(seconds=10)).isoformat()))
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.tp == [(104, "XAUUSD", 9.32)]
+    assert len(queries) == 2
+    query_start, query_end = queries[-1]
+    assert query_end.tzinfo == timezone.utc
+    assert query_end - query_start == timedelta(minutes=5)
+    assert abs((query_end - datetime.now(timezone.utc)).total_seconds() - 7200) < 5
+
+
+def test_tp_check_fails_closed_for_an_invalid_broker_offset(monkeypatch):
+    """Malformed offset data must not reach the history query."""
+    calls = []
+    service = _history(monkeypatch, [])
+    monkeypatch.setattr(
+        service,
+        "_fetch_deals",
+        lambda date_from, date_to: calls.append((date_from, date_to)) or [],
+    )
+    notifications = object.__new__(NotificationService)
+    notifications._history_service = service
+    notifications._last_tp_check_time = 0.0
+    notifications._processed_tp_tickets = {}
+    notifications._tp_history_seeded = False
+    notifications._alert_service = None
+    notifications._mt5_service = SimpleNamespace(
+        get_server_time_utc=lambda: None,
+        get_server_utc_offset_hours=lambda: "not-a-number",
+    )
+
+    notifications._check_tp_execution()
+
+    assert calls == []
+    assert notifications._tp_history_seeded is False
+
+
+def test_tp_check_rejects_a_future_dated_exit(monkeypatch):
+    """A future deal timestamp is as untrustworthy as a stale one."""
+    broker_now = datetime.now(timezone.utc)
+    current = []
+    service = TradeHistoryService(mt5_service=object(), data_storage=object())
+    service._fetch_deals = lambda date_from, date_to: list(current)
+
+    class Alerts:
+        def __init__(self):
+            self.tp = []
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = _clock_notifications(service, alerts, broker_now)
+    notifications._check_tp_execution()  # silent startup baseline
+    current.append(dict(DEALS[0], ticket=102, entry=1, profit=9.32,
+                        symbol="XAUUSD", comment="tp",
+                        time=(broker_now + timedelta(hours=1)).isoformat()))
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.tp == []
+    assert 102 in notifications._processed_tp_tickets
+
+
+def test_tp_check_keeps_a_two_hour_old_ticket_deduplicated_after_pruning(monkeypatch):
+    """Dedup retention must exceed the broker-history replay distance."""
+    broker_now = datetime.now(timezone.utc)
+    current = [dict(DEALS[0], ticket=103, entry=1, profit=9.32,
+                    symbol="XAUUSD", comment="tp",
+                    time=(broker_now - timedelta(seconds=10)).isoformat())]
+    service = TradeHistoryService(mt5_service=object(), data_storage=object())
+    service._fetch_deals = lambda date_from, date_to: list(current)
+
+    class Alerts:
+        def __init__(self):
+            self.tp = []
+
+        def alert_tp_hit(self, ticket, symbol, profit):
+            self.tp.append((ticket, symbol, profit))
+
+    alerts = Alerts()
+    notifications = _clock_notifications(service, alerts, broker_now)
+    notifications._tp_history_seeded = True
+    monotonic_now = 10_000.0
+    monkeypatch.setattr("services.notification_service.time.monotonic", lambda: monotonic_now)
+    notifications._processed_tp_tickets = {
+        103: monotonic_now - (2 * 3600),
+        **{1000 + i: monotonic_now for i in range(100)},
+    }
+
+    notifications._check_tp_execution()
+    notifications._last_tp_check_time = 0.0
+    notifications._check_tp_execution()
+
+    assert alerts.tp == []
+    assert 103 in notifications._processed_tp_tickets
+
+
 def _clock_notifications(service, alerts, server_now):
     """Build a NotificationService with a stubbed broker clock."""
-    from types import SimpleNamespace
-
     clock = SimpleNamespace(get_server_time_utc=lambda: server_now)
     notifications = object.__new__(NotificationService)
     notifications._history_service = service
@@ -406,7 +604,7 @@ def test_batch_close_uses_the_add_alert_signature(monkeypatch):
     notifications._last_tp_check_time = 0.0
     notifications._processed_tp_tickets = {}
     notifications._alert_service = alerts
-    notifications._mt5_service = None
+    notifications._mt5_service = _utc_clock()
 
     notifications._check_tp_execution()  # silent startup baseline
 

@@ -187,7 +187,7 @@ class AiReviewer:
 
     def _call_policy(self, arm: str) -> tuple[float, int]:
         """Bound slow arms independently so they do not distort faster arms."""
-        if arm.startswith(("glm-", "minimaxai/")):
+        if arm.startswith("glm-"):
             return config.ICT_AI_MEDIUM_TIMEOUT, 1
         return config.ICT_AI_TIMEOUT, vyce_client.MAX_RETRIES
 
@@ -298,8 +298,16 @@ class AiReviewer:
 
     # ------------------------------------------------------------ review
     def models(self) -> list[str]:
-        """Model arms of the race (plan Fase 5): same key, same payloads, independent verdicts."""
-        return [m for m in config.ICT_AI_MODELS if not settings.is_removed_model(m)] or [settings.model()]
+        """Model arms of the race (plan Fase 5): same key, same payloads, independent verdicts.
+
+        Removed central arms (``config.ICT_AI_REMOVED_ARMS``, e.g. MiniMax)
+        are filtered even if a stale config still lists them; the fallback
+        central arm is Drex.
+        """
+        excluded = {str(m).lower() for m in getattr(config, "ICT_AI_REMOVED_ARMS", ())}
+        arms = [m for m in config.ICT_AI_MODELS
+                if not settings.is_removed_model(m) and str(m).strip().lower() not in excluded]
+        return arms or ["drex-max-finance"]
 
     @property
     def research(self) -> bool:
@@ -343,57 +351,12 @@ class AiReviewer:
     def prepare_review(self, idea: dict[str, Any], arm: str) -> dict:
         """Freeze the identity, payload and stage before a job enters its lane."""
         frozen = copy.deepcopy(idea)
-        shared = None
-        if config.ICT_AI_PAIRED_PROMPTS and arm == "minimaxai/minimax-m3.1-flash":
-            from services.context.shared_contract import context_status
-            shared = context_status(config.SHARED_CONTRACTS_DIR, config.SHARED_CONTEXT_MAX_AGE_SECONDS)
-            prompt = self.prompt_for(frozen, model=arm)
-            payload = review_payload.build_payload(frozen, probability=frozen.get("probability"),
-                                                    include_context=prompt is review_v3, shared_context=shared)
-            digest = review_payload.input_hash(payload)
-        else:
-            prompt, payload, digest = self._review_input(frozen, arm)
+        prompt, payload, digest = self._review_input(frozen, arm)
         return {"idea": frozen, "prompt": prompt, "payload": payload, "digest": digest,
-                "shared_context": shared, "prepared_epoch": time.time(),
+                "shared_context": None, "prepared_epoch": time.time(),
                 "metadata": {"cohort_id": config.ICT_AI_COHORT_ID,
                              "review_stage": frozen.get("state") or "legacy",
                              "snapshot_hash": digest, "comparison_eligible": False}}
-
-    def review_pair(self, idea: dict[str, Any], *, model: str, source: str = "worker", _prepared=None) -> dict:
-        """Opt-in prospective MiniMax comparison; never promote historical rows."""
-        rejected = {"eligible": False, "status": "pair_unavailable"}
-        if not config.ICT_AI_PAIRED_PROMPTS or model != "minimaxai/minimax-m3.1-flash":
-            return rejected
-        from services.context.shared_contract import context_status
-        shared = (_prepared.get("shared_context") if _prepared else None)
-        if shared is None:
-            shared = context_status(config.SHARED_CONTRACTS_DIR, config.SHARED_CONTEXT_MAX_AGE_SECONDS)
-        age = (shared.get("age_seconds") or 0) + (time.time() - _prepared["prepared_epoch"] if _prepared else 0)
-        current = self.store.get_idea(idea.get("idea_id"))
-        if (not shared["usable"] or age > config.SHARED_CONTEXT_MAX_AGE_SECONDS
-                or not current or current.get("state") not in ("armada", "na_zona")
-                or current.get("outcome") or current.get("resolved_at")):
-            return rejected
-        frozen = copy.deepcopy(_prepared["idea"] if _prepared else current)
-        if frozen.get("state") != current.get("state"):
-            return rejected
-        comparison_id = uuid4().hex
-        snapshot_hash = review_payload.input_hash({"idea": frozen, "external": shared["payload"]})
-        results = []
-        for prompt in (review_v2, review_v3):
-            payload = review_payload.build_payload(frozen, probability=frozen.get("probability"),
-                                                    include_context=prompt is review_v3, shared_context=shared)
-            prepared = {"idea": frozen, "prompt": prompt, "payload": payload,
-                        "digest": review_payload.input_hash(payload),
-                        "metadata": {"cohort_id": config.ICT_AI_COHORT_ID, "review_stage": frozen["state"],
-                                     "snapshot_hash": snapshot_hash, "comparison_id": comparison_id,
-                                     "comparison_eligible": False}}
-            results.append(self.review_idea(frozen, source=source, model=model, _prepared=prepared))
-        eligible = (all(r.get("status") == "valid" and r.get("review_id") for r in results)
-                    and self.store.confirm_ai_comparison(comparison_id, idea_id=frozen["idea_id"],
-                                                         review_stage=frozen["state"]))
-        return {"eligible": bool(eligible), "status": "valid" if eligible else "pair_ineligible",
-                "comparison_id": comparison_id, "reviews": results}
 
     def review_idea(self, idea: dict[str, Any], *, source: str = "worker", model: Optional[str] = None,
                     _prepared=None) -> dict[str, Any]:
@@ -549,8 +512,7 @@ class AiReviewer:
             if arm in self._active or not queue:
                 continue
             identity, prepared = queue.popleft()
-            review = self.review_pair if config.ICT_AI_PAIRED_PROMPTS and arm == "minimaxai/minimax-m3.1-flash" else self.review_idea
-            future = self._executor.submit(review, prepared["idea"], model=arm, _prepared=prepared)
+            future = self._executor.submit(self.review_idea, prepared["idea"], model=arm, _prepared=prepared)
             self._active[arm] = future
             future.add_done_callback(lambda done, a=arm, key=identity: self._completed(a, key, done))
 

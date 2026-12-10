@@ -236,7 +236,9 @@ def _signal_at(bars: List[Dict[str, Any]], i: int, closes: List[float],
     d = dema_series[i]
     point = st[i]
     if d is None or point.line is None:
-        return {"ready": False}
+        # Keep the per-bar "time" even while warming up: consumers key off it
+        # (alert_worker.intent_inputs raised KeyError: 'time' on these).
+        return {"ready": False, "time": str(bars[i].get("time") or "")}
     close = closes[i]
     plan: Dict[str, Any]
     if point.trend == 1:

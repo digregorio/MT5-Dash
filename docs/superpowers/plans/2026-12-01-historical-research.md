@@ -10,13 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-01-historical-research-design.md` — proposta acompanhante, ainda sujeita à revisão humana. As decisões técnicas abaixo são recomendações, não decisões já aprovadas pelo usuário.
 
-**Estado da revisão documental de 01/12/2026:** arquitetura aprovada com ressalvas; plano **não liberado para execução integral**. A revisão documental precedeu a implementação e não autorizou conexão MT5 ou campanha.
-
-**Autorização posterior, restrita, de 01/12/2026:** o usuário escolheu HEAD limpo `15bb796614e10c74b12a97e7f1a5bbcef58a29df`, worktree isolado e execução nativa com TDD e uma revisão independente ao fim. Somente as tarefas **1–5 offline** estão autorizadas, incluindo seus commits pequenos; parar em **G1**. A restrição documental abaixo descreve a fase anterior e foi superada apenas para esse lote. Base materializada em `docs/research/baselines/2026-12-01.json`; nenhuma alteração operacional preexistente foi incorporada. Instalações, aquisição real, adaptadores e demais lotes continuam sem autorização.
+**Estado após code review de 01/12/2026:** arquitetura aprovada com ressalvas; plano **não liberado para execução integral**. Esta revisão fecha contratos propostos e divide unidades de revisão, mas não concede aprovação às decisões novas. `services/research/` não existe nesta revisão. Nenhum teste de produto, aquisição, conexão MT5 ou campanha foi realizado.
 
 ## Global Constraints
-
-**Continuação restrita de 02/12/2026:** após o handoff G1, o usuário pediu “Prossiga para a proxima etapa”. O avanço será limitado à próxima unidade, **tarefa 6 (DST somente offline)**, no mesmo worktree/base de pesquisa, com TDD e commits restritos. Não há autorização integral das tarefas 7+, aprovação de domínio/modo ICT, aquisição real, instalação, campanha, push, merge ou limpeza das evidências anteriores. O handoff G1 permanece como registro histórico do lote entregue.
 
 - Não alterar comportamento, configurações, treinamento, execução, filas, alertas ou persistência do live.
 - Não escrever, migrar ou aplicar retenção em `data/ops.sqlite` ou em qualquer armazenamento operacional.
@@ -60,7 +56,7 @@ A última restrição descreve a entrega deste plano. As tarefas só poderão se
 | G0 | Revisão dos dois documentos, `CodeBaseline`, método e domínio ICT inicial | Autorizar tarefas 1–5 offline, ou lote menor |
 | G1 | Tarefas 1–5: arquivo, aquisição fake, auditoria e dataset | Autorizar adaptadores 6/7A–7C |
 | G2 | DST e ICT revistos separadamente, com três alegações temporais distintas | Autorizar custos/runner/métricas/avaliação 8A–11C; ICT pode permanecer bloqueado |
-| G3 | Custos, qualidade por coorte, partição, bootstrap e classificação | Autorizar integração 12–14 |
+| G3 | Custos, métricas (incluindo concentração), qualidade por coorte, partição, bootstrap e classificação | Autorizar integração 12–14 |
 | G4 | Artefatos, CLI, regressões e benchmark offline | Encerrar ferramenta offline ou pedir G5; nenhum download implícito |
 | G5 | Exceção formal MT5, provisionamento, universo/datas, fonte, perfis, custos/splits/orçamento | Somente a aquisição/campanha real explicitamente aprovada |
 
@@ -114,7 +110,7 @@ Definir os modelos abaixo na tarefa 1 para impedir divergências entre tarefas. 
 | `AcquisitionSpec` | `source`, `series`, `requested`, `closed_at_utc`, perfis, metadados, `refresh=False`, política de chunks/retries e configuração de terminal separada dos dados públicos |
 | `ChunkRequest` | `chunk_id`, `series`, `requested:TimeRange`, `closed_at_utc`, `policy_hash` |
 | `FetchResult` | `bars:tuple[Bar,...]`, `error_code:Optional[str]`, `error_message:Optional[str]`, metadados de origem; vazio sem erro é representável |
-| `SourceDescriptor`, `AttemptRecord` | Descritor congelado do spec §5 com hash e `instrument_key` opcional; ao adquirir vários instrumentos, a vinculação física é obrigatória (não escolher metadados por posição na lista). Tentativa com chunk, ordinal, status, erro e contagens, sem segredos |
+| `SourceDescriptor`, `AttemptRecord` | Descritor congelado do spec §5 com hash; tentativa com chunk, ordinal, status, erro e contagens, sem segredos |
 | `SeriesAudit` | `key`, `requested`, `watermark`, `descriptors`, `checkpoints`, `attempts`, `unresolved_errors`, `effective_segments`; inclui erros sem barras e distingue histórico auditável de qualidade efetiva |
 | `CoverageReport` | Contagens, segmentos/lacunas tipadas, status `complete/partial/unknown/error` e motivos; o schema é o mesmo para aquisição e manifesto |
 | `AcquisitionResult` | Status, checkpoint IDs, relatórios por série e erros; `dry_run` nunca contém dados inventados |
@@ -471,6 +467,7 @@ Os campos redundantes `RunSpec.seed` e `EvaluationProtocol.seed` devem ser iguai
 **Interfaces:**
 - Consumes: registros normalizados e custeados, cobertura e coortes de `RunResult`.
 - Produces: `summarize(records: Sequence[CostedTrade], *, group_by: tuple[str,...]) -> MetricsReport`; grupos aceitos `strategy`, `variant_id`, `scenario`, `path`, `source`, `broker_symbol`, `canonical_symbol`, `asset_class`, `timeframe`, `direction`, `entry_year_utc`, `session`, `killzone`. `strategy`, `variant_id`, `scenario` e `path` são obrigatórios em `group_by`; omissão causa `unsafe_grouping`, não pooling silencioso.
+- Cada grupo de `MetricsReport` expõe `concentration` com `removed_count`, `removed_net_r`, `remaining_closed_count`, `remaining_net_r`, `remaining_expectancy_net_r` e `share_of_total_net_r`. Emitir `null` com motivo para fração com total não positivo (`nonpositive_total`) ou média sem trades restantes (`no_remaining_trades`). O diagnóstico fica indisponível com `empty_sample` (sem fechadas elegíveis) ou `incomplete_net_returns` (líquido indisponível em pelo menos uma fechada elegível).
 
 - [ ] **Step 1: Escrever testes aritméticos sem depender dos motores.** Fixture fechada em ordem de saída com R `[2,-1,0]`, uma posição aberta, uma oportunidade sem entrada e uma censurada; custos zero explicitamente conhecidos.
   ```python
@@ -487,8 +484,10 @@ Os campos redundantes `RunSpec.seed` e `EvaluationProtocol.seed` devem ser iguai
       assert edge_metrics.serializes_with_allow_nan_false is True
   ```
   Testar breakeven no denominador de fechadas, retorno líquido ausente sem média parcial enganosa (contar cobertura de custo e bloquear métrica confirmatória da coorte incompleta), direção/ano/sessão desconhecida, saídas empatadas, trades concorrentes, duas fontes com alias igual e proibição de `path=all` como carteira ICT. Adicionar `test_variants_and_cost_scenarios_do_not_multiply_sample`: dois cenários do mesmo conjunto `[2,-1,0]` deixam 3 trades por cenário, não 6. Conservar vista exploratória agregada entre símbolos somente com nome `pooled_trade_diagnostic`, nunca equity monetária.
+  `test_concentration_uses_top_five_net_gains`: com R líquido `[5,4,3,2,1,0.5,-10,0]`, verificar cinco removidos, soma `15`, fração `15/5.5`, três restantes, total restante `-9.5` e expectativa `-9.5/3`; a expectativa original permanece `5.5/8`. Em outro cenário da mesma amostra, se o primeiro ganho cair de `5` para `0.25`, verificar soma dos cinco maiores de `10.5` e total restante de `-9.75`, sem misturar cenários. `test_concentration_reports_unavailable_values`: `[2,-2]` e `[1,-2]` têm fração `null` com `nonpositive_total`; `[2,1]` tem total restante `0` e média `null` com `no_remaining_trades`; `[0,-1]` não remove nenhum trade. Sem fechadas elegíveis ou com um líquido ausente entre as fechadas elegíveis, verificar o motivo correspondente e a ausência de cálculo parcial.
 - [ ] **Step 2: Confirmar RED.** Run: `py -3.14 -B -m pytest tests/research/test_metrics.py -q`; expected: função ausente.
 - [ ] **Step 3: Implementar métricas do spec §12.** Ordenar curva de R por `exit_event.upper_utc` + `record_id`, rotulando aproximação quando a saída não é exata; saída desconhecida não ganha instante inventado. Grupos anuais somente se o intervalo inteiro da entrada pertencer ao mesmo ano; caso contrário `unknown`. Relatar contagens de oportunidades/estados nativos e amostrais separadas de trades. Calcular por símbolo primeiro; não tratar aliases/caminhos como novas amostras independentes. Usar `None` e motivo para denominadores indefinidos.
+  Calcular `concentration` sobre a mesma amostra da expectativa líquida: ordenar ganhos positivos por `net_r` decrescente e `record_id` crescente, retirar no máximo cinco para o cálculo descritivo e preservar os registros e as métricas principais. Não alterar `evaluation.py`, a classificação ou os gates.
 - [ ] **Step 4: Confirmar GREEN.** Repetir suíte; expected: contas manuais e grupos completos, sem inflação de amostra ou JSON inválido.
 - [ ] **Step 5: Commit.** `git add services/research/metrics.py tests/research/test_metrics.py`; `git commit -m "feat(research): report normalized performance and failure cohorts"`.
 
@@ -565,8 +564,10 @@ Os campos redundantes `RunSpec.seed` e `EvaluationProtocol.seed` devem ser iguai
       assert report_case.mt5_calls == 0
   ```
   Cobrir crash antes do rename, retomada de job concluído, arquivo adulterado, dois processos publicando mesmo ID, staging irmão no mesmo filesystem, ausência de credenciais/barras completas, campanha imutável, registro de tentativa antes de falha e comparação desvantajosa mantida. Nova configuração de campanha existente é recusada com `campaign_protocol_changed`; reutilização de período em outra campanha lista referências anteriores declaradas. `test_report_preserves_quality_for_failed_empty_jobs` exige inventário completo e motivos por coorte; `test_run_identity_covers_clock_cost_mode_and_source_manifest` exige mudança de ID para cada decisão, mantendo HEAD igual.
+  `test_report_preserves_concentration_diagnostic`: usar os valores da fixture da tarefa 10 e verificar os mesmos números em `metrics.json` e no relatório, com a expectativa original visível; em coorte sem líquido completo, verificar `incomplete_net_returns` sem exibir concentração zero.
 - [ ] **Step 2: Confirmar RED.** Run: `py -3.14 -B -m pytest tests/research/test_artifacts.py tests/research/test_reporting.py -q`; expected: persistência/relatório ausentes.
 - [ ] **Step 3: Implementar publicação e relatório.** `execute_run` registra tentativa antes da simulação, usa captura/fingerprint da tarefa 9A, invoca runner com checkpoint, métricas e `evaluate(..., quality=run.quality, cohorts=spec.cohorts)`. Publica `run.json`, `trades.jsonl`, `metrics.json`, diagnósticos e `report.md`, referenciando dataset sem embed de barras. Campanhas/checkpoints usam lock e escrita atômica; staging é irmão do destino, no mesmo filesystem, e rename não sobrescreve. Em corrida, verificar integridade/igualdade semântica do destino antes de reutilizar. `partial` publica somente status/diagnóstico/relatório explicitamente parcial. Mostrar qualidade inclusive de jobs vazios, coortes bloqueadas, três alegações ICT, cost_mode/entry_locked, cobertura, aquecimento/cauda, estados, ICs/tentativas e limites de fill/custos/sobrevivência. Não apresentar curva R como carteira financiada.
+  Publicar o diagnóstico da tarefa 10 em `metrics.json` e em `report.md` junto à expectativa original e às contagens do mesmo grupo, ou ao motivo de indisponibilidade. Não recalcular no renderer nem converter concentração em classificação.
 - [ ] **Step 4: Confirmar GREEN.** Repetir suítes e inspecionar o relatório fixture: conclusão aponta os motivos bloqueantes, não esconde perdas nem destaca apenas a melhor variante. Hashes de artefatos são verificados na regeneração.
 - [ ] **Step 5: Commit.** `git add services/research/artifacts.py services/research/reporting.py tests/research/test_artifacts.py tests/research/test_reporting.py`; `git commit -m "feat(research): publish auditable runs campaigns and reports"`.
 

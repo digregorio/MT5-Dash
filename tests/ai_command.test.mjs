@@ -36,12 +36,12 @@ test('units distinguish UTC attempts, reviews, unique ideas and Drex pairing', a
   assert.match(html, /ideias únicas/);
   assert.match(html, /Drex/);
   assert.match(html, /não aplicável/);
-  assert.doesNotMatch(html, /Kimi|StepFun/);
+  assert.doesNotMatch(html, /Kimi|StepFun|MiniMax/);
 });
 
 test('refresh failure retains the last command centre with a visible stale warning', async () => {
-  const html = await render({ reviewer: {}, models: [{ model: 'minimaxai/minimax-m3.1-flash', operate: {} }] }, 'offline');
-  assert.match(html, /MiniMax/);
+  const html = await render({ reviewer: {}, models: [{ model: 'drex-max-finance', operate: {} }] }, 'offline');
+  assert.match(html, /Drex/);
   assert.match(html, /offline/);
   assert.match(html, /desatualizad|atualização/i);
 });

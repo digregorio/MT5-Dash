@@ -30,8 +30,7 @@ def _seeded_store_with_loss(tmp_path):
     store.upsert_ideas([
         {"idea_id": "seed", "source": "live", "canonical_symbol": "XAUUSD", "symbol": "XAUUSD",
          "timeframe": "M15", "state": "stop", "outcome": "stop", "result_r": -1.0,
-         "detected_at": (datetime.now(tz=UTC) - timedelta(days=1)).isoformat(timespec="seconds"),
-         "resolved_at": datetime.now(tz=UTC).isoformat(timespec="seconds")}
+         "detected_at": (datetime.now(tz=UTC) - timedelta(hours=2)).isoformat(timespec="seconds"), "resolved_at": datetime.now(tz=UTC).isoformat(timespec="seconds")}
     ])
     return store
 
@@ -50,8 +49,7 @@ def test_performance_endpoint_shows_mute_state(client):
     store.upsert_ideas([
         {"idea_id": "seed", "source": "live", "canonical_symbol": "XAUUSD", "symbol": "XAUUSD",
          "timeframe": "M15", "state": "stop", "outcome": "stop", "result_r": -1.0,
-         "detected_at": (datetime.now(tz=UTC) - timedelta(days=1)).isoformat(timespec="seconds"),
-         "resolved_at": datetime.now(tz=UTC).isoformat(timespec="seconds")}
+         "detected_at": (datetime.now(tz=UTC) - timedelta(hours=2)).isoformat(timespec="seconds"), "resolved_at": datetime.now(tz=UTC).isoformat(timespec="seconds")}
     ])
     resp = api.get("/api/ict/performance")
     assert resp.status_code == 200

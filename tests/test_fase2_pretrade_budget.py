@@ -12,10 +12,33 @@ def test_drawdown_pct():
 def test_check_arm_blocks_exposure_and_drawdown():
     sample = {"balance": 1000.0, "equity": 800.0, "positions_count": 3}
     assert pre_trade_risk.check(sample, {"max_positions": 2, "max_dd_pct": 10.0}) == [
-        "exposure 3 positions > limit 2", "drawdown 20.00% > limit 10.00%"]
+        "exposure 3 positions > limit 2", "drawdown 20.00% > limit 10.00% (base 1000.00)"]
     assert pre_trade_risk.check(sample, {"max_positions": 50, "max_dd_pct": 50.0}) == []
     assert pre_trade_risk.check(sample, {"max_positions": 0, "max_dd_pct": 0.0}) == []
     assert pre_trade_risk.check(None, {"max_positions": 2, "max_dd_pct": 10.0}) == []
+
+
+def test_drawdown_uses_the_operation_peak_when_available():
+    # Saldo encolheu (81.87) mas o pico da operação foi 224.07: a base é o pico.
+    sample = {"balance": 81.87, "equity": 13.37, "withdrawable_equity": 13.37, "positions_count": 1}
+    issues = pre_trade_risk.check(sample, {"max_dd_pct": 50.0, "peak_equity": 224.07})
+    assert issues == ["drawdown 94.03% > limit 50.00% (base 224.07)"]
+    # Sem pico — conta flat, o runtime não informa pico — a base é o saldo e o
+    # drawdown é zero, mesmo com o saldo já muito pequeno.
+    flat = {"balance": 81.87, "equity": 81.87, "withdrawable_equity": 81.87, "positions_count": 0}
+    assert pre_trade_risk.check(flat, {"max_dd_pct": 50.0}) == []
+
+
+def test_drawdown_base_is_withdrawable_equity():
+    # Crédito não é sacável: o gate não pode medir a equity bruta.
+    sample = {"balance": 100.0, "equity": 400.0, "credit": 350.0,
+              "withdrawable_equity": 50.0, "positions_count": 1}
+    assert pre_trade_risk.withdrawable_equity(sample) == 50.0
+    assert pre_trade_risk.check(sample, {"max_dd_pct": 40.0}) == [
+        "drawdown 50.00% > limit 40.00% (base 100.00)"]
+    # Equity acima da base nunca vira drawdown negativo.
+    assert pre_trade_risk.peak_drawdown_pct(
+        {"balance": 100.0, "withdrawable_equity": 150.0}, 100.0) == 0.0
 
 
 class _Settings:

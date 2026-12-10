@@ -22,9 +22,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite_store_mod, "get_store", lambda path=None: store)
     monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
     monkeypatch.setattr(settings, "model", lambda: "deepseek-v4.1")
-    # The reviewer selects its arm from config before settings.model(); keep
-    # this offline fixture on the same provider as its synthetic credential.
-    monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1"])
+    monkeypatch.setattr(main.config, "ICT_AI_MODELS", ["deepseek-v4.1"])
     vyce = pytest.importorskip("services.ai.vyce_client")
     vyce.reset_state()
     yield TestClient(main.app), store

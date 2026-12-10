@@ -75,7 +75,7 @@ class AutomationControl:
     # configuration. Including them in the revision would make a concurrent
     # auto-arm (watch) change the revision underneath an in-flight plan save
     # and turn a valid save into a spurious plan_revision_changed + revert.
-    _REVISION_EXCLUDED = frozenset({'has_been_armed', 'armed_at', 'operation_started'})
+    _REVISION_EXCLUDED = frozenset({'has_been_armed', 'armed_at', 'operation_started', 'risk_blocked'})
 
     @property
     def revision(self):
@@ -145,7 +145,11 @@ class AutomationControl:
                 raise RuntimeError('manual_reset_required')
             was_armed = self.runtime.armed
             self.runtime.armed = False
-            self.plan = self.repository.save(AutomationPlan.parse(payload))
+            # Salvar é o gesto explícito de ativação: um save novo sempre
+            # destrava a recusa de risco anterior (o gate roda de novo aqui).
+            data = dict(payload)
+            data['risk_blocked'] = False
+            self.plan = self.repository.save(AutomationPlan.parse(data))
             self.runtime = AutomationRuntime()
             self._event('plan_saved', enabled_rules=self.plan.rules())
             # A broker-side TP installed for the previous plan survives a
@@ -175,6 +179,7 @@ class AutomationControl:
             data['has_been_armed'] = False
             data['armed_at'] = None
             data['operation_started'] = False
+            data['risk_blocked'] = False
             self.plan = self.repository.save(AutomationPlan.parse(data))
             self.runtime = AutomationRuntime()
             self._event('plan_saved', enabled_rules=self.plan.rules())
@@ -182,6 +187,38 @@ class AutomationControl:
             # TP behind when the revert disables the plan.
             if was_armed or had_tp_rule:
                 self._notify_disarm()
+            return self.snapshot()
+
+    def block_auto_arm(self, reason):
+        """Trava o re-arme automático depois de uma recusa de risco pré-trade.
+
+        O plano salvo continua intacto (switches e valores do operador), mas
+        nada fica operacional: o watch não re-arma um plano travado e o
+        armamento explícito (`AUTOMATION_ARM` / novo save) refaz o gate.
+        """
+        with self._lock:
+            r = self.runtime
+            if r.busy or r.fired_rule:
+                return self.snapshot()
+            if r.armed:
+                # Proteção já viva: uma recusa redundante de armamento não a
+                # desliga nem remove o TP do servidor. O watch também não
+                # re-arma porque o runtime já está armado.
+                return self.snapshot()
+            r.armed = False
+            r.last_error = str(reason)
+            data = asdict(self.plan)
+            data['risk_blocked'] = True
+            blocked = AutomationPlan.parse(data)
+            # A trava vale primeiro em memória; a persistência a torna
+            # durável através de restart, mas uma falha de escrita não pode
+            # reabrir o re-arme automático neste processo.
+            self.plan = blocked
+            try:
+                self.plan = self.repository.save(blocked)
+            except OSError:
+                logger.exception('Failed to persist the pre-trade risk block')
+            self._event('arm_blocked_risk', reason=str(reason))
             return self.snapshot()
 
     def tp_scope_tickets(self, sample=None):
@@ -277,6 +314,8 @@ class AutomationControl:
             data['has_been_armed'] = True
             data['armed_at'] = time.time()
             data['operation_started'] = bool(self.plan.operation_started or r.saw_position)
+            # Um armamento explícito que passou pelo gate limpa a trava.
+            data['risk_blocked'] = False
             marked = AutomationPlan.parse(data)
             self.plan = marked
             try:

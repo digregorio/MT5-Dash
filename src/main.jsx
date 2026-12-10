@@ -169,7 +169,6 @@ function App() {
       case 'calendar': return <NewsCalendar />;
       case 'sounds': return <SoundSettings />;
       default: return <>
-        <KillzoneBanner kz={health?.killzone} />
         <EconomicEventBanner alert={health?.economic_alert} />
         <Metrics account={account} />
         <Extremes data={snapshot} resetBusy={resetBusy} onReset={handleResetMetrics} resetNotice={resetNotice} />
@@ -204,6 +203,7 @@ function App() {
       </header>
       {error && <div className="error" role="alert">{error}</div>}
       {snapshot?.stale_data && <div className="warning" role="status">Última leitura válida preservada{snapshot.last_ok_age != null ? ` há ${Math.round(snapshot.last_ok_age)}s` : ''}. Nenhuma proteção foi armada por esta tela.</div>}
+      <KillzoneBanner kz={health?.killzone} />
       <MarketCloseBanner closeInfo={{ ...closeInfo, account_currency: currency }} />
       <RolloverBanner health={health} />
       <AnimatePresence mode="wait">

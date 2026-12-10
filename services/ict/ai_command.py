@@ -15,7 +15,9 @@ from services.ict import shadow
 def observation(store) -> dict:
     from services.ict.ai_reviewer import AiReviewer
     now = time.time()
-    names = [m for m in (config.ICT_AI_MODELS or [settings.model()]) if not settings.is_removed_model(m)]
+    excluded = {str(m).lower() for m in getattr(config, "ICT_AI_REMOVED_ARMS", ())}
+    names = [m for m in (config.ICT_AI_MODELS or ["drex-max-finance"]) if not settings.is_removed_model(m)
+             and str(m).strip().lower() not in excluded] or ["drex-max-finance"]
     status = dict(store.get_value('ict_ai_reviewer_status', None) or AiReviewer(store=store).status())
     breakers = {}
     for name in names:

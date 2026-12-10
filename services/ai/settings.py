@@ -8,6 +8,8 @@ project never reads it.
 * ``METATRADER_DASH_AI_API_KEY``   - the key (empty disables the caller)
 * ``METATRADER_DASH_AI_BASE_URL``  - default ``https://integrate.api.nvidia.com/v1``
 * ``METATRADER_DASH_AI_MODEL``     - default ``minimaxai/minimax-m3.1-flash``
+  (generic chat default only; the ICT AI central runs Drex alone since
+  MiniMax was removed from it on 2026-12-09 — see config.ICT_AI_REMOVED_ARMS)
 * ``METATRADER_DASH_AI2_*``       - provider 2 (legacy anyrouter; no active arm)
 * ``METATRADER_DASH_AI3_*``       - provider 3, NVIDIA NIM (minimaxai/*,
   also the default provider)

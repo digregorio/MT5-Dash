@@ -115,7 +115,7 @@ def test_partial_schema13_recovers_without_erasing_records(tmp_path, boundary):
     SQLiteStore(path)  # recovery must remain idempotent
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT attempt_id,status,tokens FROM ai_call_attempts").fetchall() == [("keep", "success", 17)]
-        assert connection.execute("SELECT version FROM schema_migrations WHERE version>=13 ORDER BY version").fetchall() == [(13,), (14,), (15,)]
+        assert connection.execute("SELECT version FROM schema_migrations WHERE version>=13 ORDER BY version").fetchall() == [(13,), (14,), (15,), (16,)]
         coverage = connection.execute("SELECT value FROM ai_runtime_metadata WHERE key='coverage_started_at'").fetchone()[0]
         assert coverage == 12345 if boundary >= 5 else coverage > 0
         if boundary >= 6:

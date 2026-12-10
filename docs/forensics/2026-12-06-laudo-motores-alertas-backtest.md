@@ -1,9 +1,9 @@
 # Laudo forense revisado — motores de alertas de trade e backtesting (MT5-Dash)
 
-**Data da perícia original:** 2026-12-06
-**Revisão:** consolidação de cinco pareceres e verificações adicionais posteriores
-**Objeto:** `Metatrader Dash/MT5-Dash` — motores de alerta, backtesting e estruturas de cálculo associadas.
-**Fora de escopo:** `edgefinder-clone/`, `shared-contracts/` de origem EdgeFinder, `recovered-worktrees/` e `legacy/`.
+**Data da perícia original:** 2026-12-06  
+**Revisão:** consolidação de cinco pareceres e verificações adicionais posteriores  
+**Objeto:** `Metatrader Dash/MT5-Dash` — motores de alerta, backtesting e estruturas de cálculo associadas.  
+**Fora de escopo:** `edgefinder-clone/`, `shared-contracts/` de origem EdgeFinder, `recovered-worktrees/` e `legacy/`.  
 **Natureza:** auditoria estática com reproduções puras. Não houve sessão de mercado, conta real, rede ou execução de ordens.
 
 > Esta versão substitui o laudo original. Ela não trata quantidade de pareceres como prova: onde houve conflito, prevalecem código e reprodução. Os 39 conteúdos distintos do documento original foram reconciliados e cinco lacunas novas foram acrescentadas, totalizando **44 entradas avaliadas**, entre defeitos confirmados, limitações, hipóteses e formulações retiradas.

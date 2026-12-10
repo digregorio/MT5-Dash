@@ -266,7 +266,12 @@ def promotion_decision(report: dict[str, Any], paired: dict[str, Any], *,
         diff, lo = paired.get("exp_r_diff_v3_minus_v2"), paired.get("diff_ci95_lo")
         if diff is None or lo is None or diff < 0 or lo < 0:
             reasons.append("não inferioridade v3×v2 não demonstrada pelo IC95 pareado")
+    criteria = f"n_rotulada>={min_labelled}, E[R]liquido>0, diff_ic95>0"
+    if required:
+        criteria += f", pares_v2v3>={min_paired} com operar e v3>=v2 pareado"
+    else:
+        criteria += " (pareamento v2×v3 não aplicável: nenhum braço LLM na central)"
     return {"ready_for_human_approval": not reasons, "reasons": reasons,
             "groups": group_decisions, "pairing": "required" if required else "not_applicable",
             "requires_human": True, "auto_gate": False,
-            "criteria": f"n_rotulada>={min_labelled}, E[R]liquido>0, diff_ic95>0, pares_v2v3>={min_paired} com operar e v3>=v2 pareado"}
+            "criteria": criteria}

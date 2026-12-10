@@ -106,6 +106,9 @@ ICT_TIMEFRAMES = [part.strip().upper() for part in os.getenv("ICT_TIMEFRAMES", "
 ICT_HTF_TIMEFRAME = os.getenv("ICT_HTF_TIMEFRAME", "H4").strip().upper()
 ICT_BARS = int(os.getenv("ICT_BARS", "400"))
 ICT_PROXIMITY_ATR = float(os.getenv("ICT_PROXIMITY_ATR", "0.5"))
+# M15 cache depth for value-profile sessions: 90-day window needs ~8640 bars
+# (96/d); keep 10000 so VP never truncates its own history again.
+ICT_VP_BARS_KEEP = int(os.getenv("ICT_VP_BARS_KEEP", "10000"))
 ICT_ALERT_COOLDOWN_SECONDS = int(os.getenv("ICT_ALERT_COOLDOWN_SECONDS", "1800"))
 ICT_TICK_POLL_SECONDS = float(os.getenv("ICT_TICK_POLL_SECONDS", "20"))
 # Previous-session value-profile diagnostic: queued explicitly, processed only
@@ -257,17 +260,16 @@ except ValueError:
 if not isinstance(ICT_ENGINE_CONFIG, dict):
     ICT_ENGINE_CONFIG = {}
 
-# Fase 3 — AI reviewer (NVIDIA NIM: MiniMax, plus Drex). The
-# credential comes from the project AI settings above; this block holds the
-# ICT-specific runtime knobs. (VyceAI arms removed on 2026-11-25 — see
-# ICT_AI_MODELS below.)
+# Fase 3 — AI reviewer (Drex only in the ICT central; MiniMax removed
+# 2026-12-09 — see ICT_AI_REMOVED_ARMS below). The credential comes from
+# the project AI settings above; this block holds the ICT-specific runtime
+# knobs. (VyceAI arms removed on 2026-11-25 — see ICT_AI_MODELS below.)
 ICT_AI_ENABLED = os.getenv("ICT_AI_ENABLED", "true").lower() == "true"
 # Task 11 (H3/H7): prompt version for the ICT AI reviewer. "v2" (default) keeps
 # the live shadow race untouched; "v3" switches to the context-aware prompt
 # (ict-review-input-v3 + review_v3) — a measured, reversible rollout switch.
 ICT_REVIEW_PROMPT_VERSION = os.getenv("ICT_REVIEW_PROMPT_VERSION", "v2").lower()
 ICT_AI_COHORT_ID = os.getenv("ICT_AI_COHORT_ID", "ict-shadow-2026-12-01").strip() or "ict-shadow-2026-12-01"
-ICT_AI_PAIRED_PROMPTS = os.getenv("ICT_AI_PAIRED_PROMPTS", "false").lower() == "true"
 # Budget sized for the full model race: worst case is 5 arms x 5 candidates x 2
 # calls (schema retry) = 50 calls per cycle, plus on-demand reviews. The old
 # default (45/hour) throttled every cycle mid-race; cost is explicitly accepted.
@@ -290,16 +292,25 @@ ICT_AI_TRANSIENT_ERRORS = ("error:timeout", "error:upstream", "error:empty_conte
 # arm is not diluted.
 from services.ai.settings import REMOVED_MODELS as ICT_AI_REMOVED_MODELS, is_removed_model as _removed_ai_model
 
+# Central de IA: only Drex remains. The canonical MiniMax arm is excluded
+# even when a stale ICT_AI_MODELS env still lists it, so it cannot be
+# reactivated by old configuration. (MiniMax remains the generic chat
+# default in services/ai/settings.py for trade-history insights, which
+# are not part of the ICT central.)
+ICT_AI_REMOVED_ARMS = ("minimaxai/minimax-m3.1-flash",)
+
 ICT_AI_MODELS = [m.strip() for m in os.getenv(
-    "ICT_AI_MODELS", "minimaxai/minimax-m3.1-flash,drex-max-finance").split(",") if m.strip() and not _removed_ai_model(m)]
+    "ICT_AI_MODELS", "drex-max-finance").split(",") if m.strip() and not _removed_ai_model(m)
+    and m.strip().lower() not in ICT_AI_REMOVED_ARMS]
 # Explicit historical arms. The maintenance command deletes only this narrow
 # allow-list; active race evidence is never removed by an automatic migration.
 ICT_AI_RETIRED_MODELS = (
     # VyceAI arms removed on 2026-11-25 (tier/permission revoked upstream; no
     # valid readings after 18/11). MiniMax was promoted to NVIDIA principal
     # under its canonical id (minimaxai/...), so the old anyrouter id is retired.
+    # MiniMax (canonical id) was removed from the central on 2026-12-09.
     "deepseek-4.1-flash-1017", "claude-sonnet-4-6-pro", "glm-5.3-flash",
-    "minimax/minimax-m3.1-flash",
+    "minimax/minimax-m3.1-flash", "minimaxai/minimax-m3.1-flash",
     "deepseek-v4.1", "claude-sonnet-4-6", "glm-5.3",
     "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-luna",
     # The :free tier no longer exists upstream (403 model_not_granted); the
