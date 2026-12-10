@@ -139,6 +139,34 @@ additive = json.loads((ROOT/'docs/research/baselines/2026-12-10-integration-sour
 names.update(additive['source_manifest'])
 ```
 
+### Condições do revisor incorporadas (verificado executando)
+
+- **Contagem disjunta = 17** (a soma "18" contava duas vezes): VP core 5
+  (`value_profile`, `vp_api`, `vp_observations`, `vp_runner`, `vp_metrics`)
+  + teste VP 1 (`tests/test_ict_vp_storage.py`) + IA 3 (`ai/runtime`, `ict/ai_cohorts`,
+  `ict/ai_command`) + backtest 3 (`backtest_adapters`, `backtest_contract`,
+  `backtest_matrix`) + `context/shared_contract` 1 + `economics_policy` 1 +
+  dst-shadow 2 (`dst_shadow_dashboard`, `dst_shadow_filters`) + store 1
+  (`storage/dst_shadow_store`) = **17**. Recalculado sobre a árvore final.
+- **Declarados também mudaram:** dos 522 do manifesto de 01/12, **54 mudaram**
+  de conteúdo, **468 estão byte-idênticos**, 0 ausentes (sha256 conferido um a um).
+  Ou seja: a geração do manifesto aditivo deve **re-hashar as 539 chaves** com os
+  bytes atuais e listar os 54 alterados + 17 novos como o delta re-aprovado;
+  os 468 intactos funcionam como checksum de sanidade da geração (devem bater
+  com o predecessor). Manter os hashes antigos dos 54 seria aprovar um código
+  que não é o que está na árvore.
+- **Colisão de chaves falha, não escolhe:** o script de geração deve afirmar
+  `novos ∩ herdados = ∅`; se um dia houver sobreposição, valores divergentes
+  para a mesma chave devem **abortar** (no gerador e no loader), nunca resolver
+  em silêncio — no fixture atual os valores são ignorados (re-hash ao vivo),
+  então a guarda pertence à geração e ao manifesto, não ao teste.
+- **SHA append-only:** o novo manifesto ganha seu sha registrado em arquivo de
+  evidência **novo** (padrão `docs/research/evidence/*-sha256.csv`), sem tocar
+  no CSV de 02/12 que pina o manifesto de 01/12.
+- **Ordem:** gerar o manifesto **por último**, depois das correções dos itens
+  2 e 4 (que alteram `dst_shadow_*`, `economics_policy`, `backtest_*` — todos
+  dentro da clausura). Manifesto gerado antes nasce obsoleto.
+
 ### Alternativas rejeitadas
 
 - **Editar `2026-12-01.json` no lugar:** `docs/research/evidence/2026-12-02-offline-metrics-sha256.csv:39`
@@ -231,6 +259,25 @@ do tracker do ledger; `capture_from_worker(worker, ...)` (`:92`) usa
 existe no tracker mantido. Flag desligada por padrão (`getattr(..., False)`) e
 import dentro do `try` — desligado nem importa o módulo.
 
+### Condições do revisor incorporadas
+
+- **Captura estreita e observável:** o gancho do worker deve capturar apenas
+  `Exception` (nunca `BaseException`/`CancelledError`), com `logger.warning` **e**
+  contador (`self._dst_shadow_failures`) incrementado — falha de shadow nunca é
+  silenciosa. Nota: `capture_from_worker` já captura `Exception` internamente
+  (`dst_shadow_capture.py:122`); o `try` do worker é a segunda camada.
+- **Paridade executada (não só leitura):** rodado sobre tracker real com sinais
+  sintéticos que abrem trade — `process_bars` sem `intent_factory` e com
+  `intent_factory` retornaram eventos **idênticos** (`opened dst-1`, mesmo
+  entry/exit). Com `intent_factory` levantando `RuntimeError`, a exceção
+  **propaga** para fora de `process_bars` — no worker, o `except` por símbolo
+  (`alert_worker.py:1393`) a contém e a captura (que só roda após o retorno)
+  é simplesmente pulada: eventos do ledger ficam intactos por construção.
+- **Testes restaurados sem afrouxar asserts:** ao readaptar os testes do commit
+  descartado (`39908d1`), a revisão deve diffar as linhas de `assert` contra o
+  original — só o setup do helper (âncoras de tempo) pode mudar; contagens de
+  alertas/trades/observações e decisões registradas devem ser as mesmas.
+
 ### Alternativas rejeitadas
 
 - **Restaurar o fluxo inline antigo:** ele é anterior à auditoria de durabilidade
@@ -294,6 +341,25 @@ Adicionar um teste que exercite o caminho com o `signal_series` **real**
 (702 barras sintéticas bastam), afirmando que a abertura é processada e a
 intenção é registrada no tracker, sem o log `dema supertrend alert failed`.
 Isso impede que uma futura troca do helper reintroduza o acesso direto.
+
+---
+
+### Adendo de verificação (executado na árvore final)
+
+Duas defesas independentes já presentes, medidas executando:
+
+1. O `signal_series` mantido emite stubs **com** `time`
+   (`services/dema_supertrend_indicators.py:241`:
+   `return {"ready": False, "time": str(bars[i].get("time") or "")}`) —
+   os 398 stubs de warmup têm `time`; só `ready=False` os distingue.
+2. O `intent_inputs` mantido usa `.get("time")` (acima).
+
+Mutação executada em nível de linha: trocar `.get("time")` por `["time"]`
+**não** falha mais com o `signal_series` real atual (stubs têm `time`), mas
+falha com `KeyError` diante de um stub sem `time` injetado à mão — ou seja, o
+teste de guarda proposto deve injetar o stub sem `time` para pinar a
+tolerância do `.get`, e pinar separadamente o formato do stub. Sem isso, o
+teste verde não prova nada sobre a linha 1368.
 
 ---
 
@@ -382,6 +448,37 @@ Rejeitada: manter as taxas hardcoded (viola a decisão G2); ligar o guard só na
 fachada (quem chama `engine.run` direto escapa — a recusa tem de ser fail-closed
 no ponto de cálculo).
 
+### Condições do revisor incorporadas
+
+- **Varredura de literais executada:** no caminho modular
+  (`services/backtest/`, `backtest_contract.py`, `backtest_matrix.py`,
+  `economics_policy.py`, `tp_calculator.py`) o único foco de taxas inventadas
+  é o bloco do engine acima (`fallback_rates` em `engine.py:373-388`);
+  adapters/matrix não contêm literais de câmbio.
+- **`failed_run` não improvisado:** como o `create_empty_result` modular não
+  aceita `error=` (verificado na assinatura), a proposta é estendê-lo com
+  parâmetro **opcional retrocompatível** `error: Optional[str] = None` —
+  um único tipo de resultado para persistência/matriz/UI, onde `error`
+  presente distingue "falha de run" de "zero trades legítimo" (a spec G3 já
+  separa `Error = run failed` de `empty_run = status succeeded`). O guard
+  retorna esse resultado por run/símbolo (não levanta exceção): numa matriz
+  N×M a célula falha isolada e as demais continuam — nunca derruba o lote.
+- **Direcional definido:** o valor direcional é o do `symbol_info` no início
+  do run (não há série temporal de tick-values nas barras — não existe
+  look-ahead possível aqui); o lado profit/loss vem do próprio MT5
+  (`trade_tick_value_profit/loss`), coerente com a direção, e a **mesma**
+  função (`calculate_trade_profit`) e a **mesma** fonte servem fechamento e
+  MTM. Teste de reconciliação que cobre: fechar exatamente no preço do MTM
+  do último bar deve reproduzir o unrealized marcado (mesmo número).
+  Pares sem metadata verificada no contrato de economia → `blocked`
+  (fail-closed), nunca conversão estimada.
+- **Evidência RED executada:** os testes do guard extraídos dos commits
+  forenses (scratch, sem tocar no repo) contra o engine modular atual:
+  **10 failed / 4 passed** (`test_backtest_economics_policy` 5F,
+  `test_currency_guard` 5F). Devem ficar verdes após a fiação; atenção —
+  ao restaurar, conferir falha a falha (duas das falhas de mesmo-moeda podem
+  ser drift de fixture `engine_env`, não do guard).
+
 ### Verificação
 
 Restaurar `tests/backtest/conftest.py` + os dois arquivos de teste do guard e
@@ -450,14 +547,64 @@ impedindo qualquer chamada de rede real.
 
 ---
 
+### Condições do revisor incorporadas
+
+- **A ordem é provável bug, não intenção:** o gate `not_configured`
+  (`ai_reviewer.py:379-382`) foi introduzido em 2026-10-27 (`a5522bf`);
+  o roteamento drex só chegou em 2026-11-05 (`c400cc9`) / 2026-11-17
+  (`2fbb115`) **depois** do gate, sem isenção para o braço drex. Quem
+  confirmou isso foram as datas, não leitura de intenção — os donos devem
+  confirmar; se for bug (provável), a proposta A mascara o problema em vez
+  de corrigi-lo.
+- **A hermético de verdade:** o braço `drex-*` resolve para o provedor 4
+  (`settings.py:65-68`, `METATRADER_DASH_AI4_API_KEY`) — o monkeypatch do
+  fixture irmão (`settings.api_key`, AI3) **não** destrava o braço drex.
+  Executado nas duas condições: sem a variável → falha `not_configured`;
+  com `METATRADER_DASH_AI4_API_KEY` dummy no ambiente → passa. A forma
+  hermética é `monkeypatch.setenv("METATRADER_DASH_AI4_API_KEY", "sk-test")`
+  no teste (independe de nome de função interna e de `.env.ai`).
+- **Sem skip:** coerente com o relatório de reconciliação — nada de
+  `skipif` por ausência de chave. **B fica como pendência explícita com dono**
+  (donos do `AiReviewer`/ICT-AI): isentar arms `drex-*` do gate de provider,
+  com teste próprio afirmando drex funcionando sem nenhuma chave LLM.
+
+---
+
+## Fotografia da suíte na branch integrada (commit `6d2eb86`)
+
+Contagem por chunk (sem sobreposição de escopo), para comparação futura —
+não substitui a baseline do step0, é uma fotografia nova:
+
+| Chunk | Resultado |
+|---|---|
+| top-level a–d | 540 passed + 2F (DST timeframe; verdes após o flip do dema, verificado no gate da R5) |
+| top-level e–o | 1012 passed + 1F ambiental (item 5) |
+| top-level p–z | 340 passed + 1F fingerprint (dashboard) |
+| tests/research (exc. end_to_end) | 786 passed + 36F/3E fingerprint (após descarte do teste de risco-zero legado) |
+| tests/research/test_end_to_end.py | 7 passed + 8F fingerprint |
+| tests/backtest (gate R5) | 57 passed (inclui economics puros e market-close) |
+| JS (`node --test tests/*.test.mjs` + presentation) | 105/105 |
+| `vite build` | OK |
+
+Total de falhas residuais ativas: **45F+3E fingerprint (item 1) + 1F ambiental
+(item 5)**. Itens 2 e 4 não têm teste vermelho hoje porque os testes que os
+exercitavam foram descartados com o legado — restaurá-los é parte das propostas.
+
+---
+
 ## Encerramento
 
 Nenhum destes itens bloqueia o merge em si: a branch integrada está verde em
 tudo exceto os 45+3 de fingerprint (item 1) e este 1 ambiental (item 5) — e
 os itens 2 e 4 são lacunas de fiação herdadas do código mantido, não
 regressões do merge (o item 3, que era um bug real no estado intermediário,
-já estava corrigido na árvore final pelo merge forense). Ordem sugerida:
-**4** (dinheiro correto), **2** (religa experimento), **1** (destrava
-research), **5** (higiene). Para cada um: teste vermelho primeiro reproduzindo o sintoma
-com o código real (nunca com dublês que escondam o caminho defeituoso), correção
-mínima, suíte do subsistema verde.
+já estava corrigido na árvore final pelo merge forense). Sequência segura:
+**código** (4 G2, depois 2 shadow) → **testes** restaurados/adaptados
+(vermelhos antes, verdes depois — evidência do item 4 já executada) →
+**manifesto + sha append-only** (item 1, por último no código) → **suíte
+completa + build** como nova fotografia. Os testes restaurados mudam a
+contagem: o resultado final **não** será comparável à baseline antiga
+(1401 passed/5 failed no step0) — registrar a nova fotografia com o commit
+correspondente, sem sobrescrever a baseline atual. Para cada item: o teste
+do sintoma com o código real primeiro (nunca com dublês que escondam o
+caminho defeituoso), correção mínima, suíte do subsistema verde.
