@@ -117,6 +117,11 @@ from pathlib import Path
 # 0) árvore limpa: o campo commit precisa corresponder aos bytes hasheados
 assert subprocess.run(['git','status','--porcelain'],capture_output=True,text=True).stdout.strip() == '', \
     'árvore não está limpa — commite antes de gerar o manifesto'
+# base do hash = bytes do working tree (autocrlf=true, w/crlf — verificado: os 468
+# intactos conferem com o predecessor SOMENTE nessa base; sem .gitattributes no repo).
+eol = subprocess.run(['git','ls-files','--eol'],capture_output=True,text=True).stdout
+cobertos = [l for l in eol.splitlines() if any(l.endswith('\t'+k) or l.rstrip().endswith(k) for k in ('.py',))]
+assert cobertos and all('w/crlf' in l for l in cobertos), 'EOL divergente: abortar em vez de gerar hash de outra base'
 HEAD = subprocess.run(['git','rev-parse','HEAD'],capture_output=True,text=True).stdout.strip()
 
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -219,6 +224,8 @@ for path, old in man0.items():
 man = {k: sha(k) for k in sorted(set(man0) | novos)}
 out = {'approval_reference': 'branch-consolidation:2026-12-10:integration-additive-superset',
        'approved_patch_hashes': [], 'commit': HEAD, 'schema_version': 1,
+       'predecessor_commit': base['commit'], 'reviewed_range': f"{base['commit']}..{HEAD}",
+       'hash_basis': 'working-tree bytes (autocrlf=true, w/crlf; sem .gitattributes)',
        'source_manifest': man,
        'predecessor': 'docs/research/baselines/2026-12-01.json',
        'added_sources': sorted(novos), 'superseded_sources': sorted(SUPERSEDE)}
@@ -229,7 +236,18 @@ PYEOF
 git add -f docs/research/baselines/2026-12-10-integration-sources.json
 # 4) check pós-geração (independente): re-hashar tudo e conferir + registrar sha append-only
 python -c "import json,hashlib; m=json.load(open('docs/research/baselines/2026-12-10-integration-sources.json'))['source_manifest']; bad=[k for k,v in m.items() if hashlib.sha256(open(k,'rb').read()).hexdigest()!=v]; assert not bad, bad; print('check OK:', len(m), 'entradas conferem')"
-echo "$(sha256sum docs/research/baselines/2026-12-10-integration-sources.json)" >> docs/research/evidence/2026-12-10-integration-sources-sha256.csv
+python - <<'PYEOF'
+import csv, hashlib
+from pathlib import Path
+src = Path('docs/research/baselines/2026-12-10-integration-sources.json')
+row = [str(src), src.stat().st_size, hashlib.sha256(src.read_bytes()).hexdigest()]
+out = Path('docs/research/evidence/2026-12-10-integration-sources-sha256.csv')
+new = not out.exists()
+with out.open('a', newline='', encoding='utf-8') as fh:
+    w = csv.writer(fh)
+    if new: w.writerow(['path', 'bytes', 'sha256'])   # mesmo esquema do CSV de 02/12
+    w.writerow(row)
+PYEOF
 git add docs/research/baselines/2026-12-10-integration-sources.json docs/research/evidence/2026-12-10-integration-sources-sha256.csv
 ```
 
@@ -266,6 +284,27 @@ names.update(additive['source_manifest'])
 - **Ordem:** gerar o manifesto **por último**, depois das correções dos itens
   2 e 4 (que alteram `dst_shadow_*`, `economics_policy`, `backtest_*` — todos
   dentro da clausura). Manifesto gerado antes nasce obsoleto.
+
+- **Base dos hashes (EOL) verificada:** não há `.gitattributes`; nesta máquina
+  `core.autocrlf=true` e os arquivos estão `i/lf w/crlf`. Dos 522 declarados,
+  os 468 intactos conferem com o predecessor **somente** nos bytes do working
+  tree (CRLF) — 0 conferem nos bytes LF do repo. A geração deve afirmar esse
+  modo (`git ls-files --eol` = `w/crlf` nos arquivos cobertos) e registrar
+  `hash_basis` no manifesto; numa máquina com checkout LF o mesmo commit
+  produziria hashes diferentes. Normalizar via `.gitattributes` é decisão
+  separada dos donos (re-hasha tudo, inclusive as 468 intactas).
+- **Geração não é aprovação:** `approval_reference` é só uma string. Registrar
+  `reviewed_range: 15bb796..HEAD` no manifesto e imprimir o delta (54 superseded
+  + 17 novos) para revisão humana dos diffs **antes** de assinar a referência —
+  é esse intervalo que os donos aprovam, não o ato de gerar.
+- **Limites do cálculo de clausura:** o script usa privados
+  (`_imports_and_resources`, `_local_paths`) e assume o índice `[0]` do retorno —
+  frágil, mas quebra alto se a assinatura mudar (aceitável para ferramenta de
+  geração única). E ele só vê imports **estáticos**: o `capture_code` também
+  barra módulos locais já carregados em `sys.modules` (fingerprints.py:213-222),
+  que a clausura estática pode não enxergar. O aceite real é a suíte ir de
+  45F+3E a **0** rodando `capture_code` de verdade — se restar vermelho, iterar
+  a clausura com a lista vinda das próprias mensagens de erro.
 
 ### Alternativas rejeitadas
 
@@ -433,29 +472,41 @@ Mutação executada em nível de linha: com o `signal_series` final, trocar
 sintético sem `time` injetado à mão, o acesso direto levanta `KeyError` e o
 `.get` não. Ou seja: a tolerância do `.get` só é pinável com stub injetado.
 
-### Testes de guarda propostos (dois, unificados)
+### Testes de guarda propostos (dois, com o caso de borda)
 
 ```python
 def test_intent_inputs_tolerates_stub_without_time(monkeypatch):
-    # injeta um stub {"ready": False} SEM "time" no início de sigs e um
-    # open_sig real no fim: intent_inputs deve achar o índice certo do sinal
-    # real (não o do stub) e montar o prefixo causal correto.
+    # 1) stub {"ready": False} SEM "time" injetado no início de sigs +
+    #    open_sig real no fim: intent_inputs deve achar o índice do sinal
+    #    real (não o do stub) e montar o prefixo causal correto.
+    #    É este teste que falha sob a mutação .get -> [] (executado em
+    #    nível de linha na investigação: com stub injetado, [] levanta
+    #    KeyError e .get não).
     ...
 
 def test_real_signal_series_stub_carries_time():
     sigs = signal_series(bars(702))
-    assert all("time" in s for s in sigs)   # pina o formato do stub real
+    assert all("time" in s for s in sigs)   # pina o formato do stub real atual
 ```
 
-### Caso de borda a decidir pelos donos
+### Caso de borda a decidir pelos donos (com custo explícito)
 
 Se o **sinal de abertura** não tiver `time`, `open_time` vira `""` e casa com
 o primeiro stub sem `time` → índice errado em silêncio e prefixo vazio.
 A tolerância atual protege os stubs na lista, **não** um `open_sig` inválido.
-Proposta para os donos decidirem (com teste pinando a escolha): guarda
-explícita no início de `intent_inputs` — `if not open_time: raise ValueError(...)`
-(erro visível no log por símbolo) em vez de casamento silencioso com `""`.
-Não aplicar sem essa decisão.
+Duas saídas, com consequências diferentes que o teste deve afirmar
+(incluindo o que acontece com os **outros eventos/trades do mesmo ciclo**):
+
+- **Lançar** (`raise ValueError` em `intent_inputs`): a exceção sai de
+  `process_bars` (paridade executada: factory que levanta **propaga**) e cai
+  no `except` por símbolo do worker — o ciclo **daquele símbolo** é abortado
+  (eventos posteriores dele no mesmo ciclo se perdem; demais símbolos seguem).
+- **Pular só a intent:** exige que o tracker trate a exceção por sinal
+  (mudança no tracker, não só no worker) — o ciclo continua, só aquela
+  abertura não vira intent. Mais código, menos dano colateral.
+
+Não aplicar nenhuma das duas sem a decisão registrada; o teste escolhido
+precisa afirmar o destino dos outros eventos do ciclo, não só o do sinal ruim.
 
 ---
 
@@ -495,10 +546,10 @@ def default_economics_policy() -> EconomicsPolicy:   # lê shared-contracts/mt5_
 e `services/backtest/profit.py` com seleção direcional
 (`tick_value_profit` se lucro, `tick_value_loss` se prejuízo, com fallback).
 Descartado com o engine legado: a fiação que chamava `resolve()` no início do
-run e recusava/saneava (`create_empty_result(error=...)` na versão antiga;
-**atenção:** o `create_empty_result` modular atual *não* aceita `error=` — usar
-o envelope estruturado do próprio modular, como já faz o erro
-`SYMBOL_INFO_UNAVAILABLE` em `engine.py:403-408`), mais os testes
+run e recusava/saneava (na versão antiga via campo `error` do resultado;
+**atenção:** o `create_empty_result` e o `BacktestResult` modulares atuais
+*não* têm esse campo — verificado nas assinaturas —, então a proposta abaixo
+o estende retrocompativelmente, junto com o campo no modelo), mais os testes
 `test_backtest_economics_policy.py`/`test_currency_guard.py` e o fixture
 `tests/backtest/conftest.py` (recuperáveis dos commits forenses `84f12b3`/`0bc7903`).
 
@@ -515,19 +566,22 @@ No ponto de extração de `symbol_info` do engine modular (hoje em
             economics = self.economics_policy.resolve(
                 symbol=symbol, server=account_server, account_currency=account_currency)
             if economics.get("economics_basis") != "verified_metadata":
-                return create_empty_result(symbol, timeframe, user_start_date, user_end_date,
-                    error=f"ECONOMICS_BLOCKED: 
-                    f"Unverified economics for '{symbol}': {economics.get('economics_reason', 'blocked')}",
-                    symbol=symbol, timeframe=timeframe,
-                    strategy=type(strategy).__name__ if strategy else "")
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date,
+                    error=(f"ECONOMICS_BLOCKED: Unverified economics for '{symbol}': "
+                           f"{economics.get('economics_reason', 'blocked')} "
+                           f"(currency_profit={profit_currency!r}, "
+                           f"account_currency={account_currency!r}). P&L is refused."),
+                )
             tick_value_profit = getattr(symbol_info, "trade_tick_value_profit", None)
             tick_value_loss = getattr(symbol_info, "trade_tick_value_loss", None)
             if economics.get("directional") and (
                     tick_value_profit is None or tick_value_profit <= 0
                     or tick_value_loss is None or tick_value_loss <= 0):
-                return create_empty_result(symbol, timeframe, user_start_date, user_end_date,
-                    error=f"ECONOMICS_BLOCKED: 
-                    f"Directional tick values are required for '{symbol}'.", ...)
+                return create_empty_result(
+                    symbol, timeframe, user_start_date, user_end_date,
+                    error=f"ECONOMICS_BLOCKED: Directional tick values are required for '{symbol}'.",
+                )
             if tick_value_profit is None or tick_value_profit <= 0:
                 tick_value_profit = tick_value
             if tick_value_loss is None or tick_value_loss <= 0:
@@ -542,22 +596,26 @@ fechar prejuízo em `-10.0`, caso do teste descartado): adicionar os dois
 parâmetros à assinatura de `_close_trade` (default `None`) e os kwargs nas
 chamadas fecha o circuito mantendo compatibilidade com chamadores antigos.
 
-**Vocabulário único de falha (decisão desta proposta):** `failed_run`
-(`services/backtest_contract.py`) devolve um **envelope dict**
-(`status="failed"`, `error={code,message}`) para a camada API/fachada — é o que
-o caminho `SYMBOL_INFO_UNAVAILABLE` (`engine.py:403-408`) já retorna hoje.
-O guard, porém, roda **dentro** do engine, cujos demais caminhos devolvem
-`BacktestResult`; misturar dict ali quebraria persistência/matriz/UI que
-consomem `BacktestResult`. Portanto o guard usa **um só** mecanismo:
-`create_empty_result(..., error=msg)` estendido (parâmetro opcional,
+**Vocabulário único de falha (decisão desta proposta) — com a premissa corrigida:**
+o tipo de retorno do engine **já é misto hoje**: o caminho
+`SYMBOL_INFO_UNAVAILABLE` (`engine.py:403-408`, verificado na árvore final)
+retorna o envelope dict de `failed_run` (`services/backtest_contract.py`,
+`status="failed"`) do meio de um método anotado `-> BacktestResult`, enquanto
+os demais caminhos devolvem `BacktestResult`. Portanto não se trata de
+"não misturar" — trata-se de **unificar**: o guard usa
+`create_empty_result(..., error=msg)` estendido (parâmetro opcional
 retrocompatível) sobre um `BacktestResult` que ganha o campo `error`
-— aliás hoje o modelo modular nem tem o campo `error` (ver classificação RED
-abaixo). Matriz/UI devem excluir células com `error` presente de médias e
-rankings: hoje `services/backtest_matrix.py` não referencia `error`/`failed`/
-`status` (grep vazio) — essa exclusão precisa ser implementada **e testada**
-(célula bloqueada fora de média/ranking, demais células intactas), não presumida.
-A falha é **por run/símbolo** (retorna resultado, não levanta): numa matriz
-N×M a célula correspondente falha isolada e o lote continua.
+(hoje o modelo modular nem tem esse campo — ver RED classificado abaixo),
+e **o mesmo commit migra o call site `SYMBOL_INFO_UNAVAILABLE` para o mesmo
+mecanismo**, acabando com o tipo misto em vez de somar mais um desvio.
+`failed_run` continua existindo como envelope da camada API/fachada; ele só
+não é mais retornado pelo engine. **Atomicidade obrigatória:** guard +
+exclusão de células com `error` de médias/rankings em `backtest_matrix.py`
+(hoje o arquivo não referencia `error`/`failed`/`status` — grep vazio) vão
+**na mesma mudança**, com teste de agregação N×M cobrindo célula bloqueada
+fora de médias/rankings e demais células intactas. Só o guard, sem a
+exclusão, faria runs bloqueados entrarem como zero trades nas médias.
+A falha é **por run/símbolo** (retorna resultado, não levanta).
 
 **Snapshot cambial (semântica temporal honesta):** os valores de
 `symbol_info` são um retrato do início do run —.tick values e câmbio de
@@ -571,17 +629,30 @@ e documentar que P/L em moeda da conta fora de `verified_metadata` é
 **aproximado por construção** — mais um motivo para o fail-closed quando a
 metadata não está verificada no contrato versionado.
 
-**Classificação dos REDs (executado, engine modular atual):** 10F/4P.
-Nove falhas são `AttributeError: 'BacktestResult' object has no attribute
-'error'` — incluindo os casos de sucesso (`verified_foreign...`,
-`same_usd...`, `same_jpy...`): **não** é quebra da identidade cambial
-(taxa 1), é o campo `error` ausente no modelo, mascarando as asserções
-seguintes. A décima é `KeyError: 'economics_version'` no relatório
-(chaves econômicas ausentes no reporting modular). Depois de restaurado o
-campo, o caso direcional (`test_directional_symbol_uses_loss_value`, espera
-`-10.0` com loss=20/profit=12) ainda depende do repasse de kwargs acima —
-classificar de novo nesse ponto. Nenhum assert restaurado pressupõe série
-temporal de câmbio (conferido nos dois arquivos).
+**RED em duas etapas (executado, engine modular atual):**
+*Estágio 0 (como está):* **10F/4P** — 9× `AttributeError: 'BacktestResult'
+object has no attribute 'error'` (o modelo modular não tem o campo; isso
+**não** prova ausência do guard, só a do campo — e mascara os asserts
+seguintes, inclusive nos casos de sucesso) e 1× `KeyError:
+'economics_version'` no relatório.
+*Estágio A (só o campo `error`, via shim em scratch, zero mudança de
+comportamento):* **9F/5P**. `test_same_usd_currency_does_not_convert`
+**passa** — para USD a identidade (sem conversão) está intacta.
+Classificação das 9 restantes:
+`unverified_blocked`, `directional_requires_both`,
+`foreign_rejected`, `missing_account`, `zero_tick` — *guard ausente*
+(esperavam rejeição; o engine prossegue);
+`verified_foreign` — *conversão USD aplicada apesar de metadata verificada*
+(valores divergem);
+`same_jpy` — **quebra de identidade real**: o engine assume conta em USD
+hardcoded e aplica `JPY→USD` mesmo com conta em JPY;
+`directional_uses_loss` (-10.0 esperado) — *sem repasse direcional*
+(fallback `tick_value` no lugar de loss=20);
+`result_report` — *chaves econômicas ausentes no reporting* (independe do guard).
+*Estágio B (proposta completa: guard + repasse + matriz):* todas devem
+ficar verdes — é o critério de aceite, a executar pelos donos (não executado
+aqui porque seria alteração de código). Nenhum assert restaurado pressupõe
+série temporal de câmbio (conferido nos dois arquivos).
 
 Rejeitada: manter as taxas hardcoded (viola a decisão G2); ligar o guard só na
 fachada (quem chama `engine.run` direto escapa — a recusa tem de ser fail-closed
@@ -611,15 +682,11 @@ no ponto de cálculo).
   do último bar deve reproduzir o unrealized marcado (mesmo número).
   Pares sem metadata verificada no contrato de economia → `blocked`
   (fail-closed), nunca conversão estimada.
-- **Evidência RED executada e classificada:** os testes do guard extraídos
-  dos commits forenses (scratch, sem tocar no repo) contra o engine modular
-  atual: **10 failed / 4 passed**. Classificação falha a falha (abaixo):
-  9× `AttributeError: 'BacktestResult' object has no attribute 'error'`
-  (inclusive os casos de sucesso `verified_foreign`, `same_usd`, `same_jpy`
-  — **não** é quebra da identidade cambial, é o campo ausente mascarando os
-  asserts seguintes) e 1× `KeyError: 'economics_version'` no relatório.
-  Devem ficar verdes após a fiação; o caso direcional (`-10.0`) só é
-  avaliável depois do campo `error` existir (aí entra o repasse de kwargs).
+- **Evidência RED em duas etapas** (estágio 0 e estágio A executados em
+  scratch, sem tocar no repo; estágio B é o critério de aceite da correção):
+  ver tabela na proposta acima. Ponto central: as 9 falhas por campo ausente
+  não provam ausência do guard — o estágio A separa o que é campo (resolvido
+  comрани o campo) do que é comportamento (guard/repasse/matriz).
 
 ### Verificação
 
@@ -668,8 +735,11 @@ que o merge do ict-ai resolveu *nos testes dele* com o fixture abaixo.
 exatamente isto; é o padrão estabelecido no repo):
 
 ```python
-monkeypatch.setattr(settings, "api_key", lambda: "sk-test")
-monkeypatch.setattr(config, "ICT_AI_MODELS", ["deepseek-v4.1"])
+# o braço drex usa o provedor 4 (settings.py:65-68) — NÃO o api_key/AI3 do
+# fixture irmão. A forma hermética é a variável do provedor 4:
+monkeypatch.setenv("METATRADER_DASH_AI4_API_KEY", "sk-test")
+# executado nas duas condições: sem a variável -> not_configured (falha);
+# com ela -> passa. Sem skip em nenhum dos casos.
 ```
 
 **(B) Produção — drex não precisa de provider LLM:** pular a checagem das
@@ -729,9 +799,15 @@ não substitui a baseline do step0, é uma fotografia nova:
 | `vite build` | OK |
 
 Soma dos chunks acima: 540 + 1012 + 340 + 786 + 7 = **2685 passed** como
-executados (mais 2 verdes pós-flip do dema na R5 → 2687 efetivos), contra
-45F+3E fingerprint + 1F ambiental. Não comparável ao step0 (1401P/5F) —
-registrar cada fotografia futura com seu commit, sem sobrescrever esta.
+executados (contra 45F+3E fingerprint + 1F ambiental). Somando o gate de
+`tests/backtest` (57 no escopo do gate da R5, com sobreposição parcial de
+arquivos top-level já contados nos chunks) chega-se a ~2742 — mas isso
+**mistura estados**: as 2 falhas do chunk a–d foram medidas antes do flip
+do dema (verdes depois, no gate da R5). Portanto nenhuma soma aqui é
+fotografia de um commit só. A rodada completa final, num commit só, é a
+fotografia válida — registrar o resultado dela com o commit, sem
+sobrescrever a baseline do step0 (1401P/5F), que continua sendo a referência
+histórica. Os testes restaurados (itens 2/3/4) mudam a contagem de novo.
 
 Total de falhas residuais ativas: **45F+3E fingerprint (item 1) + 1F ambiental
 (item 5)**. Itens 2 e 4 não têm teste vermelho hoje porque os testes que os
