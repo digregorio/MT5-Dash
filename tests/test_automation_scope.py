@@ -210,3 +210,99 @@ def test_recalculate_on_covers_new_operation_by_default(tmp_path):
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
     watch.cycle()
     assert [i["tickets"] for i in mt5.installed_scopes] == [[101], [101, 202]]
+
+
+def test_unchanged_scope_and_target_installs_tp_only_once(tmp_path):
+    """Broker flood regression: price/spread/profit changes between cycles must
+    not re-trigger calculation or order modification. Only the target and the
+    scoped ticket set enter the signature, so unchanged inputs install once."""
+    control = _control(tmp_path)   # recalculate_on_new_operation=True (padrão)
+    mt5 = FakeMT5({101: "BTCUSD"})
+    watch = AutomationWatch(mt5, control, interval=999)
+    control.arm(True, mt5.get_automation_sample())
+
+    watch.cycle()
+    watch.cycle()
+    watch.cycle()
+
+    assert [i["tickets"] for i in mt5.installed_scopes] == [[101]]
+
+
+def test_new_operation_recalculates_once_then_freezes(tmp_path):
+    """A new scoped operation is the recalculation trigger — exactly once."""
+    control = _control(tmp_path)
+    mt5 = FakeMT5({101: "BTCUSD"})
+    watch = AutomationWatch(mt5, control, interval=999)
+    control.arm(True, mt5.get_automation_sample())
+
+    watch.cycle()
+    mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
+    watch.cycle()
+    watch.cycle()
+    watch.cycle()
+
+    assert [i["tickets"] for i in mt5.installed_scopes] == [[101], [101, 202]]
+
+
+def test_removed_operation_recalculates_once(tmp_path):
+    """A scoped ticket leaving changes the aggregate inputs, so the remaining
+    basket is recalculated exactly once — then frozen again."""
+    control = _control(tmp_path)
+    mt5 = FakeMT5({101: "BTCUSD", 202: "BTCUSD"})
+    watch = AutomationWatch(mt5, control, interval=999)
+    control.arm(True, mt5.get_automation_sample())
+
+    watch.cycle()
+    mt5.set_positions({101: "BTCUSD"})
+    watch.cycle()
+    watch.cycle()
+
+    assert [i["tickets"] for i in mt5.installed_scopes] == [[101, 202], [101]]
+
+
+def test_target_change_recalculates_once(tmp_path):
+    """Changing the plan target (new revision) is a real input change: one
+    recalculation with the new target, then frozen."""
+    control = _control(tmp_path)
+    mt5 = FakeMT5({101: "BTCUSD"})
+    watch = AutomationWatch(mt5, control, interval=999)
+    control.arm(True, mt5.get_automation_sample())
+    watch.cycle()
+
+    control.replace_plan({"enabled": True, "take_profit_enabled": True, "take_profit_value": 80.0})
+    control.arm(True, mt5.get_automation_sample())
+    watch.cycle()
+    watch.cycle()
+
+    assert mt5.installed_scopes == [
+        {"target": 50.0, "tickets": [101]},
+        {"target": 80.0, "tickets": [101]},
+    ]
+
+
+def test_failed_install_is_not_retried_until_inputs_change(tmp_path):
+    """A failed install must not become a 0.5s retry loop of calculations and
+    modification attempts: one attempt per (target, scope); a changed ticket
+    set is what allows the next attempt."""
+    attempts = []
+
+    class FailingInstallMT5(FakeMT5):
+        def install_aggregate_take_profit(self, target, tickets=None):
+            attempts.append(sorted(tickets or []))
+            return {"success": False, "confirmed": False,
+                    "errors": ["conversao_indisponivel"], "missing": []}
+
+    control = _control(tmp_path)
+    mt5 = FailingInstallMT5({101: "BTCUSD"})
+    watch = AutomationWatch(mt5, control, interval=999)
+    control.arm(True, mt5.get_automation_sample())
+
+    watch.cycle()
+    watch.cycle()
+    watch.cycle()
+    assert attempts == [[101]]
+
+    mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
+    watch.cycle()
+    watch.cycle()
+    assert attempts == [[101], [101, 202]]

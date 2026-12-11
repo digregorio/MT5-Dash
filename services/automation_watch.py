@@ -12,9 +12,10 @@ class AutomationWatch:
         self.mt5, self.control, self.interval = mt5_service, control, interval
         self._stop = threading.Event()
         self._thread = None
-        # Assinatura (alvo, tickets presentes) do último TP instalado com o
-        # recálculo automático desligado. Sem recálculo, o TP fica congelado:
-        # nova operação no mesmo ativo não dispara nenhuma reinstalação.
+        # Assinatura (revisão do plano, alvo, tickets do escopo) da última
+        # tentativa de instalação do TP. Mesma assinatura = TP congelado:
+        # preço/spread/profit mudam todo ciclo e nunca disparam recálculo
+        # nem modificação de ordem na corretora.
         self._tp_install_signature = None
 
     @property
@@ -153,13 +154,24 @@ class AutomationWatch:
         if installer is None:
             return True
         scope = self._scope_tickets(sample, recalculate=recalculate)
-        # Sem recálculo automático, o TP instalado no armamento fica congelado:
-        # só reinstala quando o alvo ou o conjunto de posições originais
-        # muda (ex.: uma delas fechou). Uma nova operação no mesmo ativo não
-        # dispara recálculo nem recebe o TP automático.
-        signature = (round(float(target), 8), tuple(sorted(scope))) if not recalculate else None
-        if signature is not None and signature == self._tp_install_signature:
+        # Signature of the aggregate calculation. Only real inputs enter it:
+        # the plan revision (target/rules as saved by the operator), the
+        # monetary target derived from them, and the scoped ticket set.
+        # Live price, spread and floating profit change every 0.5s cycle and
+        # must never trigger a recalculation or a broker order modification,
+        # so they are deliberately absent. A new scoped operation (or one
+        # leaving the scope) changes the ticket set and recalculates exactly
+        # once; with recalculation off the scope stays the arm-time set, so a
+        # new operation never enters the signature at all.
+        signature = (getattr(self.control, "revision", None),
+                     round(float(target), 8), tuple(sorted(scope)))
+        if signature == self._tp_install_signature:
             return True
+        # Record the attempt before trying: success or failure, this
+        # signature gets one shot. A failed install must not degrade into a
+        # 0.5s retry loop of calculations and modification attempts; the
+        # app-side evaluate() remains the fallback protection meanwhile.
+        self._tp_install_signature = signature
         try:
             result = installer(target, tickets=scope or None)
             if not isinstance(result, dict) or not result.get('success'):
@@ -171,8 +183,6 @@ class AutomationWatch:
                     return True
                 self.control.unavailable('server_side_tp_unconfirmed: ' + str(errors or (result or {}).get('missing')))
                 return False
-            if signature is not None:
-                self._tp_install_signature = signature
         except Exception as exc:
             self.control.unavailable('server_side_tp_error: ' + str(exc))
             return False
