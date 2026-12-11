@@ -82,6 +82,24 @@ class FinancialAlertChange(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class HistoryPoint(BaseModel):
+    """One curve reading. `positions` is deliberately not in the contract:
+    the chart consumes timestamp/profit/equity only, and full position rows
+    made this polled response ~15 MB (see 2026-12-11 zombie API report)."""
+
+    timestamp: str | None = None
+    account_key: str | None = None
+    profit: float | None = None
+    equity: float | None = None
+    balance: float | None = None
+
+
+class HistoryResponse(BaseModel):
+    items: list[HistoryPoint]
+    cycle: dict[str, Any]
+    scoped: bool
+
+
 def describe_event_loop(loop=None) -> str:
     """Class name of the running event loop ('none' outside one)."""
     if loop is not None:
@@ -379,7 +397,7 @@ def _enrich_positions_with_close(positions: list[dict[str, Any]], items: dict[st
     return out
 
 
-@app.get("/api/history")
+@app.get("/api/history", response_model=HistoryResponse)
 def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle")):
     """Operational curve. cycle=true starts at the current operation cycle
     (auto-reset on every new trade), so the chart follows the live trade."""
@@ -388,16 +406,12 @@ def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, d
     op_cycle = {key: value for key, value in op_cycle.items() if key != "known_tickets"} if isinstance(op_cycle, dict) else {}
     started = op_cycle.get("started_at")
     scoped = bool(cycle and started)
-    items = (storage.sql.list_snapshots(limit=limit, start=started)
-             if scoped else storage.get_trade_history(limit=limit))
-    # The curve reads timestamp/equity/balance/profit only (ProfitChart), but the
-    # stored snapshots carry the full position rows (~34 KB with a 59-position
-    # grid): 500 points came back as a 15 MB, 3-7 s response that the dash polls
-    # every 5 s. Strip positions to keep the curve light.
-    items = [{k: v for k, v in item.items() if k != "positions"} if isinstance(item, dict) else item
-             for item in items]
-    # list_snapshots returns newest-first; keep that order for the UI.
-    # Stored snapshots can carry legacy NaN cells: serialize safely.
+    # Column-only curve read (list_curve): never parses the full payloads,
+    # which embed position rows (~34 KB each with a 59-position grid).
+    # list_curve returns newest-first, the order the UI expects.
+    items = (storage.sql.list_curve(limit=limit, start=started)
+             if scoped else storage.sql.list_curve(limit=limit))
+    # Columns can still hold Infinity (REAL): serialize safely.
     return _json_safe({"items": items, "cycle": op_cycle, "scoped": scoped})
 
 

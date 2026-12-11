@@ -93,16 +93,43 @@ def test_health_exposes_event_loop():
 
 def test_history_endpoint_survives_nan_and_strips_positions(monkeypatch):
     monkeypatch.setattr(module.storage, "load_operation_cycle", lambda: {})
+    # Endpoint now reads via list_curve (columns only); stub it at that seam.
     monkeypatch.setattr(
-        module.storage, "get_trade_history",
-        lambda limit=500: [{"positions": [{"ticket": 1}], "equity": float("nan"), "profit": float("inf")}],
+        module.storage.sql, "list_curve",
+        lambda limit=500, start=None, end=None: [{
+            "timestamp": "2026-10-23T23:40:00", "account_key": "A:1:s",
+            "equity": float("nan"), "profit": float("inf"), "balance": 100.0,
+        }],
     )
     client = TestClient(module.app, raise_server_exceptions=False)
     response = client.get("/api/history?limit=5")
     assert response.status_code == 200, response.text
     item = response.json()["items"][0]
-    # Positions are stripped from the curve (500 full-row snapshots once made the
-    # response 15 MB / 3-7 s slow); NaN/inf scalars must still serialize safely.
+    # Positions are not in the contract anymore (500 full-row snapshots once
+    # made the response 15 MB / 3-7 s slow); NaN/inf must serialize as null.
     assert "positions" not in item
     assert item["equity"] is None
     assert item["profit"] is None
+    assert item["balance"] == 100.0
+
+
+def test_history_response_budget_and_schema(monkeypatch):
+    """5000 curve points stay well under 3 MB and the contract is in OpenAPI."""
+    monkeypatch.setattr(module.storage, "load_operation_cycle", lambda: {})
+    rows = [{
+        "timestamp": "2026-10-23T23:40:00", "account_key": "PEPPERSTONEBS:1:server",
+        "profit": -12.34, "equity": 987.65, "balance": 1000.0,
+    }] * 5000
+    monkeypatch.setattr(
+        module.storage.sql, "list_curve",
+        lambda limit=500, start=None, end=None: rows[:limit],
+    )
+    client = TestClient(module.app, raise_server_exceptions=False)
+    response = client.get("/api/history?limit=5000")
+    assert response.status_code == 200, response.text
+    assert len(response.content) < 3_000_000
+    assert len(response.json()["items"]) == 5000
+
+    schema = client.get("/openapi.json").json()
+    assert "HistoryPoint" in schema["components"]["schemas"]
+    assert "HistoryResponse" in schema["components"]["schemas"]

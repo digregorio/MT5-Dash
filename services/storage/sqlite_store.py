@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import hashlib
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -571,6 +572,34 @@ class SQLiteStore:
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self._rows(f"SELECT payload FROM snapshots {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
         return [_loads(r["payload"]) for r in rows]
+
+    def list_curve(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:
+        """Curve rows from indexed columns only — never reads payload blobs.
+
+        Same ordering/filter semantics as list_snapshots (newest first,
+        timestamp string bounds). Non-finite numbers (SQLite stores NaN as
+        NULL; Infinity can survive in a REAL column) become None.
+        """
+        clauses, params = [], []
+        if start:
+            clauses.append("timestamp >= ?"); params.append(start)
+        if end:
+            clauses.append("timestamp <= ?"); params.append(end)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._rows(
+            f"SELECT timestamp, account_key, profit, equity, balance FROM snapshots {where} ORDER BY id DESC LIMIT ?",
+            (*params, int(limit)),
+        )
+        out = []
+        for r in rows:
+            row = {}
+            for key in ("timestamp", "account_key", "profit", "equity", "balance"):
+                value = r[key]
+                if isinstance(value, float) and not math.isfinite(value):
+                    value = None
+                row[key] = value
+            out.append(row)
+        return out
 
     # ---------------------------------------------------------------- trades
     def upsert_trades(self, trades: list[dict[str, Any]]) -> int:

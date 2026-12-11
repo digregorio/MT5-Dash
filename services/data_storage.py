@@ -369,10 +369,12 @@ class DataStorage:
     def get_daily_summary(self, date: Optional[str] = None) -> Dict:
         if not date: date = datetime.now().strftime("%Y-%m-%d")
         # Snapshots live in SQLite now (newest first); restore chronological order for the day.
-        day_history = list(reversed(self.sql.list_snapshots(limit=20000, start=f"{date}T00:00:00", end=f"{date}T23:59:59.999999")))
+        # Column-only curve read: the summary needs profit/equity counts only,
+        # never the full payloads (which embed position rows).
+        day_history = list(reversed(self.sql.list_curve(limit=20000, start=f"{date}T00:00:00", end=f"{date}T23:59:59.999999")))
         if not day_history: return {}
-        profits = [h.get('profit', 0) for h in day_history]
-        equities = [h.get('equity', 0) for h in day_history]
+        profits = [(h.get('profit') if h.get('profit') is not None else 0) for h in day_history]
+        equities = [(h.get('equity') if h.get('equity') is not None else 0) for h in day_history]
         return {
             'date': date,
             'snapshots_count': len(day_history),
