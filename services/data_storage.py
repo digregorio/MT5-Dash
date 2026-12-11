@@ -307,7 +307,8 @@ class DataStorage:
         
         self._recent_trade_snapshots.append(snapshot)
         # Append-only insert (no read-modify-write of a 10k-item JSON file).
-        self.sql.append_snapshot(snapshot, keep=10000)
+        # keep=0: zero-loss history — never trim snapshots (operator R1).
+        self.sql.append_snapshot(snapshot, keep=0)
         return snapshot
 
     def _unique_snapshot_timestamp(self) -> str:

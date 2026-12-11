@@ -537,7 +537,10 @@ class SQLiteStore:
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
-    def append_snapshot(self, snapshot: dict[str, Any], keep: int = 10000) -> None:
+    def append_snapshot(self, snapshot: dict[str, Any], keep: int = 0) -> None:
+        # keep=0 (default): never trim. Account history is zero-loss (R1);
+        # retention/archival, when ever enabled, moves rows to verified
+        # monthly files first (see consolidated plan Phase 3).
         account = snapshot.get("account") or {}
         symbols = ",".join(sorted({str(p.get("symbol")) for p in snapshot.get("positions", []) if p.get("symbol")}))
         self._write(
