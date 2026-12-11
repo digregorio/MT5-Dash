@@ -50,6 +50,25 @@ from services.trade_enrichment import killzone_label, parse_time, naive, server_
 logger = logging.getLogger("ict_alert_worker")
 UTC = timezone.utc
 
+
+def retention_days() -> int:
+    """Validated ICT_RETENTION_DAYS: an int >= 1, else ERROR + fallback 7.
+
+    0 must never silently become a long retention (the old ``or 90`` bug):
+    the operator's 7-day decision (alerts/commands_audit/JSONL only) is the
+    fallback, and a misconfiguration stays visible in the log.
+    """
+    raw = getattr(config, "ICT_RETENTION_DAYS", 7)
+    try:
+        days = int(raw)
+    except (TypeError, ValueError):
+        logger.error("ICT_RETENTION_DAYS=%r is not an integer; falling back to 7 days", raw)
+        return 7
+    if days < 1:
+        logger.error("ICT_RETENTION_DAYS=%r is < 1; falling back to 7 days", raw)
+        return 7
+    return days
+
 TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400}
 SEVERITY = {"SWEEP_DETECTED": "info", "MSS_CONFIRMED": "info", "KILLZONE_OPEN": "info"}
 RETRAIN_SECONDS = 24 * 3600
@@ -1675,7 +1694,7 @@ class IctAlertWorker:
         now_start = time.time()
         if now_start - last_prune > 86400:
             try:
-                self.store.prune_retention(days=int(getattr(config, "ICT_RETENTION_DAYS", 90) or 90))
+                self.store.prune_retention(days=retention_days())
             except Exception:
                 logger.debug("retention prune failed", exc_info=True)
             self._last_prune_at = now_start

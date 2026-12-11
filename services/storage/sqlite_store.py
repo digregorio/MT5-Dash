@@ -31,7 +31,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -320,6 +320,18 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_ict_vp_observations_idea
         ON ict_vp_observations(idea_id, run_id);
     """,
+    17: """
+    -- Permanent IDEA_* dedupe keys, independent of the alerts retention
+    -- prune: a pruned IDEA_* row must never re-notify when its transition is
+    -- re-emitted. Backfilled from live IDEA_* rows; never pruned.
+    CREATE TABLE IF NOT EXISTS alert_keys_seen (
+        alert_key TEXT PRIMARY KEY,
+        first_seen TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen)
+        SELECT alert_key, MIN(created_at) FROM alerts
+        WHERE type GLOB 'IDEA_*' GROUP BY alert_key;
+    """,
 }
 
 
@@ -532,7 +544,7 @@ class SQLiteStore:
 
     def health(self) -> dict[str, Any]:
         counts = {}
-        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades"):
+        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades", "alert_keys_seen"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
@@ -665,11 +677,14 @@ class SQLiteStore:
             rows = self._rows("SELECT COUNT(*) AS n FROM zones")
         return int(rows[0]["n"]) if rows else 0
 
-    def prune_retention(self, days: int = 90) -> dict[str, int]:
+    def prune_retention(self, days: int = 7) -> dict[str, int]:
         """F5: expurgo das tabelas de maior crescimento (alerts, commands_audit).
 
         Cutoff em ISO-8601 (comparacao lexicografica valida). Zonas/setups
         expiram por estado no worker, nao por idade — nao sao tocadas aqui.
+        Snapshots (account history) are NEVER pruned here. No VACUUM: it
+        rewrites the whole database under an exclusive lock on every daily
+        run; reclaim space with a manual VACUUM in a maintenance window.
         """
         from datetime import timedelta
         cutoff = (datetime.now() - timedelta(days=int(days))).isoformat(timespec="seconds")
@@ -681,10 +696,6 @@ class SQLiteStore:
                     out[table] = cur.rowcount or 0
                 except Exception:
                     out[table] = 0
-            try:
-                conn.execute("VACUUM")
-            except Exception:
-                pass
         try:
             # F6/F8: JSONL diarios antigos + .tmp orfaos (restos de crash).
             from config import DATA_DIR
@@ -1740,6 +1751,17 @@ class SQLiteStore:
                     logger.warning("Corrupt last_alert_at timestamp %r — treating cooldown as expired", last)
         created = alert.get("created_at") or _now()
         alert = {**alert, "created_at": created}
+        # IDEA_* transitions are permanently unique events: dedupe against
+        # alert_keys_seen (never pruned), so a pruned row cannot re-notify
+        # when the same transition is re-emitted. Other types recur freely
+        # once their cooldown expires.
+        if key and str(alert.get("type") or "").startswith("IDEA_"):
+            seen = self._write(
+                "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
+                (key, created),
+            )
+            if not seen:
+                return False
         inserted = self._write(
             "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (key, alert.get("type"), alert.get("severity"), alert.get("symbol"), alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
