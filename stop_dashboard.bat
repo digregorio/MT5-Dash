@@ -11,6 +11,11 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction Silen
 
 echo Stopping API (port 8000)...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr :8000 ^| findstr LISTENING') do taskkill /PID %%P /F >nul 2>&1
+rem A zombie API (alive but no longer listening: uvicorn's default Windows event
+rem loop closes the listening socket on WinError 64, "Accept failed on a socket"
+rem in api.log) is invisible to the port lookup above, so it survived this script
+rem and piled up across restarts. Reach it by command line too, like the workers below.
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'py*.exe' -and $_.CommandLine -like '*uvicorn api.main:app*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
 echo Stopping background workers...
 rem wmic was removed from Windows 11 24H2+; use PowerShell instead. The own

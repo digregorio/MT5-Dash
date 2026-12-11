@@ -39,3 +39,20 @@ def test_runtime_command_batch_filters(monkeypatch):
     runtime.mt5 = FakeMT5()
     runtime.automation = FakeAutomation()
     assert runtime.execute_command("CLOSE_SELECTED", {"tickets": [10]}) == {"tickets": [10]}
+
+
+def test_history_endpoint_survives_nan_and_strips_positions(monkeypatch):
+    monkeypatch.setattr(module.storage, "load_operation_cycle", lambda: {})
+    monkeypatch.setattr(
+        module.storage, "get_trade_history",
+        lambda limit=500: [{"positions": [{"ticket": 1}], "equity": float("nan"), "profit": float("inf")}],
+    )
+    client = TestClient(module.app, raise_server_exceptions=False)
+    response = client.get("/api/history?limit=5")
+    assert response.status_code == 200, response.text
+    item = response.json()["items"][0]
+    # Positions are stripped from the curve (500 full-row snapshots once made the
+    # response 15 MB / 3-7 s slow); NaN/inf scalars must still serialize safely.
+    assert "positions" not in item
+    assert item["equity"] is None
+    assert item["profit"] is None

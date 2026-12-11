@@ -354,11 +354,18 @@ def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, d
     # Cycle membership (every ticket the operation ever held) is worker-internal.
     op_cycle = {key: value for key, value in op_cycle.items() if key != "known_tickets"} if isinstance(op_cycle, dict) else {}
     started = op_cycle.get("started_at")
-    if cycle and started:
-        items = storage.sql.list_snapshots(limit=limit, start=started)
-        # list_snapshots returns newest-first; keep that order for the UI.
-        return {"items": items, "cycle": op_cycle, "scoped": True}
-    return {"items": storage.get_trade_history(limit=limit), "cycle": op_cycle, "scoped": False}
+    scoped = bool(cycle and started)
+    items = (storage.sql.list_snapshots(limit=limit, start=started)
+             if scoped else storage.get_trade_history(limit=limit))
+    # The curve reads timestamp/equity/balance/profit only (ProfitChart), but the
+    # stored snapshots carry the full position rows (~34 KB with a 59-position
+    # grid): 500 points came back as a 15 MB, 3-7 s response that the dash polls
+    # every 5 s. Strip positions to keep the curve light.
+    items = [{k: v for k, v in item.items() if k != "positions"} if isinstance(item, dict) else item
+             for item in items]
+    # list_snapshots returns newest-first; keep that order for the UI.
+    # Stored snapshots can carry legacy NaN cells: serialize safely.
+    return _json_safe({"items": items, "cycle": op_cycle, "scoped": scoped})
 
 
 @app.get("/api/profit/by-asset")
