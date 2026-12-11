@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -480,6 +481,14 @@ class NotificationService:
                 self._last_trade_snapshot_tickets = tickets
                 self._last_trade_snapshot_profit = profit
                 self._last_trade_snapshot_time = now
+        except sqlite3.OperationalError as exc:
+            # DB write failure (e.g. locked beyond _write retries): DataStorage
+            # spools the snapshot for replay; count here so the loss window is
+            # visible even if spooling itself reported it. Never break the poll.
+            self._snapshot_write_errors = getattr(self, "_snapshot_write_errors", 0) + 1
+            logger.error(
+                f"Error saving trade snapshot (database write, count={self._snapshot_write_errors}): {exc}"
+            )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             logger.error(f"Error saving trade snapshot: {exc}")
 

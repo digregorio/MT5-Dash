@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import sqlite3
 import time
 import uuid
 import shutil
@@ -140,6 +142,10 @@ class DataStorage:
                 self._sql.import_legacy_json(HISTORY_FILE, TRADE_HISTORY_FILE)
             except Exception as exc:  # noqa: BLE001 - import is best effort, never blocks startup
                 logger.warning(f"Legacy import failed: {exc}")
+            try:
+                self._replay_snapshot_spool()
+            except Exception as exc:  # noqa: BLE001 - replay retries on next save
+                logger.warning(f"Snapshot spool replay on startup failed: {exc}")
         return self._sql
     
     # --- Internal Raw IO (No Locking) ---
@@ -306,10 +312,82 @@ class DataStorage:
         }
         
         self._recent_trade_snapshots.append(snapshot)
+        # Replay any spooled snapshots from earlier DB write failures first,
+        # so the durable order stays append-only and nothing is lost.
+        try:
+            self._replay_snapshot_spool()
+        except Exception as exc:  # noqa: BLE001 - replay retries next save
+            logger.warning(f"Snapshot spool replay failed: {exc}")
         # Append-only insert (no read-modify-write of a 10k-item JSON file).
         # keep=0: zero-loss history — never trim snapshots (operator R1).
-        self.sql.append_snapshot(snapshot, keep=0)
+        try:
+            self.sql.append_snapshot(snapshot, keep=0)
+        except sqlite3.OperationalError as exc:
+            logger.error(f"Snapshot DB write failed ({exc}); spooling for replay")
+            self._spool_snapshot(snapshot)
         return snapshot
+
+    # --- Durable snapshot spool (zero-loss writes, Phase 3 / spec 6.6) ---
+    def _snapshot_spool_dir(self) -> Path:
+        return Path(getattr(self, "spool_dir", None) or (DATA_DIR / "spool"))
+
+    def _spool_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        from services.storage.sqlite_store import _dumps
+
+        payload_text = _dumps(snapshot)
+        sha = hashlib.sha256(payload_text.encode("utf-8")).hexdigest()
+        day = str(snapshot.get("timestamp") or datetime.now().isoformat())[:10]
+        spool_dir = self._snapshot_spool_dir()
+        spool_dir.mkdir(parents=True, exist_ok=True)
+        path = spool_dir / f"snapshots-{day}.jsonl"
+        entry = {"v": 1, "timestamp": snapshot.get("timestamp"), "sha256": sha, "snapshot": snapshot}
+        line = json.dumps(entry, ensure_ascii=False, default=str)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    def _replay_snapshot_spool(self) -> int:
+        """Insert spooled snapshots not yet in the DB; move finished files
+        to spool/done/. Idempotent by (timestamp, canonical payload hash).
+        Returns the number of rows inserted."""
+        spool_dir = self._snapshot_spool_dir()
+        if not spool_dir.exists() or self._sql is None:
+            return 0
+        from services.storage.sqlite_store import _dumps, _loads
+
+        def canonical_sha(snap: Any) -> str:
+            return hashlib.sha256(_dumps(snap).encode("utf-8")).hexdigest()
+
+        inserted = 0
+        for path in sorted(spool_dir.glob("snapshots-*.jsonl")):
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    entry = json.loads(line)
+                    snap = entry.get("snapshot") or {}
+                    wanted = canonical_sha(snap)
+                    rows = self._sql._rows(
+                        "SELECT payload FROM snapshots WHERE timestamp = ?",
+                        (entry.get("timestamp"),),
+                    )
+                    existing = {
+                        canonical_sha(_loads(r["payload"]))
+                        for r in rows
+                        if _loads(r["payload"]) is not None
+                    }
+                    if wanted not in existing:
+                        self._sql.append_snapshot(snap, keep=0)
+                        inserted += 1
+            except Exception as exc:  # noqa: BLE001 - leave file for next replay
+                logger.error(f"Snapshot spool replay failed for {path}: {exc}")
+                continue
+            done_dir = spool_dir / "done"
+            done_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(path, done_dir / path.name)
+        return inserted
 
     def _unique_snapshot_timestamp(self) -> str:
         """Return a monotonic, ISO-parseable timestamp.

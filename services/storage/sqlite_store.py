@@ -25,7 +25,7 @@ from contextlib import closing
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -339,14 +339,44 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _json_clean(value: Any) -> Any:
+    """Recursively make a value strictly JSON-encodable.
+
+    Non-finite floats become None (never a bare NaN/Infinity token), numpy-
+    style scalars unwrap via ``item()``, dates use isoformat. Anything else
+    falls through to ``default=str`` in _dumps (with a warning there).
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _json_clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_clean(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    item = getattr(value, "item", None)
+    if callable(item) and not isinstance(value, (str, bytes)):
+        try:
+            return _json_clean(item())
+        except (TypeError, ValueError):
+            pass
+    return value
+
+
+def _dumps_default(obj: Any) -> str:
+    logger.warning("JSON payload: converting %s to str (unsupported type)", type(obj).__name__)
+    return str(obj)
+
+
 def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str)
+    return json.dumps(_json_clean(value), ensure_ascii=False, allow_nan=False, default=_dumps_default)
 
 
-def _loads(value: Any) -> Any:
+def _loads(value: Any, row_id: Any = None) -> Any:
     try:
         return json.loads(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        logger.error("Corrupt JSON payload (row id=%s): %s", row_id, exc)
         return None
 
 
@@ -367,10 +397,11 @@ class SQLiteStore:
         self._migrate()
 
     # ----------------------------------------------------------- connection
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, write: bool = False) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=10.0, check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA synchronous=NORMAL")
+        # Writes are FULL (zero-loss on power loss); reads stay NORMAL.
+        conn.execute("PRAGMA synchronous=FULL" if write else "PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=10000")
         # journal_mode=WAL needs a brief exclusive lock; only set it when not
         # already WAL, otherwise a concurrent writer makes the pragma itself
@@ -496,7 +527,7 @@ class SQLiteStore:
     def _write(self, sql: str, params: Iterable[Any] = ()) -> int:
         for attempt in range(5):
             try:
-                with self._lock, closing(self._connect()) as conn:
+                with self._lock, closing(self._connect(write=True)) as conn:
                     affected = conn.execute(sql, tuple(params)).rowcount
                 return affected
             except sqlite3.OperationalError as exc:
@@ -510,7 +541,7 @@ class SQLiteStore:
             return
         for attempt in range(5):
             try:
-                with self._lock, closing(self._connect()) as conn:
+                with self._lock, closing(self._connect(write=True)) as conn:
                     conn.execute("BEGIN")
                     try:
                         conn.executemany(sql, rows)
@@ -546,7 +577,14 @@ class SQLiteStore:
         counts = {}
         for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades", "alert_keys_seen"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
+        live = counts.get("snapshots", 0)
+        earliest = None
+        if live:
+            row = self._rows("SELECT MIN(timestamp) AS ts FROM snapshots")[0]
+            earliest = row["ts"] if row else None
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
+                "snapshots_live": live, "snapshots_archived": 0, "snapshots_total": live,
+                "earliest_live_ts": earliest,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
@@ -568,9 +606,19 @@ class SQLiteStore:
     def trim_snapshots(self, keep: int) -> None:
         self._write("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT ?)", (int(keep),))
 
-    def clear_snapshots(self) -> None:
+    def clear_snapshots(self, allow_destructive: bool = False) -> None:
         """Remove all persisted snapshots so a new operation cycle starts with
-        a clean curve. Callers should immediately append a baseline snapshot."""
+        a clean curve. Callers should immediately append a baseline snapshot.
+
+        Destructive by design: requires allow_destructive=True explicitly
+        (zero-loss history is the default; see Phase 0/3 of the consolidated
+        plan). The explicit call is logged at WARNING with the caller.
+        """
+        if not allow_destructive:
+            raise RuntimeError(
+                "clear_snapshots is destructive; pass allow_destructive=True to confirm"
+            )
+        logger.warning("clear_snapshots: DELETE FROM snapshots (allow_destructive=True)")
         self._write("DELETE FROM snapshots", ())
 
     def list_snapshots(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None, symbol: Optional[str] = None) -> list[dict[str, Any]]:
@@ -582,8 +630,8 @@ class SQLiteStore:
         if symbol:
             clauses.append("(',' || symbols || ',') LIKE ?"); params.append(f"%,{symbol},%")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = self._rows(f"SELECT payload FROM snapshots {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
-        return [_loads(r["payload"]) for r in rows]
+        rows = self._rows(f"SELECT id, payload FROM snapshots {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
+        return [_loads(r["payload"], row_id=r["id"]) for r in rows]
 
     def list_curve(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:
         """Curve rows from indexed columns only — never reads payload blobs.
@@ -2116,7 +2164,7 @@ class SQLiteStore:
                 items = json.loads(history_file.read_text(encoding="utf-8"))
                 if isinstance(items, list):
                     rows = []
-                    for snap in items[-10000:]:
+                    for snap in items:
                         if not isinstance(snap, dict):
                             continue
                         account = snap.get("account") or {}

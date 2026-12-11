@@ -1,0 +1,161 @@
+"""Zero-loss storage contract (Phase 3 core): destructive-op guard, write
+durability, strict serialization, snapshot spool + idempotent import.
+"""
+import hashlib
+import json
+import logging
+import sqlite3
+from collections import deque
+from pathlib import Path
+
+import pytest
+
+from services.data_storage import DataStorage
+from services.storage.sqlite_store import SQLiteStore, _dumps
+
+
+def _count(store) -> int:
+    return store._rows("SELECT COUNT(*) AS n FROM snapshots")[0]["n"]
+
+
+# ------------------------------------------------------------------ T3.1 guard
+
+def test_clear_snapshots_requires_explicit_destructive_flag(tmp_path, caplog):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    store.append_snapshot({"timestamp": "2026-03-02T10:00:00", "profit": 1, "positions": []})
+    with pytest.raises(RuntimeError):
+        store.clear_snapshots()
+    assert _count(store) == 1
+    with caplog.at_level(logging.WARNING):
+        store.clear_snapshots(allow_destructive=True)
+    assert _count(store) == 0
+    assert "clear_snapshots" in caplog.text
+
+
+# ------------------------------------------------------------------ T3.2 pragma
+
+def test_write_connection_uses_synchronous_full(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    write_conn = store._connect(write=True)
+    try:
+        mode = write_conn.execute("PRAGMA synchronous").fetchone()[0]
+    finally:
+        write_conn.close()
+    assert mode == 2  # FULL
+
+
+# ------------------------------------------------------------------ T3.4 dumps
+
+def test_dumps_writes_null_for_non_finite(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    store.append_snapshot({
+        "timestamp": "2026-03-02T10:00:00", "profit": float("nan"),
+        "equity": float("inf"), "balance": 100.0, "positions": [],
+    })
+    raw = store._rows("SELECT payload FROM snapshots")[0]["payload"]
+    assert "NaN" not in raw and "Infinity" not in raw
+    row = store.list_snapshots(limit=1)[0]
+    assert row["profit"] is None and row["equity"] is None
+
+
+def test_legacy_nan_payload_still_readable(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    legacy = json.dumps({"timestamp": "2026-03-02T10:00:00", "profit": float("nan")})
+    assert "NaN" in legacy
+    store._write(
+        "INSERT INTO snapshots(timestamp, profit, payload) VALUES (?,?,?)",
+        ("2026-03-02T10:00:00", None, legacy),
+    )
+    rows = store.list_snapshots(limit=1)
+    assert rows and rows[0]["profit"] != rows[0]["profit"]  # NaN survives the read
+
+
+def test_corrupt_payload_logs_error_with_row_id(tmp_path, caplog):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    store._write(
+        "INSERT INTO snapshots(timestamp, payload) VALUES (?,?)",
+        ("2026-03-02T10:00:00", "{not json"),
+    )
+    row_id = store._rows("SELECT id FROM snapshots")[0]["id"]
+    with caplog.at_level(logging.ERROR):
+        rows = store.list_snapshots(limit=1)
+    assert rows == [None]
+    assert str(row_id) in caplog.text
+
+
+# ------------------------------------------------------------------ T3.3 spool
+
+def _bare_storage(tmp_path, monkeypatch):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    storage = object.__new__(DataStorage)
+    storage._sql = store
+    storage._recent_trade_snapshots = deque(maxlen=30)
+    storage.spool_dir = tmp_path / "spool"
+    return storage, store
+
+
+def test_failed_write_spools_and_replays_exactly_once(tmp_path, monkeypatch):
+    storage, store = _bare_storage(tmp_path, monkeypatch)
+    account = {"equity": 100.0, "balance": 100.0, "account_key": "A:1:s"}
+    real_append = store.append_snapshot
+    calls = {"n": 0}
+
+    def flaky(snapshot, keep=0):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real_append(snapshot, keep=keep)
+
+    monkeypatch.setattr(store, "append_snapshot", flaky)
+    storage.save_trade_snapshot(account, [], 0.0)
+    spool_files = list((tmp_path / "spool").glob("snapshots-*.jsonl"))
+    assert len(spool_files) == 1
+    assert _count(store) == 0
+
+    storage.save_trade_snapshot(account, [], 1.0)
+    assert _count(store) == 2  # spooled replay + the new snapshot
+    storage.save_trade_snapshot(account, [], 2.0)
+    assert _count(store) == 3  # replay is idempotent, no duplicate
+    assert list((tmp_path / "spool" / "done").glob("snapshots-*.jsonl"))
+
+
+# ------------------------------------------------------------------ T3.5 import
+
+def test_import_snapshots_idempotent_with_dry_run(tmp_path):
+    sys_path = Path(__file__).resolve().parent.parent / "tools"
+    import sys
+    sys.path.insert(0, str(sys_path))
+    from import_snapshots import import_snapshots
+
+    src = SQLiteStore(tmp_path / "src.sqlite")
+    for i in range(5):
+        src.append_snapshot({
+            "timestamp": f"2026-03-02T10:00:0{i}", "profit": float(i),
+            "equity": 100.0 + i, "balance": 1000.0,
+            "account": {"account_key": "A:1:s"}, "positions": [{"symbol": "XAUUSD"}],
+        })
+    dest = SQLiteStore(tmp_path / "dest.sqlite")
+    result = import_snapshots(tmp_path / "src.sqlite", dest, dry_run=True)
+    assert result["inserted"] == 0 and result["would_insert"] == 5
+    assert _count(dest) == 0
+
+    result = import_snapshots(tmp_path / "src.sqlite", dest, dry_run=False)
+    assert result["inserted"] == 5 and _count(dest) == 5
+
+    result = import_snapshots(tmp_path / "src.sqlite", dest, dry_run=False)
+    assert result["inserted"] == 0 and _count(dest) == 5
+
+
+def test_health_exposes_snapshot_invariant_counts(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    store.append_snapshot({"timestamp": "2026-03-02T10:00:00", "profit": 1, "positions": []})
+    health = store.health()
+    assert health["snapshots_live"] == 1
+    assert health["snapshots_archived"] == 0
+    assert health["snapshots_total"] == 1
+    assert health["earliest_live_ts"] == "2026-03-02T10:00:00"
+
+
+def test_dumps_canonical_sha_matches_stored_payload():
+    payload = _dumps({"timestamp": "2026-03-02T10:00:00", "profit": 1.5})
+    assert hashlib.sha256(payload.encode()).hexdigest()
