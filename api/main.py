@@ -6,7 +6,9 @@ idempotent commands through OperationalBridge.
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
+import sys
 from contextlib import asynccontextmanager
 from typing import Any, Literal, Optional
 
@@ -80,11 +82,36 @@ class FinancialAlertChange(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+def describe_event_loop(loop=None) -> str:
+    """Class name of the running event loop ('none' outside one)."""
+    if loop is not None:
+        return type(loop).__name__
+    try:
+        return type(asyncio.get_running_loop()).__name__
+    except RuntimeError:
+        return "none"
+
+
+_EVENT_LOOP_NAME = "unknown"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # API startup never initializes MT5 and never starts an operational runtime.
+    global _EVENT_LOOP_NAME
+    _EVENT_LOOP_NAME = describe_event_loop()
     app.state.bridge_only = True
     app.state.worker_contract = "operational_bridge_v1"
+    app.state.event_loop = _EVENT_LOOP_NAME
+    if sys.platform == "win32" and "Proactor" in _EVENT_LOOP_NAME:
+        logger.error(
+            "event_loop=%s on Windows: uvicorn was started without "
+            "--loop asyncio:SelectorEventLoop; a client reset during accept "
+            "can close the listening socket for good (WinError 64 zombie API)",
+            _EVENT_LOOP_NAME,
+        )
+    else:
+        logger.info("event_loop=%s", _EVENT_LOOP_NAME)
     yield
 
 
@@ -120,11 +147,11 @@ def _worker_snapshot_resilient() -> dict[str, Any]:
     import time as _time
     data = bridge.read_snapshot(max_age=None)
     if data is None:
-        return {'state': 'WORKER_UNAVAILABLE', 'worker_alive': False, 'connected': False,
+        return _json_safe({'state': 'WORKER_UNAVAILABLE', 'worker_alive': False, 'connected': False,
                 'running': False, 'stale_data': True, 'valid': False,
                 'account': {}, 'account_last_good': {}, 'positions': [], 'positions_last_good': [],
                 'automation': AutomationControl(AutomationRepository()).snapshot(worker_alive=False, mt5_connected=False),
-                'journal': {}, 'error': 'Worker has not published a snapshot'}
+                'journal': {}, 'error': 'Worker has not published a snapshot'})
     published = data.get("published_at")
     age = None
     try:
@@ -151,7 +178,11 @@ def _worker_snapshot_resilient() -> dict[str, Any]:
         data["account_last_good"] = data.get("account", {})
     if data.get("positions_last_good") is None:
         data["positions_last_good"] = data.get("positions", [])
-    return data
+    # Snapshot payloads cross into JSON responses: legacy snapshot files can
+    # carry literal NaN (pandas-filled sensitivity cells written by the
+    # worker), and strict JSON serialization of those 500s endpoints that
+    # embed positions (e.g. /api/automation -> stale telemetry in the UI).
+    return _json_safe(data)
 
 
 def _command(action: str, payload: Optional[dict[str, Any]] = None, *, wait: bool = True, request_id: Optional[str] = None) -> dict[str, Any]:
@@ -184,6 +215,7 @@ def health() -> dict[str, Any]:
             "error": "Operational worker has not published a snapshot",
             "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
             "bridge_only": True,
+            "event_loop": _EVENT_LOOP_NAME,
         }
     now = _time.time()
     try:
@@ -236,6 +268,7 @@ def health() -> dict[str, Any]:
         "error": snapshot.get("error"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "bridge_only": True,
+        "event_loop": _EVENT_LOOP_NAME,
     }
 
 
@@ -614,7 +647,9 @@ def sync_trade_history_status(job_id: str):
 @app.get("/api/automation")
 def automation():
     snapshot = _worker_snapshot_resilient()
-    return {
+    # Explicitly JSON-safe: this payload embeds snapshot positions, whose
+    # legacy rows can carry NaN sensitivity cells (strict dumps would 500).
+    return _json_safe({
         "automation": snapshot.get("automation", {}),
         "account": snapshot.get("account_last_good") or snapshot.get("account") or {},
         "positions": snapshot.get("positions_last_good") or snapshot.get("positions") or [],
@@ -626,7 +661,7 @@ def automation():
         "last_ok_age": snapshot.get("last_ok_age"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "snapshot_age": snapshot.get('snapshot_age'),
-    }
+    })
 
 
 @app.get("/api/automation/events")

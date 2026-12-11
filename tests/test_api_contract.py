@@ -1,3 +1,5 @@
+import math
+
 from fastapi.testclient import TestClient
 import api.main as module
 
@@ -39,6 +41,54 @@ def test_runtime_command_batch_filters(monkeypatch):
     runtime.mt5 = FakeMT5()
     runtime.automation = FakeAutomation()
     assert runtime.execute_command("CLOSE_SELECTED", {"tickets": [10]}) == {"tickets": [10]}
+
+
+def _nan_position_row():
+    # Worker snapshot rows for same-currency positions (e.g. BTCUSD on a USD
+    # account) carry NaN sensitivity cells (pandas missing-column fill).
+    return {
+        "ticket": 361535259, "symbol": "BTCUSD", "type": "Sell", "volume": 0.05,
+        "profit": -14.4,
+        "account_sensitivity_required": math.nan,
+        "account_sensitivity_profit": math.nan,
+        "account_sensitivity_loss": math.nan,
+    }
+
+
+def test_automation_endpoint_survives_nan_sensitivity_positions(monkeypatch):
+    """Regression 2026-12-11: /api/automation 500'd with ValueError nan when
+    the snapshot held BTCUSD rows, so the console showed the stale-telemetry
+    warning ('Telemetria não atualizada: Falha na API')."""
+    row = _nan_position_row()
+    monkeypatch.setattr(module, "_worker_snapshot_resilient", lambda: {
+        "automation": {}, "account": {}, "account_last_good": {},
+        "positions": [row], "positions_last_good": [row],
+        "state": "MONITORING", "running": True, "connected": True,
+        "worker_alive": True, "stale_data": False, "last_ok_age": 0.0,
+        "snapshot_age": 0.1,
+    })
+    client = TestClient(module.app, raise_server_exceptions=False)
+    response = client.get("/api/automation")
+    assert response.status_code == 200, response.text
+    position = response.json()["positions"][0]
+    assert position["account_sensitivity_required"] is None
+    assert position["account_sensitivity_profit"] is None
+
+
+def test_describe_event_loop_names_the_class():
+    class FakeLoop:
+        pass
+
+    assert module.describe_event_loop(FakeLoop()) == "FakeLoop"
+    # No running loop in a sync test thread: must degrade, not raise.
+    assert module.describe_event_loop() == "none"
+
+
+def test_health_exposes_event_loop():
+    with TestClient(module.app, raise_server_exceptions=False) as client:
+        response = client.get("/health")
+    assert response.status_code == 200, response.text
+    assert response.json().get("event_loop")
 
 
 def test_history_endpoint_survives_nan_and_strips_positions(monkeypatch):
