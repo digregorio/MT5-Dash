@@ -173,7 +173,10 @@ def test_history_cycle_filter_scopes_the_curve_and_hides_membership(tmp_path, mo
     sql = SQLiteStore(tmp_path / "ops.sqlite")
     monkeypatch.setattr(module.storage, "_sql", sql, raising=False)
     for stamp, profit in (("2026-10-23T22:00:00", -5.0), ("2026-10-23T23:40:00", 1.0), ("2026-10-23T23:41:00", 2.0)):
-        sql.append_snapshot({"timestamp": stamp, "account": {}, "profit": profit, "positions": []})
+        # Real position rows: the scoped curve must strip them too (T1.2),
+        # not just the unscoped path covered by test_api_contract.
+        sql.append_snapshot({"timestamp": stamp, "account": {}, "profit": profit,
+                             "positions": [{"ticket": 42, "symbol": "XAUUSD", "profit": profit}]})
     module.storage.save_operation_cycle_state({
         "schema_version": 2, "cycle_id": "abc", "status": "open", "started_at": "2026-10-23T23:35:35",
         "open_tickets": [1], "known_tickets": [1, 2, 3], "extremes": {},
@@ -182,6 +185,7 @@ def test_history_cycle_filter_scopes_the_curve_and_hides_membership(tmp_path, mo
     body = TestClient(module.app).get("/api/history?limit=10&cycle=true").json()
     assert body["scoped"] is True
     assert [item["profit"] for item in body["items"]] == [2.0, 1.0]
+    assert all("positions" not in item for item in body["items"])
     assert body["cycle"]["cycle_id"] == "abc"
     assert "known_tickets" not in body["cycle"]
 
