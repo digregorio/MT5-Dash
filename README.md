@@ -43,10 +43,12 @@ Para o contexto do EdgeFinder (scores, calendário, aliases), inicie também `ed
 
 ```bash
 py -3.14 -m services.operational_worker    # 1) único dono do MT5
-py -3.14 -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+py -3.14 -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --loop asyncio:SelectorEventLoop
 py -3.14 -m services.ict.alert_worker      # opcional: --once para um ciclo
 npm install && npm run dev -- --host 127.0.0.1
 ```
+
+> **Loop do uvicorn (Windows):** o `--loop asyncio:SelectorEventLoop` é obrigatório. O padrão do uvicorn no Windows (`ProactorEventLoop`) fecha permanentemente o socket de escuta quando um cliente reseta uma conexão durante o `accept` (WinError 64): o processo continua vivo sem escutar a porta 8000 e o dash exibe “Falha na API” até reiniciar. Todos os lançadores (`.bat`) já incluem a flag; `tests/test_launchers_loop_flag.py` falha se algum comando de lançamento perder a flag.
 
 > **Interprete:** use Python **3.14**. O launcher `py`/`python` deste PC aponta para o Python 3.15, que não tem as dependências instaladas nem wheel do `MetaTrader5`. Se preferir, troque `py -3.14` por um venv criado com 3.14.
 
