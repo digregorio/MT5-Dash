@@ -1,21 +1,10 @@
-"""Fase 2: pre-trade risk determinístico e teto diário por braço."""
-from services import pre_trade_risk
+"""Fase 2: teto diário por braço de IA.
+
+(O antigo pre-trade risk que recusava armar automações por limite de
+posições/drawdown foi removido; regressão em
+``tests/test_automation_arm_no_exposure_limit.py``.)
+"""
 from services.ai import vyce_client
-
-
-def test_drawdown_pct():
-    assert pre_trade_risk.drawdown_pct(1000, 900) == 10.0
-    assert pre_trade_risk.drawdown_pct(0, 900) is None
-    assert pre_trade_risk.drawdown_pct(None, 900) is None
-
-
-def test_check_arm_blocks_exposure_and_drawdown():
-    sample = {"balance": 1000.0, "equity": 800.0, "positions_count": 3}
-    assert pre_trade_risk.check(sample, {"max_positions": 2, "max_dd_pct": 10.0}) == [
-        "exposure 3 positions > limit 2", "drawdown 20.00% > limit 10.00%"]
-    assert pre_trade_risk.check(sample, {"max_positions": 50, "max_dd_pct": 50.0}) == []
-    assert pre_trade_risk.check(sample, {"max_positions": 0, "max_dd_pct": 0.0}) == []
-    assert pre_trade_risk.check(None, {"max_positions": 2, "max_dd_pct": 10.0}) == []
 
 
 class _Settings:
