@@ -624,6 +624,13 @@ class MT5Service:
                     'tick_value_profit': tick_value_profit,
                     'tick_value_loss': tick_value_loss,
                     'digits': digits,
+                    # Defaults keep every row's keys homogeneous: without them
+                    # pandas fills the missing sensitivity columns with NaN
+                    # (same-currency rows return {}), which later breaks strict
+                    # JSON serialization of snapshot positions (API 500).
+                    'account_sensitivity_required': None,
+                    'account_sensitivity_profit': None,
+                    'account_sensitivity_loss': None,
                     **_account_currency_sensitivity(pos, symbol_info, cache=cache, account=account),
                     'comment': pos.comment,
                     'sl': getattr(pos, 'sl', None),

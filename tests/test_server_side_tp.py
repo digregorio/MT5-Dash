@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace as NS
 
 import pytest
@@ -173,3 +174,51 @@ def test_probe_volume_independent_of_position_size(monkeypatch):
     assert tiny.get('account_sensitivity_profit'), f"tiny lot lost its sensitivity: {tiny}"
     # Per-lot sensitivity is identical; the position value scales by volume.
     assert tiny['account_sensitivity_profit'] == pytest.approx(big['account_sensitivity_profit'] * 0.01 / 10.0)
+
+
+def test_get_positions_records_have_no_nan_sensitivity(monkeypatch):
+    """Regression 2026-12-11: mixing a same-currency position (BTCUSD, no
+    sensitivity keys) with a foreign-currency one made the DataFrame fill the
+    missing sensitivity columns with NaN; the worker then wrote literal NaN
+    into snapshot.json and API endpoints embedding positions 500'd."""
+    buy = module.mt5.ORDER_TYPE_BUY
+
+    def pos(ticket, symbol):
+        return NS(ticket=ticket, identifier=ticket, symbol=symbol, type=buy,
+                  volume=0.05, price_open=100.0, price_current=100.0, profit=0.0,
+                  swap=0.0, comment='', sl=0.0, tp=0.0, time=1797000000,
+                  time_update=1797000000, magic=0)
+
+    infos = {
+        # Profit currency == account currency: sensitivity helper returns {}.
+        'BTCUSD': NS(trade_tick_size=0.01, trade_tick_value=1.0,
+                     trade_tick_value_profit=1.0, trade_tick_value_loss=1.0,
+                     digits=2, currency_profit='USD'),
+        # Foreign currency with no projection: required-only marker.
+        'HK50Cash': NS(trade_tick_size=1.0, trade_tick_value=1.0,
+                       trade_tick_value_profit=1.0, trade_tick_value_loss=1.0,
+                       digits=0, currency_profit='HKD', volume_min=0.1,
+                       volume_max=100),
+    }
+    monkeypatch.setattr(module.mt5, 'positions_get',
+                        lambda symbol=None: (pos(1, 'BTCUSD'), pos(2, 'HK50Cash')))
+    monkeypatch.setattr(module.mt5, 'account_info', lambda: NS(currency='USD'))
+    monkeypatch.setattr(module.mt5, 'symbol_info', lambda symbol: infos[symbol])
+    monkeypatch.setattr(module.mt5, 'order_calc_profit',
+                        lambda side, symbol, volume, start, end: None)
+    service = module.MT5Service()
+    try:
+        service.connected = True
+        frame = service.get_positions(force_refresh=True)
+        records = frame.to_dict(orient='records')
+        by_symbol = {row['symbol']: row for row in records}
+        assert by_symbol['BTCUSD']['account_sensitivity_required'] is None
+        assert by_symbol['BTCUSD']['account_sensitivity_profit'] is None
+        assert by_symbol['HK50Cash']['account_sensitivity_required'] is True
+        assert by_symbol['HK50Cash']['account_sensitivity_profit'] is None
+        # The exact downstream failure: strict JSON encoding must not raise
+        # (bridge serializes with default=str for the Timestamp cells).
+        json.dumps(records, allow_nan=False, default=str)
+    finally:
+        service._mt5_owner_stop.set()
+        service._mt5_owner_thread.join(2)
