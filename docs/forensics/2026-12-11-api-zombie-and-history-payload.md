@@ -77,7 +77,7 @@ os números acima são das rodadas válidas.
 
 **Fator agravante (descoberto no caminho):** `/api/history?limit=500&cycle=true`
 — poll a cada 5 s — devolvia **15.258.402 B em 3–7 s**. Composição medida:
-`positions` = 16,3 MB de 15,2 MB (98%) — os snapshots de 5 s persistem as
+`positions` ≈ 15,0 MB dos 15,2 MB (≈98,5%: 15.258.402 B → 235.661 B) — os snapshots de 5 s persistem as
 posições completas (~34 KB) e a conta teve uma grade de **59 posições reais
 distintas** (59 tickets únicos, USDCHF + BTCUSD) aberta entre 16:11 e 18:31.
 Respostas lentas maximizam a janela de requisições abortadas a cada reload da
