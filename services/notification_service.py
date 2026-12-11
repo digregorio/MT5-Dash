@@ -279,7 +279,10 @@ class NotificationService:
                     )
 
                 # Persist trade snapshots so the operator can review history.
-                # Throttled: immediate on position set change, otherwise every 60s.
+                # Throttled inside _save_trade_snapshot_throttled: at most one
+                # write per 5s, only when tickets change or profit moves >= 0.01
+                # (no heartbeat when idle). The 60s cadence elsewhere in this
+                # service is the multi-strategy signal scan, not snapshots.
                 self._save_trade_snapshot_throttled(
                     account_info, positions, current_profit, snapshot_valid=positions_valid)
 

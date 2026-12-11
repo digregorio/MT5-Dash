@@ -1,10 +1,41 @@
 import os
+import sys
+import types
 import urllib.request
 
 import pytest
 import config
 
 import services.storage.sqlite_store as sqlite_store
+
+
+def _install_mt5_stub() -> None:
+    """Allow the suite on hosts without MetaTrader5 (Linux CI).
+
+    No-op when the real package imports (Windows host). Otherwise install a
+    permissive stub so modules that only need the import to succeed load;
+    tests monkeypatch the functions they actually exercise.
+    """
+    try:
+        import MetaTrader5  # noqa: F401
+        return
+    except ImportError:
+        pass
+
+    class _Stub(types.ModuleType):
+        def __getattr__(self, name):
+            if name.isupper():
+                return 0
+
+            def _callable(*_args, **_kwargs):
+                return 0
+
+            return _callable
+
+    sys.modules.setdefault("MetaTrader5", _Stub("MetaTrader5"))
+
+
+_install_mt5_stub()
 
 
 @pytest.fixture(autouse=True)

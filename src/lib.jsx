@@ -1,13 +1,12 @@
 import React from 'react';
+import { apiErrorMessage } from './apiError.js';
 
 export const api = async (u, o = {}) => {
   const r = await fetch(u, { cache: 'no-store', ...o, headers: { 'Content-Type': 'application/json', ...(o.headers || {}) } });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) {
     const detail = b.detail;
-    const text = typeof detail === 'string'
-      ? detail
-      : detail?.message || detail?.error || (Array.isArray(detail?.errors) ? detail.errors.join(' ') : null) || 'Falha na API';
+    const text = apiErrorMessage(r.status, b);
     const e = Error(text);
     e.status = r.status;
     e.detail = detail;

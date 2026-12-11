@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
 import { api, Badge, money, Panel, Table } from './lib.jsx';
 import { springDefault } from './motion.js';
+import { createPoller } from './poll.js';
 import AutomationConsole from './components/AutomationConsole.jsx';
 import ProfitChart from './components/ProfitChart.jsx';
 import './tokens.css';
@@ -64,7 +65,11 @@ const tabFromHash = () => {
 function App() {
   const [snapshot, setSnapshot] = useState(null);
   const [health, setHealth] = useState(null);
-  const [error, setError] = useState('');
+  // Per-poller errors (T5.3): each poller clears only its own, so a healthy
+  // telemetry cycle never erases a standing "Histórico indisponível".
+  const [telemetryError, setTelemetryError] = useState('');
+  const [historyError, setHistoryError] = useState('');
+  const error = [telemetryError, historyError].filter(Boolean).join(' ');
   const [tab, setTabState] = useState(tabFromHash);
   const [watchlist, setWatchlist] = useState([]);
   const [history, setHistory] = useState([]);
@@ -87,8 +92,12 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    let busy = false;
     const refresh = async () => {
+      if (busy) return; // overlap guard: never run two telemetry cycles at once
+      busy = true;
       const results = await Promise.allSettled([api('/health'), api('/api/snapshot'), api('/api/watchlist'), api('/api/positions/market-close-info')]);
+      busy = false;
       if (!active) return;
       const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
       if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
@@ -97,8 +106,8 @@ function App() {
       if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
       else if (closeResult.reason?.status === 502) setCloseInfo(null);
       const failed = results.find(result => result.status === 'rejected' && result !== closeResult);
-      if (failed) setError(failed.reason?.message || 'Falha ao atualizar a telemetria');
-      else setError('');
+      if (failed) setTelemetryError(failed.reason?.message || 'Falha ao atualizar a telemetria');
+      else setTelemetryError('');
     };
     refresh();
     const timer = setInterval(refresh, 2000);
@@ -106,18 +115,25 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const loadHistory = async () => {
-      try {
-        const data = await api('/api/history?limit=500&cycle=true');
-        if (!active) return;
-        setHistory(data.items || []);
-        setCycle(data.cycle || null);
-      } catch (e) { if (e?.name !== 'AbortError') setError(`Histórico indisponível: ${e?.message || e}`); }
-    };
-    loadHistory();
-    const timer = setInterval(loadHistory, 5000);
-    return () => { active = false; clearInterval(timer); };
+    // Overlap-safe poller (T5.2): chained timeout, per-request abort timeout,
+    // backoff on failure, paused while the tab is hidden.
+    const poller = createPoller(
+      signal => api('/api/history?limit=500&cycle=true', { signal }),
+      {
+        intervalMs: 5000,
+        pauseHidden: true,
+        onOk: data => {
+          setHistory(data.items || []);
+          setCycle(data.cycle || null);
+          setHistoryError('');
+        },
+        onError: e => setHistoryError(`Histórico indisponível: ${e?.message || e}`),
+      },
+    );
+    const onVisible = () => { if (!document.hidden) poller.kick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    poller.start();
+    return () => { document.removeEventListener('visibilitychange', onVisible); poller.stop(); };
   }, []);
 
   const account = snapshot?.account || {};
