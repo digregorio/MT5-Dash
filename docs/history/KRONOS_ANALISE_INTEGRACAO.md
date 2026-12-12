@@ -1,5 +1,7 @@
 # Kronos no MT5 Dash — análise de integração e plano de melhorias
 
+> **Reconciliação (2026-12-10):** `rejected` nas condições atuais, por ADR-008. Não executar os antigos spec/plano como backlog; somente nova evidência e uma nova ADR podem reabrir a integração. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
+
 **Data:** 2026-11-15
 **Status:** análise concluída; nenhuma linha de código de integração escrita.
 **Escopo:** avaliar se a integração do [Kronos](https://github.com/shiyu-coder/Kronos) (`shiyu-coder/Kronos`) gera ganho real neste dashboard e, em caso positivo, sob quais condições e com qual custo.

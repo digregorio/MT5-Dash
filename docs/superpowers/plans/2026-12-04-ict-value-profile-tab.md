@@ -1,5 +1,7 @@
 # Value Profile Tab UX Implementation Plan
 
+> **Reconciliação (2026-12-10):** `integrated` em `7c518b8`. Os passos/checkboxes são transcrição histórica; os testes Node seguem como validação complementar no README e na fonte oficial.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Move the Value Profile diagnostic out of Alerts ICT/SMC into a dedicated lazy tab, restore alert prominence and collapse secondary information by default.

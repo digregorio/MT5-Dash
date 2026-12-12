@@ -1039,3 +1039,173 @@ contagem: o resultado final **não** será comparável à baseline antiga
 correspondente, sem sobrescrever a baseline atual. Para cada item: o teste
 do sintoma com o código real primeiro (nunca com dublês que escondam o
 caminho defeituoso), correção mínima, suíte do subsistema verde.
+
+---
+
+# ADDENDUM DE HARDENING — 2026-12-10
+
+Este addendum corrige por referência o estado editorial do relatório, sem
+reescrever a investigação original nem transformar propostas históricas em
+aceites. Em caso de divergência temporal, valem o HEAD, a execução e a clausura
+explicitamente identificados abaixo.
+
+## A. HEAD e contagens: fotografia histórica versus baseline atual
+
+A abertura e a fotografia por chunks associadas a `6d2eb86` (264 commits à
+frente de `main`, 2685 passes somados de chunks e **45F+3E de research + 1F
+Drex**) permanecem registros históricos. Elas não descrevem uma execução única
+no HEAD de hardening.
+
+A baseline atual está congelada em
+`6b6f1f70e618e4beba17555a7a08e230641c8635`, **274 commits** à frente da mesma
+`main` `a5522bf2d822446794557000a304f5dfb9d57d1e`. O comando único
+`py -3.14 -m pytest -q -m "not live_provider"` produziu:
+
+```text
+46 failed, 2723 passed, 2 skipped, 3 deselected, 110 warnings, 3 errors in 1220.88s
+```
+
+Portanto, a baseline atual é **46F+3E**: **45F de research + 1F Drex**, além
+de **3E de fixtures research**. Não são 46 falhas de fingerprint. A evidência e
+os nodeids estão em `2026-12-10-consolidation-hardening-baseline.md` e no seu
+sumário. O gate posterior de DST tornou o caso Drex verde e sua suíte ampliada
+registrou 45F+3E, mas isso ocorreu na worktree combinada e não substitui a
+fotografia commitada acima nem autoriza declarar a integração verde. A formulação
+do encerramento original que sugere uma branch verde fora das exceções conhecidas
+também pertence somente à reconstrução por chunks: não houve suíte única verde
+naquele registro e ela não tem efeito sobre o gate final.
+
+## B. Deltas: 522/468/54/106 não é 587/469/118/41
+
+Os dois pares de números respondem a comparações diferentes:
+
+| Referência de comparação | Herdados idênticos | Herdados substituídos | Novos | Total da clausura de referência |
+|---|---:|---:|---:|---:|
+| `2026-12-01.json` — 522 entradas | 468 | 54 | 106 | 628 |
+| `2026-12-03-integration-sources.json` — predecessor aditivo de 587 entradas | 469 | 118 | 41 | 628 |
+
+Assim, **54+468=522** e **118+469=587**; não se pode somar os 106 novos contra
+01/12 ao predecessor de 587, nem apresentar os 54 substituídos como o delta
+contra 03/12. Dos 106 caminhos novos relativos a 01/12, 65 já pertencem à cadeia
+aditiva. O manifesto de proposta deve preservar `2026-12-01.json` e o
+predecessor, re-hashear a clausura inteira e registrar o delta contra as 587
+entradas do fim da cadeia.
+
+Esses **41/118/469/628** foram recalculados sobre a fotografia commitada
+`6b6f1f7` e corrigem a mistura editorial do exemplo histórico acima; não são uma
+lista manual nem uma cota a preservar artificialmente. Novas fontes introduzidas
+pelo próprio hardening entram na clausura. Por isso a proposta sobre o commit
+final deve recalcular e prevalecer sobre esses números de referência se houver
+divergência, sem esconder dependências para forçar 41/628. O gerador aditivo
+está em `scripts/build_research_baseline.py`; a proposta real continua
+condicionada à árvore final limpa e commitada.
+
+## C. Aceite DST-shadow vigente
+
+O aceite não é mais apenas a proposta de restaurar testes antigos. O gate
+integrado documentado em `2026-12-10-dst-shadow-remediation.md` executou **83
+testes verdes** e verificou no worker real, com fixtures offline:
+
+- abertura e fechamento chegam ao banco shadow separado;
+- o fechamento continua sem feed/toast e é registrado como
+  `suppressed/dst_closed_alerts_disabled`, enquanto a abertura preserva seu alerta;
+- falha injetada na captura não altera ledger, alertas ou retry;
+- captura desabilitada não faz I/O shadow, manifesto inválido não quebra o ciclo
+  e o retry não duplica eventos por identidade;
+- os guards de warmup e `open_sig` sem `time` não chamam provider para o evento
+  inactionable nem impedem o símbolo válido seguinte.
+
+Esse é aceite local do subsistema, não aceite live, ativação do shadow ou
+enforcement de filtros. `DST_SHADOW_FILTERS_ENABLED` continua `false` por
+padrão. As 45F+3E de research restantes não foram omitidas por esse gate.
+
+## D. A proposta Drex B está refutada pelo adaptador real
+
+A antiga proposta **B** — simplesmente isentar arms `drex-*` do gate de provider
+em `AiReviewer` — não pode sustentar a afirmação “Drex não precisa de provider
+LLM”. O próprio `services/ai/drex_adapter.py::review_idea` lê
+`settings.api_key_4()` e retorna `error:not_configured` quando ela está ausente
+(linhas 384–387); no caminho configurado, chama `_systemone` (linha 411), que
+faz o POST por `urllib.request.urlopen` (linha 238). Remover somente o gate do
+reviewer, portanto, não produziria uma revisão válida nem zero chamadas de
+rede/provider.
+
+Fica corrigida somente a alternativa **A**, de higiene do teste:
+`METATRADER_DASH_AI4_API_KEY=sk-test` via `monkeypatch`, com
+`drex_adapter.review_idea` mockado, sem `.env.ai`, rede ou skip. O gate de
+produção não foi removido e nenhuma mudança de dispatch Drex foi aplicada.
+
+## E. Geração não é aprovação
+
+A proposta gerada deve conter o SHA real do código commitado,
+`review_range=15bb796..<SHA real>`, `hash_basis` detectado e deltas recalculados,
+mantendo `approval_reference=""` e estado `proposed`. `configuration.py`
+continua rejeitando referência vazia para runs de produção. Nenhum manifesto
+final, assinatura ou evidência append-only é criado sobre working tree suja;
+revisão humana dos deltas e commit de assinatura separado permanecem gates
+explícitos.
+
+## F. Resultados posteriores e RED→GREEN
+
+Reconciliação complementar em 2026-12-12: a execução completa mais recente
+disponível foi feita depois das remediações G2, DST e Research Tasks 1–4, com
+`py -3.14 -m pytest -q`:
+
+```text
+45 failed, 2777 passed, 5 skipped, 110 warnings, 3 errors in 1387.94s (0:23:07)
+```
+
+Os 48 nodeids não verdes são exatamente os 45F+3E research da baseline depois
+de retirar somente o caso Drex corrigido; não houve falha nova nem desaparecimento
+indevido. Como essa rodada não usou `-m "not live_provider"`, seus totais de
+passes/skips não são diretamente comparáveis aos da baseline 46F+3E. Ela também
+antecede o follow-up que bloqueou fontes ignoradas ausentes de HEAD; esse
+follow-up teve gates focados próprios. Portanto, a **suíte global não está verde**
+e ainda falta uma fotografia completa do estado final.
+
+| Frente | RED observado | GREEN posterior verificado | Limite da evidência |
+|---|---|---|---|
+| G2/economia | Regressões novas reproduziram ausência de campos/guard, propagação direcional, falha tipada, exclusão na matriz e classificação do inventário | Gate integrado **85 passed**; classificador/inventário **31 passed** | Offline; inventário real indisponível nesta worktree, não universo zero |
+| DST/intents/Drex | Intents: **2 failed, 1 passed**; Drex sem a chave fictícia: `KeyError: prompt_version`, **1 failed** | Intents **3 passed**; Drex **1 passed** e cohorts **26 passed**; gate integrado **83 passed** | Fakes/mocks, shadow desligado por default; o RED Drex foi controlado porque a linha já existia na entrada da Task 4 |
+| Research Tasks 1–4 | Módulos/campo/consumidor/helper/gerador ausentes e falhas `DID NOT RAISE`; a união ponta a ponta manteve 8F de escopo esperadas | `test_hash_basis.py` **14 passed**; fingerprints/contracts **63 passed, 1 skipped**; combinado **77 passed, 1 skipped** | As 45F+3E de escopo continuam; nenhuma proposta real ou aprovação foi criada |
+| Documentação Tasks 1–2 | Template: **18 contratos violados**; documentos: **12 grupos violados** | Checkers de template e documentos PASS; **111 passed** nos testes focados dos comportamentos documentados | Não substituem suíte completa, Node, build ou aceite operacional |
+
+Os comandos, horários relativos das execuções e demais REDs por task estão nos
+relatórios SDD dos subprojetos e na evidência aditiva
+`2026-12-10-consolidation-hardening-verification.md`. Um gate verde de subsistema
+não é promovido retroativamente a suíte verde da integração.
+
+## G. Clausura preliminar da worktree pós-hardening
+
+Os valores 41/628 da seção B pertencem ao HEAD commitado de referência:
+**118 substituídos + 41 novos + 469 idênticos = 628**. Uma reconstrução
+read-only posterior, já incluindo as novas fontes de hardening, mediu contra o
+predecessor de 587 entradas:
+
+```text
+46 novos + 118 substituídos + 469 idênticos = 633
+111 novos + 54 substituídos + 468 idênticos = 633  # contra 01/12
+hash_basis=mixed; mixed_within_file=[]
+```
+
+Os cinco caminhos adicionais na clausura que explicam 628→633 são
+`scripts/build_research_baseline.py`, `services/dst_shadow_capture.py`,
+`services/research/baseline_manifest.py`, `services/research/hash_basis.py` e
+`tests/research/test_hash_basis.py`. Essa é uma leitura preliminar da worktree,
+não um manifesto nem uma aprovação. O gerador deve recalcular clausura, deltas e
+base EOL no commit final limpo; 41/628 e 46/633 não podem ser tratados como cotas.
+
+## H. Limites restantes
+
+- `docs/research/baselines/2026-12-10-integration-sources.json` e o registro de
+  aprovação research continuam ausentes. A árvore está suja e nenhum commit de
+  código ou assinatura foi autorizado; produção e merge permanecem bloqueados.
+- A clausura dinâmica ainda precisa ser exercida pela suíte research após a
+  proposta final. O scanner estático e seus helpers privados não provam, sozinhos,
+  todas as dependências carregadas em `sys.modules`.
+- G2 não consultou bancos de produção e não encontrou fontes históricas na
+  worktree; DST/Drex não usaram MT5, provider, rede ou ordens. Não houve aceite
+  MT5/browser/providers/Value Profile nem ativação de enforcement.
+- Node e build têm somente a fotografia histórica do pure-merge neste relatório.
+  Seus gates finais, a suíte completa com o marker oficial, os checks documentais
+  finais e a revisão independente de toda a integração continuam pendentes.

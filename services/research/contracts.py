@@ -616,6 +616,9 @@ class CodeBaseline(Model):
     source_manifest: Config
     approved_patch_hashes: tuple[str, ...]
     approval_reference: str
+    # Empty is accepted only for legacy manifests with an unknown hash basis.
+    # New manifests must declare their basis explicitly.
+    hash_basis: str = ""
 
 
 @dataclass(frozen=True)

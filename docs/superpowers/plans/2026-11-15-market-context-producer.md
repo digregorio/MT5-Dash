@@ -1,5 +1,7 @@
 # Market Context Producer (AI Agent Lens — integração parcial) Implementation Plan
 
+> **Reconciliação (2026-12-10):** `partially_integrated`. Tasks 1–11 têm evidência de conclusão; Tasks 12–13 permanecem pendentes. Os checkboxes originais não são fonte de verdade. Consulte `docs/STATUS.md` e ADR-007.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Implementar o produtor determinístico de contexto de mercado `market-context/v1` (`services/context/market_context.py`, puro) e plugar nos três consumidores existentes (gate DST, `_drex_context`, revisor `ict-review-input-v3`), além das correções de Fase 0 que o doc exige como pré-requisito.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Python 3.14 (pytest), FastAPI, SQLite (WAL), sem novas dependências.
 
-**Spec:** `docs/AI_AGENT_LENS_ANALISE_INTEGRACAO.md` (§5 H1–H5/H7, §7 Fases 0–3, §8 design mínimo, §9 riscos).
+**Spec:** `docs/history/AI_AGENT_LENS_ANALISE_INTEGRACAO.md` (§5 H1–H5/H7, §7 Fases 0–3, §8 design mínimo, §9 riscos).
 
 **Revisão técnica:** 2026-11-15, confrontada com o código deste checkout. Nenhuma tarefa de implementação foi executada nesta revisão. As decisões registradas ao final são preservadas. Em divergências internas do esboço da análise, valem as definições explícitas abaixo (warmup independente por indicador, timestamp de servidor identificado, contrato validado no consumo e `state_code` derivado apenas na saída).
 

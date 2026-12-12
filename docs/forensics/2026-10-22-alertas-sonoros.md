@@ -1,5 +1,7 @@
 # Relatório de alertas sonoros — MetaTrader Dash
 
+> **Reconciliação (2026-12-10):** `historical`. Relatório datado de 22/10, preservado como evidência de correções e remoções. Não usar como catálogo canônico sem revalidar o código atual; consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
+
 **Data da análise:** 22/10/2026  
 **Correções aplicadas:** 22/10/2026  
 **Escopo:** código ativo do dashboard (worker MT5 + serviços de alerta), configuração persistida e estado atual do ambiente.  

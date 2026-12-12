@@ -19,6 +19,7 @@ import sys
 import zoneinfo
 
 from .contracts import CodeFingerprint, ResearchError, fingerprint, to_jsonable
+from .hash_basis import classify_file_hash_basis, detect_hash_basis
 from . import provenance
 
 provenance.install()
@@ -184,10 +185,22 @@ def capture_code(baseline,*,repository,resources=()):
         resource_hashes[name] = _hash(p)
         declared.add(name)
     parsed = {}
+    source_bytes = {}
+    mixed_source = None
     for name in sorted(baseline.source_manifest):
         p = _source_path(name,root)
-        sources[name] = _hash(p)
-        parsed[name] = _imports_and_resources(name,p.read_text(encoding='utf-8-sig'))
+        data = p.read_bytes()
+        source_bytes[name] = data
+        sources[name] = hashlib.sha256(data).hexdigest()
+        if classify_file_hash_basis(data) == 'mixed':
+            mixed_source = name
+        parsed[name] = _imports_and_resources(name,data.decode('utf-8-sig'))
+    if baseline.hash_basis != '':
+        if mixed_source is not None:
+            raise ResearchError('incompatible_hash_basis',f'{mixed_source}: LF and CRLF occur in the same file')
+        detected = detect_hash_basis(source_bytes)
+        if detected != 'none' and detected != baseline.hash_basis:
+            raise ResearchError('incompatible_hash_basis',f'declared {baseline.hash_basis!r}, detected {detected!r}')
     # Fresh per capture: new/shadowing local dependencies must still be detected.
     # One directory inventory replaces tens of thousands of repeated path stats.
     inventory=set()

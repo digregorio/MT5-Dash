@@ -1,5 +1,7 @@
 # Estado da implementação — 29/09/2026
 
+> **Reconciliação (2026-12-10):** `historical`. “Entregue” e contagens abaixo pertencem à rodada de 29/09. Consulte [STATUS](../STATUS.md) para o HEAD e [DECISIONS](../DECISIONS.md) para substituições posteriores.
+
 Complementa `FORENSIC_STATUS_2026-09-29.md`. O relatório forense documenta o checkout anterior; esta página documenta as alterações entregues nesta rodada. Planos históricos permanecem para rastreabilidade.
 
 ## Entregue

@@ -2,7 +2,7 @@
 import logging
 import numpy as np
 from datetime import datetime
-from typing import List, Optional, Tuple, Dict
+from typing import Any, List, Optional, Tuple, Dict
 import MetaTrader5 as mt5
 
 from services.backtest_contract import (
@@ -15,6 +15,28 @@ from .models import Trade, BacktestResult
 
 logger = logging.getLogger(__name__)
 
+_ECONOMICS_DEFAULTS = {
+    "economics_version": None,
+    "economics_basis": None,
+    "economics_reason": None,
+    "evidence": None,
+    "evidence_scope": None,
+    "directional": None,
+    "costs": "gross",
+    "spread_points": None,
+    "account_currency": None,
+    "symbol_info_snapshot": None,
+}
+
+
+def _economics_fields(economics: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Publish supplied economics without deriving or validating monetary values."""
+    supplied = economics or {}
+    return {
+        field: supplied.get(field, default)
+        for field, default in _ECONOMICS_DEFAULTS.items()
+    }
+
 
 def calculate_metrics(symbol: str, timeframe: int,
                      start_date: datetime, end_date: datetime,
@@ -22,7 +44,8 @@ def calculate_metrics(symbol: str, timeframe: int,
                      trades: List[Trade], equity_curve: List[Tuple[datetime, float]],
                      max_drawdown: float, max_drawdown_pct: float,
                      max_ohlc_adverse_drawdown: Optional[float] = None,
-                     rf_annual: float = 0.0) -> BacktestResult:
+                     rf_annual: float = 0.0,
+                     economics: Optional[Dict[str, Any]] = None) -> BacktestResult:
     """Calculate backtest metrics
     
     Args:
@@ -101,6 +124,8 @@ def calculate_metrics(symbol: str, timeframe: int,
         1440: "D1"
     }
     tf_label = tf_map.get(timeframe, str(timeframe))
+    economics_fields = _economics_fields(economics)
+    failed = economics_fields["economics_basis"] == "blocked"
     
     return BacktestResult(
         symbol=symbol,
@@ -128,10 +153,15 @@ def calculate_metrics(symbol: str, timeframe: int,
         sharpe_sample_days=risk_stats["n_returns"],
         risk_stats=risk_stats,
         max_ohlc_adverse_drawdown=max_ohlc_adverse_drawdown,
+        status="failed" if failed else "succeeded",
+        **economics_fields,
     )
 
 def create_empty_result(symbol: str, timeframe: int,
-                     start_date: datetime, end_date: datetime) -> BacktestResult:
+                     start_date: datetime, end_date: datetime,
+                     error: Optional[str] = None,
+                     error_code: Optional[str] = None,
+                     economics: Optional[Dict[str, Any]] = None) -> BacktestResult:
     """Create empty backtest result"""
     tf_map = {
         mt5.TIMEFRAME_M5: "M5",
@@ -143,6 +173,11 @@ def create_empty_result(symbol: str, timeframe: int,
         5: "M5", 15: "M15", 30: "M30", 60: "H1", 240: "H4", 1440: "D1"
     }
     tf_label = tf_map.get(timeframe, str(timeframe))
+    economics_fields = _economics_fields(economics)
+    failed = (error is not None or error_code is not None
+              or economics_fields["economics_basis"] == "blocked")
+    if failed:
+        economics_fields["economics_basis"] = "blocked"
     
     return BacktestResult(
         symbol=symbol,
@@ -169,4 +204,8 @@ def create_empty_result(symbol: str, timeframe: int,
         metrics_version=METRICS_VERSION,
         sharpe_sample_days=0,
         risk_stats=sharpe_v1([], closed_trades=0),
+        status="failed" if failed else "succeeded",
+        error=error,
+        error_code=error_code,
+        **economics_fields,
     )

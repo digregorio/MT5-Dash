@@ -1,5 +1,7 @@
 # Auditoria Forense, Plano de Sinergia e Evolução — MetaTrader Dash × EdgeFinder Clone
 
+> **Reconciliação (2026-12-10):** `historical`. Fotografia de 19/09; pendências e contagens originais não são backlog/validação atual. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
+
 Data: 2026-09-19  
 Escopo: `Downloads/MetaTrader Dash/` (console operacional MT5) e `Downloads/MetaTrader Dash/edgefinder-clone/` (inteligência de mercado read-only).  
 Premissa não negociável: **os dois sistemas permanecem separados**. O EdgeFinder nunca acessa MT5 nem executa; o Dash nunca importa código do EdgeFinder como dependência. A sinergia acontece por **contratos de dados versionados** e por um **serviço de alertas ICT/SMC** que consome ambos sem acoplá-los.

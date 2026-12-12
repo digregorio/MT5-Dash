@@ -12,20 +12,9 @@ START = 1772409600  # Monday 2026-03-02 00:00 UTC, aligned on all fixture TFs.
 
 
 def _baseline():
-    import hashlib
-    import json
-    from services.research.contracts import CodeBaseline
-    original = json.loads((ROOT/'docs/research/baselines/2026-12-01.json').read_text(encoding='utf-8'))
-    names = set(original['source_manifest'])
-    for folder in ('services/research','tests/research'):
-        names.update(p.relative_to(ROOT).as_posix() for p in (ROOT/folder).rglob('*.py'))
-    names.update(('services/ict/replay.py','scripts/benchmark_research.py',
-                  'api/research.py','services/research_dashboard.py',
-                  'scripts/research_dashboard.py','tests/test_research_dashboard.py',
-                  'tests/test_research_api.py'))
-    return CodeBaseline(original['commit'],
-        {n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in sorted(names)},(),
-        'synthetic-test-scope-only; NOT approval for a real campaign')
+    from services.research.baseline_manifest import load_research_baseline
+    return load_research_baseline(
+        ROOT, approval_reference='synthetic-test-scope-only; NOT approval for a real campaign')
 
 
 def _prices():

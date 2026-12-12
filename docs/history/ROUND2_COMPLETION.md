@@ -1,6 +1,8 @@
 # Round 2 — Itens restantes implementados (2026-09-27)
 
-Complemento ao `docs/AUDIT_AND_IMPLEMENTATION_PLAN.md`. Todos os itens marcados como "ficou p/ próxima" foram implementados e verificados.
+> **Reconciliação (2026-12-10):** `integrated/historical`. Resultados e contagens são fotografias de 27/09, não validação atual. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md); preservar a lista de itens deliberadamente não criados.
+
+Complemento ao `docs/history/AUDIT_AND_IMPLEMENTATION_PLAN.md`. Todos os itens marcados como "ficou p/ próxima" foram implementados e verificados.
 
 ## 1. Job dedicado do calendário + backoff (D1-final)
 - `services/economic_calendar_service.py`: `_consecutive_failures/_next_retry_at`, `backoff_delay_seconds()` 1h→6h→24h, nativo MT5 via bulk 2s, `get_cache_info()` expõe `consecutive_failures/next_retry_in_seconds/backoff_delay_seconds`.

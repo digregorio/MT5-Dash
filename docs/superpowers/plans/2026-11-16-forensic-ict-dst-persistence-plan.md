@@ -1,5 +1,7 @@
 # Forense ICT × DST + Persistência — 2026-11-16
 
+> **Reconciliação (2026-12-10):** `integrated/historical`. O ledger original registra implementação/reconciliação concluídas apesar dos checkboxes preservados. Números históricos não são validação atual; consulte `docs/STATUS.md`.
+
 Fontes: `data/ops.sqlite` (`ict_ideas` 165 live 03–16/11, `trades` 1270, `alerts` 7716,
 kv `dst_trades_state` 97, `ict_bars` 88k), `data/trade_journal.json` (908),
 `data/ict/alerts-*.v1.jsonl` (7800). Engine ICT única: `2026-10-24.3`.

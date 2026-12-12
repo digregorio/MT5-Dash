@@ -1,5 +1,7 @@
 # ICT Value Profile — desenho da Fase A (diagnóstico)
 
+> **Reconciliação (2026-12-10):** `implemented_offline`. O desenho foi integrado em `b24a128`; runs locais posteriores não equivalem a aceite operacional nem abrem B/C. Consulte `docs/STATUS.md` e o runbook VP.
+
 Data: 2026-12-02.
 
 ## Intenção

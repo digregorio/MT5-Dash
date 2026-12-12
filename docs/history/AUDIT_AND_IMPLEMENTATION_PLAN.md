@@ -1,4 +1,6 @@
 # Auditoria histórica + plano arquivado — MetaTrader Dash & Edgefinder-clone
+
+> **Reconciliação (2026-12-10):** `historical`. Não executar como backlog nem usar suas contagens/caminhos como estado atual. Consulte [STATUS](../STATUS.md), [DECISIONS](../DECISIONS.md) e [FONTE OFICIAL](../OFFICIAL_SOURCE_OF_TRUTH.md).
 **Data:** 2026-09-27 · **Escopo:** `D:\Downloads\MetaTrader Dash` (Dash) + `edgefinder-clone/` (secundário) · **Tipo:** conceitual + arquitetural + UI/UX, não apenas micro-ajustes
 
 > Documento histórico. Não é a arquitetura operacional atual e não deve ser usado como fonte de execução ou validação financeira.

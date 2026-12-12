@@ -1,10 +1,12 @@
 # AI Agent Lens no MT5 Dash — análise de integração e plano de melhorias
 
+> **Reconciliação (2026-12-10):** `partially_integrated`. Contrato/contexto foram aproveitados; score, Pine/TradingView, receptor e firehose foram rejeitados. Esta análise é histórica e contém fotografias anteriores à integração. Consulte [STATUS](../STATUS.md) e ADR-007 em [DECISIONS](../DECISIONS.md).
+
 **Data:** 2026-11-15
 **Status:** análise concluída; nenhuma linha de código de integração escrita; nenhuma escrita em `data/ops.sqlite`.
 **Revisão:** 2026-11-15 (terceira passada — auditoria forense independente) — validação integral contra o checkout `MT5-Dash` e os 8 arquivos completos de `roan-maverick/tradingview-indicator-for-ai-agents` (`f1aa6ce1`); correções de consistência e novos achados incorporados (ver §1.4 e §5.4). Recomendação central mantida e refinada.
 **Escopo:** avaliar se a integração — total ou parcial — do [AI Agent Lens](https://github.com/roan-maverick/tradingview-indicator-for-ai-agents) (`roan-maverick/tradingview-indicator-for-ai-agents`) traz ganho real de **performance** e **robustez** a este dashboard, e sob quais condições. O critério de corte é explícito: só entra o que muda o comportamento do sistema, não o que apenas acrescenta superfície.
-**Método comparável:** `docs/KRONOS_ANALISE_INTEGRACAO.md` (mesma estrutura de análise, aplicada ao Kronos).
+**Método comparável:** `docs/history/KRONOS_ANALISE_INTEGRACAO.md` (mesma estrutura de análise, aplicada ao Kronos).
 **Documentos considerados:** `docs/IA.md` (atualizado nesta revisão para refletir `ict-review-input-v2` e corrida multi-modelo), `docs/OFFICIAL_SOURCE_OF_TRUTH.md`, `docs/superpowers/plans/2026-11-14-ict-dst-drex-forensic-improvements.md` (correções prévias — este relatório separa o que já foi corrigido do que segue aberto).
 
 ---

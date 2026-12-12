@@ -1,5 +1,7 @@
 # Kronos no Dash — Implementation Plan
 
+> **Reconciliação (2026-12-10):** `superseded/rejected` por ADR-008. Não executar os passos/checkboxes como backlog; a recomendação vigente é não integrar Kronos neste momento.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Adicionar ao dash um contexto prospectivo de preço via Kronos (K-line foundation model), isolado, persistido e **medido** pela calibração walk-forward existente — sem execução de ordens.

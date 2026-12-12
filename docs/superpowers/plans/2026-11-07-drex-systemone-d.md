@@ -1,5 +1,7 @@
 # Drex System One — Fase D (bateria atômica) Implementation Plan
 
+> **Reconciliação (2026-12-10):** `partially_integrated`. A bateria tem implementação histórica, mas “orçamento sem teto” não deve ser confundido com enforcement dos budgets globais/por braço. Checkbox não é fonte de estado; consulte `docs/STATUS.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Substituir o veredito único do Drex por bateria de perguntas atômicas (regime, sweep_quality, displacement, zone_quality, news_risk, session_quality + direções por TF) e liberar o orçamento Drex sem teto.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Python 3.14 (`py -3.14`), pytest, React/Vite (painel DrexScan aditivo).
 
-**Spec:** `docs/PLANO_DREX_SYSTEMONE.md` (fase D2 + diretriz do operador: orçamento sem teto).
+**Spec:** `docs/history/PLANO_DREX_SYSTEMONE.md` (fase D2 + diretriz do operador: orçamento sem teto).
 
 ## Global Constraints
 

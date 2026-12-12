@@ -1,5 +1,7 @@
 # Design — DST chop/spike filters in shadow mode
 
+> **Reconciliação (2026-12-10):** `in_progress/branch-only`. A implementação está em `feature/dst-shadow-v1`, não no HEAD documentado em `docs/STATUS.md`. Holdout previsto para 2026-12-23; enforcement continua desligado por ADR-010.
+
 ## Intent
 
 Evaluate whether candidate chop and price-spike filters improve the existing

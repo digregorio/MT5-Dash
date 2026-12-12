@@ -1,5 +1,7 @@
 # Drex System One — Fases A+B+C Implementation Plan
 
+> **Reconciliação (2026-12-10):** `partially_integrated`. Existem commits correspondentes a D1/D3/D4; os checkboxes originais não são estado atual. Consulte `docs/STATUS.md` e a lacuna de budget Drex antes de reutilizar este plano.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fechar os gaps G1–G4 do doc Drex System One: persistir triplos (estado, decisão, desfecho) de toda chamada Drex, introduzir policy engine em código (SETUP_A/SETUP_B/STAND_DOWN) e calibrar as probabilidades reais do Drex contra R realizado.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Python 3.14 (`py -3.14`), FastAPI, SQLite (padrão `sqlite_store.py`), pytest, React/Vite (painel aditivo no AiCommand).
 
-**Spec:** `docs/PLANO_DREX_SYSTEMONE.md` (fases D1, D3, D4; ordem A→B→C acordada — policy antes da bateria).
+**Spec:** `docs/history/PLANO_DREX_SYSTEMONE.md` (fases D1, D3, D4; ordem A→B→C acordada — policy antes da bateria).
 
 ## Global Constraints
 

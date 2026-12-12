@@ -1,5 +1,7 @@
 # Kronos no Dash — Design (revisão do relatório de 09/11/2026)
 
+> **Reconciliação (2026-12-10):** `superseded/rejected` por ADR-008 e `docs/history/KRONOS_ANALISE_INTEGRACAO.md`. Não usar como spec ativa sem nova decisão e evidência.
+
 > Revisão do relatório de análise do repo `shiyu-coder/Kronos` (o link "Kronose" não existe — 404 confirmado via API do GitHub), aplicando o método de brainstorming: esclarecer intenção, metas/não-metas, restrições, abordagens e decisões. Este documento é a "spec" que o plano de implementação implementa.
 
 **Data:** 2026-11-09

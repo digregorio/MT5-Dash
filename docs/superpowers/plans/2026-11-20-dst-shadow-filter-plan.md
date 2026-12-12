@@ -1,5 +1,7 @@
 # DST Shadow Chop/Spike Filters Implementation Plan
 
+> **Reconciliação (2026-12-10):** `in_progress/branch-only`. Código/runbook estão em `feature/dst-shadow-v1`; holdout não avaliado até 2026-12-23. Checkboxes não provam conclusão nem autorizam produção; consulte `docs/STATUS.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Instrumentar filtros proxy de chop e spike sem alterar o DST e avaliar, fora da amostra, o R dos trades baseline mantidos versus rejeitados.

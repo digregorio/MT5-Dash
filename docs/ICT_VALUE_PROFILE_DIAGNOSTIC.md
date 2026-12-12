@@ -1,6 +1,12 @@
 # ICT Value Profile — Fase A: operação e limites do diagnóstico
 
-Data do desenho: 2026-12-02. Este documento descreve a Fase A implementada. As Fases B e C continuam **não implementadas**.
+Data do desenho: 2026-12-02. Este documento descreve a Fase A implementada. As Fases B/C continuam **não implementadas**.
+
+## 0. Reconciliação operacional na integração
+
+Runs locais podem existir, mas **runs concluídos não equivalem a aceite operacional**. Nenhuma contagem, conclusão ou aprovação foi copiada do checkout de referência. A evidência local precisa ser auditada quanto à configuração dos ativos, baselines de ideias/notificações, checkpoint/resume real e integridade/proveniência M15 antes de qualquer aceite explícito.
+
+O default de código continua `ICT_VP_SYMBOLS={}`. O mapa medido presente em `.env.example` não altera esse default nem representa aprovação humana. `no_measured_effect` e `candidate_for_phase_c` não autorizam promoção automática, e as Fases B/C continuam fora do escopo. Estado e pendências: `docs/STATUS.md`.
 
 ## 1. Pergunta e fronteira
 
@@ -18,7 +24,7 @@ A Fase A é observacional e somente leitura sobre a população existente. Ela n
 |---|---|---|
 | Perfil puro | `services/ict/value_profile.py` | Sessão NY, bins, cobertura, POC/VAH/VAL; sem relógio, store ou MT5. |
 | Observações causais | `services/ict/vp_observations.py` | Anota uma ideia sem mutá-la e congela outcomes no cutoff. |
-| Persistência | `services/storage/sqlite_store.py`, schema 16 | `ict_vp_runs`, `ict_vp_profiles` e `ict_vp_observations`; checkpoints transacionais. |
+| Persistência | `services/storage/sqlite_store.py`, schema atual 17 (tabelas VP desde o schema 16) | `ict_vp_runs`, `ict_vp_profiles` e `ict_vp_observations`; checkpoints transacionais. |
 | Estatística | `services/ict/vp_metrics.py` + `services/ict/ideas.py:outcome_stats()` | Coortes separadas, bootstrap e conclusão pré-registrada. |
 | Execução | `services/ict/vp_runner.py` + hook `maybe_vp_diagnostic()` em `services/ict/alert_worker.py` | Fila, retomada e blocos cooperativos no worker ICT existente. |
 | API | `api/main.py` + `services/ict/vp_api.py` | Enfileirar e ler artefatos; GETs do diagnóstico não recalculam perfil nem bootstrap. |
@@ -29,7 +35,7 @@ A API continua bridge-only e não abre threads de trabalho. O runner usa barras 
 
 ## 3. Configuração e revisão obrigatória por ativo
 
-Valores padrão em `.env.example`:
+Defaults de código:
 
 ```env
 ICT_VP_DIAGNOSTIC_ENABLED=true
@@ -38,6 +44,8 @@ ICT_VP_MIN_COVERAGE=0.90
 ICT_VP_MAX_BINS=512
 ICT_VP_SYMBOLS={}
 ```
+
+O `.env.example` desta integração também contém um mapa medido de ativos, com `price_step`/`expected_m15_bars` e a data da medição em comentários. Esse conteúdo não é um default vazio nem um aceite: revise cada entrada e a especificação atual da corretora antes de usar o diagnóstico operacionalmente.
 
 - `ICT_VP_DIAGNOSTIC_ENABLED` habilita o hook, mas **não inicia trabalho por si só**: é preciso um POST ou o botão da UI para criar uma execução.
 - `ICT_VP_DIAGNOSTIC_MAX_SECONDS` é um orçamento cooperativo por bloco, verificado entre ideias e antes da finalização; não é preempção rígida de uma operação já iniciada.
@@ -228,7 +236,7 @@ A aceitação operacional está **pendente** e exige aprovação nova e explíci
 4. confirmar que contagens/outcomes e notificações permaneceram inalterados;
 5. capturar o `run_id` concluído e revisar cobertura, exclusões, amostra e conclusão.
 
-Nenhuma execução da Fase A é evidência para B/C enquanto não tiver realmente concluído com configuração real de ativos revisada e revisão humana. Os comandos e a evidência de implementação estão em `docs/forensics/2026-12-02-ict-value-profile-diagnostic-verification.md`.
+Runs locais concluídos não equivalem a aceite operacional e nenhuma execução da Fase A é evidência para B/C sem configuração real de ativos revisada, gates operacionais e revisão humana explícita. As Fases B/C continuam **não implementadas**. Os comandos e a evidência histórica de implementação estão em `docs/forensics/2026-12-02-ict-value-profile-diagnostic-verification.md`; o estado vigente está em `docs/STATUS.md`.
 
 ## 10. Gates completos das continuações — fora do escopo
 

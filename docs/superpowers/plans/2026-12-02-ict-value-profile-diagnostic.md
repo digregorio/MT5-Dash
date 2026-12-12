@@ -1,5 +1,7 @@
 # ICT Value Profile Diagnostic Phase A Implementation Plan
 
+> **Reconciliação (2026-12-10):** `implemented_offline`. Checkboxes e contagens originais são transcrição; a divergência 1403×1406/revisão foi reconciliada na evidência forense. Aceite continua pendente apesar dos runs; ver `docs/STATUS.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a resumable, read-only diagnostic of previous-session POC/VAH/VAL over the existing ICT ideas, with persisted statistical evidence and visible progress/visual inspection in the dashboard.

@@ -6,7 +6,21 @@ the same window/snapshot and same unit. "Best" requires n >= N_min.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional
+
+
+def _exclusion_reason(run: Dict[str, Any]) -> Optional[str]:
+    if run.get("status") == "failed":
+        return "failed"
+    if run.get("error"):
+        return "error"
+    economics_basis = run.get("economics_basis")
+    if economics_basis == "blocked":
+        return "blocked"
+    unit = str(run.get("unit") or "R")
+    if economics_basis == "legacy_unverified" or (unit != "R" and not economics_basis):
+        return "legacy_unverified"
+    return None
 
 
 def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 10) -> Dict[str, Any]:
@@ -16,7 +30,12 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 10) -> Dict[str
     and flags ``best`` only when the sample is large enough.
     """
     groups: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
+    exclusions: Dict[str, int] = defaultdict(int)
     for run in runs:
+        reason = _exclusion_reason(run)
+        if reason is not None:
+            exclusions[reason] += 1
+            continue
         key = (
             str(run.get("strategy") or ""),
             str(run.get("symbol") or ""),
@@ -68,4 +87,4 @@ def build_matrix(runs: Iterable[Dict[str, Any]], *, n_min: int = 10) -> Dict[str
             best = max(eligible, key=lambda c: c["total"])
             best["best"] = True
 
-    return {"cells": cells, "n_min": n_min}
+    return {"cells": cells, "n_min": n_min, "exclusions": dict(exclusions)}

@@ -57,3 +57,17 @@ class BacktestResult:
     risk_stats: Optional[dict[str, Any]] = None
     # Intrabar adverse excursion; never presented as observed close drawdown.
     max_ohlc_adverse_drawdown: Optional[float] = None
+    # Additive execution/economics envelope; absent metadata is not verification.
+    status: str = "succeeded"
+    error: Optional[str] = None
+    error_code: Optional[str] = None
+    economics_version: Optional[str] = None
+    economics_basis: Optional[str] = None
+    economics_reason: Optional[str] = None
+    evidence: Optional[str] = None
+    evidence_scope: Optional[str] = None
+    directional: Optional[bool] = None
+    costs: str = "gross"
+    spread_points: Optional[float] = None
+    account_currency: Optional[str] = None
+    symbol_info_snapshot: Optional[dict[str, Any]] = None

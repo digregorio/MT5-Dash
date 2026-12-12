@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from services.backtest import engine as engine_mod
 from services.backtest.engine import BacktestEngine
+from services.backtest.models import BacktestResult
 
 
 class _Info:
@@ -31,17 +33,23 @@ def _bars(n=120):
     return out
 
 
-def test_symbol_info_none_returns_failed_run_without_typeerror(monkeypatch):
+def test_symbol_info_none_returns_typed_result_without_typeerror(monkeypatch):
+    monkeypatch.setattr(
+        engine_mod.mt5, "account_info",
+        lambda: SimpleNamespace(server="SRV", currency="USD"),
+    )
     monkeypatch.setattr(engine_mod.mt5, "symbol_select", lambda *a, **k: True)
     monkeypatch.setattr(engine_mod.mt5, "symbol_info", lambda *a, **k: None)
     eng = BacktestEngine(smart_money_service=None, asset_service=None)
     result = eng.run("EURUSD", 15, datetime(2026, 1, 1), datetime(2026, 1, 2),
                      bars=_bars())
-    assert isinstance(result, dict)
-    assert result["status"] == "failed"
-    assert result["error"]["code"]
-    assert "symbol info" in result["error"]["message"].lower()
-    assert result["canonical_stats"]["closed_trades"] == 0
+    assert isinstance(result, BacktestResult)
+    assert result.status == "failed"
+    assert result.error_code == "SYMBOL_INFO_UNAVAILABLE"
+    assert result.error is not None
+    assert "symbol info" in result.error.lower()
+    assert result.economics_basis == "blocked"
+    assert result.total_trades == 0
 
 
 def test_injected_bars_bypass_mt5_fetch_and_tp_first_is_preserved(monkeypatch):

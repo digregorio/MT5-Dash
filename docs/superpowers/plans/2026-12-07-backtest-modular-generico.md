@@ -13,7 +13,7 @@
 
 **Tech Stack:** Python 3.14, pytest, FastAPI, SQLite (ops store, WAL), React/Vite. Sem dependências novas.
 
-**Spec:** [Laudo forense 2026-12-06](../forensics/2026-12-06-laudo-motores-alertas-backtest.md) — 44 entradas (BT-01…13, DST, CAL, ACC, R, X, O, I). O contrato v1 (§5) vira documento próprio no gate G3.
+**Spec:** [Laudo forense 2026-12-06](../../forensics/2026-12-06-laudo-motores-alertas-backtest.md) — 44 entradas (BT-01…13, DST, CAL, ACC, R, X, O, I). O contrato v1 (§5) vira documento próprio no gate G3.
 
 ## 1. Objetivo e não-objetivos
 

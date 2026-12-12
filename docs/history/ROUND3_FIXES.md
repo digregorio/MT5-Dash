@@ -1,5 +1,7 @@
 # Round 3 — Blinking, automação inutilizável e gráfico eterno (2026-09-27)
 
+> **Reconciliação (2026-12-10):** `integrated/historical`. “Sem commit” era o estado da execução original, não do HEAD atual. As causas e lições permanecem válidas como retrospectiva; validação vigente em [STATUS](../STATUS.md) e decisões em [DECISIONS](../DECISIONS.md).
+
 Causas-raiz confirmadas em código e correções aplicadas. Sem commit.
 
 ## 1. Automação revertia ao padrão (causa: UI, não worker)

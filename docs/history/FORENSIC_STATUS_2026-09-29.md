@@ -1,5 +1,7 @@
 # Estado forense e plano de implementação — MetaTrader Dash + EdgeFinder
 
+> **Reconciliação (2026-12-10):** `historical`. Snapshot de 29/09; fases e números não representam o HEAD atual. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
+
 **Data:** 29/09/2026  
 **Escopo:** código atual em `MetaTrader Dash/` e `edgefinder-clone/`; análise estática e execução local de testes/builds.  
 **Natureza da evidência:** “confirmado” significa comportamento demonstrável pelo fluxo de código; “risco” significa falha dependente de concorrência, ambiente, rede ou MT5 real, ainda sem reprodução ponta a ponta.
@@ -8,7 +10,7 @@
 
 Os dois projetos compilam e suas suítes passam: Dash **91 testes**, EdgeFinder **289 testes**, `npm run build` bem-sucedido em ambos. Isto valida os contratos cobertos pelos testes, não a operação contínua com terminal MT5 e provedores externos. O EdgeFinder continua sendo produto independente de pesquisa, somente leitura, sem execução de ordens ou dependência de boot do Dash.
 
-**Atenção à documentação anterior:** `docs/AUDIT_AND_IMPLEMENTATION_PLAN.md` (27/09) e `edgefinder-clone/implementation_plan.md` descrevem em grande parte um estado antigo. Atualmente o worker do Dash permanece vivo sem MT5, a UI usa `Promise.allSettled`, há filas MT5 de prioridades distintas, o histórico do EdgeFinder usa escrita atômica e cache PCR, e os contratos de contexto verificam qualidade. Não tratar aquelas correções como trabalho pendente nem assumir que seus números de testes ainda são atuais.
+**Atenção à documentação anterior:** `docs/history/AUDIT_AND_IMPLEMENTATION_PLAN.md` (27/09) e `edgefinder-clone/implementation_plan.md` descrevem em grande parte um estado antigo. Atualmente o worker do Dash permanece vivo sem MT5, a UI usa `Promise.allSettled`, há filas MT5 de prioridades distintas, o histórico do EdgeFinder usa escrita atômica e cache PCR, e os contratos de contexto verificam qualidade. Não tratar aquelas correções como trabalho pendente nem assumir que seus números de testes ainda são atuais.
 
 ## Achados atuais, em ordem de prioridade
 
@@ -66,7 +68,7 @@ Os dois projetos compilam e suas suítes passam: Dash **91 testes**, EdgeFinder 
 | 4 — Consistência e saúde | Unificar cotação cached-only de scanner/detalhe ou indicar diferença; reportar qualidade de score separada de quote; coverage/health por ativo; mostrar corrupção do store como erro distinto de ausência. | Preços/idades coerentes no mesmo instante de cache; XAUUSD fresh não mascara outro stale; arquivo truncado dispara diagnóstico observável. |
 | 5 — Operação e performance | Consertar launcher/log paths e verificar heartbeat; instrumentar MT5 high/bulk (espera/execução/drop) e testar sob carga ICT controlada. | Boot limpo com `logs/` ausente; 0 comando de trade fora do worker; poll e safety dentro de budgets acordados durante sweep, com falha degradada visível. |
 
-**Ordem sugerida:** fases 1 e 2 primeiro, depois 3 e 4, por fim 5. Revisar o plano pré-existente em `docs/AUDIT_AND_IMPLEMENTATION_PLAN.md` antes de reutilizar qualquer item: vários foram implementados e o arquivo contém hipóteses históricas, não um backlog atual.
+**Ordem sugerida:** fases 1 e 2 primeiro, depois 3 e 4, por fim 5. Revisar o plano pré-existente em `docs/history/AUDIT_AND_IMPLEMENTATION_PLAN.md` antes de reutilizar qualquer item: vários foram implementados e o arquivo contém hipóteses históricas, não um backlog atual.
 
 ## Limitações e rastreabilidade
 

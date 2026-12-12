@@ -1,5 +1,7 @@
 # Plano — Inteligência dos alertas ICT/SMC com avaliação estatística e IA (VyceAI)
 
+> **Reconciliação (2026-12-10):** `historical/partially_integrated`. O plano menciona provedores, eventos e defaults antigos. O fluxo vigente está no README, em `IA.md`, [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md); o corpo permanece como registro de hipóteses e antipadrões.
+
 Data: 24/10/2026. Escopo: `services/ict/*`, `api/main.py` (rotas `/api/ict/*`), `src/pages/IctAlerts.jsx`, integração com o provedor de IA já usado pelo EdgeFinder (`edgefinder-clone/providers/ai_commentary.py`).
 
 Nada neste plano executa ordens. O worker ICT continua somente leitura (GET_RATES/GET_TICKS), e a IA nunca define tamanho de posição.

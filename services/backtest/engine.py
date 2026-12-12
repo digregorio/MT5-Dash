@@ -1,10 +1,12 @@
 """Backtest Engine - Core simulation loop and logic"""
 import logging
+import math
 import MetaTrader5 as mt5
 import pandas as pd
 from typing import Dict, List, Optional, Tuple, Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
+from services.economics_policy import ECONOMICS_VERSION, default_economics_policy
 from .models import Trade, BacktestResult
 from .metrics import calculate_metrics, create_empty_result
 from .profit import calculate_trade_profit
@@ -68,9 +70,12 @@ class BacktestEngine:
     _context_cache = {}
     _cache_strategy_name = None  # Track which strategy's indicators are cached
     
-    def __init__(self, smart_money_service, asset_service):
+    def __init__(self, smart_money_service, asset_service, economics_policy=None):
         self.smart_money_service = smart_money_service
         self.asset_service = asset_service
+        self.economics_policy = (
+            economics_policy if economics_policy is not None else default_economics_policy()
+        )
         # B7/§5.9: cache is per instance, never a shared class-level dict.
         self._context_cache = {}
         self._cache_strategy_name = None
@@ -188,9 +193,170 @@ class BacktestEngine:
             df = pd.DataFrame(list(bars))
         else:
             df = self._get_historical_data(symbol, timeframe, warmup_start, end_date, progress_callback)
-        
+
+        # Capture account and symbol economics once, before any simulated trade.
+        economics = {
+            "economics_version": ECONOMICS_VERSION,
+            "economics_basis": "blocked",
+            "economics_reason": "account_info_unavailable",
+            "evidence": None,
+            "evidence_scope": None,
+            "directional": False,
+            "costs": "gross",
+            "spread_points": spread_points,
+            "account_currency": None,
+            "symbol_info_snapshot": None,
+        }
+
+        def _failed_economics(error_code, error_msg, reason):
+            economics["economics_basis"] = "blocked"
+            economics["economics_reason"] = reason
+            logger.error(error_msg)
+            return create_empty_result(
+                symbol, timeframe, user_start_date, user_end_date,
+                error=error_msg, error_code=error_code, economics=economics,
+            )
+
+        try:
+            account_info = mt5.account_info()
+        except Exception as exc:
+            return _failed_economics(
+                "ACCOUNT_INFO_UNAVAILABLE",
+                f"Cannot read MT5 account info for '{symbol}': {exc}",
+                "account_info_unavailable",
+            )
+        if account_info is None:
+            return _failed_economics(
+                "ACCOUNT_INFO_UNAVAILABLE",
+                f"Cannot run '{symbol}' without MT5 account info",
+                "account_info_unavailable",
+            )
+
+        server = str(getattr(account_info, "server", "") or "").strip()
+        raw_account_currency = str(getattr(account_info, "currency", "") or "").strip()
+        if not server or not raw_account_currency:
+            return _failed_economics(
+                "ACCOUNT_INFO_UNAVAILABLE",
+                f"MT5 account server/currency is required for '{symbol}'",
+                "account_info_unavailable",
+            )
+        account_currency = raw_account_currency.upper()
+        economics["account_currency"] = account_currency
+
+        import time as _time
+        if not mt5.symbol_select(symbol, True):
+            logger.warning(f"Could not select {symbol} in Market Watch")
+        _time.sleep(0.05)  # Brief pause for MT5 to refresh
+        symbol_info = mt5.symbol_info(symbol)
+
+        if symbol_info is not None:
+            point = getattr(symbol_info, "point", None)
+            contract_size = getattr(symbol_info, "trade_contract_size", None)
+            tick_value = getattr(symbol_info, "trade_tick_value", None)
+            tick_size = getattr(symbol_info, "trade_tick_size", None)
+            tick_value_profit = getattr(symbol_info, "trade_tick_value_profit", None)
+            tick_value_loss = getattr(symbol_info, "trade_tick_value_loss", None)
+            volume_min = getattr(symbol_info, "volume_min", None)
+            volume_step = getattr(symbol_info, "volume_step", None)
+            profit_currency = str(getattr(symbol_info, "currency_profit", "") or "").strip()
+            economics["symbol_info_snapshot"] = {
+                "point": point,
+                "trade_contract_size": contract_size,
+                "trade_tick_size": tick_size,
+                "trade_tick_value": tick_value,
+                "trade_tick_value_profit": tick_value_profit,
+                "trade_tick_value_loss": tick_value_loss,
+                "volume_min": volume_min,
+                "volume_step": volume_step,
+                "currency_profit": profit_currency,
+                "captured_at": datetime.now(timezone.utc).isoformat(),
+            }
+
+        try:
+            resolution = self.economics_policy.resolve(symbol, server, account_currency)
+            if not isinstance(resolution, dict):
+                raise TypeError("policy resolution must be a dict")
+        except Exception as exc:
+            logger.error(f"Invalid economics policy for '{symbol}': {exc}")
+            resolution = {
+                "economics_version": ECONOMICS_VERSION,
+                "economics_basis": "blocked",
+                "economics_reason": "invalid_policy",
+                "evidence": None,
+                "evidence_scope": None,
+                "directional": False,
+            }
+        for field in (
+            "economics_version", "economics_basis", "economics_reason",
+            "evidence", "evidence_scope", "directional",
+        ):
+            if field in resolution:
+                economics[field] = resolution[field]
+
+        def _positive(value):
+            try:
+                return math.isfinite(value) and value > 0
+            except (TypeError, ValueError):
+                return False
+
+        if symbol_info is None:
+            return _failed_economics(
+                "SYMBOL_INFO_UNAVAILABLE",
+                f"Cannot get symbol info for '{symbol}'",
+                "symbol_info_unavailable",
+            )
+        if not _positive(tick_size):
+            return _failed_economics(
+                "SYMBOL_INFO_UNAVAILABLE",
+                f"Symbol '{symbol}' has invalid trade_tick_size: {tick_size!r}",
+                "invalid_tick_size",
+            )
+        if not _positive(tick_value):
+            return _failed_economics(
+                "SYMBOL_INFO_UNAVAILABLE",
+                f"Symbol '{symbol}' has invalid trade_tick_value: {tick_value!r}",
+                "invalid_tick_value",
+            )
+        if not profit_currency:
+            return _failed_economics(
+                "SYMBOL_INFO_UNAVAILABLE",
+                f"Symbol '{symbol}' has no currency_profit",
+                "missing_profit_currency",
+            )
+        if not all(_positive(value) for value in (
+            point, contract_size, volume_min, volume_step,
+        )):
+            return _failed_economics(
+                "SYMBOL_INFO_UNAVAILABLE",
+                f"Symbol '{symbol}' has incomplete contract/volume metadata",
+                "invalid_symbol_metadata",
+            )
+        if economics.get("economics_basis") != "verified_metadata":
+            reason = economics.get("economics_reason") or "invalid_policy"
+            return _failed_economics(
+                "ECONOMICS_UNVERIFIED",
+                f"Economics policy rejected '{symbol}': {reason}",
+                reason,
+            )
+        if economics.get("directional") and not all(
+            _positive(value) for value in (tick_value_profit, tick_value_loss)
+        ):
+            return _failed_economics(
+                "DIRECTIONAL_TICK_VALUES_REQUIRED",
+                f"Directional symbol '{symbol}' requires positive profit/loss tick values",
+                "directional_tick_values_required",
+            )
+
+        logger.info(
+            f"✓ {symbol}: tick_val={tick_value:.6f} (currency={profit_currency}), "
+            f"tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}; "
+            f"economics={economics['economics_basis']}"
+        )
+
         if df.empty:
-            return create_empty_result(symbol, timeframe, user_start_date, user_end_date)
+            return create_empty_result(
+                symbol, timeframe, user_start_date, user_end_date, economics=economics,
+            )
         
         # Find index where user's analysis period starts (B2/§5.6).
         # Warmup bars never generate counted signals/trades.
@@ -320,93 +486,6 @@ class BacktestEngine:
         original_smart_money_service = self.smart_money_service
         self.smart_money_service = backtest_smart_money_service
         
-        # Symbol info for profit calculation - FORCE RETRIEVAL for accurate profit
-        import time as _time
-        
-        # Step 1: Force symbol selection in Market Watch
-        if not mt5.symbol_select(symbol, True):
-            logger.warning(f"Could not select {symbol} in Market Watch")
-        _time.sleep(0.05)  # Brief pause for MT5 to refresh
-        
-        # Step 2: Get symbol info
-        symbol_info = mt5.symbol_info(symbol)
-        
-        # Lot size validation defaults
-        volume_min = 0.01
-        volume_step = 0.01
-        
-        if symbol_info and symbol_info.trade_tick_value > 0:
-            # Valid MT5 symbol info - use real values
-            point = symbol_info.point
-            contract_size = symbol_info.trade_contract_size
-            tick_value = symbol_info.trade_tick_value  # Value of 1 tick movement per lot
-            tick_size = symbol_info.trade_tick_size    # Size of 1 tick
-            volume_min = symbol_info.volume_min
-            volume_step = symbol_info.volume_step
-            
-            # CRITICAL: Check if profit currency matches account currency
-            # For BTCJPY, profit is in JPY but account is USD - need conversion!
-            profit_currency = symbol_info.currency_profit  # e.g., "JPY"
-            
-            # Currency conversion factor (profit currency -> account currency USD)
-            currency_conversion = 1.0
-            
-            if profit_currency and profit_currency.upper() != "USD":
-                # Need to convert from profit currency to USD
-                # Try to get conversion rate from MT5
-                conversion_symbol = f"USD{profit_currency}"  # e.g., USDJPY
-                conv_info = mt5.symbol_info(conversion_symbol)
-                
-                if conv_info and conv_info.bid > 0:
-                    # USDJPY rate (e.g., 150) -> divide profit by this
-                    currency_conversion = 1.0 / conv_info.bid
-                    logger.info(f"  Currency conversion: {profit_currency} -> USD using {conversion_symbol} @ {conv_info.bid:.4f}")
-                else:
-                    # Try reverse pair
-                    reverse_symbol = f"{profit_currency}USD"  # e.g., JPYUSD
-                    rev_info = mt5.symbol_info(reverse_symbol)
-                    if rev_info and rev_info.bid > 0:
-                        currency_conversion = rev_info.bid
-                        logger.info(f"  Currency conversion: {profit_currency} -> USD using {reverse_symbol} @ {rev_info.bid:.6f}")
-                    else:
-                        # Fallback: estimate common rates
-                        fallback_rates = {
-                            'JPY': 1/150.0,  # ~0.0067
-                            'EUR': 1.08,
-                            'GBP': 1.27,
-                            'CHF': 1.13,
-                            'AUD': 0.65,
-                            'CAD': 0.74,
-                        }
-                        if profit_currency.upper() in fallback_rates:
-                            currency_conversion = fallback_rates[profit_currency.upper()]
-                            logger.warning(f"  Using fallback rate for {profit_currency}: {currency_conversion:.6f}")
-                        else:
-                            logger.warning(f"  Cannot find conversion rate for {profit_currency}, profits may be wrong!")
-                
-                # Apply currency conversion to tick_value
-                tick_value = tick_value * currency_conversion
-            
-            logger.info(f"✓ {symbol}: tick_val={tick_value:.6f} (currency={profit_currency}), tick_size={tick_size}, contract={contract_size}, vol_min={volume_min}")
-        else:
-            # Symbol info unavailable or tick_value is 0 - CANNOT calculate profit accurately!
-            error_msg = (
-                f"Cannot get valid symbol info for '{symbol}'. "
-                f"Please ensure the symbol exists in MT5 Market Watch. "
-                f"Without accurate tick_value, profit calculation will be wrong!"
-            )
-            logger.error(error_msg)
-            
-            # Return error result instead of using wrong fallbacks. The structured
-            # envelope is the contract's failed run (B1/N9); full BacktestResult
-            # status alignment remains an F2 item.
-            from services.backtest_contract import failed_run
-            return failed_run(
-                "SYMBOL_INFO_UNAVAILABLE", error_msg,
-                symbol=symbol, timeframe=timeframe,
-                strategy=type(strategy).__name__ if strategy else "",
-            )
-        
         # Helper function to validate and round volume
         def validate_volume(vol):
             if vol < volume_min:
@@ -425,6 +504,7 @@ class BacktestEngine:
                 trade=trade, exit_price=adverse_price, tick_size=tick_size,
                 tick_value=tick_value, contract_size=contract_size,
                 spread_points=spread_points, point=point,
+                tick_value_profit=tick_value_profit, tick_value_loss=tick_value_loss,
             )
             adverse_equity = balance + unrealized
             max_ohlc_adverse_drawdown = max(
@@ -440,7 +520,8 @@ class BacktestEngine:
                     trade=open_trade, exit_price=float(candle["close"]),
                     tick_size=tick_size, tick_value=tick_value,
                     contract_size=contract_size, spread_points=spread_points,
-                    point=point,
+                    point=point, tick_value_profit=tick_value_profit,
+                    tick_value_loss=tick_value_loss,
                 )
                 equity = balance + unrealized
             else:
@@ -581,6 +662,8 @@ class BacktestEngine:
                         equity_curve=equity_curve, tick_size=tick_size,
                         tick_value=tick_value, contract_size=contract_size,
                         spread_points=spread_points, point=point,
+                        tick_value_profit=tick_value_profit,
+                        tick_value_loss=tick_value_loss,
                     )
                     trades.append(open_trade)
                     open_trade = None
@@ -809,6 +892,7 @@ class BacktestEngine:
                 equity_curve=equity_curve, tick_size=tick_size,
                 tick_value=tick_value, contract_size=contract_size,
                 spread_points=spread_points, point=point,
+                tick_value_profit=tick_value_profit, tick_value_loss=tick_value_loss,
             )
             trades.append(open_trade)
             open_trade = None
@@ -820,6 +904,7 @@ class BacktestEngine:
             max_drawdown, max_drawdown_pct,
             max_ohlc_adverse_drawdown=max_ohlc_adverse_drawdown,
             rf_annual=rf_annual,
+            economics=economics,
         )
         
         # Alert if zero trades (defensive instrumentation)
@@ -944,7 +1029,8 @@ class BacktestEngine:
 
     def _close_trade(self, trade, at, price, reason, *, balance, peak_equity,
                      max_drawdown, max_drawdown_pct, equity_curve, tick_size,
-                     tick_value, contract_size, spread_points, point):
+                     tick_value, contract_size, spread_points, point,
+                     tick_value_profit=None, tick_value_loss=None):
         """B4a: one close path for price/signal exits and forced END.
 
         Updates trade, balance/equity, drawdown and upserts the final equity
@@ -964,6 +1050,7 @@ class BacktestEngine:
             trade=trade, exit_price=price, tick_size=tick_size,
             tick_value=tick_value, contract_size=contract_size,
             spread_points=spread_points, point=point,
+            tick_value_profit=tick_value_profit, tick_value_loss=tick_value_loss,
         )
         trade.profit = profit
         trade.profit_pct = (profit / balance) * 100 if balance else 0.0
@@ -1012,11 +1099,13 @@ class BacktestEngine:
             return "SL", trade.stop_loss
         return None, None
 
-    def _mark_to_market(self, trade, close, tick_size, tick_value, contract_size, point):
+    def _mark_to_market(self, trade, close, tick_size, tick_value, contract_size, point,
+                        tick_value_profit=None, tick_value_loss=None):
         """N4/§5.6: open trade stays open with PnL in a separate field."""
         unrealized = calculate_trade_profit(
             trade=trade, exit_price=close, tick_size=tick_size,
             tick_value=tick_value, contract_size=contract_size, point=point,
+            tick_value_profit=tick_value_profit, tick_value_loss=tick_value_loss,
         )
         return {
             "status": "open",

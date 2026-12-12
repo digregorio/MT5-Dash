@@ -1,5 +1,7 @@
 # Value Profile — nova aba e simplificação da UX
 
+> **Reconciliação (2026-12-10):** `integrated` em `7c518b8`. O desenho está no HEAD; validação visual/operacional real permanece separada. Consulte `docs/STATUS.md` e o runbook VP.
+
 Data: 2026-12-04.
 
 ## Intenção

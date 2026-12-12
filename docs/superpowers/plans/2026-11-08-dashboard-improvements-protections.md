@@ -1,5 +1,7 @@
 # Alert Feed Protections Implementation Plan
 
+> **Reconciliação (2026-12-10):** `integrated/historical`. Há commits correspondentes às regras; os checkboxes desmarcados são transcrição original, não pendência automática. Estado e limites atuais em `docs/STATUS.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add four config-driven protection rules (CooldownPeriod, StoplossGuard, MaxDrawdown, LowProfitPairs) that mute symbols in the ICT alert feed, in the spirit of freqtrade protections but applied to *ideas/alerts*, never to trade execution.

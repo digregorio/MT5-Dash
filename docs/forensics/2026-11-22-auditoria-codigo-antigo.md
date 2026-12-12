@@ -1,4 +1,6 @@
 # Relatório de auditoria — instâncias e cópias com código antigo
+
+> **Reconciliação (2026-12-10):** as correções de rollover/price alert e sua integração foram incorporadas ao HEAD principal por `f6b1be0`; portanto, os status “não corrigido” e “requer commit” abaixo são fotografia de 22/11. Na inspeção complementar, a branch `feature/dst-shadow-v1` ainda continha os padrões antigos, então a leitura por branch continua obrigatória. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
 **Data:** 2026-11-22 (auditado sobre o bug de loop da notificação rollover/swap) · **Branch auditada:** `feature/drex-integration-and-fixes` (working tree)
 
 ## Resumo executivo

@@ -1,0 +1,31 @@
+Data da reexecução: 2026-12-12
+Python: 3.14.10
+Base do projeto: fix/api-zombie-consolidated / f4ecb59, com alterações documentais locais.
+Comando (raiz do repositório):
+py -3.14 docs/forensics/evidence/2026-12-12-gezen-ict.py --db data/ops.sqlite --cutoff 2026-12-12
+Banco local não congelado/versionado. Saída transcrita em UTF-8; código de saída 0.
+
+live originais: 433 exclusões: {'sem H4 recente/contígua': 40}
+  ICT ideias: 393
+    limit n: 258 E[R] líquido: -0.1292 desfechos: {'alvo': 53, 'stop': 201, 'tempo': 4}
+    m5 n: 76 E[R] líquido: 0.4448 desfechos: {'alvo': 29, 'stop': 44, 'tempo': 3}
+  cor H4 ideias: 244
+    limit n: 156 E[R] líquido: -0.0965 desfechos: {'stop': 124, 'alvo': 29, 'tempo': 3}
+    m5 n: 43 E[R] líquido: 0.929 desfechos: {'alvo': 18, 'stop': 23, 'tempo': 2}
+  GEZEN H4 ideias: 21
+    limit n: 14 E[R] líquido: -0.1662 desfechos: {'stop': 11, 'alvo': 3}
+    m5 n: 6 E[R] líquido: -0.316 desfechos: {'alvo': 1, 'stop': 5}
+  famílias: {'inside': 4, 'outside': 16, 'doji_star': 1}
+  IC95 descritivo (delta GEZEN menos cor, limit, por dia): (-0.982, 0.975)
+replay originais: 124 exclusões: {'sem H4 recente/contígua': 12}
+  ICT ideias: 112
+    limit n: 60 E[R] líquido: 0.0913 desfechos: {'alvo': 16, 'stop': 44}
+    m5 n: 17 E[R] líquido: 0.7397 desfechos: {'alvo': 9, 'stop': 8}
+  cor H4 ideias: 60
+    limit n: 27 E[R] líquido: 0.5254 desfechos: {'stop': 18, 'alvo': 9}
+    m5 n: 10 E[R] líquido: 0.9263 desfechos: {'alvo': 5, 'stop': 5}
+  GEZEN H4 ideias: 4
+    limit n: 1 E[R] líquido: -1.05 desfechos: {'stop': 1}
+    m5 n: 0 E[R] líquido: None desfechos: {}
+  famílias: {'inside': 1, 'outside': 3}
+  IC95 descritivo (delta GEZEN menos cor, limit, por dia): None

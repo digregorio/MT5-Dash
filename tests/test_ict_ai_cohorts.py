@@ -132,6 +132,7 @@ def test_reviewer_uses_actual_drex_version(tmp_path, monkeypatch):
     store = SQLiteStore(tmp_path / "reviews.sqlite")
     idea = make_idea()
     store.upsert_ideas([idea])
+    monkeypatch.setenv("METATRADER_DASH_AI4_API_KEY", "sk-test")
     monkeypatch.setattr(drex_adapter, "review_idea", lambda *a, **kw: {"status": "valid", "verdict": "aguardar"})
     reviewer = AiReviewer(store)
     try:

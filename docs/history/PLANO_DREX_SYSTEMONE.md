@@ -1,5 +1,7 @@
 # Plano Drex System One — do veredito solto ao motor de decisão calibrado
 
+> **Reconciliação (2026-12-10):** `partially_integrated`. A frase original “PROPOSTA (não implementado)” é histórica: D1–D4 possuem implementação correspondente; D5/D6, budgets e aceite devem ser revalidados no HEAD. Consulte [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md) antes de reutilizar qualquer fase.
+
 Referência: artigo "How to Use Jev to Build a 24/7 HFT Trading System" (Roan/@RohOnChain,
 Set/2026) — arquitetura *state engine → bateria de julgamentos → policy engine → risk vetoes →
 fallback ladder → calibração*. O Drex (Nace.AI, `drex-max-finance`) já integra o projeto via a

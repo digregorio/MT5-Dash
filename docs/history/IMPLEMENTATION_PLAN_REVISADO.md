@@ -1,5 +1,7 @@
 # Plano de implementação oficial
 
+> **Reconciliação (2026-12-10):** `superseded`. Apesar do título histórico, este arquivo não é o plano oficial atual. A árvore `D:\Downloads\MetaTrader Dash` foi substituída por `C:\Users\aland\Metatrader Dash\MT5-Dash` (ADR-001). Não executar a partir deste documento; usar [FONTE OFICIAL](../OFFICIAL_SOURCE_OF_TRUTH.md), [STATUS](../STATUS.md) e [DECISIONS](../DECISIONS.md).
+
 Este arquivo substitui a leitura otimista do plano da worktree. A base oficial é
 `D:\Downloads\MetaTrader Dash`; cada fase só é considerada concluída quando há
 implementação no código, teste automatizado e verificação no navegador.

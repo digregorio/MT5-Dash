@@ -33,6 +33,7 @@ from typing import Any, Optional
 
 import config
 from services.data_storage import DataStorage
+from services.dst_shadow_capture import capture_from_worker, checkpoint
 from services.ict import calibration, engine
 from services.context.market_context import market_context, state_code
 from copy import deepcopy
@@ -1292,17 +1293,10 @@ class IctAlertWorker:
                     tracker.update_intent(event_id, status="suppressed", reason="dst_closed_alerts_disabled")
                     continue
                 side = "COMPRA" if signal.get("trend") == 1 else "VENDA"
-                if opened:
-                    kind, feed_kind = "dst_signal", "DST_SIGNAL"
-                    title = f"📈 DEMA Supertrend {side} — {symbol} {tf}"
-                    lines = [f"Entrada {side} @ {trade['entry_price']}", f"Stop: {trade['stop']}",
-                             f"Saída: {(signal.get('plan') or {}).get('exit')}"]
-                else:
-                    kind, feed_kind = "dst_closed", "DST_TRADE_CLOSED"
-                    title = f"DEMA Supertrend encerrada — {symbol} {tf}"
-                    lines = [f"{trade['direction']} aberto em {trade['entry_price']}",
-                             f"Saída ({trade['exit_reason']}) em {trade['exit_price']}",
-                             f"Resultado: {trade['profit_r']:+.2f}R"]
+                kind, feed_kind = "dst_signal", "DST_SIGNAL"
+                title = f"📈 DEMA Supertrend {side} — {symbol} {tf}"
+                lines = [f"Entrada {side} @ {trade['entry_price']}", f"Stop: {trade['stop']}",
+                         f"Saída: {(signal.get('plan') or {}).get('exit')}"]
                 if not event.get("recorded"):
                     self._alert(feed_kind, symbol, canonical, tf,
                         zone={"zone_id": f"dst:{event_id}", "kind": "dema_supertrend", "bias": None, "score": 0},
@@ -1370,6 +1364,9 @@ class IctAlertWorker:
                 def intent_inputs(open_sig):
                     from services.dema_supertrend_indicators import dst_risk_context
                     open_time = str(open_sig.get("time") or "")
+                    if not open_time:
+                        return {"enabled": False, "mode": "shadow", "actionable": False,
+                                "risk": None, "market_context": None, "minutes_to_event": None}
                     index = next(i for i, value in enumerate(sigs) if str(value.get("time") or "") == open_time)
                     prefix = [b for b in bars if str(b.get("time") or "") <= open_time]
                     offset = self.offset()
@@ -1394,7 +1391,11 @@ class IctAlertWorker:
                             "risk": dst_risk_context(prefix, sigs[:index + 1], dema_length=config.DST_DEMA_LENGTH),
                             "market_context": self._dst_market_context(symbol, tf, prefix),
                             "minutes_to_event": minutes_to_event}
-                self._dst_ledger().process_bars(symbol, tf, sigs, intent_factory=intent_inputs)
+                tracker = self._dst_ledger()
+                before = checkpoint(tracker, symbol, tf)
+                events = tracker.process_bars(symbol, tf, sigs, intent_factory=intent_inputs)
+                capture_from_worker(self, symbol=symbol, timeframe=tf, bars=bars, signals=sigs,
+                                    before=before, events=events)
             except Exception as exc:  # noqa: BLE001 - one symbol never stops the loop
                 logger.warning("dema supertrend alert failed for %s: %s", symbol, exc, exc_info=True)
         self._retry_dst_intents()

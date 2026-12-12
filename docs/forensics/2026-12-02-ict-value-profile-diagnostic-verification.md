@@ -1,5 +1,7 @@
 # Verificação — ICT Value Profile Diagnostic, Fase A
 
+> **Reconciliação (2026-12-10):** o plano associado registra **1406** testes e “revisão independente”, enquanto esta verificação registra **1403** e **self-review**. Sem cadeia única de run/artefato/reviewer, não se deve unificar retrospectivamente essas execuções. A baseline de 10/12 confirmou **1406 passed, 3 skipped**, registrada separadamente em `docs/forensics/2026-12-10-documentation-reconciliation.md`. A expressão “revisão independente” permanece histórica e não é atribuída a esta reconciliação. Consulte também `docs/DECISIONS.md`.
+
 Execução: 2026-12-03, no worktree isolado `ict-value-profile-diagnostic`.
 
 ## Atualização pós-revisão final — 2026-12-03

@@ -1,5 +1,7 @@
 # Verificação da implementação da auditoria ICT
 
+> **Reconciliação (2026-12-10):** o resumo e a integração final no topo representam o resultado final deste relatório; checkpoints, pareceres parciais, rodapés e demais **seções históricas** preservam a sequência da investigação. Aceite operacional continua separado. Para o HEAD atual e validação posterior, consulte `docs/STATUS.md`, `docs/DECISIONS.md` e `docs/forensics/2026-12-10-documentation-reconciliation.md`.
+
 Data: 2026-11-27. Base: `a8bc919`; checkpoint auditado: `f6b1be0`.
 Requisitos: `docs/forensics/2026-11-26-auditoria-profunda-alertas-ict.md`.
 

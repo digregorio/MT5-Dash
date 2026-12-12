@@ -6,16 +6,36 @@ from types import SimpleNamespace
 
 from services.backtest import engine as engine_mod
 from services.backtest.engine import BacktestEngine
+from services.economics_policy import EconomicsPolicy
 
 
 class _Info:
     trade_tick_value = 1.0
+    trade_tick_value_profit = 1.0
+    trade_tick_value_loss = 1.0
     point = 0.00001
     trade_contract_size = 100000
     trade_tick_size = 0.00001
     volume_min = 0.01
     volume_step = 0.01
     currency_profit = "USD"
+
+
+def _engine():
+    policy = EconomicsPolicy({
+        "schema_version": "mt5-economics-policy/1",
+        "economics_version": "1",
+        "server": "SRV",
+        "account_currency": "USD",
+        "symbols": {"EURUSD": {
+            "economics_version": "1",
+            "economics_basis": "verified_metadata",
+            "directional": True,
+            "evidence": "two-stable-runs",
+            "evidence_scope": "test-scope",
+        }},
+    })
+    return BacktestEngine(None, None, economics_policy=policy)
 
 
 def _bars(n=120):
@@ -44,10 +64,14 @@ class _Automation:
 
 
 def test_end_close_has_one_final_point_and_updates_balance(monkeypatch):
+    monkeypatch.setattr(
+        engine_mod.mt5, "account_info",
+        lambda: SimpleNamespace(server="SRV", currency="USD"),
+    )
     monkeypatch.setattr(engine_mod.mt5, "symbol_select", lambda *a, **k: True)
     monkeypatch.setattr(engine_mod.mt5, "symbol_info", lambda *a, **k: _Info())
     monkeypatch.setattr(engine_mod, "SmartMoneyAutomation", _Automation)
-    eng = BacktestEngine(smart_money_service=None, asset_service=None)
+    eng = _engine()
     monkeypatch.setattr(eng, "_get_smart_money_data_for_backtest", lambda *a: {"ok": True})
 
     result = eng.run("EURUSD", 15, datetime(2026, 1, 1), datetime(2026, 1, 2),

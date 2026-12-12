@@ -1,12 +1,11 @@
 """Real archive/dataset fixtures and a research-only checkpoint implementation."""
 from dataclasses import replace
-import hashlib
-import json
 from pathlib import Path
 
 from services.research.archive import HistoryArchive
+from services.research.baseline_manifest import load_research_baseline
 from services.research.contracts import (
-    Bar, CodeBaseline, CostProfile, DatasetSpec, EvaluationProtocol, RunSpec,
+    Bar, CostProfile, DatasetSpec, EvaluationProtocol, RunSpec,
     TimeRange, VariantSpec, from_dict,
 )
 from services.research.datasets import freeze_dataset
@@ -19,15 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def baseline():
-    original = json.loads((ROOT/'docs/research/baselines/2026-12-01.json').read_text(encoding='utf-8'))
-    names = set(original['source_manifest'])
-    for d in ('services/research','tests/research'):
-        names.update(p.relative_to(ROOT).as_posix() for p in (ROOT/d).rglob('*.py'))
-    names.update(('services/ict/replay.py','scripts/benchmark_research.py',
-                  'api/research.py','services/research_dashboard.py',
-                  'scripts/research_dashboard.py','tests/test_research_dashboard.py',
-                  'tests/test_research_api.py'))
-    return CodeBaseline(original['commit'],{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in sorted(names)},(), 'synthetic-test-scope-only')
+    return load_research_baseline(ROOT, approval_reference='synthetic-test-scope-only')
 
 
 def registry(factory=FixtureAdapter):
