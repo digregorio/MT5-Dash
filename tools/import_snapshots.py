@@ -26,32 +26,54 @@ def _canonical_sha(payload_text: str) -> str:
 def import_snapshots(source: Path, dest: SQLiteStore, dry_run: bool = True) -> dict:
     src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     try:
-        rows = src.execute("SELECT timestamp, payload FROM snapshots ORDER BY id").fetchall()
+        rows = src.execute("SELECT id, timestamp, payload FROM snapshots ORDER BY id").fetchall()
     finally:
         src.close()
 
-    existing_rows = dest._rows("SELECT timestamp, payload FROM snapshots")
+    existing_rows = dest._rows("SELECT id, timestamp, payload FROM snapshots")
     existing = {(r["timestamp"], _canonical_sha(r["payload"])) for r in existing_rows}
+    existing_ids = {r["id"] for r in existing_rows}
 
     inserted = 0
     duplicates = 0
-    for timestamp, payload_text in rows:
+    id_conflicts = 0
+    corrupt = 0
+    for row_id, timestamp, payload_text in rows:
         snap = _loads(payload_text)
         if snap is None:
+            corrupt += 1
             continue
         key = (timestamp, _canonical_sha(payload_text))
         if key in existing:
             duplicates += 1
             continue
+        if row_id in existing_ids:
+            id_conflicts += 1
+            continue
         existing.add(key)
+        existing_ids.add(row_id)
         if not dry_run:
-            dest.append_snapshot(snap, keep=0)
+            # Preserve the source id: curve reads order by id DESC, so
+            # appending recovered history with fresh ids would plot old
+            # points at the recent end.
+            account = snap.get("account") or {}
+            symbols = ",".join(sorted({
+                str(p.get("symbol")) for p in snap.get("positions", [])
+                if isinstance(p, dict) and p.get("symbol")
+            }))
+            dest._write(
+                "INSERT INTO snapshots(id, timestamp, account_key, profit, equity, balance, symbols, payload) VALUES (?,?,?,?,?,?,?,?)",
+                (row_id, snap.get("timestamp"), account.get("account_key"), snap.get("profit"),
+                 snap.get("equity"), snap.get("balance"), symbols, _dumps(snap)),
+            )
             inserted += 1
     return {
         "source_rows": len(rows),
         "inserted": inserted,
-        "would_insert": len(rows) - duplicates if dry_run else inserted,
+        "would_insert": (len(rows) - duplicates - id_conflicts - corrupt) if dry_run else inserted,
         "skipped_duplicates": duplicates,
+        "skipped_id_conflicts": id_conflicts,
+        "skipped_corrupt": corrupt,
         "dry_run": dry_run,
     }
 

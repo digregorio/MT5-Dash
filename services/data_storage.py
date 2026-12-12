@@ -377,7 +377,7 @@ class DataStorage:
         inserted = 0
         for path in sorted(spool_dir.glob("snapshots-*.jsonl")):
             bad_lines: list[str] = []
-            aborted = False
+            entries: list[tuple[int, str, dict]] = []
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if not line.strip():
                     continue
@@ -387,33 +387,59 @@ class DataStorage:
                     logger.error(f"Snapshot spool {path.name}:{lineno} corrupt ({exc}); quarantining")
                     bad_lines.append(line)
                     continue
-                try:
-                    snap = entry.get("snapshot") or {}
-                    wanted = canonical_sha(snap)
-                    if entry.get("sha256") and entry["sha256"] != wanted:
-                        logger.error(f"Snapshot spool {path.name}:{lineno} sha mismatch; quarantining")
+                entries.append((lineno, line, entry))
+            # One BEGIN IMMEDIATE transaction per file: the check-then-insert
+            # sequence is atomic against concurrent writers/replays (a second
+            # replayer blocks on busy_timeout, then sees the committed rows).
+            aborted = False
+            conn = self._sql._connect(write=True)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for lineno, line, entry in entries:
+                    try:
+                        snap = entry.get("snapshot") or {}
+                        wanted = canonical_sha(snap)
+                        if entry.get("sha256") and entry["sha256"] != wanted:
+                            logger.error(f"Snapshot spool {path.name}:{lineno} sha mismatch; quarantining")
+                            bad_lines.append(line)
+                            continue
+                        rows = conn.execute(
+                            "SELECT payload FROM snapshots WHERE timestamp = ?",
+                            (entry.get("timestamp"),),
+                        ).fetchall()
+                        existing = set()
+                        for r in rows:
+                            loaded = _loads(r["payload"])
+                            if loaded is not None:
+                                existing.add(canonical_sha(loaded))
+                        if wanted not in existing:
+                            account = snap.get("account") or {}
+                            symbols = ",".join(sorted({
+                                str(p.get("symbol")) for p in snap.get("positions", [])
+                                if isinstance(p, dict) and p.get("symbol")
+                            }))
+                            conn.execute(
+                                "INSERT INTO snapshots(timestamp, account_key, profit, equity, balance, symbols, payload) VALUES (?,?,?,?,?,?,?)",
+                                (snap.get("timestamp"), account.get("account_key"), snap.get("profit"),
+                                 snap.get("equity"), snap.get("balance"), symbols, _dumps(snap)),
+                            )
+                            inserted += 1
+                    except sqlite3.OperationalError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - quarantine this line only
+                        logger.error(f"Snapshot spool {path.name}:{lineno} failed ({exc}); quarantining")
                         bad_lines.append(line)
                         continue
-                    rows = self._sql._rows(
-                        "SELECT payload FROM snapshots WHERE timestamp = ?",
-                        (entry.get("timestamp"),),
-                    )
-                    existing = set()
-                    for r in rows:
-                        loaded = _loads(r["payload"])
-                        if loaded is not None:
-                            existing.add(canonical_sha(loaded))
-                    if wanted not in existing:
-                        self._sql.append_snapshot(snap, keep=0)
-                        inserted += 1
-                except sqlite3.OperationalError as exc:
-                    logger.error(f"Snapshot spool replay hit DB lock on {path.name}: {exc}; retry next window")
-                    aborted = True
-                    break
-                except Exception as exc:  # noqa: BLE001 - quarantine this line only
-                    logger.error(f"Snapshot spool {path.name}:{lineno} failed ({exc}); quarantining")
-                    bad_lines.append(line)
-                    continue
+                conn.execute("COMMIT")
+            except sqlite3.OperationalError as exc:
+                logger.error(f"Snapshot spool replay hit DB lock on {path.name}: {exc}; retry next window")
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                aborted = True
+            finally:
+                conn.close()
             if aborted:
                 continue
             if bad_lines:
@@ -423,7 +449,10 @@ class DataStorage:
                     fh.write("\n".join(bad_lines) + "\n")
             done_dir = spool_dir / "done"
             done_dir.mkdir(parents=True, exist_ok=True)
-            os.replace(path, done_dir / path.name)
+            try:
+                os.replace(path, done_dir / path.name)
+            except FileNotFoundError:
+                pass  # a concurrent replayer already moved it
         return inserted
 
     def _unique_snapshot_timestamp(self) -> str:

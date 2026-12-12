@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import sqlite3
 from contextlib import closing
 import threading
@@ -31,7 +32,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -320,7 +321,34 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_ict_vp_observations_idea
         ON ict_vp_observations(idea_id, run_id);
     """,
-    17: """
+    18: """
+    -- Convergence migration (2026-12-12): integration/consolidate-features
+    -- already shipped these same DDLs as its migration 17 (backtest_*),
+    -- while this branch first shipped alert_keys_seen as 17. Re-executing
+    -- both idempotent DDL sets at 18 makes every database converge
+    -- regardless of which 17 it applied; the backfill stays INSERT OR IGNORE.
+    CREATE TABLE IF NOT EXISTS backtest_runs (
+        run_id TEXT PRIMARY KEY,
+        strategy TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        status TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        input_hash TEXT,
+        created_at TEXT NOT NULL,
+        closed_trades INTEGER,
+        win_rate REAL,
+        profit_factor REAL,
+        total_r REAL,
+        payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_backtest_runs_filter
+        ON backtest_runs(strategy, symbol, timeframe, created_at);
+    CREATE TABLE IF NOT EXISTS backtest_bars_snapshots (
+        input_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        bars TEXT NOT NULL
+    );
     -- Permanent IDEA_* dedupe keys, independent of the alerts retention
     -- prune: a pruned IDEA_* row must never re-notify when its transition is
     -- re-emitted. Backfilled from live IDEA_* rows; never pruned.
@@ -582,9 +610,13 @@ class SQLiteStore:
         if live:
             row = self._rows("SELECT MIN(timestamp) AS ts FROM snapshots")[0]
             earliest = row["ts"] if row else None
+        try:
+            disk_free = shutil.disk_usage(self.path.parent).free
+        except OSError:
+            disk_free = None
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "snapshots_live": live, "snapshots_archived": 0, "snapshots_total": live,
-                "earliest_live_ts": earliest,
+                "earliest_live_ts": earliest, "disk_free_bytes": disk_free,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
