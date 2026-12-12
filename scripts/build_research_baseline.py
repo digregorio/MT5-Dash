@@ -22,6 +22,8 @@ OUTPUT = Path("docs/research/baselines/2026-12-10-integration-sources.json")
 REVIEW_BASE = "15bb796"
 EXPLICIT_SOURCES = (
     "services/ict/replay.py",
+    # Imported by G2/global tests outside the research-only selection; attest the loaded module.
+    "scripts/audit_backtest_economics_history.py",
     "scripts/benchmark_research.py",
     "api/research.py",
     "services/research_dashboard.py",

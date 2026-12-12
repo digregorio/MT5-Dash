@@ -60,6 +60,10 @@ def research_path(path):
         if candidate.is_file() and candidate.stat().st_nlink != 1:
             raise ResearchError('unsafe_path')
     resolved = path.resolve()
+    if (os.name == 'nt' and resolved.drive.startswith('\\\\?\\')
+            and re.fullmatch(r'[A-Za-z]:', resolved.drive[4:])):
+        # Concurrent Windows resolution may return an extended drive prefix.
+        resolved = Path(str(resolved)[4:])
     _path_components(resolved)
     if resolved.is_relative_to(_REPOSITORY) and not resolved.is_relative_to(_REPOSITORY/'data/research'):
         raise ResearchError('unsafe_path', 'repository writes are restricted to data/research')

@@ -190,6 +190,7 @@ def _manifest_repository(root):
 
     explicit = (
         "services/ict/replay.py",
+        "scripts/audit_backtest_economics_history.py",
         "scripts/benchmark_research.py",
         "api/research.py",
         "services/research_dashboard.py",
@@ -233,6 +234,19 @@ def _manifest_repository(root):
     return base, _git(root, "rev-parse", "HEAD"), set(hashes)
 
 
+def test_generator_closure_covers_audit_script_imported_by_global_g2_test():
+    from scripts import build_research_baseline as generator
+
+    root = Path(__file__).resolve().parents[2]
+    consumer = "tests/backtest/test_backtest_economics_policy.py"
+    dependency = "scripts/audit_backtest_economics_history.py"
+
+    consumer_closure = generator._source_closure(root, {consumer})
+    assert dependency in consumer_closure
+    generator_closure = generator._source_closure(root, set(generator.EXPLICIT_SOURCES))
+    assert dependency in generator_closure
+
+
 def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_deltas(tmp_path):
     from scripts.build_research_baseline import write_manifest
 
@@ -266,7 +280,7 @@ def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_de
     assert proposal["added_sources"] == ["pkg/added.py"]
     assert proposal["superseded_sources"] == ["pkg/changed.py"]
     assert proposal["delta_counts"] == {
-        "added": 1, "superseded": 1, "unchanged": 9, "total": 11,
+        "added": 1, "superseded": 1, "unchanged": 10, "total": 12,
     }
     assert original.read_bytes() == original_bytes
     assert predecessor.read_bytes() == predecessor_bytes

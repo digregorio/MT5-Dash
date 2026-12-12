@@ -3,6 +3,7 @@ from dataclasses import replace
 import importlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -177,6 +178,65 @@ def test_atomic_rejects_protected_alias_before_touching_sentinel(tmp_path, suffi
 
 def test_research_path_allows_real_drive_and_ordinary_components(tmp_path):
     assert api().research_path(tmp_path/'ordinary'/'result.json') == (tmp_path/'ordinary'/'result.json').resolve()
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+def test_research_path_handles_extended_drive_returned_by_resolve(tmp_path, monkeypatch):
+    target = tmp_path/'results'/'campaigns'/'.catalog.lock'
+    extended = Path('\\\\?\\' + str(target))
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    assert api().research_path(target) == target
+    assert calls == [target]
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+@pytest.mark.parametrize('leaf', ['ops.sqlite', 'ordinary:review', 'trailing.'])
+def test_extended_drive_resolution_keeps_hostile_components_rejected(tmp_path, monkeypatch, leaf):
+    target = tmp_path/'results'/'ordinary'
+    extended = Path('\\\\?\\' + str(tmp_path/'results'/leaf))
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        api().research_path(target)
+    assert calls == [target]
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended UNC resolution is Windows-specific')
+def test_extended_unc_resolution_is_preserved_without_drive_strip(tmp_path, monkeypatch):
+    target = tmp_path/'results'/'ordinary'
+    extended = Path('//?/UNC/server/share/results/ordinary')
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    assert api().research_path(target) == extended
+    assert calls == [target]
 
 
 @pytest.mark.parametrize('key', [
