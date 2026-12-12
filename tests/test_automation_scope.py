@@ -83,6 +83,7 @@ def test_positions_opened_later_in_the_scoped_asset_get_the_tp(tmp_path):
 
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})   # same asset, new position
     watch.cycle()
+    watch._tp_last_install_at -= 31  # simulate >30s elapsed (reinstall rate limit)
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD", 303: "BTCUSD"})
     watch.cycle()
 
@@ -207,6 +208,7 @@ def test_recalculate_on_covers_new_operation_by_default(tmp_path):
     watch = AutomationWatch(mt5, control, interval=999)
     control.arm(True, mt5.get_automation_sample())
     watch.cycle()
+    watch._tp_last_install_at -= 31  # simulate >30s elapsed (reinstall rate limit)
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
     watch.cycle()
     assert [i["tickets"] for i in mt5.installed_scopes] == [[101], [101, 202]]
@@ -236,6 +238,7 @@ def test_new_operation_recalculates_once_then_freezes(tmp_path):
     control.arm(True, mt5.get_automation_sample())
 
     watch.cycle()
+    watch._tp_last_install_at -= 31  # simulate >30s elapsed (reinstall rate limit)
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
     watch.cycle()
     watch.cycle()
@@ -253,6 +256,7 @@ def test_removed_operation_recalculates_once(tmp_path):
     control.arm(True, mt5.get_automation_sample())
 
     watch.cycle()
+    watch._tp_last_install_at -= 31  # simulate >30s elapsed (reinstall rate limit)
     mt5.set_positions({101: "BTCUSD"})
     watch.cycle()
     watch.cycle()
@@ -302,6 +306,7 @@ def test_failed_install_is_not_retried_until_inputs_change(tmp_path):
     watch.cycle()
     assert attempts == [[101]]
 
+    watch._tp_last_install_at -= 31  # simulate >30s elapsed (reinstall rate limit)
     mt5.set_positions({101: "BTCUSD", 202: "BTCUSD"})
     watch.cycle()
     watch.cycle()

@@ -17,6 +17,17 @@ logger = logging.getLogger(__name__)
 MT5_TIMEOUT_SECONDS = 2.0  # Time to wait for MT5 calls before giving up
 
 
+def _tp_tolerance(tick_size: float, tp_price: float) -> float:
+    """Deadband for broker-side TP writes: skip re-sending when the current
+    TP is already within this distance of the computed target. The old
+    tick/2 band let live-price jitter re-modify every position on every
+    install pass (tens of thousands of SLTP modifications/day, broker
+    warning 2026-12-12). 10 ticks / 0.01% of price is economically
+    negligible against the aggregate profit target.
+    """
+    return max(float(tick_size) * 10, abs(float(tp_price)) * 1e-4, 1e-12)
+
+
 def _account_currency_sensitivity(position, info, cache=None, account=None):
     """Read-only MT5 projection; caller must be on the native owner thread.
 
@@ -1011,7 +1022,7 @@ class MT5Service:
                            'position': int(pos.ticket), 'sl': float(getattr(pos, 'sl', 0.0) or 0.0),
                            'tp': tp_price}
                 current_tp = float(getattr(pos, 'tp', 0.0) or 0.0)
-                if current_tp and abs(current_tp - request['tp']) <= max(float(row['tick_size']) / 2, 1e-12):
+                if current_tp and abs(current_tp - request['tp']) <= _tp_tolerance(row['tick_size'], request['tp']):
                     continue
                 checked = mt5.order_check(request)
                 if checked is None or getattr(checked, 'retcode', None) != 0:
@@ -1026,7 +1037,7 @@ class MT5Service:
             after = mt5.positions_get() or ()
             after_by_ticket = {int(pos.ticket): float(getattr(pos, 'tp', 0.0) or 0.0) for pos in after}
             missing = [ticket for ticket, row in by_ticket.items()
-                       if ticket not in after_by_ticket or abs(after_by_ticket[ticket] - float(row['recommended_tp'])) > max(float(row['tick_size']) / 2, 1e-12)]
+                       if ticket not in after_by_ticket or abs(after_by_ticket[ticket] - float(row['recommended_tp'])) > _tp_tolerance(row['tick_size'], float(row['recommended_tp']))]
             confirmed = not errors and not missing
             return {'success': confirmed, 'confirmed': confirmed, 'installed': len(changed),
                     'changed': changed, 'missing': missing, 'calculation': calculation,

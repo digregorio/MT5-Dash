@@ -1,6 +1,7 @@
 """Worker-only automation monitor. No legacy close-all callbacks."""
 import logging
 import threading
+import time
 
 from services.automation_domain import equity_seeker_profit_target
 
@@ -17,6 +18,11 @@ class AutomationWatch:
         # preço/spread/profit mudam todo ciclo e nunca disparam recálculo
         # nem modificação de ordem na corretora.
         self._tp_install_signature = None
+        # Rate limit (broker modification-spam guard, 2026-12-12): scope churn
+        # from grid open/close activity must not reinstall more often than
+        # every 30 s for the same plan revision. Revision changes bypass it.
+        self._tp_last_install_at = None
+        self._tp_last_revision = None
 
     @property
     def is_running(self):
@@ -167,11 +173,19 @@ class AutomationWatch:
                      round(float(target), 8), tuple(sorted(scope)))
         if signature == self._tp_install_signature:
             return True
+        revision_now = signature[0]
+        now_mono = time.monotonic()
+        if (revision_now == self._tp_last_revision
+                and self._tp_last_install_at is not None
+                and now_mono - self._tp_last_install_at < 30):
+            return True  # defer: retry next cycle after the window
         # Record the attempt before trying: success or failure, this
         # signature gets one shot. A failed install must not degrade into a
         # 0.5s retry loop of calculations and modification attempts; the
         # app-side evaluate() remains the fallback protection meanwhile.
         self._tp_install_signature = signature
+        self._tp_last_install_at = now_mono
+        self._tp_last_revision = revision_now
         try:
             result = installer(target, tickets=scope or None)
             if not isinstance(result, dict) or not result.get('success'):

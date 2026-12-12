@@ -50,6 +50,30 @@ def test_install_aggregate_tp_writes_and_confirms_server_levels(monkeypatch):
         service._mt5_owner_thread.join(2)
 
 
+def test_install_skips_tp_within_deadband(monkeypatch):
+    """Broker spam guard: a TP already within the deadband of the computed
+    target must not be re-sent (jitter around the ideal price used to
+    generate thousands of modifications/day)."""
+    positions = [NS(ticket=10, symbol='TEST', type=0, volume=1, price_open=10.0,
+                    price_current=11.0, profit=10.0, swap=0.0, sl=0.0, tp=12.05)]
+    sent = []
+    monkeypatch.setattr(module.mt5, 'positions_get', lambda: tuple(positions))
+    monkeypatch.setattr(module.mt5, 'symbol_info', lambda symbol: NS(
+        trade_tick_size=0.01, trade_tick_value=1.0, trade_tick_value_profit=1.0,
+        trade_tick_value_loss=1.0, digits=2))
+    monkeypatch.setattr(module.mt5, 'order_check', lambda request: NS(retcode=0))
+    monkeypatch.setattr(module.mt5, 'order_send', lambda request: sent.append(request))
+    service = module.MT5Service()
+    try:
+        result = service.install_aggregate_take_profit(20.0)
+        assert result['success'] is True and result['confirmed'] is True
+        assert result['installed'] == 0
+        assert sent == []
+    finally:
+        service._mt5_owner_stop.set()
+        service._mt5_owner_thread.join(2)
+
+
 def test_install_aggregate_tp_rejects_invalid_calculation(monkeypatch):
     positions = [NS(ticket=10, symbol='TEST', type=0, volume=1, price_open=10.0,
                     price_current=11.0, profit=10.0, swap=0.0, sl=0.0, tp=0.0)]
