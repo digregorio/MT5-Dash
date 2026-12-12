@@ -41,34 +41,52 @@ def _snapshots_total(db_path: Path) -> int:
 
 
 def check_total_not_decreased(csv_path: Path, total: int) -> bool:
-    """Append (now,total) to the invariant CSV; False if total decreased."""
+    """Append (now,total) to the invariant CSV; False if total is below the
+    historical maximum ever recorded (a one-time drop keeps alerting until
+    the total recovers — the decrease is never silently re-baselined)."""
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    previous = None
+    historical_max = None
     if csv_path.exists():
-        rows = [r for r in csv.reader(csv_path.read_text(encoding="utf-8").splitlines()) if r]
-        if rows:
+        values = []
+        for r in csv.reader(csv_path.read_text(encoding="utf-8").splitlines()):
+            if not r:
+                continue
             try:
-                previous = int(rows[-1][-1])
+                values.append(int(r[-1]))
             except (ValueError, IndexError):
-                previous = None
+                continue
+        if values:
+            historical_max = max(values)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     with csv_path.open("a", encoding="utf-8", newline="") as fh:
         csv.writer(fh).writerow([stamp, total])
-    if previous is not None and total < previous:
+    if historical_max is not None and total < historical_max:
         logger.error(
-            "SNAPSHOT TOTAL DECREASED: %s -> %s (see %s)", previous, total, csv_path
+            "SNAPSHOT TOTAL BELOW HISTORICAL MAX: %s < %s (see %s)",
+            total, historical_max, csv_path,
         )
         return False
     return True
 
 
+def _resolve(path: Path) -> Path:
+    """Relative paths resolve against the repo root, never the caller's CWD
+    (Task Scheduler/minimized consoles run from arbitrary directories)."""
+    path = Path(path)
+    return path if path.is_absolute() else (Path(__file__).resolve().parent.parent / path)
+
+
 def backup_db(source: Path, dest_dir: Path) -> dict:
-    source = Path(source)
-    dest_dir = Path(dest_dir)
+    source = _resolve(Path(source))
+    dest_dir = _resolve(Path(dest_dir))
+    if not source.exists():
+        raise FileNotFoundError(f"backup source not found: {source}")
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"ops-{stamp}.sqlite"
-    src_conn = sqlite3.connect(source)
+    # Read-only source: a wrong path must fail loudly instead of sqlite3
+    # silently creating (and backing up) an empty database.
+    src_conn = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
     out_conn = sqlite3.connect(dest)
     try:
         src_conn.backup(out_conn)
@@ -101,7 +119,11 @@ def main() -> None:
     parser.add_argument("--source", type=Path, default=Path("data/ops.sqlite"))
     parser.add_argument("--dest-dir", type=Path, default=Path("data/backups"))
     args = parser.parse_args()
-    print(backup_db(args.source, args.dest_dir))
+    result = backup_db(args.source, args.dest_dir)
+    print(result)
+    if result["alert"]:
+        print("ALERT: snapshots total below historical maximum", file=sys.stderr)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

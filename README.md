@@ -16,7 +16,7 @@ Dashboard operacional para MetaTrader 5, composto por:
 - Alertas ICT são leitura/observação; decisões de execução seguem o worker único e o gate explícito `OPERATIONAL_ALLOW_COMMANDS`.
 - **Watermark por símbolo/TF** (`ict_watermarks` + `GET /api/ict/health`): `last_attempt/last_success/last_closed_bar` separados do `state` do processo — mercado aberto e parado não pinta verde (`fresh/stale/waiting/market_closed`).
 - **Outbox transacional** (`ict_outbox`): ideia + alerta + outbox na mesma transação antes de qualquer push; falha de escrita não gera push nem consome o setup (`known_setups` só avança após persistir). Transições antigas (`occurred_at` além de `ICT_CATCHUP_MINUTES`) viram `catch_up`: registradas como histórico, nunca como alerta acionável.
-- **Pré-trade risk determinístico** (`services/pre_trade_risk.py`): antes de armar proteções, recusa se posições ou drawdown estourarem `PRE_TRADE_MAX_POSITIONS`/`PRE_TRADE_MAX_DD_PCT`. Comandos `CLOSE_*` nunca são barrados (kill-switch sempre funciona).
+- **Automações sem teto de exposição por padrão:** o gate pré-trade (`services/pre_trade_risk.py`) existe mas os limites `PRE_TRADE_MAX_POSITIONS`/`PRE_TRADE_MAX_DD_PCT` nascem em 0 (desligados) — armar proteções e definir TP/SL nunca é recusado por contagem de posições ou drawdown, salvo opt-in explícito do operador via env. Comandos `CLOSE_*` nunca são barrados.
 - **Teto diário por braço de IA** (`ICT_AI_MAX_PER_ARM_PER_DAY`): cada modelo da corrida tem orçamento próprio, além do teto global; Drex sem teto horário segue opt-in explícito do operador (`DREX_BUDGET_UNLIMITED`), agora limitado pelo teto por braço.
 - **Revisão de IA por estágio** (Fase 3): o revisor avalia a ideia em cada transição de estágio (`armada`/`na_zona`/`confirmada`) com hash próprio por estágio; hoje `armada` + `confirmada` via `ICT_AI_CANDIDATE_STATES`.
 - **Sombra prospectiva + promoção pré-registrada** (Fases 3/5, `services/ict/shadow.py`): E[R](operar) vs E[R](aguardar), comparação pareada v2×v3 (`paired_v2v3`) e decisão advisory `promotion` — nunca liga o gate sozinha, exige aprovação humana. Critérios: `ICT_SHADOW_MIN_LABELLED` (100) + `ICT_SHADOW_MIN_PAIRED` (30).
@@ -111,8 +111,8 @@ ICT_PROXIMITY_ATR=0.5
 ICT_ALERT_COOLDOWN_SECONDS=1800
 ICT_CATCHUP_MINUTES=360          # além disto, transição vira histórico (sem push)
 ICT_AI_MAX_PER_ARM_PER_DAY=2500  # teto diário por braço de IA (0 = desligado)
-PRE_TRADE_MAX_POSITIONS=50       # pré-trade risk antes de armar (0 = desligado)
-PRE_TRADE_MAX_DD_PCT=50.0        # drawdown % máx. antes de armar (0 = desligado)
+PRE_TRADE_MAX_POSITIONS=0       # pré-trade risk antes de armar (0 = desligado)
+PRE_TRADE_MAX_DD_PCT=0.0        # drawdown % máx. antes de armar (0 = desligado)
 ICT_COST_R=0.05                  # custo por trade em R p/ exp_r_net (0 = desligado)
 ICT_PROT_DRIFT_ENABLED=false     # true ativa a regra `drift` (mute por evidência)
 ICT_AUTO_BACKFILL_ENABLED=false  # true agencia o tester automático (replay causal)

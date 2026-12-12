@@ -401,6 +401,8 @@ def _dumps(value: Any) -> str:
 
 
 def _loads(value: Any, row_id: Any = None) -> Any:
+    if value is None:
+        return None  # NULL column, not corruption: no error spam
     try:
         return json.loads(value)
     except (TypeError, ValueError) as exc:
@@ -614,9 +616,33 @@ class SQLiteStore:
             disk_free = shutil.disk_usage(self.path.parent).free
         except OSError:
             disk_free = None
+        spool_dir = self.path.parent / "spool"
+        spool_pending = 0
+        spool_corrupt = 0
+        if spool_dir.exists():
+            for spool_file in spool_dir.glob("snapshots-*.jsonl"):
+                try:
+                    spool_pending += sum(
+                        1 for line in spool_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                        if line.strip()
+                    )
+                except OSError:
+                    pass
+            corrupt_dir = spool_dir / "corrupt"
+            if corrupt_dir.exists():
+                for bad_file in corrupt_dir.glob("*.bad"):
+                    try:
+                        spool_corrupt += sum(
+                            1 for line in bad_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                            if line.strip()
+                        )
+                    except OSError:
+                        pass
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
                 "snapshots_live": live, "snapshots_archived": 0, "snapshots_total": live,
                 "earliest_live_ts": earliest, "disk_free_bytes": disk_free,
+                "disk_alert": disk_free is not None and disk_free < 1_000_000_000,
+                "spool_pending_lines": spool_pending, "spool_corrupt_lines": spool_corrupt,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
@@ -1993,10 +2019,11 @@ class SQLiteStore:
                             # claim the key before outbox/alert inserts, so a
                             # rollback un-burns it and a pruned alert row can
                             # never re-notify via this path (see append_alert).
-                            if alert is not None and str(alert.get("type") or "").startswith("IDEA_"):
+                            alert_key = str(alert.get("alert_key") or "") if alert is not None else ""
+                            if alert is not None and alert_key and str(alert.get("type") or "").startswith("IDEA_"):
                                 seen_cur = conn.execute(
                                     "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
-                                    (str(alert.get("alert_key") or ""), alert.get("created_at") or now),
+                                    (alert_key, alert.get("created_at") or now),
                                 )
                                 if seen_cur.rowcount == 0:
                                     continue

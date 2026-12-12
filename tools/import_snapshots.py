@@ -30,32 +30,53 @@ def import_snapshots(source: Path, dest: SQLiteStore, dry_run: bool = True) -> d
     finally:
         src.close()
 
-    existing_rows = dest._rows("SELECT id, timestamp, payload FROM snapshots")
-    existing = {(r["timestamp"], _canonical_sha(r["payload"])) for r in existing_rows}
-    existing_ids = {r["id"] for r in existing_rows}
-
     inserted = 0
     duplicates = 0
-    id_conflicts = 0
+    reallocated = 0
     corrupt = 0
+    virtual_keys: set = set()
+    virtual_ids: set = set()
+    max_row = dest._rows("SELECT COALESCE(MAX(id), 0) AS m FROM snapshots")
+    dest_max = int(max_row[0]["m"]) if max_row else 0
+    source_max = int(rows[-1][0]) if rows else 0
+    # Allocate reallocated ids above BOTH lineages' maxima, so a reallocation
+    # can never occupy the next source id and cascade.
+    next_free_id = max(dest_max, source_max) + 1
     for row_id, timestamp, payload_text in rows:
         snap = _loads(payload_text)
         if snap is None:
             corrupt += 1
             continue
+        # Per-timestamp dedupe query: never loads the whole destination
+        # payload set into memory (it grows without bound under keep=0).
         key = (timestamp, _canonical_sha(payload_text))
-        if key in existing:
+        if key in virtual_keys:
             duplicates += 1
             continue
-        if row_id in existing_ids:
-            id_conflicts += 1
+        same_ts = dest._rows(
+            "SELECT payload FROM snapshots WHERE timestamp = ?", (timestamp,)
+        )
+        if any(_canonical_sha(r["payload"]) == key[1] for r in same_ts):
+            duplicates += 1
             continue
-        existing.add(key)
-        existing_ids.add(row_id)
+        id_taken = row_id in virtual_ids or bool(
+            dest._rows("SELECT 1 FROM snapshots WHERE id = ?", (row_id,))
+        )
+        virtual_keys.add(key)
+        if id_taken:
+            # Zero-loss: a conflicting id with different content is
+            # reallocated a fresh id above the destination maximum (never
+            # silently dropped, and never cascading into the next source
+            # ids). Its curve position follows the new id — acceptable for
+            # foreign-lineage sources; same-lineage recovery preserves ids.
+            allocated = next_free_id
+            next_free_id += 1
+            virtual_ids.add(allocated)
+            reallocated += 1
+        else:
+            allocated = row_id
+            virtual_ids.add(allocated)
         if not dry_run:
-            # Preserve the source id: curve reads order by id DESC, so
-            # appending recovered history with fresh ids would plot old
-            # points at the recent end.
             account = snap.get("account") or {}
             symbols = ",".join(sorted({
                 str(p.get("symbol")) for p in snap.get("positions", [])
@@ -63,16 +84,16 @@ def import_snapshots(source: Path, dest: SQLiteStore, dry_run: bool = True) -> d
             }))
             dest._write(
                 "INSERT INTO snapshots(id, timestamp, account_key, profit, equity, balance, symbols, payload) VALUES (?,?,?,?,?,?,?,?)",
-                (row_id, snap.get("timestamp"), account.get("account_key"), snap.get("profit"),
+                (allocated, snap.get("timestamp"), account.get("account_key"), snap.get("profit"),
                  snap.get("equity"), snap.get("balance"), symbols, _dumps(snap)),
             )
             inserted += 1
     return {
         "source_rows": len(rows),
         "inserted": inserted,
-        "would_insert": (len(rows) - duplicates - id_conflicts - corrupt) if dry_run else inserted,
+        "would_insert": (len(rows) - duplicates - corrupt) if dry_run else inserted,
+        "reallocated_ids": reallocated,
         "skipped_duplicates": duplicates,
-        "skipped_id_conflicts": id_conflicts,
         "skipped_corrupt": corrupt,
         "dry_run": dry_run,
     }

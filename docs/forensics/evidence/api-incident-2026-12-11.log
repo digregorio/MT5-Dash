@@ -151,20 +151,20 @@ INFO:     127.0.0.1:59365 - "GET /api/watchlist HTTP/1.1" 200 OK
 INFO:     127.0.0.1:59364 - "GET /health HTTP/1.1" 200 OK
 INFO:     127.0.0.1:63253 - "GET /api/history?limit=500&cycle=true HTTP/1.1" 200 OK
 Task exception was never retrieved
-future: <Task finished name='Task-306' coro=<IocpProactor.accept.<locals>.accept_coro() done, defined at C:\Users\aland\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py:564> exception=OSError(22, 'The specified network name is no longer available', None, 64, None)>
+future: <Task finished name='Task-306' coro=<IocpProactor.accept.<locals>.accept_coro() done, defined at C:\Users\***\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py:564> exception=OSError(22, 'The specified network name is no longer available', None, 64, None)>
 Traceback (most recent call last):
-  File "C:\Users\aland\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 567, in accept_coro
+  File "C:\Users\***\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 567, in accept_coro
     await future
-  File "C:\Users\aland\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 807, in _poll
+  File "C:\Users\***\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 807, in _poll
     value = callback(transferred, key, ov)
-  File "C:\Users\aland\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 556, in finish_accept
+  File "C:\Users\***\AppData\Local\Programs\Python\Python314\Lib\asyncio\windows_events.py", line 556, in finish_accept
     ov.getresult()
     ~~~~~~~~~~~~^^
 OSError: [WinError 64] The specified network name is no longer available
 Accept failed on a socket
 socket: <asyncio.TransportSocket fd=980, family=2, type=1, proto=6, laddr=('127.0.0.1', 8000)>
 Traceback (most recent call last):
-  File "C:\Users\aland\AppData\Local\Programs\Python\Python314\Lib\asyncio\proactor_events.py", line 872, in loop
+  File "C:\Users\***\AppData\Local\Programs\Python\Python314\Lib\asyncio\proactor_events.py", line 872, in loop
     conn, addr = f.result()
                  ~~~~~~~~^^
 OSError: [WinError 64] The specified network name is no longer available

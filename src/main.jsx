@@ -91,38 +91,36 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    let busy = false;
-    const refresh = async () => {
-      if (busy) return; // overlap guard: never run two telemetry cycles at once
-      busy = true;
-      const controller = new AbortController();
-      const abortTimer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const results = await Promise.allSettled([
-          api('/health', { signal: controller.signal }),
-          api('/api/snapshot', { signal: controller.signal }),
-          api('/api/watchlist', { signal: controller.signal }),
-          api('/api/positions/market-close-info', { signal: controller.signal }),
-        ]);
-        if (!active) return;
-        const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
-        if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
-        if (snapshotResult.status === 'fulfilled') setSnapshot(snapshotResult.value);
-        if (watchlistResult.status === 'fulfilled') setWatchlist(watchlistResult.value?.items ?? watchlistResult.value?.symbols ?? []);
-        if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
-        else if (closeResult.reason?.status === 502) setCloseInfo(null);
-        const failed = results.find(result => result.status === 'rejected' && result !== closeResult);
-        if (failed) setTelemetryError(failed.reason?.message || 'Falha ao atualizar a telemetria');
-        else setTelemetryError('');
-      } finally {
-        clearTimeout(abortTimer);
-        busy = false;
-      }
-    };
-    refresh();
-    const timer = setInterval(refresh, 2000);
-    return () => { active = false; clearInterval(timer); };
+    // Same overlap-safe engine as the history poller (T5.2 completed):
+    // single-flight, 8s abort timeout, backoff on failure, hidden-tab pause.
+    const poller = createPoller(async (signal) => {
+      const results = await Promise.allSettled([
+        api('/health', { signal }),
+        api('/api/snapshot', { signal }),
+        api('/api/watchlist', { signal }),
+        api('/api/positions/market-close-info', { signal }),
+      ]);
+      const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
+      if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
+      if (snapshotResult.status === 'fulfilled') setSnapshot(snapshotResult.value);
+      if (watchlistResult.status === 'fulfilled') setWatchlist(watchlistResult.value?.items ?? watchlistResult.value?.symbols ?? []);
+      if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
+      else if (closeResult.reason?.status === 502) setCloseInfo(null);
+      if (signal.aborted) throw new Error('Falha ao atualizar a telemetria: timeout');
+      const failed = results.find(result => result.status === 'rejected'
+        && result !== closeResult && result.reason?.name !== 'AbortError');
+      if (failed) throw failed.reason;
+      setTelemetryError('');
+    }, {
+      intervalMs: 2000,
+      timeoutMs: 8000,
+      pauseHidden: true,
+      onError: e => setTelemetryError(e?.message || 'Falha ao atualizar a telemetria'),
+    });
+    const onVisible = () => { if (!document.hidden) poller.kick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    poller.start();
+    return () => { document.removeEventListener('visibilitychange', onVisible); poller.stop(); };
   }, []);
 
   useEffect(() => {

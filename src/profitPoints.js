@@ -8,8 +8,10 @@ export const toFiniteOrNull = (v) => {
 };
 
 export function toPoints(readings, mode) {
+  // Sort by timestamp, never trust input order: spool-replayed rows carry
+  // newer ids than their timestamps, so id/API order can be non-chronological.
   return (readings || [])
     .map(x => ({ value: toFiniteOrNull(x[mode]), time: x.timestamp || x.at }))
     .filter(p => p.value !== null && Number.isFinite(Date.parse(p.time)))
-    .reverse(); // the API returns newest-first; the curve reads oldest to newest
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }

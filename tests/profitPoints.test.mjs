@@ -28,4 +28,12 @@ test('toPoints never mixes series and reads oldest to newest', () => {
   assert.deepEqual(toPoints([{ at: '2026-03-02T10:00:00', profit: -3 }], 'profit'), [
     { value: -3, time: '2026-03-02T10:00:00' },
   ]);
+  // Spool-replayed rows arrive with newer ids out of time order: toPoints
+  // must sort by timestamp, not trust input order.
+  const shuffled = [
+    { timestamp: '2026-03-02T10:00:02', equity: 102 },
+    { timestamp: '2026-03-02T10:00:00', equity: 100 },
+    { timestamp: '2026-03-02T10:00:01', equity: 101 },
+  ];
+  assert.deepEqual(toPoints(shuffled, 'equity').map(p => p.value), [100, 101, 102]);
 });

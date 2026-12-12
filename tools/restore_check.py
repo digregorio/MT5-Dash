@@ -8,6 +8,7 @@ Usage:
     py -3.14 tools/restore_check.py <backup.sqlite> [--live data/ops.sqlite]
 """
 import argparse
+import hashlib
 import shutil
 import sqlite3
 import sys
@@ -30,13 +31,21 @@ def _stats(db_path: Path) -> dict:
 
 
 def restore_check(backup_path: Path, live_path: Path) -> dict:
+    backup_path = Path(backup_path)
     with tempfile.TemporaryDirectory() as tmp:
         restored = Path(tmp) / "restored.sqlite"
         shutil.copyfile(backup_path, restored)
         backup = _stats(restored)
     live = _stats(live_path)
+    sidecar = backup_path.with_name(backup_path.name + ".sha256")
+    sha_ok = True
+    if sidecar.exists():
+        expected = sidecar.read_text(encoding="utf-8").split()[0]
+        actual = hashlib.sha256(backup_path.read_bytes()).hexdigest()
+        sha_ok = expected == actual
     return {
-        "ok": backup["integrity"] == "ok",
+        "ok": backup["integrity"] == "ok" and sha_ok,
+        "sha_ok": sha_ok,
         "integrity": backup["integrity"],
         "backup_count": backup["count"],
         "live_count": live["count"],

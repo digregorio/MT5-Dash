@@ -284,6 +284,58 @@ def test_spool_replay_is_rate_limited(tmp_path, monkeypatch):
     assert _count(store) == 3
 
 
+def test_health_exposes_spool_pending_and_disk_alert(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "snapshots-2026-03-02.jsonl").write_text("{}\n{}\n", encoding="utf-8")
+    corrupt = spool / "corrupt"
+    corrupt.mkdir()
+    (corrupt / "snapshots-2026-03-01.jsonl.bad").write_text("{torn\n", encoding="utf-8")
+    health = store.health()
+    assert health["spool_pending_lines"] == 2
+    assert health["spool_corrupt_lines"] == 1
+    assert health["disk_alert"] is False
+
+
+def test_loads_none_is_not_an_error(caplog):
+    import logging
+
+    from services.storage.sqlite_store import _loads
+
+    with caplog.at_level(logging.ERROR):
+        assert _loads(None) is None
+    assert "Corrupt JSON" not in caplog.text
+
+
+def test_import_snapshots_reallocates_conflicting_ids_without_loss(tmp_path):
+    """I-importer: an id conflict with different content must reallocate a
+    fresh id and insert the row — never silently skip it (zero-loss)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    from import_snapshots import import_snapshots
+
+    src = SQLiteStore(tmp_path / "src.sqlite")
+    for i in range(5):
+        src.append_snapshot({
+            "timestamp": f"2026-03-02T10:00:0{i}", "profit": float(i),
+            "account": {"account_key": "A:1:s"}, "positions": [],
+        })
+    dest = SQLiteStore(tmp_path / "dest.sqlite")
+    dest.append_snapshot({
+        "timestamp": "2026-01-01T00:00:00", "profit": 999.0,
+        "account": {"account_key": "B:2:s"}, "positions": [],
+    })  # occupies id=1 with different content
+    result = import_snapshots(tmp_path / "src.sqlite", dest, dry_run=False)
+    assert result["inserted"] == 5
+    assert result["reallocated_ids"] == 1
+    assert _count(dest) == 6
+    profits = {r["profit"] for r in dest._rows("SELECT profit FROM snapshots")}
+    assert {0.0, 1.0, 2.0, 3.0, 4.0, 999.0} <= profits
+
+
 def test_dumps_canonical_sha_matches_stored_payload():
     payload = _dumps({"timestamp": "2026-03-02T10:00:00", "profit": 1.5})
     assert hashlib.sha256(payload.encode()).hexdigest()

@@ -492,6 +492,13 @@ class NotificationService:
             logger.error(
                 f"Error saving trade snapshot (database write, count={self._snapshot_write_errors}): {exc}"
             )
+        except OSError as exc:
+            # Spool itself failed (e.g. disk full): the snapshot is lost, but
+            # the poll tick must survive and the failure stays counted/visible.
+            self._snapshot_write_errors = getattr(self, "_snapshot_write_errors", 0) + 1
+            logger.error(
+                f"Error saving trade snapshot (spool write, count={self._snapshot_write_errors}): {exc}"
+            )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             logger.error(f"Error saving trade snapshot: {exc}")
 
