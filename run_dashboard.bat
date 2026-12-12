@@ -49,7 +49,7 @@ rem default on Windows) closes the listening socket for good when a client reset
 rem a connection mid-accept (api.log: "Accept failed on a socket", WinError 64):
 rem the process stays alive but nothing listens on 8000, so the dash shows
 rem "Falha na API" until the API is restarted.
-start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --loop asyncio:SelectorEventLoop 1>api.log 2>&1"
+start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && call start_api.cmd 8000 1>api.log 2>&1"
 for /l %%N in (1,1,30) do (
   %PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
   timeout /t 1 /nobreak >nul

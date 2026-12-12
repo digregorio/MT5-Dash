@@ -89,6 +89,7 @@ def test_health_exposes_event_loop():
         response = client.get("/health")
     assert response.status_code == 200, response.text
     assert response.json().get("event_loop")
+    assert "watchdog_heartbeat_age_s" in response.json()
 
 
 def test_history_endpoint_survives_nan_and_strips_positions(monkeypatch):
@@ -105,12 +106,31 @@ def test_history_endpoint_survives_nan_and_strips_positions(monkeypatch):
     response = client.get("/api/history?limit=5")
     assert response.status_code == 200, response.text
     item = response.json()["items"][0]
-    # Positions are not in the contract anymore (500 full-row snapshots once
-    # made the response 15 MB / 3-7 s slow); NaN/inf must serialize as null.
-    assert "positions" not in item
+    # Positions are opt-in (500 full-row snapshots once made the response
+    # 15 MB / 3-7 s slow); by default the field is null. NaN/inf -> null.
+    assert item["positions"] is None
     assert item["equity"] is None
     assert item["profit"] is None
     assert item["balance"] == 100.0
+
+
+def test_history_include_positions_opt_in(monkeypatch):
+    """?include=positions restores full rows for forensic consumers; the
+    default curve stays column-only."""
+    monkeypatch.setattr(module.storage, "load_operation_cycle", lambda: {})
+    monkeypatch.setattr(
+        module.storage, "get_trade_history",
+        lambda limit=500: [{
+            "timestamp": "2026-10-23T23:40:00", "profit": 1.0, "equity": 100.0,
+            "balance": 100.0, "account": {"account_key": "A:1:s"},
+            "positions": [{"ticket": 42, "symbol": "XAUUSD"}],
+        }],
+    )
+    client = TestClient(module.app, raise_server_exceptions=False)
+    response = client.get("/api/history?limit=5&include=positions")
+    assert response.status_code == 200, response.text
+    item = response.json()["items"][0]
+    assert item["positions"] == [{"ticket": 42, "symbol": "XAUUSD"}]
 
 
 def test_history_response_budget_and_schema(monkeypatch):

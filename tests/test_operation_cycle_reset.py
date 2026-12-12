@@ -185,7 +185,7 @@ def test_history_cycle_filter_scopes_the_curve_and_hides_membership(tmp_path, mo
     body = TestClient(module.app).get("/api/history?limit=10&cycle=true").json()
     assert body["scoped"] is True
     assert [item["profit"] for item in body["items"]] == [2.0, 1.0]
-    assert all("positions" not in item for item in body["items"])
+    assert all(item.get("positions") is None for item in body["items"])
     assert body["cycle"]["cycle_id"] == "abc"
     assert "known_tickets" not in body["cycle"]
 

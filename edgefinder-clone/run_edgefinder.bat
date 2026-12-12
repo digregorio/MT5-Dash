@@ -48,7 +48,7 @@ goto api_ready
 :start_api
 rem Child windows inherit this console's working directory: no cd and no
 rem nested quotes here, because nested quoting breaks on paths with spaces.
-start "EdgeFinder API" /min cmd /c "py -u -m uvicorn api.main:app --host 127.0.0.1 --port 8174 --loop asyncio:SelectorEventLoop 1>logs/edgefinder_api.stdout.log 2>&1"
+start "EdgeFinder API" /min cmd /c "call ..\start_api.cmd 8174 edgefinder-clone 1>logs/edgefinder_api.stdout.log 2>&1"
 
 for /l %%N in (1,1,60) do (
   py -c "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8174/health', timeout=1)).get('ok')" >nul 2>&1

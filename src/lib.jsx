@@ -2,7 +2,14 @@ import React from 'react';
 import { apiErrorMessage } from './apiError.js';
 
 export const api = async (u, o = {}) => {
-  const r = await fetch(u, { cache: 'no-store', ...o, headers: { 'Content-Type': 'application/json', ...(o.headers || {}) } });
+  const attempt = () => fetch(u, { cache: 'no-store', ...o, headers: { 'Content-Type': 'application/json', ...(o.headers || {}) } });
+  let r = await attempt();
+  // Proxy 502 = backend momentarily unreachable (watchdog restart); retry
+  // GETs once after a short wait instead of flashing an error.
+  if (r.status === 502 && (o.method || 'GET').toUpperCase() === 'GET' && !o.signal?.aborted) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    if (!o.signal?.aborted) r = await attempt();
+  }
   const b = await r.json().catch(() => ({}));
   if (!r.ok) {
     const detail = b.detail;

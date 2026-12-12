@@ -5,10 +5,12 @@ com evidência e números, o incidente do dashboard exibindo `Histórico
 indisponível: Falha na API` / `Falha na API`, a causa raiz, as 5 alterações de
 código aplicadas e — seção 3 — os **equívocos e limitações identificados na
 própria implementação**, para chancela de revisão independente. As mudanças
-estão na working tree da branch `feature/drex-integration-and-fixes`,
-**não commitadas**; partes de `api/main.py` e de `tests/test_api_contract.py`
-já eram mudanças pré-existentes do operador (sessão NaN de hoje, anterior) e
-estão explicitamente separadas na seção 1.
+desta sessão original foram commitadas em `3d58825` (branch
+`review/api-zumbi-2026-12-11`); a continuação consolidada está em
+`fix/api-zombie-consolidated` (pushada). Ver adendo na seção 7 para o estado
+atual de cada limitação abaixo. Partes de `api/main.py` e de
+`tests/test_api_contract.py` já eram mudanças pré-existentes do operador
+(sessão NaN de hoje, anterior) e estão explicitamente separadas na seção 1.
 
 Contexto mínimo: a API é `uvicorn api.main:app` na porta 8000 (processo
 MT5-free, bridge-only); o frontend React (vite preview :5173) faz proxy de
@@ -78,8 +80,8 @@ os números acima são das rodadas válidas.
 **Fator agravante (descoberto no caminho):** `/api/history?limit=500&cycle=true`
 — poll a cada 5 s — devolvia **15.258.402 B em 3–7 s**. Composição medida:
 `positions` ≈ 15,0 MB dos 15,2 MB (≈98,5%: 15.258.402 B → 235.661 B) — os snapshots de 5 s persistem as
-posições completas (~34 KB) e a conta teve uma grade de **59 posições reais
-distintas** (59 tickets únicos, USDCHF + BTCUSD) aberta entre 16:11 e 18:31.
+posições completas (~34 KB) e a conta tinha dezenas de posições reais
+simultâneas numa única tarde (detalhes operacionais omitidos nesta versão).
 Respostas lentas maximizam a janela de requisições abortadas a cada reload da
 página — o gatilho provável dos RSTs.
 
@@ -144,8 +146,8 @@ página — o gatilho provável dos RSTs.
 
 - **Storage:** snapshots de 5 s persistem posições completas (~34 KB cada);
   `data/ops.sqlite` já tem **396 MB**. Relacionado ao item 3.2 acima.
-- **Estado da conta:** grade de 59 posições 0.01 (USDCHF + BTCUSD) entre
-  16:11–18:31 — dado operacional, não defeito de código.
+- **Estado da conta:** grade de posições simultâneas numa única tarde
+  (detalhes operacionais omitidos) — dado operacional, não defeito de código.
 - **Frontend:** mensagem genérica `Falha na API` não distingue 502-vindo-do-proxy
   de erro real do servidor (`src/lib.jsx:10`; sugestão P3, não implementada).
 - **Dívida D5** (`docs/history/AI_AGENT_LENS_ANALISE_INTEGRACAO.md`) já apontava
@@ -162,3 +164,21 @@ página — o gatilho provável dos RSTs.
   `history()` e o teste reescrito.
 - **Operacional:** reverter exige novo reinício pelo `run_dashboard.bat`; sem a
   flag, o zumbi volta a ser possível sob RST durante o accept.
+
+## 7. Adendo 2026-12-12 — estado atual de cada limitação (branch `fix/api-zombie-consolidated`)
+
+| Item da §3/§5 | Estado | Commit |
+|---|---|---|
+| 3.2 I/O do payload (`SELECT payload` ~15 MB/chamada) | **Resolvido**: `list_curve` lê só colunas; medido ao vivo 78 KB / 33 ms | `4277bec` |
+| 3.3 Quebra de contrato `positions` | Mitigado: campo vira opt-in `?include=positions`; consumidores em `.py/.bat/.ps1` grepados (só frontend+testes) | `be42ddf` |
+| 3.4 Cobertura NaN em positions | Coberto: payload legado passa por `_json_safe`; teste opt-in incluído | `d6a2634`, `be42ddf` |
+| 3.6 EF_API (8174) sem flag | **Resolvido**: flag nos dois lançadores do EdgeFinder + `start_api.cmd` único | `1f580fa`, rodada 2 |
+| 3.8 Artefatos em `%TEMP%` | **Resolvido**: `tools/repro/` versionado + teste de storm gated | rodada 2 |
+| §5 Storage sem teto | Parcial: trim desligado (zero-perda), `disk_free_bytes`/`disk_alert` no health; arquivo mensal (T3.6) adiado | `5352e9c`, `f176050` |
+| §5 Mensagem genérica `Falha na API` | **Resolvido**: 502 → "API reiniciando, reconectando…" + retry GET único | rodada 2 |
+| §5 Dívida D5 (polling pesado) | Mitigada (payload 15 MB → 78 KB; poller sem sobreposição) | `4277bec`, `f9e6f37` |
+| Fase 6 (storm/soak) | **Pendente**: prova principal mora em `tools/repro/`; soak = log do watchdog (zero restart/alert) | — |
+
+Nota: os commits anteriores a este adendo ainda contêm os detalhes operacionais
+originais (símbolos/janela) no histórico — quem já acessou a branch pública os viu;
+a generalização acima vale para o tip atual.

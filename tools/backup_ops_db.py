@@ -40,33 +40,70 @@ def _snapshots_total(db_path: Path) -> int:
         conn.close()
 
 
+def _csv_reference(csv_path: Path):
+    """Reference total from the invariant CSV: max(last ACK baseline, totals
+    recorded after it). None when no usable rows exist."""
+    if not csv_path.exists():
+        return None
+    baseline = 0
+    after: list[int] = []
+    seen = False
+    for row in csv.reader(csv_path.read_text(encoding="utf-8").splitlines()):
+        if not row:
+            continue
+        if len(row) >= 3 and row[1] == "ACK":
+            try:
+                baseline = int(row[2])
+            except ValueError:
+                continue
+            after = []
+            seen = True
+            continue
+        try:
+            after.append(int(row[-1]))
+            seen = True
+        except (ValueError, IndexError):
+            continue
+    return max([baseline, *after]) if seen else None
+
+
 def check_total_not_decreased(csv_path: Path, total: int) -> bool:
     """Append (now,total) to the invariant CSV; False if total is below the
-    historical maximum ever recorded (a one-time drop keeps alerting until
-    the total recovers — the decrease is never silently re-baselined)."""
+    reference (historical max since the last acknowledged loss). A drop
+    keeps alerting on every run until the total recovers or a new loss is
+    explicitly acknowledged — it is never silently re-baselined."""
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    historical_max = None
-    if csv_path.exists():
-        values = []
-        for r in csv.reader(csv_path.read_text(encoding="utf-8").splitlines()):
-            if not r:
-                continue
-            try:
-                values.append(int(r[-1]))
-            except (ValueError, IndexError):
-                continue
-        if values:
-            historical_max = max(values)
+    reference = _csv_reference(csv_path)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     with csv_path.open("a", encoding="utf-8", newline="") as fh:
         csv.writer(fh).writerow([stamp, total])
-    if historical_max is not None and total < historical_max:
+    if reference is not None and total < reference:
         logger.error(
-            "SNAPSHOT TOTAL BELOW HISTORICAL MAX: %s < %s (see %s)",
-            total, historical_max, csv_path,
+            "SNAPSHOT TOTAL BELOW REFERENCE: %s < %s (see %s)",
+            total, reference, csv_path,
         )
         return False
     return True
+
+
+def acknowledge_loss(db_path: Path, reason: str) -> dict:
+    """Record an acknowledged historical loss: append an ACK row resetting
+    the invariant baseline to the current live total. The audit trail
+    (prior rows) is kept; reason is mandatory."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("acknowledge_loss requires a non-empty reason")
+    source = _resolve(Path(db_path))
+    if not source.exists():
+        raise FileNotFoundError(f"db not found: {source}")
+    baseline = _snapshots_total(source)
+    csv_path = source.parent / "integrity" / "snapshots_total.csv"
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with csv_path.open("a", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerow([stamp, "ACK", baseline, reason])
+    logger.error("ACKNOWLEDGED snapshot loss baseline=%s reason=%r", baseline, reason)
+    return {"baseline": baseline, "reason": reason, "csv_path": str(csv_path)}
 
 
 def _resolve(path: Path) -> Path:
@@ -74,6 +111,22 @@ def _resolve(path: Path) -> Path:
     (Task Scheduler/minimized consoles run from arbitrary directories)."""
     path = Path(path)
     return path if path.is_absolute() else (Path(__file__).resolve().parent.parent / path)
+
+
+def _rotate_backups(dest_dir: Path, keep_last: int = 7) -> int:
+    """Delete all but the newest ``keep_last`` backups (and sidecars) in
+    dest_dir. Only ops-*.sqlite files written by this tool are touched;
+    the just-written backup is always the newest and always kept."""
+    backups = sorted(dest_dir.glob("ops-*.sqlite"), key=lambda p: p.name, reverse=True)
+    removed = 0
+    for old in backups[keep_last:]:
+        for victim in (old, dest_dir / (old.name + ".sha256")):
+            try:
+                victim.unlink()
+                removed += 1
+            except FileNotFoundError:
+                pass
+    return removed
 
 
 def backup_db(source: Path, dest_dir: Path) -> dict:
@@ -103,7 +156,10 @@ def backup_db(source: Path, dest_dir: Path) -> dict:
     digest = _sha256(dest)
     (dest_dir / (dest.name + ".sha256")).write_text(f"{digest}  {dest.name}\n", encoding="utf-8")
     total = _snapshots_total(dest)
-    invariant_ok = check_total_not_decreased(dest_dir.parent / "integrity" / "snapshots_total.csv", total)
+    # Invariant CSV lives next to the LIVE db (health() reads it there),
+    # regardless of where backup files are written.
+    invariant_ok = check_total_not_decreased(source.parent / "integrity" / "snapshots_total.csv", total)
+    _rotate_backups(dest_dir, keep_last=7)
     return {
         "backup_path": str(dest),
         "sha256": digest,
@@ -118,7 +174,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path("data/ops.sqlite"))
     parser.add_argument("--dest-dir", type=Path, default=Path("data/backups"))
+    parser.add_argument("--acknowledge-loss", metavar="REASON",
+                        help="record an acknowledged historical loss (resets the invariant baseline)")
     args = parser.parse_args()
+    if args.acknowledge_loss:
+        print(acknowledge_loss(args.source, args.acknowledge_loss))
+        return
     result = backup_db(args.source, args.dest_dir)
     print(result)
     if result["alert"]:

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { apiErrorMessage } from '../src/apiError.js';
 
 test('proxy 502 without detail is distinguished from a real API error', () => {
-  assert.equal(apiErrorMessage(502, {}), 'API indisponível (HTTP 502)');
+  assert.equal(apiErrorMessage(502, {}), 'API reiniciando, reconectando…');
   assert.equal(apiErrorMessage(503, {}), 'API indisponível (HTTP 503)');
   assert.equal(apiErrorMessage(504, {}), 'API indisponível (HTTP 504)');
   assert.equal(apiErrorMessage(500, {}), 'Falha na API (HTTP 500)');

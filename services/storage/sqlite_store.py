@@ -616,21 +616,44 @@ class SQLiteStore:
             disk_free = shutil.disk_usage(self.path.parent).free
         except OSError:
             disk_free = None
-        # Backup invariant (T3.8): historical max total from the backup CSV
-        # next to the DB (data/integrity/snapshots_total.csv in production).
+        # Backup invariant (T3.8): reference total from the backup CSV next
+        # to the DB (data/integrity/snapshots_total.csv in production).
+        # ACK rows (acknowledged loss) reset the baseline: reference is the
+        # max of the last ACK baseline and totals recorded after it.
         backup_max = None
+        backup_last_ts = None
         totals_csv = self.path.parent / "integrity" / "snapshots_total.csv"
         if totals_csv.exists():
-            values = []
-            for line in totals_csv.read_text(encoding="utf-8", errors="ignore").splitlines():
-                parts = [p.strip() for p in line.split(",") if p.strip()]
-                if parts:
+            import csv as _csv
+
+            baseline = 0
+            after_ack: list[int] = []
+            seen_any = False
+            for row in _csv.reader(totals_csv.read_text(encoding="utf-8", errors="ignore").splitlines()):
+                if not row:
+                    continue
+                backup_last_ts = row[0]
+                if len(row) >= 3 and row[1] == "ACK":
                     try:
-                        values.append(int(parts[-1]))
+                        baseline = int(row[2])
                     except ValueError:
                         continue
-            if values:
-                backup_max = max(values)
+                    after_ack = []
+                    seen_any = True
+                    continue
+                try:
+                    after_ack.append(int(row[-1]))
+                    seen_any = True
+                except (ValueError, IndexError):
+                    continue
+            if seen_any:
+                backup_max = max([baseline, *after_ack])
+        backup_age_hours = None
+        if backup_last_ts:
+            try:
+                backup_age_hours = (datetime.now() - datetime.fromisoformat(backup_last_ts)).total_seconds() / 3600.0
+            except ValueError:
+                backup_age_hours = None
         spool_dir = self.path.parent / "spool"
         spool_pending = 0
         spool_corrupt = 0
@@ -660,6 +683,9 @@ class SQLiteStore:
                 "spool_pending_lines": spool_pending, "spool_corrupt_lines": spool_corrupt,
                 "backup_total_max": backup_max,
                 "backup_total_alert": backup_max is not None and live < backup_max,
+                "backup_last_ts": backup_last_ts,
+                "backup_age_hours": backup_age_hours,
+                "backup_stale_alert": backup_age_hours is not None and backup_age_hours > 24,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
@@ -705,7 +731,9 @@ class SQLiteStore:
         if symbol:
             clauses.append("(',' || symbols || ',') LIKE ?"); params.append(f"%,{symbol},%")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = self._rows(f"SELECT id, payload FROM snapshots {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
+        # Chronological by timestamp (id only as tiebreak): spool-replayed
+        # and imported rows carry old timestamps with newer ids.
+        rows = self._rows(f"SELECT id, payload FROM snapshots {where} ORDER BY timestamp DESC, id DESC LIMIT ?", (*params, int(limit)))
         return [_loads(r["payload"], row_id=r["id"]) for r in rows]
 
     def list_curve(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:
@@ -722,7 +750,7 @@ class SQLiteStore:
             clauses.append("timestamp <= ?"); params.append(end)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self._rows(
-            f"SELECT timestamp, account_key, profit, equity, balance FROM snapshots {where} ORDER BY id DESC LIMIT ?",
+            f"SELECT timestamp, account_key, profit, equity, balance FROM snapshots {where} ORDER BY timestamp DESC, id DESC LIMIT ?",
             (*params, int(limit)),
         )
         out = []

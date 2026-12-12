@@ -18,6 +18,17 @@ def test_slow_but_listening_api_is_only_logged():
     assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=0) == "log"
 
 
+def test_hung_loop_escalates_alert_then_restart():
+    # Listener present (kernel completes handshake into backlog) but the
+    # event loop is wedged: sustained /health failure escalates.
+    assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=0, health_fail_checks=5) == "log"
+    assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=0, health_fail_checks=6) == "alert"
+    assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=0, health_fail_checks=11) == "alert"
+    assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=0, health_fail_checks=12) == "restart"
+    # Restart cap still applies on the hung path.
+    assert decide(listener=True, health_ok=False, absent_checks=0, restarts_last_hour=3, health_fail_checks=12) == "alert"
+
+
 def test_absent_listener_waits_for_sustained_absence():
     assert decide(listener=False, health_ok=False, absent_checks=1, restarts_last_hour=0) == "wait"
     assert decide(listener=False, health_ok=False, absent_checks=2, restarts_last_hour=0) == "wait"

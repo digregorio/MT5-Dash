@@ -322,7 +322,9 @@ class DataStorage:
         # keep=0: zero-loss history — never trim snapshots (operator R1).
         try:
             self.sql.append_snapshot(snapshot, keep=0)
-        except sqlite3.OperationalError as exc:
+        except sqlite3.DatabaseError as exc:
+            # Any DB-level failure (locked, malformed, I/O): spool durably
+            # instead of losing the snapshot or breaking the poll loop.
             logger.error(f"Snapshot DB write failed ({exc}); spooling for replay")
             self._spool_snapshot(snapshot)
         return snapshot
@@ -363,7 +365,10 @@ class DataStorage:
         aborts the file untouched for the next attempt window.
         Returns the number of rows inserted."""
         now_mono = time.monotonic()
-        if now_mono - getattr(self, "_spool_last_replay_at", 0.0) < 60:
+        # None sentinel: time.monotonic() is machine uptime, so a 0.0 default
+        # would skip the first replay for 60 s right after boot.
+        last_replay = getattr(self, "_spool_last_replay_at", None)
+        if last_replay is not None and now_mono - last_replay < 60:
             return 0
         self._spool_last_replay_at = now_mono
         spool_dir = self._snapshot_spool_dir()
@@ -424,15 +429,15 @@ class DataStorage:
                                  snap.get("equity"), snap.get("balance"), symbols, _dumps(snap)),
                             )
                             inserted += 1
-                    except sqlite3.OperationalError:
-                        raise
+                    except sqlite3.DatabaseError:
+                        raise  # DB-level failure: abort whole file (outer handler), never quarantine
                     except Exception as exc:  # noqa: BLE001 - quarantine this line only
                         logger.error(f"Snapshot spool {path.name}:{lineno} failed ({exc}); quarantining")
                         bad_lines.append(line)
                         continue
                 conn.execute("COMMIT")
-            except sqlite3.OperationalError as exc:
-                logger.error(f"Snapshot spool replay hit DB lock on {path.name}: {exc}; retry next window")
+            except sqlite3.DatabaseError as exc:
+                logger.error(f"Snapshot spool replay hit DB failure on {path.name}: {exc}; retry next window")
                 try:
                     conn.execute("ROLLBACK")
                 except sqlite3.Error:

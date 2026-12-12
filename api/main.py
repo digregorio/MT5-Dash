@@ -83,15 +83,17 @@ class FinancialAlertChange(BaseModel):
 
 
 class HistoryPoint(BaseModel):
-    """One curve reading. `positions` is deliberately not in the contract:
+    """One curve reading. `positions` is opt-in only (?include=positions):
     the chart consumes timestamp/profit/equity only, and full position rows
-    made this polled response ~15 MB (see 2026-12-11 zombie API report)."""
+    made this polled response ~15 MB (see 2026-12-11 zombie API report).
+    Default responses carry positions=None."""
 
     timestamp: str | None = None
     account_key: str | None = None
     profit: float | None = None
     equity: float | None = None
     balance: float | None = None
+    positions: list[dict[str, Any]] | None = None
 
 
 class HistoryResponse(BaseModel):
@@ -111,6 +113,20 @@ def describe_event_loop(loop=None) -> str:
 
 
 _EVENT_LOOP_NAME = "unknown"
+
+
+def _watchdog_heartbeat_age_s():
+    """Age (seconds) of logs/watchdog_heartbeat.json, or None if absent/bad."""
+    import json as _json
+    import time as _time
+    from pathlib import Path as _Path
+
+    path = _Path(__file__).resolve().parent.parent / "logs" / "watchdog_heartbeat.json"
+    try:
+        ts = float(_json.loads(path.read_text(encoding="utf-8")).get("ts"))
+    except Exception:  # noqa: BLE001 - heartbeat is best-effort telemetry
+        return None
+    return max(0.0, _time.time() - ts)
 
 
 @asynccontextmanager
@@ -234,6 +250,7 @@ def health() -> dict[str, Any]:
             "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
             "bridge_only": True,
             "event_loop": _EVENT_LOOP_NAME,
+            "watchdog_heartbeat_age_s": _watchdog_heartbeat_age_s(),
         }
     now = _time.time()
     try:
@@ -287,6 +304,7 @@ def health() -> dict[str, Any]:
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "bridge_only": True,
         "event_loop": _EVENT_LOOP_NAME,
+        "watchdog_heartbeat_age_s": _watchdog_heartbeat_age_s(),
     }
 
 
@@ -398,7 +416,9 @@ def _enrich_positions_with_close(positions: list[dict[str, Any]], items: dict[st
 
 
 @app.get("/api/history", response_model=HistoryResponse)
-def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle")):
+def history(limit: int = Query(500, ge=1, le=5000),
+            cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle"),
+            include: str = Query("", description="comma-separated extras; 'positions' restores full payload rows (heavy, forensic use)")):
     """Operational curve. cycle=true starts at the current operation cycle
     (auto-reset on every new trade), so the chart follows the live trade."""
     op_cycle = storage.load_operation_cycle()
@@ -406,11 +426,17 @@ def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, d
     op_cycle = {key: value for key, value in op_cycle.items() if key != "known_tickets"} if isinstance(op_cycle, dict) else {}
     started = op_cycle.get("started_at")
     scoped = bool(cycle and started)
-    # Column-only curve read (list_curve): never parses the full payloads,
-    # which embed position rows (~34 KB each with a 59-position grid).
-    # list_curve returns newest-first, the order the UI expects.
-    items = (storage.sql.list_curve(limit=limit, start=started)
-             if scoped else storage.sql.list_curve(limit=limit))
+    wanted = {p.strip() for p in include.split(",") if p.strip()}
+    if "positions" in wanted:
+        # Opt-in full payloads (legacy path): heavy by design, forensic use.
+        items = (storage.sql.list_snapshots(limit=limit, start=started)
+                 if scoped else storage.get_trade_history(limit=limit))
+    else:
+        # Column-only curve read (list_curve): never parses the full payloads,
+        # which embed position rows (~34 KB each with a 59-position grid).
+        # list_curve returns newest-first, the order the UI expects.
+        items = (storage.sql.list_curve(limit=limit, start=started)
+                 if scoped else storage.sql.list_curve(limit=limit))
     # Columns can still hold Infinity (REAL): serialize safely.
     return _json_safe({"items": items, "cycle": op_cycle, "scoped": scoped})
 
