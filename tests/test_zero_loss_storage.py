@@ -298,6 +298,20 @@ def test_health_exposes_spool_pending_and_disk_alert(tmp_path):
     assert health["disk_alert"] is False
 
 
+def test_health_exposes_backup_total_invariant(tmp_path):
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    store.append_snapshot({"timestamp": "2026-03-02T10:00:00", "profit": 1, "positions": []})
+    health = store.health()
+    assert health["backup_total_max"] is None
+    assert health["backup_total_alert"] is False
+    integrity = tmp_path / "integrity"
+    integrity.mkdir()
+    (integrity / "snapshots_total.csv").write_text("2026-12-11T00:00:00,5000\n", encoding="utf-8")
+    health = store.health()
+    assert health["backup_total_max"] == 5000
+    assert health["backup_total_alert"] is True  # live total (1) below recorded max
+
+
 def test_loads_none_is_not_an_error(caplog):
     import logging
 

@@ -616,6 +616,21 @@ class SQLiteStore:
             disk_free = shutil.disk_usage(self.path.parent).free
         except OSError:
             disk_free = None
+        # Backup invariant (T3.8): historical max total from the backup CSV
+        # next to the DB (data/integrity/snapshots_total.csv in production).
+        backup_max = None
+        totals_csv = self.path.parent / "integrity" / "snapshots_total.csv"
+        if totals_csv.exists():
+            values = []
+            for line in totals_csv.read_text(encoding="utf-8", errors="ignore").splitlines():
+                parts = [p.strip() for p in line.split(",") if p.strip()]
+                if parts:
+                    try:
+                        values.append(int(parts[-1]))
+                    except ValueError:
+                        continue
+            if values:
+                backup_max = max(values)
         spool_dir = self.path.parent / "spool"
         spool_pending = 0
         spool_corrupt = 0
@@ -643,6 +658,8 @@ class SQLiteStore:
                 "earliest_live_ts": earliest, "disk_free_bytes": disk_free,
                 "disk_alert": disk_free is not None and disk_free < 1_000_000_000,
                 "spool_pending_lines": spool_pending, "spool_corrupt_lines": spool_corrupt,
+                "backup_total_max": backup_max,
+                "backup_total_alert": backup_max is not None and live < backup_max,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
