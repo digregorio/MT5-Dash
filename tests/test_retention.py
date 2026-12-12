@@ -144,6 +144,66 @@ def test_non_idea_alert_may_recur_after_prune(tmp_path):
     assert _alert(store, "price:1", "PRICE_X") is True
 
 
+def test_config_import_survives_invalid_retention_env():
+    """I1: a typo in ICT_RETENTION_DAYS must not crash import config."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    env = {**os.environ, "ICT_RETENTION_DAYS": "abc"}
+    result = subprocess.run(
+        [sys.executable, "-c", "import config; print(config.ICT_RETENTION_DAYS)"],
+        capture_output=True, text=True, env=env,
+        cwd=str(Path(__file__).resolve().parent.parent), timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "7"
+
+
+def test_idea_batch_maintains_seen_keys(tmp_path):
+    """I2: commit_idea_batch (the production IDEA path) must consult and
+    maintain alert_keys_seen inside its transaction."""
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    idea = {
+        "idea_id": "S1", "source": "live", "symbol": "GOLD", "canonical_symbol": "XAUUSD",
+        "timeframe": "H1", "direction": "long", "state": "confirmada", "tracking": True,
+        "detected_at": "2026-10-20T10:00:00", "entry_price": 100.0, "stop": 90.0, "tp": 120.0,
+    }
+    pair = (
+        {"alert_key": "k1", "type": "IDEA_CONFIRMED", "symbol": "GOLD"},
+        {"id": "S1:t1", "idea_id": "S1", "transition_key": "t1", "state": "confirmada", "status": "pending"},
+    )
+    assert store.commit_idea_batch(idea, [pair]) is True
+    assert store._rows("SELECT COUNT(*) AS n FROM alert_keys_seen WHERE alert_key='k1'")[0]["n"] == 1
+    # Age + prune the alert row and clear the outbox (archival), then the same
+    # transition re-emitted must still be suppressed by the seen key.
+    store._write("UPDATE alerts SET created_at = ? WHERE alert_key = 'k1'", (_iso(8),))
+    store.prune_retention(days=7)
+    store._write("DELETE FROM ict_outbox")
+    assert store.last_alert_at("k1") is None
+    alert2 = ({"alert_key": "k1", "type": "IDEA_CONFIRMED", "symbol": "GOLD"},
+              {"id": "S1:t1b", "idea_id": "S1", "transition_key": "t1", "state": "confirmada", "status": "pending"})
+    assert store.commit_idea_batch(idea, [alert2]) is True
+    assert store.last_alert_at("k1") is None
+    assert store._rows("SELECT COUNT(*) AS n FROM ict_outbox")[0]["n"] == 0
+
+
+def test_append_alert_does_not_burn_key_when_insert_fails(tmp_path, monkeypatch):
+    """I3: if the alerts insert fails, the IDEA key must not be consumed."""
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    real_write = store._write
+
+    def failing(sql, params=()):
+        if sql.startswith("INSERT OR IGNORE INTO alerts"):
+            raise OSError("disk gone")
+        return real_write(sql, params)
+
+    monkeypatch.setattr(store, "_write", failing)
+    with __import__("pytest").raises(OSError):
+        store.append_alert({"alert_key": "k9", "type": "IDEA_ARMED", "symbol": "XAUUSD"})
+    assert store._rows("SELECT COUNT(*) AS n FROM alert_keys_seen WHERE alert_key='k9'")[0]["n"] == 0
+
+
 # ---------------------------------------------------------------- cooldowns
 
 def test_all_cooldowns_fit_inside_retention_window():

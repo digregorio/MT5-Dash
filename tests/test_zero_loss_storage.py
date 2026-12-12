@@ -113,9 +113,13 @@ def test_failed_write_spools_and_replays_exactly_once(tmp_path, monkeypatch):
     assert _count(store) == 0
 
     storage.save_trade_snapshot(account, [], 1.0)
-    assert _count(store) == 2  # spooled replay + the new snapshot
+    assert _count(store) == 1  # replay rate-limited (60 s): only the new snapshot lands
+    storage._spool_last_replay_at = __import__("time").monotonic() - 61
     storage.save_trade_snapshot(account, [], 2.0)
-    assert _count(store) == 3  # replay is idempotent, no duplicate
+    assert _count(store) == 3  # spooled replay + the new snapshot, exactly once
+    storage._spool_last_replay_at = __import__("time").monotonic() - 61
+    storage.save_trade_snapshot(account, [], 3.0)
+    assert _count(store) == 4  # idempotent: no duplicate of the replayed row
     assert list((tmp_path / "spool" / "done").glob("snapshots-*.jsonl"))
 
 
@@ -154,6 +158,74 @@ def test_health_exposes_snapshot_invariant_counts(tmp_path):
     assert health["snapshots_archived"] == 0
     assert health["snapshots_total"] == 1
     assert health["earliest_live_ts"] == "2026-03-02T10:00:00"
+
+
+def test_spool_corrupt_line_does_not_block_later_valid_lines(tmp_path):
+    """C1: one torn spool line must be quarantined, never head-of-line block."""
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    storage = object.__new__(DataStorage)
+    storage._sql = store
+    storage._recent_trade_snapshots = deque(maxlen=30)
+    storage.spool_dir = tmp_path / "spool"
+    account = {"equity": 100.0, "balance": 100.0, "account_key": "A:1:s"}
+    snap1 = {"timestamp": "2026-03-02T10:00:01", "account": account, "positions": [], "profit": 1.0}
+    snap2 = {"timestamp": "2026-03-02T10:00:02", "account": account, "positions": [], "profit": 2.0}
+    storage._spool_snapshot(snap1)
+    spool_file = next((tmp_path / "spool").glob("snapshots-*.jsonl"))
+    with spool_file.open("a", encoding="utf-8") as fh:
+        fh.write("{torn json\n")
+    storage._spool_snapshot(snap2)
+
+    inserted = storage._replay_snapshot_spool()
+    assert inserted == 2
+    assert _count(store) == 2
+    assert list((tmp_path / "spool" / "corrupt").glob("*.bad"))
+    assert list((tmp_path / "spool" / "done").glob("snapshots-*.jsonl"))
+
+
+def test_spool_roundtrip_preserves_isoformat_times(tmp_path):
+    """I4: spooled snapshots must round-trip through the canonical _dumps
+    form (ISO times), not lossy default=str."""
+    from datetime import datetime
+
+    store = SQLiteStore(tmp_path / "ops.sqlite")
+    storage = object.__new__(DataStorage)
+    storage._sql = store
+    storage._recent_trade_snapshots = deque(maxlen=30)
+    storage.spool_dir = tmp_path / "spool"
+    account = {"equity": 100.0, "balance": 100.0, "account_key": "A:1:s"}
+    storage._spool_snapshot({
+        "timestamp": "2026-03-02T10:00:00", "account": account, "profit": 0.0,
+        "positions": [{"ticket": 1, "time": datetime(2026, 3, 2, 10, 0, 0)}],
+    })
+    assert storage._replay_snapshot_spool() == 1
+    row = store.list_snapshots(limit=1)[0]
+    assert row["positions"][0]["time"] == "2026-03-02T10:00:00"
+
+
+def test_spool_replay_is_rate_limited(tmp_path, monkeypatch):
+    """I5: replay attempts are at most one per minute, so a locked DB cannot
+    stall every save on the poll thread."""
+    import time as _time
+
+    storage, store = _bare_storage(tmp_path, monkeypatch)
+    account = {"equity": 100.0, "balance": 100.0, "account_key": "A:1:s"}
+    real_append = store.append_snapshot
+    calls = {"n": 0}
+
+    def flaky(snapshot, keep=0):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real_append(snapshot, keep=keep)
+
+    monkeypatch.setattr(store, "append_snapshot", flaky)
+    storage.save_trade_snapshot(account, [], 0.0)  # fails -> spool
+    storage.save_trade_snapshot(account, [], 1.0)  # replay rate-limited: only this one lands
+    assert _count(store) == 1
+    storage._spool_last_replay_at = _time.monotonic() - 61
+    storage.save_trade_snapshot(account, [], 2.0)  # replay now due: spooled + new
+    assert _count(store) == 3
 
 
 def test_dumps_canonical_sha_matches_stored_payload():

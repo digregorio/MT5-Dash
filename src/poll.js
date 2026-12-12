@@ -33,14 +33,22 @@ export function createPoller(task, {
     if (pauseHidden && isHidden()) { scheduleNext(intervalMs); return; }
     inFlight = true;
     controller = new AbortController();
-    const abortTimer = schedule(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const abortTimer = schedule(() => { timedOut = true; controller.abort(); }, timeoutMs);
     try {
       const result = await task(controller.signal);
       failures = 0;
       if (!stopped) onOk?.(result);
     } catch (e) {
       failures += 1;
-      if (!stopped && e?.name !== 'AbortError') onError?.(e);
+      if (!stopped && timedOut) {
+        // Our own deadline fired: surface it (a stop()-abort stays silent).
+        const timeoutError = new Error(`poll timeout after ${timeoutMs}ms`);
+        timeoutError.name = 'TimeoutError';
+        onError?.(timeoutError);
+      } else if (!stopped && e?.name !== 'AbortError') {
+        onError?.(e);
+      }
     } finally {
       cancel(abortTimer);
       inFlight = false;

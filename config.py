@@ -337,9 +337,13 @@ ICT_WEEKLY_REPORT_DAY = int(os.getenv("ICT_WEEKLY_REPORT_DAY", "0"))      # 0 = 
 
 # Retention of the fast-growing tables (alerts, commands_audit, daily JSONL
 # under data/ict): 7 days by operator decision (R2). Must be >= 1; the alert
-# worker validates it (0/invalid logs an ERROR and falls back to 7). Account
-# history (snapshots/trades/journal) is NOT governed by this setting.
-ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "7"))
+# worker validates the raw env value (0/invalid logs an ERROR and falls back
+# to 7). Account history (snapshots/trades/journal) is NOT governed by this
+# setting. Parsed defensively: a typo here must never crash import config.
+try:
+    ICT_RETENTION_DAYS = int(os.getenv("ICT_RETENTION_DAYS", "7"))
+except (TypeError, ValueError):
+    ICT_RETENTION_DAYS = 7
 # Fase 1: catch-up — transicao cuja ocorrencia esta alem deste limiar (minutos,
 # na hora do servidor) e registrada como historico, nunca como push acionavel.
 ICT_CATCHUP_MINUTES = int(os.getenv("ICT_CATCHUP_MINUTES", "360"))

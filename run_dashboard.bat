@@ -60,6 +60,10 @@ pause
 exit /b 1
 
 :api_ready
+rem API watchdog: restarts the API only after sustained listener absence
+rem (zombie API, WinError 64) - capped restarts/hour, never on mere slowness.
+if not exist "logs" mkdir logs
+start "MT5 API Watchdog" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u tools\api_watchdog.py --port 8000 1>>logs\watchdog.log 2>&1"
 rem ICT/SMC alert worker: supervisor keeps it alive across transient failures
 rem (bridge timeout, SQLite lock, network hiccup). Restart loop with back-off.
 if not exist "logs" mkdir logs

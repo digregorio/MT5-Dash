@@ -56,9 +56,11 @@ def retention_days() -> int:
 
     0 must never silently become a long retention (the old ``or 90`` bug):
     the operator's 7-day decision (alerts/commands_audit/JSONL only) is the
-    fallback, and a misconfiguration stays visible in the log.
+    fallback, and a misconfiguration stays visible in the log. Reads the raw
+    env value first so an invalid .env entry is reported here even though
+    config.py itself falls back defensively at import time.
     """
-    raw = getattr(config, "ICT_RETENTION_DAYS", 7)
+    raw = os.getenv("ICT_RETENTION_DAYS", getattr(config, "ICT_RETENTION_DAYS", 7))
     try:
         days = int(raw)
     except (TypeError, ValueError):

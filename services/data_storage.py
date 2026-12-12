@@ -334,14 +334,20 @@ class DataStorage:
     def _spool_snapshot(self, snapshot: Dict[str, Any]) -> None:
         from services.storage.sqlite_store import _dumps
 
+        # Store the canonical _dumps form (parsed back to plain JSON types):
+        # datetimes/numpy scalars round-trip exactly as a normal DB write
+        # would store them, instead of lossy default=str conversions.
         payload_text = _dumps(snapshot)
         sha = hashlib.sha256(payload_text.encode("utf-8")).hexdigest()
         day = str(snapshot.get("timestamp") or datetime.now().isoformat())[:10]
         spool_dir = self._snapshot_spool_dir()
         spool_dir.mkdir(parents=True, exist_ok=True)
         path = spool_dir / f"snapshots-{day}.jsonl"
-        entry = {"v": 1, "timestamp": snapshot.get("timestamp"), "sha256": sha, "snapshot": snapshot}
-        line = json.dumps(entry, ensure_ascii=False, default=str)
+        entry = {
+            "v": 1, "timestamp": snapshot.get("timestamp"), "sha256": sha,
+            "snapshot": json.loads(payload_text),
+        }
+        line = json.dumps(entry, ensure_ascii=False)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
             fh.flush()
@@ -350,7 +356,16 @@ class DataStorage:
     def _replay_snapshot_spool(self) -> int:
         """Insert spooled snapshots not yet in the DB; move finished files
         to spool/done/. Idempotent by (timestamp, canonical payload hash).
+
+        Rate-limited to one attempt per 60 s so a locked DB cannot stall
+        every save. Corrupt/torn lines are quarantined to spool/corrupt/
+        and never block later valid lines in the same file; a DB lock
+        aborts the file untouched for the next attempt window.
         Returns the number of rows inserted."""
+        now_mono = time.monotonic()
+        if now_mono - getattr(self, "_spool_last_replay_at", 0.0) < 60:
+            return 0
+        self._spool_last_replay_at = now_mono
         spool_dir = self._snapshot_spool_dir()
         if not spool_dir.exists() or self._sql is None:
             return 0
@@ -361,29 +376,51 @@ class DataStorage:
 
         inserted = 0
         for path in sorted(spool_dir.glob("snapshots-*.jsonl")):
-            try:
-                lines = path.read_text(encoding="utf-8").splitlines()
-                for line in lines:
-                    if not line.strip():
-                        continue
+            bad_lines: list[str] = []
+            aborted = False
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.strip():
+                    continue
+                try:
                     entry = json.loads(line)
+                except ValueError as exc:
+                    logger.error(f"Snapshot spool {path.name}:{lineno} corrupt ({exc}); quarantining")
+                    bad_lines.append(line)
+                    continue
+                try:
                     snap = entry.get("snapshot") or {}
                     wanted = canonical_sha(snap)
+                    if entry.get("sha256") and entry["sha256"] != wanted:
+                        logger.error(f"Snapshot spool {path.name}:{lineno} sha mismatch; quarantining")
+                        bad_lines.append(line)
+                        continue
                     rows = self._sql._rows(
                         "SELECT payload FROM snapshots WHERE timestamp = ?",
                         (entry.get("timestamp"),),
                     )
-                    existing = {
-                        canonical_sha(_loads(r["payload"]))
-                        for r in rows
-                        if _loads(r["payload"]) is not None
-                    }
+                    existing = set()
+                    for r in rows:
+                        loaded = _loads(r["payload"])
+                        if loaded is not None:
+                            existing.add(canonical_sha(loaded))
                     if wanted not in existing:
                         self._sql.append_snapshot(snap, keep=0)
                         inserted += 1
-            except Exception as exc:  # noqa: BLE001 - leave file for next replay
-                logger.error(f"Snapshot spool replay failed for {path}: {exc}")
+                except sqlite3.OperationalError as exc:
+                    logger.error(f"Snapshot spool replay hit DB lock on {path.name}: {exc}; retry next window")
+                    aborted = True
+                    break
+                except Exception as exc:  # noqa: BLE001 - quarantine this line only
+                    logger.error(f"Snapshot spool {path.name}:{lineno} failed ({exc}); quarantining")
+                    bad_lines.append(line)
+                    continue
+            if aborted:
                 continue
+            if bad_lines:
+                corrupt_dir = spool_dir / "corrupt"
+                corrupt_dir.mkdir(parents=True, exist_ok=True)
+                with open(corrupt_dir / (path.name + ".bad"), "a", encoding="utf-8") as fh:
+                    fh.write("\n".join(bad_lines) + "\n")
             done_dir = spool_dir / "done"
             done_dir.mkdir(parents=True, exist_ok=True)
             os.replace(path, done_dir / path.name)

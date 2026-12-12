@@ -96,18 +96,29 @@ function App() {
     const refresh = async () => {
       if (busy) return; // overlap guard: never run two telemetry cycles at once
       busy = true;
-      const results = await Promise.allSettled([api('/health'), api('/api/snapshot'), api('/api/watchlist'), api('/api/positions/market-close-info')]);
-      busy = false;
-      if (!active) return;
-      const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
-      if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
-      if (snapshotResult.status === 'fulfilled') setSnapshot(snapshotResult.value);
-      if (watchlistResult.status === 'fulfilled') setWatchlist(watchlistResult.value?.items ?? watchlistResult.value?.symbols ?? []);
-      if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
-      else if (closeResult.reason?.status === 502) setCloseInfo(null);
-      const failed = results.find(result => result.status === 'rejected' && result !== closeResult);
-      if (failed) setTelemetryError(failed.reason?.message || 'Falha ao atualizar a telemetria');
-      else setTelemetryError('');
+      const controller = new AbortController();
+      const abortTimer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const results = await Promise.allSettled([
+          api('/health', { signal: controller.signal }),
+          api('/api/snapshot', { signal: controller.signal }),
+          api('/api/watchlist', { signal: controller.signal }),
+          api('/api/positions/market-close-info', { signal: controller.signal }),
+        ]);
+        if (!active) return;
+        const [healthResult, snapshotResult, watchlistResult, closeResult] = results;
+        if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
+        if (snapshotResult.status === 'fulfilled') setSnapshot(snapshotResult.value);
+        if (watchlistResult.status === 'fulfilled') setWatchlist(watchlistResult.value?.items ?? watchlistResult.value?.symbols ?? []);
+        if (closeResult.status === 'fulfilled') setCloseInfo(closeResult.value);
+        else if (closeResult.reason?.status === 502) setCloseInfo(null);
+        const failed = results.find(result => result.status === 'rejected' && result !== closeResult);
+        if (failed) setTelemetryError(failed.reason?.message || 'Falha ao atualizar a telemetria');
+        else setTelemetryError('');
+      } finally {
+        clearTimeout(abortTimer);
+        busy = false;
+      }
     };
     refresh();
     const timer = setInterval(refresh, 2000);

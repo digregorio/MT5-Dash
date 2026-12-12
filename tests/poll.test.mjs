@@ -76,6 +76,29 @@ test('backoff grows on failure and resets on success', async () => {
   poller.stop();
 });
 
+test('a timeout abort surfaces via onError instead of failing silently', async () => {
+  const timers = fakeTimers();
+  const errors = [];
+  const task = signal => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => {
+      const e = new Error('The operation was aborted');
+      e.name = 'AbortError';
+      reject(e);
+    });
+  });
+  const poller = createPoller(task, {
+    intervalMs: 1000, timeoutMs: 5000, pauseHidden: false,
+    onError: e => errors.push(e),
+    schedule: timers.schedule, cancel: timers.cancel,
+  });
+  poller.start();
+  await timers.advance(5000);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].name, 'TimeoutError');
+  assert.match(errors[0].message, /timeout/);
+  poller.stop();
+});
+
 test('hidden tab pauses polling until kicked visible', async () => {
   const timers = fakeTimers();
   let hidden = true;

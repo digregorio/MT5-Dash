@@ -1799,22 +1799,30 @@ class SQLiteStore:
                     logger.warning("Corrupt last_alert_at timestamp %r — treating cooldown as expired", last)
         created = alert.get("created_at") or _now()
         alert = {**alert, "created_at": created}
+        is_idea = bool(key) and str(alert.get("type") or "").startswith("IDEA_")
         # IDEA_* transitions are permanently unique events: dedupe against
         # alert_keys_seen (never pruned), so a pruned row cannot re-notify
         # when the same transition is re-emitted. Other types recur freely
-        # once their cooldown expires.
-        if key and str(alert.get("type") or "").startswith("IDEA_"):
-            seen = self._write(
-                "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
-                (key, created),
-            )
-            if not seen:
-                return False
+        # once their cooldown expires. Check (not insert) first: the key is
+        # only burned after the alert itself is stored, so a failed insert
+        # never permanently suppresses a transition that never landed.
+        if is_idea and self._rows(
+            "SELECT 1 FROM alert_keys_seen WHERE alert_key = ?", (key,)
+        ):
+            return False
         inserted = self._write(
             "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (key, alert.get("type"), alert.get("severity"), alert.get("symbol"), alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
              int(alert.get("score") or 0), created, _dumps(alert)),
         )
+        if inserted and is_idea:
+            try:
+                self._write(
+                    "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
+                    (key, created),
+                )
+            except Exception as exc:  # noqa: BLE001 - alert is stored; unique index still guards it while live
+                logger.error(f"alert_keys_seen record failed for {key}: {exc}")
         return inserted > 0
 
     @staticmethod
@@ -1949,6 +1957,17 @@ class SQLiteStore:
                     try:
                         self._upsert_idea(conn, idea, now)
                         for alert, outbox in pairs:
+                            # Permanent IDEA_* dedupe, in this transaction:
+                            # claim the key before outbox/alert inserts, so a
+                            # rollback un-burns it and a pruned alert row can
+                            # never re-notify via this path (see append_alert).
+                            if alert is not None and str(alert.get("type") or "").startswith("IDEA_"):
+                                seen_cur = conn.execute(
+                                    "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
+                                    (str(alert.get("alert_key") or ""), alert.get("created_at") or now),
+                                )
+                                if seen_cur.rowcount == 0:
+                                    continue
                             if outbox is not None:
                                 oid = str(outbox.get("id") or "")
                                 key = str(outbox.get("transition_key") or "")
