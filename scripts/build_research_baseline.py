@@ -20,6 +20,11 @@ ORIGINAL = Path("docs/research/baselines/2026-12-01.json")
 PREDECESSOR = Path("docs/research/baselines/2026-12-03-integration-sources.json")
 OUTPUT = Path("docs/research/baselines/2026-12-10-integration-sources.json")
 REVIEW_BASE = "15bb796"
+_RESERVED_OUTPUT_STEMS = {
+    "con", "prn", "aux", "nul",
+    *(f"com{index}" for index in range(10)),
+    *(f"lpt{index}" for index in range(10)),
+}
 EXPLICIT_SOURCES = (
     "services/ict/replay.py",
     # Imported by G2/global tests outside the research-only selection; attest the loaded module.
@@ -147,6 +152,10 @@ def _resolve_output(root, output):
     relative = OUTPUT if output is None else Path(output)
     if relative.is_absolute() or ".." in relative.parts:
         raise RuntimeError(f"output must be a relative path under {OUTPUT.parent.as_posix()}: {relative}")
+    if (relative.suffix != ".json" or ":" in relative.name
+            or relative.name.endswith((".", " "))
+            or relative.stem.casefold() in _RESERVED_OUTPUT_STEMS):
+        raise RuntimeError(f"output must be a portable .json filename: {relative}")
     target = root / relative
     baselines = (root / OUTPUT.parent).resolve()
     if target.resolve().parent != baselines:
@@ -160,12 +169,12 @@ def write_manifest(repository=ROOT, output=None):
     proposal = build_manifest(root)
     relative, output_path = _resolve_output(root, output)
     output = output_path
-    if output.exists():
-        raise RuntimeError(f"{relative.as_posix()} already exists; refusing to overwrite")
-    output.write_text(
-        json.dumps(proposal, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8", newline="\n",
-    )
+    payload = json.dumps(proposal, indent=2, sort_keys=True) + "\n"
+    try:
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(payload)
+    except FileExistsError:
+        raise RuntimeError(f"{relative.as_posix()} already exists; refusing to overwrite") from None
     return proposal
 
 

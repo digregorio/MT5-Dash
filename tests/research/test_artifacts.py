@@ -200,6 +200,30 @@ def test_research_path_handles_extended_drive_returned_by_resolve(tmp_path, monk
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+@pytest.mark.parametrize('extend_resolved_target', [False, True])
+def test_research_path_extended_repository_preserves_write_boundary(
+        tmp_path, monkeypatch, extend_resolved_target):
+    module = api()
+    repository = tmp_path/'repo'
+    forbidden = repository/'services'/'research'/'runner.py'
+    allowed = repository/'data'/'research'/'results'
+    monkeypatch.setattr(module, '_REPOSITORY', Path('\\\\?\\' + str(repository)))
+    if extend_resolved_target:
+        original = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path in (forbidden, allowed):
+                return Path('\\\\?\\' + str(path))
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'resolve', resolve)
+
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        module.research_path(forbidden)
+    assert module.research_path(allowed) == allowed
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
 @pytest.mark.parametrize('leaf', ['ops.sqlite', 'ordinary:review', 'trailing.'])
 def test_extended_drive_resolution_keeps_hostile_components_rejected(tmp_path, monkeypatch, leaf):
     target = tmp_path/'results'/'ordinary'

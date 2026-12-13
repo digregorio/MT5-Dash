@@ -1,9 +1,11 @@
 """Hash-basis classification preserves the physical source bytes contract."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -368,16 +370,16 @@ def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifes
     baselines.mkdir(parents=True)
     (baselines / "2026-12-01.json").write_text(json.dumps({
         "commit": "original-commit",
-        "source_manifest": {"inherited.py": "stale-hash"},
+        "source_manifest": {"inherited.py": "stale-hash", "shared.py": "original-stale"},
     }), encoding="utf-8")
     (baselines / "2026-12-10-integration-sources.json").write_text(json.dumps({
-        "source_manifest": {"integration/new.py": "stale-hash"},
+        "source_manifest": {"integration/new.py": "stale-hash", "shared.py": "integration-stale"},
     }), encoding="utf-8")
     (baselines / "2026-12-13-consolidated-sources.json").write_text(json.dumps({
-        "source_manifest": {"consolidated/new.py": "stale-hash"},
+        "source_manifest": {"consolidated/new.py": "stale-hash", "shared.py": "consolidated-stale"},
     }), encoding="utf-8")
     names = (
-        "inherited.py", "integration/new.py", "consolidated/new.py",
+        "inherited.py", "integration/new.py", "consolidated/new.py", "shared.py",
         *explicit,
         "tests/backtest/test_backtest_economics_policy.py",
         "tests/backtest/test_probe.py",
@@ -397,6 +399,7 @@ def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifes
     assert loaded.source_manifest["consolidated/new.py"] == hashlib.sha256(
         b"# consolidated/new.py\n",
     ).hexdigest()
+    assert loaded.source_manifest["shared.py"] == hashlib.sha256(b"# shared.py\n").hexdigest()
     assert "scripts/audit_backtest_economics_history.py" in loaded.source_manifest
     assert "tests/backtest/test_backtest_economics_policy.py" in loaded.source_manifest
     assert "tests/test_ai_retirement.py" in loaded.source_manifest
@@ -404,6 +407,7 @@ def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifes
 
 def test_generator_declared_closure_includes_tests_tree_and_its_local_imports(tmp_path):
     from scripts.build_research_baseline import write_manifest
+    from services.research.baseline_manifest import load_research_baseline
 
     _manifest_repository(tmp_path)
     probe = tmp_path / "tests/backtest/test_probe.py"
@@ -422,6 +426,53 @@ def test_generator_declared_closure_includes_tests_tree_and_its_local_imports(tm
     assert "tests/test_probe.py" in proposal["source_manifest"]
     assert "pkg/probe_helper.py" in proposal["source_manifest"]
     assert "scripts/audit_backtest_economics_history.py" in proposal["source_manifest"]
+    loaded = load_research_baseline(tmp_path, approval_reference="synthetic-test-scope-only")
+    assert loaded.source_manifest == proposal["source_manifest"]
+
+
+def test_manifest_generator_concurrent_publication_has_one_winner(tmp_path, monkeypatch):
+    from scripts import build_research_baseline as generator
+
+    relative = Path("docs/research/baselines/2026-12-13-race-sources.json")
+    output = tmp_path / relative
+    output.parent.mkdir(parents=True)
+    proposal = {"status": "proposed", "marker": "deterministic"}
+    monkeypatch.setattr(generator, "build_manifest", lambda root: proposal)
+    barrier = threading.Barrier(2)
+    original_exists = Path.exists
+
+    def synchronized_exists(path):
+        present = original_exists(path)
+        if path == output and not present:
+            barrier.wait(timeout=10)
+        return present
+
+    monkeypatch.setattr(Path, "exists", synchronized_exists)
+
+    def publish():
+        try:
+            generator.write_manifest(tmp_path, output=relative)
+            return "written"
+        except RuntimeError as error:
+            assert "refusing to overwrite" in str(error)
+            return "refused"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: publish(), range(2)))
+
+    assert sorted(outcomes) == ["refused", "written"]
+    assert json.loads(output.read_text(encoding="utf-8")) == proposal
+
+
+@pytest.mark.parametrize("name", [
+    "proposal.json:review", "trailing.", "trailing ", "CON.json", "proposal.txt",
+])
+def test_manifest_generator_rejects_unsafe_output_name(tmp_path, name):
+    from scripts.build_research_baseline import _resolve_output
+
+    relative = Path("docs/research/baselines") / name
+    with pytest.raises(RuntimeError, match="output must"):
+        _resolve_output(tmp_path, relative)
 
 
 def test_manifest_generator_writes_to_explicit_output_and_refuses_overwrite(tmp_path):
