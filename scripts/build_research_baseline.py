@@ -90,7 +90,7 @@ def build_manifest(repository=ROOT):
         raise RuntimeError("the additive predecessor omits original baseline sources")
 
     declared = set(previous)
-    for folder in ("services/research", "tests/research"):
+    for folder in ("services/research", "tests/research", "tests/backtest"):
         declared.update(
             path.relative_to(root).as_posix()
             for path in (root / folder).rglob("*.py")
@@ -141,13 +141,25 @@ def build_manifest(repository=ROOT):
     }
 
 
-def write_manifest(repository=ROOT):
+def _resolve_output(root, output):
+    relative = OUTPUT if output is None else Path(output)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise RuntimeError(f"output must be a relative path under {OUTPUT.parent.as_posix()}: {relative}")
+    target = root / relative
+    baselines = (root / OUTPUT.parent).resolve()
+    if target.resolve().parent != baselines:
+        raise RuntimeError(f"output must be under {OUTPUT.parent.as_posix()}: {relative}")
+    return relative, target
+
+
+def write_manifest(repository=ROOT, output=None):
     """Write the unsigned proposal only after the clean-commit checks succeed."""
     root = Path(repository).resolve()
     proposal = build_manifest(root)
-    output = root / OUTPUT
+    relative, output_path = _resolve_output(root, output)
+    output = output_path
     if output.exists():
-        raise RuntimeError(f"{OUTPUT.as_posix()} already exists; refusing to overwrite")
+        raise RuntimeError(f"{relative.as_posix()} already exists; refusing to overwrite")
     output.write_text(
         json.dumps(proposal, indent=2, sort_keys=True) + "\n",
         encoding="utf-8", newline="\n",
@@ -158,12 +170,14 @@ def write_manifest(repository=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=Path, default=ROOT)
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     root = args.repository.resolve()
-    proposal = write_manifest(root)
+    proposal = write_manifest(root, output=args.output)
+    output_display = OUTPUT if args.output is None else args.output
     counts = proposal["delta_counts"]
     print(
-        f"proposal {OUTPUT.as_posix()}: {counts['total']} sources; "
+        f"proposal {output_display.as_posix()}: {counts['total']} sources; "
         f"{counts['added']} added, {counts['superseded']} superseded, "
         f"{counts['unchanged']} unchanged; hash_basis={proposal['hash_basis']}"
     )

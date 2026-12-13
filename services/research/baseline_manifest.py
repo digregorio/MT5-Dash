@@ -8,8 +8,11 @@ from .contracts import CodeBaseline
 
 _BASELINE = Path("docs/research/baselines/2026-12-01.json")
 _INTEGRATION = Path("docs/research/baselines/2026-12-10-integration-sources.json")
+_CONSOLIDATED = Path("docs/research/baselines/2026-12-13-consolidated-sources.json")
 _EXPLICIT_SOURCES = (
     "services/ict/replay.py",
+    # Imported by G2/global tests outside the research-only selection; attest the loaded module.
+    "scripts/audit_backtest_economics_history.py",
     "scripts/benchmark_research.py",
     "api/research.py",
     "services/research_dashboard.py",
@@ -23,11 +26,12 @@ def load_research_baseline(root: Path, *, approval_reference: str) -> CodeBaseli
     """Return the synthetic research baseline without modifying its manifests."""
     original = json.loads((root / _BASELINE).read_text(encoding="utf-8"))
     names = set(original["source_manifest"])
-    integration_path = root / _INTEGRATION
-    if integration_path.is_file():
-        integration = json.loads(integration_path.read_text(encoding="utf-8"))
-        names.update(integration["source_manifest"])
-    for folder in ("services/research", "tests/research"):
+    for manifest_path in (_INTEGRATION, _CONSOLIDATED):
+        path = root / manifest_path
+        if path.is_file():
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            names.update(manifest["source_manifest"])
+    for folder in ("services/research", "tests/research", "tests/backtest"):
         names.update(
             path.relative_to(root).as_posix()
             for path in (root / folder).rglob("*.py")
