@@ -90,7 +90,9 @@ def build_manifest(repository=ROOT):
         raise RuntimeError("the additive predecessor omits original baseline sources")
 
     declared = set(previous)
-    for folder in ("services/research", "tests/research", "tests/backtest"):
+    # Mirror baseline_manifest: a global pytest process loads every collected
+    # test module and capture_code requires each loaded module to be attested.
+    for folder in ("services/research", "tests"):
         declared.update(
             path.relative_to(root).as_posix()
             for path in (root / folder).rglob("*.py")

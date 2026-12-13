@@ -351,7 +351,7 @@ def test_unsigned_manifest_is_not_production_approval():
     assert caught.value.code == "invalid_config"
 
 
-def test_shared_loader_includes_backtest_folder_audit_script_and_consolidated_manifest(tmp_path):
+def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifest(tmp_path):
     from services.research.baseline_manifest import load_research_baseline
 
     explicit = (
@@ -381,6 +381,8 @@ def test_shared_loader_includes_backtest_folder_audit_script_and_consolidated_ma
         *explicit,
         "tests/backtest/test_backtest_economics_policy.py",
         "tests/backtest/test_probe.py",
+        "tests/test_probe.py",
+        "tests/test_ai_retirement.py",
     )
     for name in names:
         path = tmp_path / name
@@ -397,21 +399,28 @@ def test_shared_loader_includes_backtest_folder_audit_script_and_consolidated_ma
     ).hexdigest()
     assert "scripts/audit_backtest_economics_history.py" in loaded.source_manifest
     assert "tests/backtest/test_backtest_economics_policy.py" in loaded.source_manifest
+    assert "tests/test_ai_retirement.py" in loaded.source_manifest
 
 
-def test_generator_declared_closure_includes_tests_backtest_folder(tmp_path):
+def test_generator_declared_closure_includes_tests_tree_and_its_local_imports(tmp_path):
     from scripts.build_research_baseline import write_manifest
 
     _manifest_repository(tmp_path)
     probe = tmp_path / "tests/backtest/test_probe.py"
     probe.parent.mkdir(parents=True)
     probe.write_bytes(b"value = 'probe'\n")
+    top_probe = tmp_path / "tests/test_probe.py"
+    top_probe.write_bytes(b"import pkg.probe_helper\n")
+    helper = tmp_path / "pkg/probe_helper.py"
+    helper.write_bytes(b"value = 'helper'\n")
     _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-q", "-m", "add backtest probe")
+    _git(tmp_path, "commit", "-q", "-m", "add tests probes")
 
     proposal = write_manifest(tmp_path)
 
     assert "tests/backtest/test_probe.py" in proposal["source_manifest"]
+    assert "tests/test_probe.py" in proposal["source_manifest"]
+    assert "pkg/probe_helper.py" in proposal["source_manifest"]
     assert "scripts/audit_backtest_economics_history.py" in proposal["source_manifest"]
 
 

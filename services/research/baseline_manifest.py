@@ -31,7 +31,10 @@ def load_research_baseline(root: Path, *, approval_reference: str) -> CodeBaseli
         if path.is_file():
             manifest = json.loads(path.read_text(encoding="utf-8"))
             names.update(manifest["source_manifest"])
-    for folder in ("services/research", "tests/research", "tests/backtest"):
+    # capture_code rejects any loaded local module outside the baseline; a
+    # global pytest process loads every collected test module, so attest the
+    # whole tests tree, not only the research/backtest subsets.
+    for folder in ("services/research", "tests"):
         names.update(
             path.relative_to(root).as_posix()
             for path in (root / folder).rglob("*.py")
