@@ -320,7 +320,9 @@ print(p.root)
 '''
     args = [sys.executable,'-B','-c',script,str(config),str(dataset.path),str(tmp_path/'results'),str(Path(__file__).resolve().parents[2])]
     processes = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
-    results = [p.communicate(timeout=90) for p in processes]
+    # execute_run recaptures the full baseline repeatedly per child; on a
+    # loaded host each child takes ~300s (diagnosed 2026-12-13), above the old 90s.
+    results = [p.communicate(timeout=600) for p in processes]
     assert [p.returncode for p in processes] == [0,0], results
     assert results[0][0] == results[1][0]
     assert len(list((tmp_path/'results'/'runs').glob('[!.]*'))) == 1
