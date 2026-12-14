@@ -45,6 +45,13 @@ def _path_components(path):
                 raise ResearchError('unsafe_path')
 
 
+def _without_extended_drive(path):
+    if (os.name == 'nt' and path.drive.startswith('\\\\?\\')
+            and re.fullmatch(r'[A-Za-z]:', path.drive[4:])):
+        return Path(str(path)[4:])
+    return path
+
+
 def research_path(path):
     """Refuse aliases and repository destinations other than data/research.
 
@@ -59,9 +66,13 @@ def research_path(path):
             raise ResearchError('unsafe_path')
         if candidate.is_file() and candidate.stat().st_nlink != 1:
             raise ResearchError('unsafe_path')
-    resolved = path.resolve()
+    # Concurrent Windows resolution may return an extended drive prefix. The
+    # repository boundary must use the same representation as the target.
+    resolved = _without_extended_drive(path.resolve())
+    repository = _without_extended_drive(_REPOSITORY)
+    research_root = _without_extended_drive(_REPOSITORY/'data/research')
     _path_components(resolved)
-    if resolved.is_relative_to(_REPOSITORY) and not resolved.is_relative_to(_REPOSITORY/'data/research'):
+    if resolved.is_relative_to(repository) and not resolved.is_relative_to(research_root):
         raise ResearchError('unsafe_path', 'repository writes are restricted to data/research')
     return resolved
 

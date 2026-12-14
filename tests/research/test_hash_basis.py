@@ -1,9 +1,11 @@
 """Hash-basis classification preserves the physical source bytes contract."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -120,6 +122,7 @@ def test_shared_loader_unifies_integration_manifest_and_preserves_synthetic_refe
 
     explicit = (
         "services/ict/replay.py",
+        "scripts/audit_backtest_economics_history.py",
         "scripts/benchmark_research.py",
         "api/research.py",
         "services/research_dashboard.py",
@@ -190,6 +193,7 @@ def _manifest_repository(root):
 
     explicit = (
         "services/ict/replay.py",
+        "scripts/audit_backtest_economics_history.py",
         "scripts/benchmark_research.py",
         "api/research.py",
         "services/research_dashboard.py",
@@ -233,6 +237,19 @@ def _manifest_repository(root):
     return base, _git(root, "rev-parse", "HEAD"), set(hashes)
 
 
+def test_generator_closure_covers_audit_script_imported_by_global_g2_test():
+    from scripts import build_research_baseline as generator
+
+    root = Path(__file__).resolve().parents[2]
+    consumer = "tests/backtest/test_backtest_economics_policy.py"
+    dependency = "scripts/audit_backtest_economics_history.py"
+
+    consumer_closure = generator._source_closure(root, {consumer})
+    assert dependency in consumer_closure
+    generator_closure = generator._source_closure(root, set(generator.EXPLICIT_SOURCES))
+    assert dependency in generator_closure
+
+
 def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_deltas(tmp_path):
     from scripts.build_research_baseline import write_manifest
 
@@ -266,7 +283,7 @@ def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_de
     assert proposal["added_sources"] == ["pkg/added.py"]
     assert proposal["superseded_sources"] == ["pkg/changed.py"]
     assert proposal["delta_counts"] == {
-        "added": 1, "superseded": 1, "unchanged": 9, "total": 11,
+        "added": 1, "superseded": 1, "unchanged": 10, "total": 12,
     }
     assert original.read_bytes() == original_bytes
     assert predecessor.read_bytes() == predecessor_bytes
@@ -334,3 +351,156 @@ def test_unsigned_manifest_is_not_production_approval():
         load_config(path, kind="run", contents=unsigned)
 
     assert caught.value.code == "invalid_config"
+
+
+def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifest(tmp_path):
+    from services.research.baseline_manifest import load_research_baseline
+
+    explicit = (
+        "services/ict/replay.py",
+        "scripts/audit_backtest_economics_history.py",
+        "scripts/benchmark_research.py",
+        "api/research.py",
+        "services/research_dashboard.py",
+        "scripts/research_dashboard.py",
+        "tests/test_research_dashboard.py",
+        "tests/test_research_api.py",
+    )
+    baselines = tmp_path / "docs/research/baselines"
+    baselines.mkdir(parents=True)
+    (baselines / "2026-12-01.json").write_text(json.dumps({
+        "commit": "original-commit",
+        "source_manifest": {"inherited.py": "stale-hash", "shared.py": "original-stale"},
+    }), encoding="utf-8")
+    (baselines / "2026-12-10-integration-sources.json").write_text(json.dumps({
+        "source_manifest": {"integration/new.py": "stale-hash", "shared.py": "integration-stale"},
+    }), encoding="utf-8")
+    (baselines / "2026-12-13-consolidated-sources.json").write_text(json.dumps({
+        "source_manifest": {"consolidated/new.py": "stale-hash", "shared.py": "consolidated-stale"},
+    }), encoding="utf-8")
+    names = (
+        "inherited.py", "integration/new.py", "consolidated/new.py", "shared.py",
+        *explicit,
+        "tests/backtest/test_backtest_economics_policy.py",
+        "tests/backtest/test_probe.py",
+        "tests/test_probe.py",
+        "tests/test_ai_retirement.py",
+    )
+    for name in names:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"# {name}\n".encode())
+
+    loaded = load_research_baseline(
+        tmp_path, approval_reference="synthetic-test-scope-only",
+    )
+
+    assert set(loaded.source_manifest) == set(names)
+    assert loaded.source_manifest["consolidated/new.py"] == hashlib.sha256(
+        b"# consolidated/new.py\n",
+    ).hexdigest()
+    assert loaded.source_manifest["shared.py"] == hashlib.sha256(b"# shared.py\n").hexdigest()
+    assert "scripts/audit_backtest_economics_history.py" in loaded.source_manifest
+    assert "tests/backtest/test_backtest_economics_policy.py" in loaded.source_manifest
+    assert "tests/test_ai_retirement.py" in loaded.source_manifest
+
+
+def test_generator_declared_closure_includes_tests_tree_and_its_local_imports(tmp_path):
+    from scripts.build_research_baseline import write_manifest
+    from services.research.baseline_manifest import load_research_baseline
+
+    _manifest_repository(tmp_path)
+    probe = tmp_path / "tests/backtest/test_probe.py"
+    probe.parent.mkdir(parents=True)
+    probe.write_bytes(b"value = 'probe'\n")
+    top_probe = tmp_path / "tests/test_probe.py"
+    top_probe.write_bytes(b"import pkg.probe_helper\n")
+    helper = tmp_path / "pkg/probe_helper.py"
+    helper.write_bytes(b"value = 'helper'\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "add tests probes")
+
+    proposal = write_manifest(tmp_path)
+
+    assert "tests/backtest/test_probe.py" in proposal["source_manifest"]
+    assert "tests/test_probe.py" in proposal["source_manifest"]
+    assert "pkg/probe_helper.py" in proposal["source_manifest"]
+    assert "scripts/audit_backtest_economics_history.py" in proposal["source_manifest"]
+    loaded = load_research_baseline(tmp_path, approval_reference="synthetic-test-scope-only")
+    assert loaded.source_manifest == proposal["source_manifest"]
+
+
+def test_manifest_generator_concurrent_publication_has_one_winner(tmp_path, monkeypatch):
+    from scripts import build_research_baseline as generator
+
+    relative = Path("docs/research/baselines/2026-12-13-race-sources.json")
+    output = tmp_path / relative
+    output.parent.mkdir(parents=True)
+    proposal = {"status": "proposed", "marker": "deterministic"}
+    monkeypatch.setattr(generator, "build_manifest", lambda root: proposal)
+    barrier = threading.Barrier(2)
+    original_exists = Path.exists
+
+    def synchronized_exists(path):
+        present = original_exists(path)
+        if path == output and not present:
+            barrier.wait(timeout=10)
+        return present
+
+    monkeypatch.setattr(Path, "exists", synchronized_exists)
+
+    def publish():
+        try:
+            generator.write_manifest(tmp_path, output=relative)
+            return "written"
+        except RuntimeError as error:
+            assert "refusing to overwrite" in str(error)
+            return "refused"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: publish(), range(2)))
+
+    assert sorted(outcomes) == ["refused", "written"]
+    assert json.loads(output.read_text(encoding="utf-8")) == proposal
+
+
+@pytest.mark.parametrize("name", [
+    "proposal.json:review", "trailing.", "trailing ", "CON.json", "proposal.txt",
+])
+def test_manifest_generator_rejects_unsafe_output_name(tmp_path, name):
+    from scripts.build_research_baseline import _resolve_output
+
+    relative = Path("docs/research/baselines") / name
+    with pytest.raises(RuntimeError, match="output must"):
+        _resolve_output(tmp_path, relative)
+
+
+def test_manifest_generator_writes_to_explicit_output_and_refuses_overwrite(tmp_path):
+    from scripts.build_research_baseline import write_manifest
+
+    _manifest_repository(tmp_path)
+    custom = Path("docs/research/baselines/2026-12-13-consolidated-sources.json")
+
+    proposal = write_manifest(tmp_path, output=custom)
+
+    output = tmp_path / custom
+    assert output.is_file()
+    assert json.loads(output.read_text(encoding="utf-8"))["commit"] == proposal["commit"]
+    default_output = tmp_path / "docs/research/baselines/2026-12-10-integration-sources.json"
+    assert not default_output.exists()
+    output_bytes = output.read_bytes()
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "proposal preserved")
+    with pytest.raises(RuntimeError, match="refusing to overwrite"):
+        write_manifest(tmp_path, output=custom)
+    assert output.read_bytes() == output_bytes
+
+    script = Path(__file__).resolve().parents[2] / "scripts/build_research_baseline.py"
+    cli_output = Path("docs/research/baselines/2026-12-13-cli-sources.json")
+    completed = subprocess.run(
+        [sys.executable, str(script), "--repository", str(tmp_path),
+         "--output", cli_output.as_posix()],
+        capture_output=True, text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert (tmp_path / cli_output).is_file()

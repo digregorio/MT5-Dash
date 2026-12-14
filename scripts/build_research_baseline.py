@@ -20,8 +20,15 @@ ORIGINAL = Path("docs/research/baselines/2026-12-01.json")
 PREDECESSOR = Path("docs/research/baselines/2026-12-03-integration-sources.json")
 OUTPUT = Path("docs/research/baselines/2026-12-10-integration-sources.json")
 REVIEW_BASE = "15bb796"
+_RESERVED_OUTPUT_STEMS = {
+    "con", "prn", "aux", "nul",
+    *(f"com{index}" for index in range(10)),
+    *(f"lpt{index}" for index in range(10)),
+}
 EXPLICIT_SOURCES = (
     "services/ict/replay.py",
+    # Imported by G2/global tests outside the research-only selection; attest the loaded module.
+    "scripts/audit_backtest_economics_history.py",
     "scripts/benchmark_research.py",
     "api/research.py",
     "services/research_dashboard.py",
@@ -88,7 +95,9 @@ def build_manifest(repository=ROOT):
         raise RuntimeError("the additive predecessor omits original baseline sources")
 
     declared = set(previous)
-    for folder in ("services/research", "tests/research"):
+    # Mirror baseline_manifest: a global pytest process loads every collected
+    # test module and capture_code requires each loaded module to be attested.
+    for folder in ("services/research", "tests"):
         declared.update(
             path.relative_to(root).as_posix()
             for path in (root / folder).rglob("*.py")
@@ -139,29 +148,47 @@ def build_manifest(repository=ROOT):
     }
 
 
-def write_manifest(repository=ROOT):
+def _resolve_output(root, output):
+    relative = OUTPUT if output is None else Path(output)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise RuntimeError(f"output must be a relative path under {OUTPUT.parent.as_posix()}: {relative}")
+    if (relative.suffix != ".json" or ":" in relative.name
+            or relative.name.endswith((".", " "))
+            or relative.stem.casefold() in _RESERVED_OUTPUT_STEMS):
+        raise RuntimeError(f"output must be a portable .json filename: {relative}")
+    target = root / relative
+    baselines = (root / OUTPUT.parent).resolve()
+    if target.resolve().parent != baselines:
+        raise RuntimeError(f"output must be under {OUTPUT.parent.as_posix()}: {relative}")
+    return relative, target
+
+
+def write_manifest(repository=ROOT, output=None):
     """Write the unsigned proposal only after the clean-commit checks succeed."""
     root = Path(repository).resolve()
     proposal = build_manifest(root)
-    output = root / OUTPUT
-    if output.exists():
-        raise RuntimeError(f"{OUTPUT.as_posix()} already exists; refusing to overwrite")
-    output.write_text(
-        json.dumps(proposal, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8", newline="\n",
-    )
+    relative, output_path = _resolve_output(root, output)
+    output = output_path
+    payload = json.dumps(proposal, indent=2, sort_keys=True) + "\n"
+    try:
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(payload)
+    except FileExistsError:
+        raise RuntimeError(f"{relative.as_posix()} already exists; refusing to overwrite") from None
     return proposal
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=Path, default=ROOT)
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     root = args.repository.resolve()
-    proposal = write_manifest(root)
+    proposal = write_manifest(root, output=args.output)
+    output_display = OUTPUT if args.output is None else args.output
     counts = proposal["delta_counts"]
     print(
-        f"proposal {OUTPUT.as_posix()}: {counts['total']} sources; "
+        f"proposal {output_display.as_posix()}: {counts['total']} sources; "
         f"{counts['added']} added, {counts['superseded']} superseded, "
         f"{counts['unchanged']} unchanged; hash_basis={proposal['hash_basis']}"
     )

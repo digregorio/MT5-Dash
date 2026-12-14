@@ -3,6 +3,7 @@ from dataclasses import replace
 import importlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -179,6 +180,89 @@ def test_research_path_allows_real_drive_and_ordinary_components(tmp_path):
     assert api().research_path(tmp_path/'ordinary'/'result.json') == (tmp_path/'ordinary'/'result.json').resolve()
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+def test_research_path_handles_extended_drive_returned_by_resolve(tmp_path, monkeypatch):
+    target = tmp_path/'results'/'campaigns'/'.catalog.lock'
+    extended = Path('\\\\?\\' + str(target))
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    assert api().research_path(target) == target
+    assert calls == [target]
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+@pytest.mark.parametrize('extend_resolved_target', [False, True])
+def test_research_path_extended_repository_preserves_write_boundary(
+        tmp_path, monkeypatch, extend_resolved_target):
+    module = api()
+    repository = tmp_path/'repo'
+    forbidden = repository/'services'/'research'/'runner.py'
+    allowed = repository/'data'/'research'/'results'
+    monkeypatch.setattr(module, '_REPOSITORY', Path('\\\\?\\' + str(repository)))
+    if extend_resolved_target:
+        original = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path in (forbidden, allowed):
+                return Path('\\\\?\\' + str(path))
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'resolve', resolve)
+
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        module.research_path(forbidden)
+    assert module.research_path(allowed) == allowed
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended drive resolution is Windows-specific')
+@pytest.mark.parametrize('leaf', ['ops.sqlite', 'ordinary:review', 'trailing.'])
+def test_extended_drive_resolution_keeps_hostile_components_rejected(tmp_path, monkeypatch, leaf):
+    target = tmp_path/'results'/'ordinary'
+    extended = Path('\\\\?\\' + str(tmp_path/'results'/leaf))
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    with pytest.raises(ResearchError, match='unsafe_path'):
+        api().research_path(target)
+    assert calls == [target]
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='extended UNC resolution is Windows-specific')
+def test_extended_unc_resolution_is_preserved_without_drive_strip(tmp_path, monkeypatch):
+    target = tmp_path/'results'/'ordinary'
+    extended = Path('//?/UNC/server/share/results/ordinary')
+    original = Path.resolve
+    calls = []
+
+    def resolve(path, *args, **kwargs):
+        if path == target:
+            calls.append(path)
+            return extended
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+
+    assert api().research_path(target) == extended
+    assert calls == [target]
+
+
 @pytest.mark.parametrize('key', [
     'terminalPassword', 'terminal.password', 'apiToken', 'APIToken',
     'apiTOKEN', 'api/token', 'api token', 'api:token', 'nested-password',
@@ -260,7 +344,9 @@ print(p.root)
 '''
     args = [sys.executable,'-B','-c',script,str(config),str(dataset.path),str(tmp_path/'results'),str(Path(__file__).resolve().parents[2])]
     processes = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
-    results = [p.communicate(timeout=90) for p in processes]
+    # execute_run recaptures the full baseline repeatedly per child; on a
+    # loaded host each child takes ~300s (diagnosed 2026-12-13), above the old 90s.
+    results = [p.communicate(timeout=600) for p in processes]
     assert [p.returncode for p in processes] == [0,0], results
     assert results[0][0] == results[1][0]
     assert len(list((tmp_path/'results'/'runs').glob('[!.]*'))) == 1
