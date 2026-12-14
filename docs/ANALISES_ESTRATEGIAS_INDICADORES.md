@@ -26,7 +26,7 @@ O registro começa com o GEZEN. As avaliações anteriores de Kronos e AI Agent 
 | [AEI-001](#aei-001) | 2026-12-12 | GEZEN MTF Candle Intelligence V1.3.3 | `concluida` | `nao_integrar` agora; leitura visual manual plausível | Código fornecido/publicação e triagem local ICT/H4 |
 | [AEI-002](#aei-002) | 2026-12-12 | Under-Zero Cross — H1 EMA20/50 + M15 MACD(12,26,9) | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; eventual pesquisa offline separada exige regras congeladas | Texto fornecido pelo operador e inspeção do código; adendo preserva a tentativa inicial de acesso |
 | [AEI-003](#aei-003) | 2026-12-12 | Swing Breakout Gold 1H Strategy — WillyAlgoTrader v1.0.0 | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; hipótese de rompimento preservada para eventual pesquisa offline autorizada | Pine fornecido, publicação e comparação estática; backtest do autor não reproduzido |
-| [AEI-004](#aei-004) | 2026-12-12 | NY 09:30 Open — reversão do range 08:12–09:12 | `em_analise` | Pendente de conclusão documental; nenhuma integração autorizada | Texto fornecido pelo operador e comparação estática com ORB legado/ICT canônico |
+| [AEI-004](#aei-004) | 2026-12-12 | NY 09:30 Open — reversão do range 08:12–09:12 | `em_analise` | Não integrar; estudo de eventos exploratório concluído, sem backtest negociável | Seis exports M1 UTC+0, hashes e script reproduzível; resultado separado por ativo |
 
 | [AEI-005](#aei-005) | 2026-12-12 | Backtest modular — economia por ativo/broker | `concluida` offline; aceite operacional não avaliado | `integrar` apenas policy fail-closed e direcionais verificados, sem FX aproximado | Policy aprovada, testes offline e matriz sem runs contaminados |
 | [AEI-006](#aei-006) | 2026-12-12 | DST-shadow — captura no worker e intents sem timestamp | `concluida` offline; holdout não avaliado | `experimentar_em_sombra` somente opt-in; nenhum enforcement | Captura opened/closed em banco separado, sem feed/toast de fechamento e com falha fail-open |
@@ -433,15 +433,76 @@ Somente com autorização posterior para pesquisa isolada e evidência nova:
 ## AEI-004 — NY 09:30 Open — reversão do range 08:12–09:12
 
 - **Data / responsável:** 2026-12-12 / assistente de análise do projeto, a pedido do operador.
-- **Estado da análise:** `em_analise` — revisão documental/técnica; desempenho `não testado`.
-- **Fontes:** texto “Simplifying the 9:30 open” fornecido pelo operador na conversa; autoria, URL, versão, ativo e série de cinco anos não fornecidos. Comparação local com `services/smart_money_automation/strategy_orb_institutional.py`, `strategy_smc_liquidity.py`, `services/ict/engine.py` e documentos vigentes.
-- **Base do projeto:** branch `fix/api-zombie-consolidated`, HEAD observado `40ce6e2`; alterações documentais locais preexistentes preservadas. Nenhum processo MT5/provider/automação iniciado.
+- **Estado da análise:** `em_analise` — revisão técnica, auditoria dos exports e estudo de eventos exploratório concluídos; validação de robustez temporal, baseline e rentabilidade permanecem pendentes.
+- **Decisão provisória / escopo:** não integrar ao runtime antes de medir a hipótese. Isso não refuta a estratégia; taxa de reação e rentabilidade permanecem não testadas.
+- **Fontes:** texto “Simplifying the 9:30 open” fornecido pelo operador na conversa; autoria, URL e versão não informadas. Código consultado: `services/smart_money_automation/strategy_orb_institutional.py`, `strategy_smc_liquidity.py`, `services/ict/engine.py`, `services/operational_runtime.py` e `services/instrument_identity.py`.
+- **Base do projeto:** branch `fix/api-zombie-consolidated`, HEAD observado `40ce6e2`; alterações locais preexistentes preservadas.
+- **Universo dos dados:** seis exports M1 foram encontrados em `1M Data/`: `USATECHIDXUSD` (tratado como `NAS100-equivalent-export`), `USA500IDXUSD` (`US500-equivalent-export`), `USA30IDXUSD` (`US30-equivalent-export`), `XAUUSD`, `GBPUSD` e `BTCUSD`. A consulta read-only `GET_ASSETS` anterior confirmou os símbolos atuais da corretora `NAS100`, `US500` e `US30`; o operador corrigiu explicitamente Nasdaq para `NAS100`, não `US100`. Os três nomes de export de índices são equivalências de rótulo para o estudo e não prova de identidade de feed/contrato com os símbolos MT5 atuais. Ouro, câmbio e cripto permanecem séries separadas; nenhum resultado foi agrupado entre ativos.
 
-### Acompanhamento
+### Pergunta e hipótese de valor incremental
 
-- [x] Consultar índice, análises relacionadas, ADRs e fronteiras vigentes.
-- [ ] Concluir comparação, ambiguidades, alternativas, riscos e decisão fundamentada.
-- [ ] Verificar registro, referências e diff documental antes da entrega.
+Após formar, em cada dia, o range dos extremos M1 de 08:12 até antes de 09:12 `America/New_York`, o primeiro rompimento de um dos lados após 09:30 aumenta a probabilidade de alcançar o extremo oposto antes do fim da sessão cash? A afirmação fornecida é uma hipótese de comportamento de preço, não evidência de uma estratégia rentável.
+
+### Comparação com o existente e alternativas
+
+| Componente | Comportamento existente | Diferença da hipótese |
+|---|---|---|
+| ORB legado — `services/smart_money_automation/strategy_orb_institutional.py` e `strategy_smc_liquidity.py` | Range da primeira vela M15 das 09:30–09:45 NY; observa rompimento posterior e aplica RVOL, veto de amplitude ATR, estrutura/MSS e FVG. | Janela, direção e contrato diferentes: a hipótese usa range pré-abertura e espera movimento ao extremo oposto, enquanto o ORB é de continuação do rompimento. O caminho é legado e não alimenta a aba ICT canônica (ADR-002 / `OFFICIAL_SOURCE_OF_TRUTH.md`). |
+| ICT — `services/ict/engine.py` | Calcula extremos de killzones, pools de liquidez e sweeps; usa referência de sessão/estrutura. | Pode representar conceitos relacionados de liquidez, mas não define especificamente o range diário 08:12–09:12 nem a regra de alvo no extremo oposto após 09:30. |
+| Alternativa mínima | Estudo de eventos sem abrir posições: condicionar o toque do extremo oposto ao primeiro rompimento e reportar também continuação, falhas e dias ambíguos. | Isola a afirmação observável sem inventar entrada, stop, alvo negociado ou gestão. Não estima lucro líquido nem prova valor incremental para portfólio. |
+
+### Evidência e método
+
+- **Revisão estática:** comparação dos caminhos e regras acima; padrão de timezone do projeto define `America/New_York` para lógica de sessão (`docs/TIMEZONE_STANDARDS.md`). O DST deve ser aplicado por data; não usar offset fixo do servidor.
+- **Verificação do ativo e do relógio:** `GET_ASSETS` retornou sucesso pelo bridge oficial para os símbolos atuais. Os seis CSVs foram tratados como UTC+0 sem DST, conforme metadado do export Dukascopy/FreeTickDataMT5 informado pelo operador, e convertidos para `America/New_York` somente na aplicação da regra. Não foi usada conexão MetaTrader direta, não foram iniciados processos e nenhum comando de negociação foi enviado.
+- **Auditoria dos seis arquivos:** todos têm `duplicate_timestamps=0`, `backwards_timestamps=0`, `non_minute_timestamps=0` e `invalid_price_rows=0`. As seis âncoras amostrais de 09:30 NY (inverno/verão, 2022/2025/2026) aparecem nos três exports de índices. No GBPUSD, o primeiro tick de alguns reopens dominicais começa às 22:01 em vez de haver barra 22:00; isso é uma lacuna de tick e não foi preenchida. A auditoria não prova o timezone por si só: a premissa UTC+0 continua baseada no metadado fornecido pelo operador.
+- **Regra aplicada:** range M1 `[08:12, 09:12)` NY; primeiro rompimento estrito de `high > range_high` ou `low < range_low` em `[09:30, 16:00)`; alvo observacional é o extremo oposto; violações entre 09:12 e 09:30 são marcadas separadamente; a primeira barra que ultrapassa ambos os extremos é `ambiguous` e não entra em taxa direcional. O dia precisa de 60 minutos únicos no range e de barra observada em 15:59 para ser `evaluation_eligible`; gaps internos não foram preenchidos. A regra mede toque, não entrada ou rentabilidade.
+- **Custos e retorno:** não aplicáveis à frequência de toque do estudo de eventos; para chamar algo de sistema rentável será necessário outro teste com entrada, ordem, stop, alvo, expiração, ambos os lados rompidos, spread, comissão, slippage, gaps e resolução intrabar previamente definidos. Nenhum desses parâmetros é inferido do texto.
+
+### Resultados e limitações
+
+Resultado observado antes dos exports: disponibilidade dos três símbolos no catálogo MT5, sem prova de cobertura histórica, equivalência de CFD/futuro ou desempenho. A medição abaixo atualiza esse estado provisório; não transforma o estudo de eventos em backtest negociável.
+
+**Adendo de medição — 2026-12-12:** o script processou os seis arquivos completos, separados por ativo, sem agrupar as taxas. A coluna “taxa oposto” é `opposite_reached_days / triggered_days` apenas entre dias `evaluation_eligible`; não é win rate de uma operação.
+
+| Série do export | Dias elegíveis | Romp. alta | Romp. baixa | Ambíguos | Sem romp. | Oposto alcançado | Taxa oposto |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `NAS100-equivalent-export` | 1.234 | 609 | 605 | 15 | 5 | 749 / 1.214 | 61,70% |
+| `US500-equivalent-export` | 1.212 | 618 | 580 | 7 | 7 | 729 / 1.198 | 60,85% |
+| `US30-equivalent-export` | 1.234 | 643 | 559 | 31 | 1 | 746 / 1.202 | 62,06% |
+| `XAUUSD` | 1.248 | 594 | 617 | 0 | 37 | 424 / 1.211 | 35,01% |
+| `GBPUSD` | 1.296 | 651 | 619 | 0 | 26 | 475 / 1.270 | 37,40% |
+| `BTCUSD` | 1.560 | 701 | 847 | 0 | 12 | 831 / 1.548 | 53,68% |
+
+Por direção, a taxa do extremo oposto foi: `NAS100-equivalent-export` 59,61% alta / 63,80% baixa; `US500-equivalent-export` 58,58% / 63,28%; `US30-equivalent-export` 61,28% / 62,97%; `XAUUSD` 34,18% / 35,82%; `GBPUSD` 39,02% / 35,70%; `BTCUSD` 54,21% / 53,25%. Dias com range completo mas sem barra em 15:59 foram censurados da coluna principal: 44, 27, 44, 42, 1 e 8, respectivamente.
+
+Os arquivos cobrem aproximadamente 2021-12-12 a 2026-12-12, mas o último dia está incompleto para parte do universo; a elegibilidade exige observação até 15:59 NY e não transforma esse dia em resultado completo. A reprodução e os hashes estão em `docs/forensics/evidence/aei004-event-study-2026-12-12/report.json`; as linhas diárias estão em `daily_event_rows.csv`.
+
+### Complexidade, riscos e dependências
+
+- O bloqueio anterior de acesso histórico foi resolvido para este estudo pelos exports locais; não foi contornado criando outro dono do MT5. Uma futura extensão de paginação deve continuar read-only, usar o worker único e ser limitada/testada para não pressionar a fila operacional.
+- `NAS100`, `US500` e `US30` são símbolos da corretora. Não presumir equivalência de preços/sessões com NQ/ES/YM futuros, nem mesclar variantes `-F`/`-PERP`; tampouco presumir que `USATECHIDXUSD`, `USA500IDXUSD` e `USA30IDXUSD` sejam o mesmo feed dos símbolos MT5 atuais. `XAUUSD`, `GBPUSD` e `BTCUSD` ampliam classes de ativo, mas não autorizam pooling nem generalização causal.
+- A janela usa horário civil de Nova York e requer tratamento de DST, feriados, sessões reduzidas, gaps e timestamps/barras do servidor. OHLC M1 não ordena dois extremos atravessados na mesma barra; esses casos não podem ser convertidos em sucesso sem ticks ou política conservadora.
+- A regra original omite ponto de entrada e gerenciamento de risco. Uma taxa de toque do extremo oposto, mesmo que alta, não inclui risco/retorno e não pode ser apresentada como lucro ou sistema rentável.
+
+### Decisão fundamentada
+
+**Não integrar agora; manter a análise em andamento.** O estudo exploratório mostra comportamento heterogêneo entre as seis séries: índices exportados ficaram perto de 61–62% de toque do extremo oposto entre os dias elegíveis com rompimento; BTCUSD ficou perto de 54%; GBPUSD e XAUUSD perto de 37% e 35%. Isso não é uma comparação de rentabilidade, não contém baseline de acaso, intervalo de confiança, custos ou controle temporal, e não autoriza concluir que a hipótese seja robusta. A distinção técnica em relação ao ORB permanece. Esta entrada não altera runtime nem representa autorização para execução de ordens.
+
+### Critério de reabertura e próximos passos
+
+1. Revalidar cobertura por dia e construir holdout temporal sem ajustar a regra aos resultados; manter as seis séries separadas e documentar feriados, sessões curtas, gaps e a data de corte incompleta.
+2. Acrescentar baseline simples e intervalos de incerteza agrupados por data/ano; não tratar a taxa de toque observada como edge ou significância sem esse controle.
+3. Se a pergunta passar a ser rentabilidade, solicitar/fixar um contrato separado de trade e custos antes de qualquer backtest; comparar com baseline simples e ORB/ICT somente em universo, datas e orçamento de risco comuns.
+4. Só discutir extensão read-only do worker se forem necessários dados adicionais; os exports atuais já permitem a medição exploratória sem iniciar MT5 ou criar segundo dono do terminal.
+
+**Escopo executado:** consulta read-only `GET_ASSETS`, auditoria e estudo dos seis exports M1 foram executados sem processo MT5 adicional, alteração de runtime ou ordem. Os índices de export foram mantidos como equivalências de rótulo (`NAS100`/`US500`/`US30`), não como prova de identidade contratual.
+
+### Histórico e referências relacionadas
+
+- AEI-004 aberta em 2026-12-12 após consulta do índice e das análises/ADRs vigentes; adendo de 2026-12-12 incorporou seis exports M1, auditoria e estudo de eventos exploratório.
+- Relacionadas: AEI-003 / ADR-016 apenas como exemplo de hipótese não testada; ADR-002 (legado fora do runtime); `docs/TIMEZONE_STANDARDS.md` e `docs/OFFICIAL_SOURCE_OF_TRUTH.md`.
+- Artefatos: `tools/aei004_event_study.py`, `tests/test_aei004_event_study.py`, `docs/forensics/evidence/aei004-event-study-2026-12-12/report.json` e `daily_event_rows.csv`. Sem mudança de runtime, sem alteração de `STATUS.md` ou runbook, sem commit/push e sem aceite operacional. A conclusão de robustez permanece pendente de baseline, holdout e incerteza.
 
 ---
 

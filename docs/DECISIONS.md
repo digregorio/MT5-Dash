@@ -79,10 +79,10 @@
 
 ## ADR-012 — Buffer TP histórico e parcial por grupo
 
-- **Estado:** `pending`
+- **Estado:** `accepted` (reconciliação de 2026-12-14)
 - **Decisão histórica:** manter buffer de 0,63636% como folga de execução e não implementar TP parcial por grupo por redundância/complexidade contratual.
-- **Divergência vigente:** o código consolidado declara `execution_margin_rate = 0.0` em `services/tp_calculator.py`; portanto, o antigo estado `accepted` não pode ser portado sem nova decisão. A não adoção de TP parcial por grupo permanece registrada, sem autorizar reintrodução automática.
-- **Evidência:** `forensics/2026-11-17-tp-fix-review.md`, `services/tp_calculator.py` e `STATUS.md`.
+- **Decisão vigente (2026-12-14):** `execution_margin_rate = 0.0` em `services/tp_calculator.py` é o comportamento vigente até que exista medição autorizada de slippage realizado em histórico de deals pós-`e26fdf1`; o buffer histórico de 0,63636% permanece registrado como `superseded` e não deve ser reintroduzido sem nova evidência e ADR explícita. A não adoção de TP parcial por grupo permanece registrada, sem autorizar reintrodução automática.
+- **Evidência:** `docs/forensics/2026-11-17-tp-fix-review.md` (MÉDIA-1: buffer superestima o alvo após a correção da causa raiz), commit `e26fdf1`, `services/tp_calculator.py`, `tests/test_server_side_tp.py`, `tests/test_tp_calculator_cash_sensitivity.py`, `tests/test_tp_calculator_multi_asset.py` e `docs/STATUS.md`. Confirmação explícita do operador em 2026-12-14.
 - **Lição:** não reintroduzir buffer nem somar swap novamente à sensibilidade sem evidência e ADR explícita.
 
 ## ADR-013 — Eventos ICT seguem o ciclo de ideias
@@ -135,6 +135,15 @@
 - **Decisão:** o worker captura checkpoint antes do ledger e eventos antes do retry, em banco separado e fail-open. O fechamento é gravado no shadow, mas continua `suppressed/dst_closed_alerts_disabled`, sem feed/toast. `open_sig` sem `time` é inactionable, expira e não chama provider.
 - **Evidência:** `services/ict/alert_worker.py`, `services/dst_shadow_capture.py`, `services/storage/dst_shadow_store.py`, gate de 83 testes e `docs/ANALISES_ESTRATEGIAS_INDICADORES.md#aei-006`.
 - **Limite:** `DST_SHADOW_FILTERS_ENABLED=false` permanece default; holdout e utilidade dos filtros não foram avaliados e não autorizam enforcement nem aceite operacional.
+
+## ADR-019 — Main preservada, integração única; feature só concluída no merge
+
+- **Estado:** `accepted` (decisão do operador, 2026-12-12; transplantada para a integração em 2026-12-14).
+- **Decisão:** a pasta oficial `C:\Users\aland\Metatrader Dash\MT5-Dash` é o código atualizado e fica em checkout na branch de integração; `main` é preservada sem commits diretos; existe uma única branch de integração de longa duração, `integration/consolidate-features`, onde todas as features são mergeadas; toda modificação futura nasce em branch própria derivada da integração e só é considerada concluída após o merge, com testes/build verdes e `docs/STATUS.md` atualizado. A regra operacional completa está em [`../AGENTS.md`](../AGENTS.md#estrutura-de-branches-e-definição-de-concluído-regra-permanente).
+- **Escopo/base:** governança da árvore oficial e da integração; estado de transição descrito em `docs/STATUS.md` (checkout oficial a ser colocado na integração pela limpeza `docs/superpowers/plans/2026-12-12-consolidation-cleanup.md` e `docs/superpowers/plans/2026-12-14-consolidation-operational-unblock.md`).
+- **Motivos:** features concluídas em branches paralelas nunca entravam no código oficial (ex.: backend modular de backtest, research offline, DST shadow), enquanto código sem uso real permanecia sem destino. Sem merge, não há fonte única de verdade nem como afirmar "está implementado".
+- **Evidência:** inventário de branches/worktrees de 2026-12-12 e planos de limpeza acima; reconciliação documental de 2026-12-14.
+- **Consequência:** o estado encontrado em 2026-12-12 está fora da regra até a limpeza terminar; nada muda operacionalmente por esta ADR (sem restart, sem MT5, sem ordem). Complementa a ADR-001 (árvore oficial e posse do MT5); não a substitui.
 
 ## Regra para novas decisões
 

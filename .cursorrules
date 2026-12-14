@@ -1,5 +1,12 @@
 # Cursor Rules for MT5 Dashboard Project
 
+## Mandatory strategy/indicator analysis register
+
+- Follow the repository-wide instructions in `AGENTS.md`, especially the mandatory analysis closing rule.
+- Every strategy or indicator analysis MUST create/update an `AEI-NNN` entry in `docs/ANALISES_ESTRATEGIAS_INDICADORES.md` before completion, including rejection, postponement, visual-only use and analyses with no code changes.
+- Include grounded reasons, comparison with existing functionality, evidence/reproduction (or explicitly untested), limitations, complexity costs and criteria to reopen. Update the register index and link relevant ADRs.
+- Final delivery MUST link the entry. Incomplete documentation means the analysis is pending, not complete. This is a workflow requirement, not an automatic CI/runtime gate.
+
 ## 🚨🚨🚨 CRITICAL: NO FLICKERING RULE - RECURRING PROBLEM 🚨🚨🚨
 
 ### ⚠️ ATTENTION: THIS IS A RECURRING ISSUE
