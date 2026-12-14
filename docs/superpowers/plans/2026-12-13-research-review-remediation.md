@@ -119,7 +119,7 @@ State that the historical 633 approval remains invalidated, its signed bytes wer
 
 Run the focused tests from Tasks 1–2, then `git diff --check`. Inspect the full diff to ensure previous conclusions and approval identity remain present and no unrelated file changed.
 
-- [ ] **Step 3: Commit only the reviewed files on the feature branch**
+- [x] **Step 3: Commit only the reviewed files on the feature branch**
 
 Use explicit `git add` paths; never `git add -A`. Suggested message: `fix(research): close review path and manifest publication races`. Record the resulting full SHA and clean tracked status. Do not push or merge.
 
@@ -130,11 +130,11 @@ Use explicit `git add` paths; never `git add -A`. Suggested message: `fix(resear
 - External archive: a new timestamped `%TEMP%\mt5-dash-proposal*-presign-*` directory
 - Modify: `.superpowers/sdd/2026-12-12-consolidation-cleanup/progress.md`
 
-- [ ] **Step 1: Preserve and regenerate the proposal**
+- [x] **Step 1: Preserve and regenerate the proposal**
 
 Verify the existing external pre-sign archive matches the current ignored JSON, remove only that unsigned worktree JSON, and regenerate on the new clean HEAD. Record full SHA-256, byte size, commit, source count, delta counts, per-file EOL classification, and archive path. Smoke-test loader equality and hashes.
 
-- [ ] **Step 2: Run all required gates on the new HEAD**
+- [x] **Step 2: Run all required gates on the new HEAD**
 
 Run, without excluding failures:
 1. `py -3.14 -m pytest -q -ra -m "not live_provider" tests/research tests/test_research_dashboard.py tests/test_research_api.py`
@@ -144,6 +144,6 @@ Run, without excluding failures:
 
 Require observed 0 failed/0 errors for pytest, Node failure count zero, and build exit zero with a clean tracked tree afterward. Long pytest gates run in background without tool-timeout termination.
 
-- [ ] **Step 3: Stop before approval**
+- [x] **Step 3: Stop before approval**
 
 Present the new exact proposal SHA-256, counts, `hash_basis`, HEAD, gate logs/counts, review disposition, and archive path. Do not sign or merge until the operator explicitly approves that exact SHA; any later code change invalidates the proposal and requires regeneration and fresh gates.

@@ -1,0 +1,4 @@
+# Research baseline manifests are hashed byte-for-byte (SHA-256 over file bytes).
+# Git must never rewrite their line endings: the signed artifact identity depends on
+# the exact bytes. Keep LF in the working tree and in the repository, on every host.
+docs/research/baselines/*.json -text
