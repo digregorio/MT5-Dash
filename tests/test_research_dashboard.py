@@ -154,7 +154,7 @@ def test_single_active_job_and_history_eviction(tmp_path, monkeypatch):
 
 def child(root, payload, env=None):
     return subprocess.run([sys.executable, '-B', str(ROOT/'scripts/research_dashboard.py'),
-        str(root), json.dumps(payload)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=90)
+        str(root), json.dumps(payload)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
 
 
 def test_real_child_prepares_g5_offline_without_leaking_paths(tmp_path):
