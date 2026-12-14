@@ -19,6 +19,11 @@ _EXPLICIT_SOURCES = (
     "scripts/research_dashboard.py",
     "tests/test_research_dashboard.py",
     "tests/test_research_api.py",
+    # Imported by global tests after inserting tools/ on sys.path.
+    "tools/api_watchdog.py",
+    "tools/backup_ops_db.py",
+    "tools/import_snapshots.py",
+    "tools/restore_check.py",
 )
 
 
