@@ -129,6 +129,10 @@ def test_shared_loader_unifies_integration_manifest_and_preserves_synthetic_refe
         "scripts/research_dashboard.py",
         "tests/test_research_dashboard.py",
         "tests/test_research_api.py",
+        "tools/api_watchdog.py",
+        "tools/backup_ops_db.py",
+        "tools/import_snapshots.py",
+        "tools/restore_check.py",
     )
     research = (
         "services/research/nested/service.py",
@@ -200,6 +204,10 @@ def _manifest_repository(root):
         "scripts/research_dashboard.py",
         "tests/test_research_dashboard.py",
         "tests/test_research_api.py",
+        "tools/api_watchdog.py",
+        "tools/backup_ops_db.py",
+        "tools/import_snapshots.py",
+        "tools/restore_check.py",
     )
     approved = {
         "pkg/changed.py": b"value = 'old'\n",
@@ -250,6 +258,20 @@ def test_generator_closure_covers_audit_script_imported_by_global_g2_test():
     assert dependency in generator_closure
 
 
+def test_generator_and_loader_attest_tools_imported_via_tools_sys_path():
+    from scripts import build_research_baseline as generator
+    from services.research import baseline_manifest
+
+    tools = {
+        "tools/api_watchdog.py",
+        "tools/backup_ops_db.py",
+        "tools/import_snapshots.py",
+        "tools/restore_check.py",
+    }
+    assert tools <= set(generator.EXPLICIT_SOURCES)
+    assert tools <= set(baseline_manifest._EXPLICIT_SOURCES)
+
+
 def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_deltas(tmp_path):
     from scripts.build_research_baseline import write_manifest
 
@@ -283,7 +305,7 @@ def test_manifest_generator_preserves_predecessor_and_records_real_commit_and_de
     assert proposal["added_sources"] == ["pkg/added.py"]
     assert proposal["superseded_sources"] == ["pkg/changed.py"]
     assert proposal["delta_counts"] == {
-        "added": 1, "superseded": 1, "unchanged": 10, "total": 12,
+        "added": 1, "superseded": 1, "unchanged": 14, "total": 16,
     }
     assert original.read_bytes() == original_bytes
     assert predecessor.read_bytes() == predecessor_bytes
@@ -365,6 +387,10 @@ def test_shared_loader_includes_tests_tree_audit_script_and_consolidated_manifes
         "scripts/research_dashboard.py",
         "tests/test_research_dashboard.py",
         "tests/test_research_api.py",
+        "tools/api_watchdog.py",
+        "tools/backup_ops_db.py",
+        "tools/import_snapshots.py",
+        "tools/restore_check.py",
     )
     baselines = tmp_path / "docs/research/baselines"
     baselines.mkdir(parents=True)
