@@ -13,6 +13,7 @@ from __future__ import annotations
 import atexit
 import logging
 import math
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -288,7 +289,10 @@ class NotificationService:
                     )
 
                 # Persist trade snapshots so the operator can review history.
-                # Throttled: immediate on position set change, otherwise every 60s.
+                # Throttled inside _save_trade_snapshot_throttled: at most one
+                # write per 5s, only when tickets change or profit moves >= 0.01
+                # (no heartbeat when idle). The 60s cadence elsewhere in this
+                # service is the multi-strategy signal scan, not snapshots.
                 self._save_trade_snapshot_throttled(
                     account_info, positions, current_profit, snapshot_valid=positions_valid)
 
@@ -495,6 +499,21 @@ class NotificationService:
                 self._last_trade_snapshot_tickets = tickets
                 self._last_trade_snapshot_profit = profit
                 self._last_trade_snapshot_time = now
+        except sqlite3.DatabaseError as exc:
+            # DB write failure (e.g. locked beyond _write retries, malformed):
+            # DataStorage spools the snapshot for replay; count here so the
+            # loss window is visible even if spooling itself reported it.
+            self._snapshot_write_errors = getattr(self, "_snapshot_write_errors", 0) + 1
+            logger.error(
+                f"Error saving trade snapshot (database write, count={self._snapshot_write_errors}): {exc}"
+            )
+        except OSError as exc:
+            # Spool itself failed (e.g. disk full): the snapshot is lost, but
+            # the poll tick must survive and the failure stays counted/visible.
+            self._snapshot_write_errors = getattr(self, "_snapshot_write_errors", 0) + 1
+            logger.error(
+                f"Error saving trade snapshot (spool write, count={self._snapshot_write_errors}): {exc}"
+            )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             logger.error(f"Error saving trade snapshot: {exc}")
 

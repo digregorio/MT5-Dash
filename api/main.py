@@ -6,9 +6,11 @@ idempotent commands through OperationalBridge.
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import hashlib
 import json
+import sys
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -99,11 +101,70 @@ class FinancialAlertChange(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class HistoryPoint(BaseModel):
+    """One curve reading. `positions` is opt-in only (?include=positions):
+    the chart consumes timestamp/profit/equity only, and full position rows
+    made this polled response ~15 MB (see 2026-12-11 zombie API report).
+    Default responses carry positions=None."""
+
+    timestamp: str | None = None
+    account_key: str | None = None
+    profit: float | None = None
+    equity: float | None = None
+    balance: float | None = None
+    positions: list[dict[str, Any]] | None = None
+
+
+class HistoryResponse(BaseModel):
+    items: list[HistoryPoint]
+    cycle: dict[str, Any]
+    scoped: bool
+
+
+def describe_event_loop(loop=None) -> str:
+    """Class name of the running event loop ('none' outside one)."""
+    if loop is not None:
+        return type(loop).__name__
+    try:
+        return type(asyncio.get_running_loop()).__name__
+    except RuntimeError:
+        return "none"
+
+
+_EVENT_LOOP_NAME = "unknown"
+
+
+def _watchdog_heartbeat_age_s():
+    """Age (seconds) of logs/watchdog_heartbeat.json, or None if absent/bad."""
+    import json as _json
+    import time as _time
+    from pathlib import Path as _Path
+
+    path = _Path(__file__).resolve().parent.parent / "logs" / "watchdog_heartbeat.json"
+    try:
+        ts = float(_json.loads(path.read_text(encoding="utf-8")).get("ts"))
+    except Exception:  # noqa: BLE001 - heartbeat is best-effort telemetry
+        return None
+    return max(0.0, _time.time() - ts)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # API startup never initializes MT5 and never starts an operational runtime.
+    global _EVENT_LOOP_NAME
+    _EVENT_LOOP_NAME = describe_event_loop()
     app.state.bridge_only = True
     app.state.worker_contract = "operational_bridge_v1"
+    app.state.event_loop = _EVENT_LOOP_NAME
+    if sys.platform == "win32" and "Proactor" in _EVENT_LOOP_NAME:
+        logger.error(
+            "event_loop=%s on Windows: uvicorn was started without "
+            "--loop asyncio:SelectorEventLoop; a client reset during accept "
+            "can close the listening socket for good (WinError 64 zombie API)",
+            _EVENT_LOOP_NAME,
+        )
+    else:
+        logger.info("event_loop=%s", _EVENT_LOOP_NAME)
     yield
 
 
@@ -142,11 +203,11 @@ def _worker_snapshot_resilient() -> dict[str, Any]:
     import time as _time
     data = bridge.read_snapshot(max_age=None)
     if data is None:
-        return {'state': 'WORKER_UNAVAILABLE', 'worker_alive': False, 'connected': False,
+        return _json_safe({'state': 'WORKER_UNAVAILABLE', 'worker_alive': False, 'connected': False,
                 'running': False, 'stale_data': True, 'valid': False,
                 'account': {}, 'account_last_good': {}, 'positions': [], 'positions_last_good': [],
                 'automation': AutomationControl(AutomationRepository()).snapshot(worker_alive=False, mt5_connected=False),
-                'journal': {}, 'error': 'Worker has not published a snapshot'}
+                'journal': {}, 'error': 'Worker has not published a snapshot'})
     published = data.get("published_at")
     age = None
     try:
@@ -173,7 +234,11 @@ def _worker_snapshot_resilient() -> dict[str, Any]:
         data["account_last_good"] = data.get("account", {})
     if data.get("positions_last_good") is None:
         data["positions_last_good"] = data.get("positions", [])
-    return data
+    # Snapshot payloads cross into JSON responses: legacy snapshot files can
+    # carry literal NaN (pandas-filled sensitivity cells written by the
+    # worker), and strict JSON serialization of those 500s endpoints that
+    # embed positions (e.g. /api/automation -> stale telemetry in the UI).
+    return _json_safe(data)
 
 
 def _command(action: str, payload: Optional[dict[str, Any]] = None, *, wait: bool = True, request_id: Optional[str] = None) -> dict[str, Any]:
@@ -214,6 +279,8 @@ def health() -> dict[str, Any]:
             "error": "Operational worker has not published a snapshot",
             "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
             "bridge_only": True,
+            "event_loop": _EVENT_LOOP_NAME,
+            "watchdog_heartbeat_age_s": _watchdog_heartbeat_age_s(),
         }
     now = _time.time()
     try:
@@ -266,6 +333,8 @@ def health() -> dict[str, Any]:
         "error": snapshot.get("error"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "bridge_only": True,
+        "event_loop": _EVENT_LOOP_NAME,
+        "watchdog_heartbeat_age_s": _watchdog_heartbeat_age_s(),
     }
 
 
@@ -376,19 +445,30 @@ def _enrich_positions_with_close(positions: list[dict[str, Any]], items: dict[st
     return out
 
 
-@app.get("/api/history")
-def history(limit: int = Query(500, ge=1, le=5000), cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle")):
+@app.get("/api/history", response_model=HistoryResponse)
+def history(limit: int = Query(500, ge=1, le=5000),
+            cycle: bool = Query(False, description="cycle=true scopes the curve to the current operation cycle"),
+            include: str = Query("", description="comma-separated extras; 'positions' restores full payload rows (heavy, forensic use)")):
     """Operational curve. cycle=true starts at the current operation cycle
     (auto-reset on every new trade), so the chart follows the live trade."""
     op_cycle = storage.load_operation_cycle()
     # Cycle membership (every ticket the operation ever held) is worker-internal.
     op_cycle = {key: value for key, value in op_cycle.items() if key != "known_tickets"} if isinstance(op_cycle, dict) else {}
     started = op_cycle.get("started_at")
-    if cycle and started:
-        items = storage.sql.list_snapshots(limit=limit, start=started)
-        # list_snapshots returns newest-first; keep that order for the UI.
-        return {"items": items, "cycle": op_cycle, "scoped": True}
-    return {"items": storage.get_trade_history(limit=limit), "cycle": op_cycle, "scoped": False}
+    scoped = bool(cycle and started)
+    wanted = {p.strip() for p in include.split(",") if p.strip()}
+    if "positions" in wanted:
+        # Opt-in full payloads (legacy path): heavy by design, forensic use.
+        items = (storage.sql.list_snapshots(limit=limit, start=started)
+                 if scoped else storage.get_trade_history(limit=limit))
+    else:
+        # Column-only curve read (list_curve): never parses the full payloads,
+        # which embed position rows (~34 KB each with a 59-position grid).
+        # list_curve returns newest-first, the order the UI expects.
+        items = (storage.sql.list_curve(limit=limit, start=started)
+                 if scoped else storage.sql.list_curve(limit=limit))
+    # Columns can still hold Infinity (REAL): serialize safely.
+    return _json_safe({"items": items, "cycle": op_cycle, "scoped": scoped})
 
 
 @app.get("/api/profit/by-asset")
@@ -637,7 +717,9 @@ def sync_trade_history_status(job_id: str):
 @app.get("/api/automation")
 def automation():
     snapshot = _worker_snapshot_resilient()
-    return {
+    # Explicitly JSON-safe: this payload embeds snapshot positions, whose
+    # legacy rows can carry NaN sensitivity cells (strict dumps would 500).
+    return _json_safe({
         "automation": snapshot.get("automation", {}),
         "account": snapshot.get("account_last_good") or snapshot.get("account") or {},
         "positions": snapshot.get("positions_last_good") or snapshot.get("positions") or [],
@@ -649,7 +731,7 @@ def automation():
         "last_ok_age": snapshot.get("last_ok_age"),
         "commands_enabled": OPERATIONAL_ALLOW_COMMANDS,
         "snapshot_age": snapshot.get('snapshot_age'),
-    }
+    })
 
 
 @app.get("/api/automation/events")

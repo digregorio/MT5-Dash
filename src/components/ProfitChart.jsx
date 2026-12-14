@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { money, dateTime, shortDate, Panel } from '../lib.jsx';
 import { springBouncy, springDefault } from '../motion.js';
+import { toPoints } from '../profitPoints.js';
 import { animate } from 'framer-motion';
 
 // Apple rubber-band: progressive resistance past a bound (Designing Fluid Interfaces)
@@ -34,11 +35,10 @@ export default function ProfitChart({ history = [], cycle, currency = 'USD' }) {
   // chart look deleted; fall back to the full history and say so instead.
   const fellBack = !showFull && cycleReadings.length === 0 && history.length > 0;
 
-  const points = useMemo(() => (fellBack ? history : cycleReadings)
-    // /api/history returns newest-first; the curve must read oldest→newest, left→right.
-    .map(x => ({ value: Number(x[mode] || x.profit || 0), time: x.timestamp || x.at }))
-    .filter(x => Number.isFinite(x.value) && Number.isFinite(Date.parse(x.time)))
-    .reverse(), [fellBack, cycleReadings, history, mode]);
+  // toPoints drops missing/non-finite values for the selected mode instead
+  // of mixing series (never falls back to profit or a fake zero).
+  const points = useMemo(() => toPoints(fellBack ? history : cycleReadings, mode),
+    [fellBack, cycleReadings, history, mode]);
 
   if (!points.length) {
     return (

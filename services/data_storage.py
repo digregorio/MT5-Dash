@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import sqlite3
 import time
 import uuid
 import shutil
@@ -140,6 +142,10 @@ class DataStorage:
                 self._sql.import_legacy_json(HISTORY_FILE, TRADE_HISTORY_FILE)
             except Exception as exc:  # noqa: BLE001 - import is best effort, never blocks startup
                 logger.warning(f"Legacy import failed: {exc}")
+            try:
+                self._replay_snapshot_spool()
+            except Exception as exc:  # noqa: BLE001 - replay retries on next save
+                logger.warning(f"Snapshot spool replay on startup failed: {exc}")
         return self._sql
     
     # --- Internal Raw IO (No Locking) ---
@@ -306,9 +312,153 @@ class DataStorage:
         }
         
         self._recent_trade_snapshots.append(snapshot)
+        # Replay any spooled snapshots from earlier DB write failures first,
+        # so the durable order stays append-only and nothing is lost.
+        try:
+            self._replay_snapshot_spool()
+        except Exception as exc:  # noqa: BLE001 - replay retries next save
+            logger.warning(f"Snapshot spool replay failed: {exc}")
         # Append-only insert (no read-modify-write of a 10k-item JSON file).
-        self.sql.append_snapshot(snapshot, keep=10000)
+        # keep=0: zero-loss history — never trim snapshots (operator R1).
+        try:
+            self.sql.append_snapshot(snapshot, keep=0)
+        except sqlite3.DatabaseError as exc:
+            # Any DB-level failure (locked, malformed, I/O): spool durably
+            # instead of losing the snapshot or breaking the poll loop.
+            logger.error(f"Snapshot DB write failed ({exc}); spooling for replay")
+            self._spool_snapshot(snapshot)
         return snapshot
+
+    # --- Durable snapshot spool (zero-loss writes, Phase 3 / spec 6.6) ---
+    def _snapshot_spool_dir(self) -> Path:
+        return Path(getattr(self, "spool_dir", None) or (DATA_DIR / "spool"))
+
+    def _spool_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        from services.storage.sqlite_store import _dumps
+
+        # Store the canonical _dumps form (parsed back to plain JSON types):
+        # datetimes/numpy scalars round-trip exactly as a normal DB write
+        # would store them, instead of lossy default=str conversions.
+        payload_text = _dumps(snapshot)
+        sha = hashlib.sha256(payload_text.encode("utf-8")).hexdigest()
+        day = str(snapshot.get("timestamp") or datetime.now().isoformat())[:10]
+        spool_dir = self._snapshot_spool_dir()
+        spool_dir.mkdir(parents=True, exist_ok=True)
+        path = spool_dir / f"snapshots-{day}.jsonl"
+        entry = {
+            "v": 1, "timestamp": snapshot.get("timestamp"), "sha256": sha,
+            "snapshot": json.loads(payload_text),
+        }
+        line = json.dumps(entry, ensure_ascii=False)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    def _replay_snapshot_spool(self) -> int:
+        """Insert spooled snapshots not yet in the DB; move finished files
+        to spool/done/. Idempotent by (timestamp, canonical payload hash).
+
+        Rate-limited to one attempt per 60 s so a locked DB cannot stall
+        every save. Corrupt/torn lines are quarantined to spool/corrupt/
+        and never block later valid lines in the same file; a DB lock
+        aborts the file untouched for the next attempt window.
+        Returns the number of rows inserted."""
+        now_mono = time.monotonic()
+        # None sentinel: time.monotonic() is machine uptime, so a 0.0 default
+        # would skip the first replay for 60 s right after boot.
+        last_replay = getattr(self, "_spool_last_replay_at", None)
+        if last_replay is not None and now_mono - last_replay < 60:
+            return 0
+        self._spool_last_replay_at = now_mono
+        spool_dir = self._snapshot_spool_dir()
+        if not spool_dir.exists() or self._sql is None:
+            return 0
+        from services.storage.sqlite_store import _dumps, _loads
+
+        def canonical_sha(snap: Any) -> str:
+            return hashlib.sha256(_dumps(snap).encode("utf-8")).hexdigest()
+
+        inserted = 0
+        for path in sorted(spool_dir.glob("snapshots-*.jsonl")):
+            bad_lines: list[str] = []
+            entries: list[tuple[int, str, dict]] = []
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError as exc:
+                    logger.error(f"Snapshot spool {path.name}:{lineno} corrupt ({exc}); quarantining")
+                    bad_lines.append(line)
+                    continue
+                entries.append((lineno, line, entry))
+            # One BEGIN IMMEDIATE transaction per file: the check-then-insert
+            # sequence is atomic against concurrent writers/replays (a second
+            # replayer blocks on busy_timeout, then sees the committed rows).
+            aborted = False
+            conn = self._sql._connect(write=True)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for lineno, line, entry in entries:
+                    try:
+                        snap = entry.get("snapshot") or {}
+                        wanted = canonical_sha(snap)
+                        if entry.get("sha256") and entry["sha256"] != wanted:
+                            logger.error(f"Snapshot spool {path.name}:{lineno} sha mismatch; quarantining")
+                            bad_lines.append(line)
+                            continue
+                        rows = conn.execute(
+                            "SELECT payload FROM snapshots WHERE timestamp = ?",
+                            (entry.get("timestamp"),),
+                        ).fetchall()
+                        existing = set()
+                        for r in rows:
+                            loaded = _loads(r["payload"])
+                            if loaded is not None:
+                                existing.add(canonical_sha(loaded))
+                        if wanted not in existing:
+                            account = snap.get("account") or {}
+                            symbols = ",".join(sorted({
+                                str(p.get("symbol")) for p in snap.get("positions", [])
+                                if isinstance(p, dict) and p.get("symbol")
+                            }))
+                            conn.execute(
+                                "INSERT INTO snapshots(timestamp, account_key, profit, equity, balance, symbols, payload) VALUES (?,?,?,?,?,?,?)",
+                                (snap.get("timestamp"), account.get("account_key"), snap.get("profit"),
+                                 snap.get("equity"), snap.get("balance"), symbols, _dumps(snap)),
+                            )
+                            inserted += 1
+                    except sqlite3.DatabaseError:
+                        raise  # DB-level failure: abort whole file (outer handler), never quarantine
+                    except Exception as exc:  # noqa: BLE001 - quarantine this line only
+                        logger.error(f"Snapshot spool {path.name}:{lineno} failed ({exc}); quarantining")
+                        bad_lines.append(line)
+                        continue
+                conn.execute("COMMIT")
+            except sqlite3.DatabaseError as exc:
+                logger.error(f"Snapshot spool replay hit DB failure on {path.name}: {exc}; retry next window")
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                aborted = True
+            finally:
+                conn.close()
+            if aborted:
+                continue
+            if bad_lines:
+                corrupt_dir = spool_dir / "corrupt"
+                corrupt_dir.mkdir(parents=True, exist_ok=True)
+                with open(corrupt_dir / (path.name + ".bad"), "a", encoding="utf-8") as fh:
+                    fh.write("\n".join(bad_lines) + "\n")
+            done_dir = spool_dir / "done"
+            done_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.replace(path, done_dir / path.name)
+            except FileNotFoundError:
+                pass  # a concurrent replayer already moved it
+        return inserted
 
     def _unique_snapshot_timestamp(self) -> str:
         """Return a monotonic, ISO-parseable timestamp.
@@ -368,10 +518,12 @@ class DataStorage:
     def get_daily_summary(self, date: Optional[str] = None) -> Dict:
         if not date: date = datetime.now().strftime("%Y-%m-%d")
         # Snapshots live in SQLite now (newest first); restore chronological order for the day.
-        day_history = list(reversed(self.sql.list_snapshots(limit=20000, start=f"{date}T00:00:00", end=f"{date}T23:59:59.999999")))
+        # Column-only curve read: the summary needs profit/equity counts only,
+        # never the full payloads (which embed position rows).
+        day_history = list(reversed(self.sql.list_curve(limit=20000, start=f"{date}T00:00:00", end=f"{date}T23:59:59.999999")))
         if not day_history: return {}
-        profits = [h.get('profit', 0) for h in day_history]
-        equities = [h.get('equity', 0) for h in day_history]
+        profits = [(h.get('profit') if h.get('profit') is not None else 0) for h in day_history]
+        equities = [(h.get('equity') if h.get('equity') is not None else 0) for h in day_history]
         return {
             'date': date,
             'snapshots_count': len(day_history),

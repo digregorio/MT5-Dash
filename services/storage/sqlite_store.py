@@ -17,20 +17,22 @@ from __future__ import annotations
 import json
 import hashlib
 import logging
+import math
 import os
 import re
+import shutil
 import sqlite3
 from contextlib import closing
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -343,6 +345,45 @@ _MIGRATIONS: dict[int, str] = {
         bars TEXT NOT NULL
     );
     """,
+    18: """
+    -- Convergence migration (2026-12-12): integration/consolidate-features
+    -- already shipped these same DDLs as its migration 17 (backtest_*),
+    -- while this branch first shipped alert_keys_seen as 17. Re-executing
+    -- both idempotent DDL sets at 18 makes every database converge
+    -- regardless of which 17 it applied; the backfill stays INSERT OR IGNORE.
+    CREATE TABLE IF NOT EXISTS backtest_runs (
+        run_id TEXT PRIMARY KEY,
+        strategy TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        status TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        input_hash TEXT,
+        created_at TEXT NOT NULL,
+        closed_trades INTEGER,
+        win_rate REAL,
+        profit_factor REAL,
+        total_r REAL,
+        payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_backtest_runs_filter
+        ON backtest_runs(strategy, symbol, timeframe, created_at);
+    CREATE TABLE IF NOT EXISTS backtest_bars_snapshots (
+        input_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        bars TEXT NOT NULL
+    );
+    -- Permanent IDEA_* dedupe keys, independent of the alerts retention
+    -- prune: a pruned IDEA_* row must never re-notify when its transition is
+    -- re-emitted. Backfilled from live IDEA_* rows; never pruned.
+    CREATE TABLE IF NOT EXISTS alert_keys_seen (
+        alert_key TEXT PRIMARY KEY,
+        first_seen TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen)
+        SELECT alert_key, MIN(created_at) FROM alerts
+        WHERE type GLOB 'IDEA_*' GROUP BY alert_key;
+    """,
 }
 
 
@@ -350,14 +391,46 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _json_clean(value: Any) -> Any:
+    """Recursively make a value strictly JSON-encodable.
+
+    Non-finite floats become None (never a bare NaN/Infinity token), numpy-
+    style scalars unwrap via ``item()``, dates use isoformat. Anything else
+    falls through to ``default=str`` in _dumps (with a warning there).
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _json_clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_clean(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    item = getattr(value, "item", None)
+    if callable(item) and not isinstance(value, (str, bytes)):
+        try:
+            return _json_clean(item())
+        except (TypeError, ValueError):
+            pass
+    return value
+
+
+def _dumps_default(obj: Any) -> str:
+    logger.warning("JSON payload: converting %s to str (unsupported type)", type(obj).__name__)
+    return str(obj)
+
+
 def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str)
+    return json.dumps(_json_clean(value), ensure_ascii=False, allow_nan=False, default=_dumps_default)
 
 
-def _loads(value: Any) -> Any:
+def _loads(value: Any, row_id: Any = None) -> Any:
+    if value is None:
+        return None  # NULL column, not corruption: no error spam
     try:
         return json.loads(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        logger.error("Corrupt JSON payload (row id=%s): %s", row_id, exc)
         return None
 
 
@@ -378,10 +451,11 @@ class SQLiteStore:
         self._migrate()
 
     # ----------------------------------------------------------- connection
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, write: bool = False) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=10.0, check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA synchronous=NORMAL")
+        # Writes are FULL (zero-loss on power loss); reads stay NORMAL.
+        conn.execute("PRAGMA synchronous=FULL" if write else "PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=10000")
         # journal_mode=WAL needs a brief exclusive lock; only set it when not
         # already WAL, otherwise a concurrent writer makes the pragma itself
@@ -507,7 +581,7 @@ class SQLiteStore:
     def _write(self, sql: str, params: Iterable[Any] = ()) -> int:
         for attempt in range(5):
             try:
-                with self._lock, closing(self._connect()) as conn:
+                with self._lock, closing(self._connect(write=True)) as conn:
                     affected = conn.execute(sql, tuple(params)).rowcount
                 return affected
             except sqlite3.OperationalError as exc:
@@ -521,7 +595,7 @@ class SQLiteStore:
             return
         for attempt in range(5):
             try:
-                with self._lock, closing(self._connect()) as conn:
+                with self._lock, closing(self._connect(write=True)) as conn:
                     conn.execute("BEGIN")
                     try:
                         conn.executemany(sql, rows)
@@ -555,13 +629,94 @@ class SQLiteStore:
 
     def health(self) -> dict[str, Any]:
         counts = {}
-        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades"):
+        for table in ("snapshots", "trades", "zones", "ict_bars", "setups", "alerts", "commands_audit", "ict_ideas", "ict_ai_reviews", "dst_trades", "alert_keys_seen"):
             counts[table] = self._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
+        live = counts.get("snapshots", 0)
+        earliest = None
+        if live:
+            row = self._rows("SELECT MIN(timestamp) AS ts FROM snapshots")[0]
+            earliest = row["ts"] if row else None
+        try:
+            disk_free = shutil.disk_usage(self.path.parent).free
+        except OSError:
+            disk_free = None
+        # Backup invariant (T3.8): reference total from the backup CSV next
+        # to the DB (data/integrity/snapshots_total.csv in production).
+        # ACK rows (acknowledged loss) reset the baseline: reference is the
+        # max of the last ACK baseline and totals recorded after it.
+        backup_max = None
+        backup_last_ts = None
+        totals_csv = self.path.parent / "integrity" / "snapshots_total.csv"
+        if totals_csv.exists():
+            import csv as _csv
+
+            baseline = 0
+            after_ack: list[int] = []
+            seen_any = False
+            for row in _csv.reader(totals_csv.read_text(encoding="utf-8", errors="ignore").splitlines()):
+                if not row:
+                    continue
+                backup_last_ts = row[0]
+                if len(row) >= 3 and row[1] == "ACK":
+                    try:
+                        baseline = int(row[2])
+                    except ValueError:
+                        continue
+                    after_ack = []
+                    seen_any = True
+                    continue
+                try:
+                    after_ack.append(int(row[-1]))
+                    seen_any = True
+                except (ValueError, IndexError):
+                    continue
+            if seen_any:
+                backup_max = max([baseline, *after_ack])
+        backup_age_hours = None
+        if backup_last_ts:
+            try:
+                backup_age_hours = (datetime.now() - datetime.fromisoformat(backup_last_ts)).total_seconds() / 3600.0
+            except ValueError:
+                backup_age_hours = None
+        spool_dir = self.path.parent / "spool"
+        spool_pending = 0
+        spool_corrupt = 0
+        if spool_dir.exists():
+            for spool_file in spool_dir.glob("snapshots-*.jsonl"):
+                try:
+                    spool_pending += sum(
+                        1 for line in spool_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                        if line.strip()
+                    )
+                except OSError:
+                    pass
+            corrupt_dir = spool_dir / "corrupt"
+            if corrupt_dir.exists():
+                for bad_file in corrupt_dir.glob("*.bad"):
+                    try:
+                        spool_corrupt += sum(
+                            1 for line in bad_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                            if line.strip()
+                        )
+                    except OSError:
+                        pass
         return {"path": str(self.path), "schema_version": SCHEMA_VERSION, "journal_mode": "wal", "counts": counts,
+                "snapshots_live": live, "snapshots_archived": 0, "snapshots_total": live,
+                "earliest_live_ts": earliest, "disk_free_bytes": disk_free,
+                "disk_alert": disk_free is not None and disk_free < 1_000_000_000,
+                "spool_pending_lines": spool_pending, "spool_corrupt_lines": spool_corrupt,
+                "backup_total_max": backup_max,
+                "backup_total_alert": backup_max is not None and live < backup_max,
+                "backup_last_ts": backup_last_ts,
+                "backup_age_hours": backup_age_hours,
+                "backup_stale_alert": backup_age_hours is not None and backup_age_hours > 24,
                 "size_bytes": self.path.stat().st_size if self.path.exists() else 0, "outbox": self.outbox_summary()}
 
     # ------------------------------------------------------------- snapshots
-    def append_snapshot(self, snapshot: dict[str, Any], keep: int = 10000) -> None:
+    def append_snapshot(self, snapshot: dict[str, Any], keep: int = 0) -> None:
+        # keep=0 (default): never trim. Account history is zero-loss (R1);
+        # retention/archival, when ever enabled, moves rows to verified
+        # monthly files first (see consolidated plan Phase 3).
         account = snapshot.get("account") or {}
         symbols = ",".join(sorted({str(p.get("symbol")) for p in snapshot.get("positions", []) if p.get("symbol")}))
         self._write(
@@ -576,9 +731,19 @@ class SQLiteStore:
     def trim_snapshots(self, keep: int) -> None:
         self._write("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT ?)", (int(keep),))
 
-    def clear_snapshots(self) -> None:
+    def clear_snapshots(self, allow_destructive: bool = False) -> None:
         """Remove all persisted snapshots so a new operation cycle starts with
-        a clean curve. Callers should immediately append a baseline snapshot."""
+        a clean curve. Callers should immediately append a baseline snapshot.
+
+        Destructive by design: requires allow_destructive=True explicitly
+        (zero-loss history is the default; see Phase 0/3 of the consolidated
+        plan). The explicit call is logged at WARNING with the caller.
+        """
+        if not allow_destructive:
+            raise RuntimeError(
+                "clear_snapshots is destructive; pass allow_destructive=True to confirm"
+            )
+        logger.warning("clear_snapshots: DELETE FROM snapshots (allow_destructive=True)")
         self._write("DELETE FROM snapshots", ())
 
     def list_snapshots(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None, symbol: Optional[str] = None) -> list[dict[str, Any]]:
@@ -590,8 +755,38 @@ class SQLiteStore:
         if symbol:
             clauses.append("(',' || symbols || ',') LIKE ?"); params.append(f"%,{symbol},%")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = self._rows(f"SELECT payload FROM snapshots {where} ORDER BY id DESC LIMIT ?", (*params, int(limit)))
-        return [_loads(r["payload"]) for r in rows]
+        # Chronological by timestamp (id only as tiebreak): spool-replayed
+        # and imported rows carry old timestamps with newer ids.
+        rows = self._rows(f"SELECT id, payload FROM snapshots {where} ORDER BY timestamp DESC, id DESC LIMIT ?", (*params, int(limit)))
+        return [_loads(r["payload"], row_id=r["id"]) for r in rows]
+
+    def list_curve(self, limit: int = 1000, start: Optional[str] = None, end: Optional[str] = None) -> list[dict[str, Any]]:
+        """Curve rows from indexed columns only — never reads payload blobs.
+
+        Same ordering/filter semantics as list_snapshots (newest first,
+        timestamp string bounds). Non-finite numbers (SQLite stores NaN as
+        NULL; Infinity can survive in a REAL column) become None.
+        """
+        clauses, params = [], []
+        if start:
+            clauses.append("timestamp >= ?"); params.append(start)
+        if end:
+            clauses.append("timestamp <= ?"); params.append(end)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._rows(
+            f"SELECT timestamp, account_key, profit, equity, balance FROM snapshots {where} ORDER BY timestamp DESC, id DESC LIMIT ?",
+            (*params, int(limit)),
+        )
+        out = []
+        for r in rows:
+            row = {}
+            for key in ("timestamp", "account_key", "profit", "equity", "balance"):
+                value = r[key]
+                if isinstance(value, float) and not math.isfinite(value):
+                    value = None
+                row[key] = value
+            out.append(row)
+        return out
 
     # ---------------------------------------------------------------- trades
     def upsert_trades(self, trades: list[dict[str, Any]]) -> int:
@@ -657,11 +852,14 @@ class SQLiteStore:
             rows = self._rows("SELECT COUNT(*) AS n FROM zones")
         return int(rows[0]["n"]) if rows else 0
 
-    def prune_retention(self, days: int = 90) -> dict[str, int]:
+    def prune_retention(self, days: int = 7) -> dict[str, int]:
         """F5: expurgo das tabelas de maior crescimento (alerts, commands_audit).
 
         Cutoff em ISO-8601 (comparacao lexicografica valida). Zonas/setups
         expiram por estado no worker, nao por idade — nao sao tocadas aqui.
+        Snapshots (account history) are NEVER pruned here. No VACUUM: it
+        rewrites the whole database under an exclusive lock on every daily
+        run; reclaim space with a manual VACUUM in a maintenance window.
         """
         from datetime import timedelta
         cutoff = (datetime.now() - timedelta(days=int(days))).isoformat(timespec="seconds")
@@ -673,10 +871,6 @@ class SQLiteStore:
                     out[table] = cur.rowcount or 0
                 except Exception:
                     out[table] = 0
-            try:
-                conn.execute("VACUUM")
-            except Exception:
-                pass
         try:
             # F6/F8: JSONL diarios antigos + .tmp orfaos (restos de crash).
             from config import DATA_DIR
@@ -1732,11 +1926,30 @@ class SQLiteStore:
                     logger.warning("Corrupt last_alert_at timestamp %r — treating cooldown as expired", last)
         created = alert.get("created_at") or _now()
         alert = {**alert, "created_at": created}
+        is_idea = bool(key) and str(alert.get("type") or "").startswith("IDEA_")
+        # IDEA_* transitions are permanently unique events: dedupe against
+        # alert_keys_seen (never pruned), so a pruned row cannot re-notify
+        # when the same transition is re-emitted. Other types recur freely
+        # once their cooldown expires. Check (not insert) first: the key is
+        # only burned after the alert itself is stored, so a failed insert
+        # never permanently suppresses a transition that never landed.
+        if is_idea and self._rows(
+            "SELECT 1 FROM alert_keys_seen WHERE alert_key = ?", (key,)
+        ):
+            return False
         inserted = self._write(
             "INSERT OR IGNORE INTO alerts(alert_key, type, severity, symbol, canonical_symbol, timeframe, zone_id, score, created_at, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (key, alert.get("type"), alert.get("severity"), alert.get("symbol"), alert.get("canonical_symbol"), alert.get("timeframe"), alert.get("zone_id"),
              int(alert.get("score") or 0), created, _dumps(alert)),
         )
+        if inserted and is_idea:
+            try:
+                self._write(
+                    "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
+                    (key, created),
+                )
+            except Exception as exc:  # noqa: BLE001 - alert is stored; unique index still guards it while live
+                logger.error(f"alert_keys_seen record failed for {key}: {exc}")
         return inserted > 0
 
     @staticmethod
@@ -1871,6 +2084,18 @@ class SQLiteStore:
                     try:
                         self._upsert_idea(conn, idea, now)
                         for alert, outbox in pairs:
+                            # Permanent IDEA_* dedupe, in this transaction:
+                            # claim the key before outbox/alert inserts, so a
+                            # rollback un-burns it and a pruned alert row can
+                            # never re-notify via this path (see append_alert).
+                            alert_key = str(alert.get("alert_key") or "") if alert is not None else ""
+                            if alert is not None and alert_key and str(alert.get("type") or "").startswith("IDEA_"):
+                                seen_cur = conn.execute(
+                                    "INSERT OR IGNORE INTO alert_keys_seen(alert_key, first_seen) VALUES (?,?)",
+                                    (alert_key, alert.get("created_at") or now),
+                                )
+                                if seen_cur.rowcount == 0:
+                                    continue
                             if outbox is not None:
                                 oid = str(outbox.get("id") or "")
                                 key = str(outbox.get("transition_key") or "")
@@ -2186,7 +2411,7 @@ class SQLiteStore:
                 items = json.loads(history_file.read_text(encoding="utf-8"))
                 if isinstance(items, list):
                     rows = []
-                    for snap in items[-10000:]:
+                    for snap in items:
                         if not isinstance(snap, dict):
                             continue
                         account = snap.get("account") or {}

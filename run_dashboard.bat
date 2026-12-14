@@ -60,7 +60,12 @@ rem command line (a port-based kill misses a non-listening zombie) and wait.
 %PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*uvicorn api.main:app*' -and $_.CommandLine -like '*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 timeout /t 2 /nobreak >nul
-start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u -m uvicorn api.main:app --host 127.0.0.1 --port 8000 1>api.log 2>&1"
+rem The API MUST run on the SelectorEventLoop. The ProactorEventLoop (uvicorn's
+rem default on Windows) closes the listening socket for good when a client resets
+rem a connection mid-accept (api.log: "Accept failed on a socket", WinError 64):
+rem the process stays alive but nothing listens on 8000, so the dash shows
+rem "Falha na API" until the API is restarted.
+start "MT5 Console API" /min cmd /c "cd /d "%~dp0" && call start_api.cmd 8000 1>api.log 2>&1"
 for /l %%N in (1,1,30) do (
   %PY_EXE% -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1)); assert d.get('bridge_only') is True" >nul 2>&1 && goto api_ready
   timeout /t 1 /nobreak >nul
@@ -71,6 +76,10 @@ pause
 exit /b 1
 
 :api_ready
+rem API watchdog: restarts the API only after sustained listener absence
+rem (zombie API, WinError 64) - capped restarts/hour, never on mere slowness.
+if not exist "logs" mkdir logs
+start "MT5 API Watchdog" /min cmd /c "cd /d "%~dp0" && %PY_EXE% -u tools\api_watchdog.py --port 8000 1>>logs\watchdog.log 2>&1"
 rem ICT/SMC alert worker: supervisor keeps it alive across transient failures
 rem (bridge timeout, SQLite lock, network hiccup). Restart loop with back-off.
 if not exist "logs" mkdir logs

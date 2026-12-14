@@ -774,7 +774,7 @@ class OperationalRuntime:
                 raise ValueError("tickets must be a list of positive integers")
             return self.mt5.close_selected_positions(tickets)
         if action == "AUTOMATION_PLAN_REPLACE":
-            _was_armed_before_replace = bool(getattr(self.automation.runtime, 'armed', False))
+            _was_armed_before_replace = bool(getattr(getattr(self.automation, 'runtime', None), 'armed', False))
             plan_snapshot = self.automation.replace_plan(payload)
             # A saved protection is not operational until the worker arms it
             # against a fresh account sample.

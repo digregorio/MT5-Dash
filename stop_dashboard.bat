@@ -11,16 +11,18 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction Silen
 
 echo Stopping API (port 8000)...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr :8000 ^| findstr LISTENING') do taskkill /PID %%P /F >nul 2>&1
-rem A zombie uvicorn (alive but not listening) has no LISTENING socket, so the
-rem port kill above misses it and it keeps api.log open, blocking the next
-rem start. Kill by command line too (own query process excluded via $PID).
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*uvicorn api.main:app*' -and $_.CommandLine -like '*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+rem A zombie API (alive but no longer listening: uvicorn's default Windows event
+rem loop closes the listening socket on WinError 64, "Accept failed on a socket"
+rem in api.log) is invisible to the port lookup above, so it survived this script
+rem and piled up across restarts. Kill by command line too, like the workers below
+rem (own query process excluded via $PID).
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.Name -like 'py*.exe' -and $_.CommandLine -like '*uvicorn api.main:app*--port 8000*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
 echo Stopping background workers...
 rem wmic was removed from Windows 11 24H2+; use PowerShell instead. The own
 rem query process (whose command line also contains the module name) is
 rem excluded via $PID so the script never kills itself.
-for %%M in ("services.operational_worker" "services.ict.alert_worker_supervisor" "services.ict.alert_worker" "services.ict.ai_reviewer" "jobs.calendar_refresh" "jobs.forensic_reconcile") do (
+for %%M in ("services.operational_worker" "services.ict.alert_worker_supervisor" "services.ict.alert_worker" "services.ict.ai_reviewer" "jobs.calendar_refresh" "jobs.forensic_reconcile" "tools\api_watchdog.py") do (
   powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*%%~M*\" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 )
 

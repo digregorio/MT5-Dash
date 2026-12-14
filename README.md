@@ -14,17 +14,16 @@ Dashboard operacional para MetaTrader 5, composto por:
 - Se o MT5 cair, o worker mantém o processo ativo e a API entrega o último snapshot com `stale_data`, `last_ok_age` e `per_section_age`. Falhas do poll preservam as últimas seções válidas.
 - `/health` diferencia disponibilidade do worker e conexão do MT5. `mt5_queues` divulga profundidade high/bulk, descartes e tempos de espera/execução.
 - Alertas ICT são leitura/observação; decisões de execução seguem o worker único e o gate explícito `OPERATIONAL_ALLOW_COMMANDS`.
-- **Watermark por símbolo/TF** (`ict_watermarks` + `GET /api/ict/health`): `last_attempt/last_success/last_closed_bar` separados do estado do processo.
-- **Outbox transacional** (`ict_outbox`): ideia + alerta + outbox na mesma transação antes de qualquer push. Transições antigas viram `catch_up` quando excedem `max(ICT_CATCHUP_MINUTES, 2 × duração do timeframe)`; ficam como histórico, nunca como alerta acionável.
-- **Pré-trade risk determinístico** (`services/pre_trade_risk.py`): antes de armar proteções, recusa posições ou drawdown acima de `PRE_TRADE_MAX_POSITIONS`/`PRE_TRADE_MAX_DD_PCT` (`0` desliga cada limite). Comandos `CLOSE_*` nunca são barrados; o kill-switch sempre funciona. Recusa de risco trava o rearme automático até save/arm explícito.
-- **Budget dos LLMs:** `vyce_client.chat` chama `runtime.reserve_attempt` com limites diário global, horário e diário por braço; `AiReviewer._hour_slot()` também aplica o teto horário global no loop do reviewer.
-- **Caminho Drex:** `drex_adapter.review_idea` chama `_systemone`, que faz sua própria `runtime.reserve_attempt` com os limites diário, horário e por braço. Esse caminho, mesmo com testes offline, **não é aceite de enforcement operacional** do Drex, quota remota ou provider real. `DREX_BUDGET_UNLIMITED` permanece declarado, mas sem consumidor no código atual.
-- **Revisão de IA por estágio:** hash próprio por estágio; o default de `ICT_AI_CANDIDATE_STATES` é `armada,na_zona`.
-- **Prompts v2/v3:** `ict-review-input-v2` é o default; `ICT_REVIEW_PROMPT_VERSION=v3` seleciona `ict-review-input-v3` para braços LLM. Drex mantém sua bateria própria.
-- **Sombra prospectiva + promoção pré-registrada:** comparação E[R], pareamento v2×v3 e decisão advisory; nunca liga o gate sozinha.
-- **Tester automático** e **kill por drift** são opt-in/diagnóstico conforme `ICT_AUTO_BACKFILL_ENABLED` e `ICT_PROT_DRIFT_ENABLED`.
-- **R com custos:** `outcome_stats` inclui `exp_r_net` ao lado do bruto.
-- `legacy/streamlit-dashboard/` e `recovered-worktrees/` não pertencem ao runtime. Não executar nem usar como fonte de validação.
+- **Watermark por símbolo/TF** (`ict_watermarks` + `GET /api/ict/health`): `last_attempt/last_success/last_closed_bar` separados do `state` do processo — mercado aberto e parado não pinta verde (`fresh/stale/waiting/market_closed`).
+- **Outbox transacional** (`ict_outbox`): ideia + alerta + outbox na mesma transação antes de qualquer push; falha de escrita não gera push nem consome o setup (`known_setups` só avança após persistir). Transições antigas viram `catch_up` quando excedem `max(ICT_CATCHUP_MINUTES, 2 × duração do timeframe)`; ficam como histórico, nunca como alerta acionável.
+- **Automações sem teto de exposição por padrão:** o gate pré-trade (`services/pre_trade_risk.py`) existe, mas os limites `PRE_TRADE_MAX_POSITIONS`/`PRE_TRADE_MAX_DD_PCT` nascem em 0 (desligados) — armar proteções e definir TP/SL nunca é recusado por contagem de posições ou drawdown, salvo opt-in explícito do operador via env. Comandos `CLOSE_*` nunca são barrados; o kill-switch sempre funciona. Recusa de risco (quando opt-in ativo) trava o rearme automático até save/arm explícito.
+- **Budget dos LLMs:** `vyce_client.chat` aplica limites diário global e diário por braço (`ICT_AI_MAX_PER_ARM_PER_DAY`); `AiReviewer._hour_slot()` aplica o teto horário global no loop do reviewer. `DREX_BUDGET_UNLIMITED` permanece opt-in explícito do operador; o caminho Drex não passa pelos limites do transporte e não elimina o gate horário global — não presumir enforcement operacional do Drex.
+- **Revisão de IA por estágio:** hash próprio por estágio; default de `ICT_AI_CANDIDATE_STATES` é `armada,na_zona`. **Prompts v2/v3:** `ict-review-input-v2` é o default; `ICT_REVIEW_PROMPT_VERSION=v3` seleciona `ict-review-input-v3` para braços LLM. Drex mantém sua bateria própria.
+- **Sombra prospectiva + promoção pré-registrada** (Fases 3/5, `services/ict/shadow.py`): E[R](operar) vs E[R](aguardar), comparação pareada v2×v3 (`paired_v2v3`) e decisão advisory `promotion` — nunca liga o gate sozinha, exige aprovação humana. Critérios: `ICT_SHADOW_MIN_LABELLED` (100) + `ICT_SHADOW_MIN_PAIRED` (30).
+- **Tester automático** (Fase 4, `services/ict/tester.py`, opt-in): replay causal de um símbolo por ciclo em round-robin (`ICT_AUTO_BACKFILL_ENABLED`, `ICT_AUTO_BACKFILL_HOURS`), relatório em `/api/ict/tester` e disparo manual `POST /api/ict/tester/run` (MT5-free). **Kill por drift** (Fase 4, `services/ict/drift.py`): E[R] recente vs baseline por (símbolo, TF) em `/api/ict/drift`; a regra `drift` em `ProtectionManager` só muta com `ICT_PROT_DRIFT_ENABLED=true` (diagnóstico sempre disponível).
+- **R com custos** (Fase 4): `outcome_stats` inclui `exp_r_net` (E[R] menos `ICT_COST_R`, default 0,05R) ao lado do bruto.
+- O EdgeFinder funciona isoladamente; seus contratos de contexto podem ficar desatualizados quando o worker de refresh próprio estiver offline. Consulte o estado em `edgefinder-clone/README.md`.
+- `legacy/streamlit-dashboard/` é arquivo histórico e não pertence ao runtime. Não executar nem importar. `recovered-worktrees/` contém cópias de recuperação e não pertence ao runtime. Não usar como fonte de código ou validação.
 
 ## Inicialização
 
@@ -56,10 +55,12 @@ Estes comandos são úteis em desenvolvimento, mas **não reproduzem todos os oi
 
 ```bash
 py -3.14 -m services.operational_worker    # 1) único dono do MT5
-py -3.14 -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+py -3.14 -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --loop asyncio:SelectorEventLoop
 py -3.14 -m services.ict.alert_worker      # opcional: --once para um ciclo
 npm install && npm run dev -- --host 127.0.0.1
 ```
+
+> **Loop do uvicorn (Windows):** o `--loop asyncio:SelectorEventLoop` é obrigatório. O padrão do uvicorn no Windows (`ProactorEventLoop`) fecha permanentemente o socket de escuta quando um cliente reseta uma conexão durante o `accept` (WinError 64): o processo continua vivo sem escutar a porta 8000 e o dash exibe “Falha na API” até reiniciar. Todos os lançadores (`.bat`) já incluem a flag; `tests/test_launchers_loop_flag.py` falha se algum comando de lançamento perder a flag.
 
 > **Interpretador:** use Python **3.14**. Neste host, `py -3` aponta para Python 3.15 sem as dependências nem wheel do `MetaTrader5`. Se preferir, use um venv criado com 3.14.
 
@@ -136,24 +137,26 @@ SHARED_CONTRACTS_DIR=shared-contracts
 ICT_ALERTS_ENABLED=true
 ICT_TIMEFRAMES=H4,H1,M15
 ICT_HTF_TIMEFRAME=H4
-ICT_IDEA_MIN_SCORE=55
-ICT_NOTIFY_MIN_SCORE=70
-ICT_NOTIFY_NTFY=false
+ICT_IDEA_MIN_SCORE=55                   # limiar real de criação de ideia ICT
+ICT_NOTIFY_MIN_SCORE=70                 # limiar real de notificação
+ICT_NOTIFY_NTFY=false                   # opt-in separado para ntfy ICT
+ICT_PROXIMITY_ATR=0.5                   # legado sem consumidor no HEAD
+ICT_ALERT_COOLDOWN_SECONDS=1800         # legado sem consumidor no HEAD
 ICT_CATCHUP_MINUTES=360                 # efetivo: max(valor, 2 × duração do TF)
 ICT_AI_CANDIDATE_STATES=armada,na_zona
-ICT_AI_MAX_PER_ARM_PER_DAY=2500
-PRE_TRADE_MAX_POSITIONS=50              # 0 = desligado; só antes de armar
-PRE_TRADE_MAX_DD_PCT=50.0               # 0 = desligado; CLOSE_* nunca é barrado
-ICT_COST_R=0.05
-ICT_PROT_DRIFT_ENABLED=false
-ICT_AUTO_BACKFILL_ENABLED=false
-ICT_SHADOW_MIN_LABELLED=100
-ICT_SHADOW_MIN_PAIRED=30
-ICT_VP_DIAGNOSTIC_ENABLED=true
-ICT_VP_DIAGNOSTIC_MAX_SECONDS=2.0
-ICT_VP_MIN_COVERAGE=0.90
-ICT_VP_MAX_BINS=512
-ICT_VP_SYMBOLS={}                        # default de código; revise o mapa medido do template
+ICT_AI_MAX_PER_ARM_PER_DAY=2500         # teto diário por braço de IA (0 = desligado)
+PRE_TRADE_MAX_POSITIONS=0               # pré-trade risk antes de armar (0 = desligado)
+PRE_TRADE_MAX_DD_PCT=0.0                # drawdown % máx. antes de armar (0 = desligado)
+ICT_COST_R=0.05                         # custo por trade em R p/ exp_r_net (0 = desligado)
+ICT_PROT_DRIFT_ENABLED=false            # true ativa a regra `drift` (mute por evidência)
+ICT_AUTO_BACKFILL_ENABLED=false         # true agencia o tester automático (replay causal)
+ICT_SHADOW_MIN_LABELLED=100             # sombra: amostra p/ E[R] operar vs aguardar
+ICT_SHADOW_MIN_PAIRED=30                # paridade v2×v3 mínima p/ promoção
+ICT_VP_DIAGNOSTIC_ENABLED=true          # hook da Fase A; trabalho só após fila explícita
+ICT_VP_DIAGNOSTIC_MAX_SECONDS=2.0       # orçamento cooperativo por bloco
+ICT_VP_MIN_COVERAGE=0.90                # cobertura M15 mínima da sessão anterior
+ICT_VP_MAX_BINS=512                     # exclusão explícita acima do limite
+ICT_VP_SYMBOLS={}                       # JSON por ativo; exemplos somente no runbook
 OPS_SQLITE_PATH=                        # default: data/ops.sqlite
 ```
 

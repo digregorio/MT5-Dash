@@ -109,6 +109,58 @@ def test_watch_does_not_latch_auto_arm_errors_after_a_plan_is_deactivated():
     assert not hasattr(control, 'error')
 
 
+def test_watch_rate_limits_scope_change_reinstalls(monkeypatch):
+    """Broker spam guard: scope changes (grid open/close churn) must not
+    reinstall the aggregate TP more than once per 30 s (same revision)."""
+    import services.automation_watch as watch_module
+    from services.automation_watch import AutomationWatch
+
+    calls = []
+    scope = {"tickets": (1,)}
+
+    class Plan:
+        enabled = True
+        operation_started = False
+        take_profit_enabled = True
+        take_profit_value = 100.0
+        equity_seeker_enabled = False
+        equity_seeker_target = None
+        recalculate_on_new_operation = True
+
+        def rules(self):
+            return ['take_profit']
+
+    class Control:
+        plan = Plan()
+        runtime = SimpleNamespace(armed=True, fired_rule=None, busy=False)
+        revision = 'r1'
+
+        def tp_scope_tickets(self, sample=None):
+            return scope["tickets"]
+
+        def unavailable(self, error):
+            self.error = error
+
+    class MT5:
+        def install_aggregate_take_profit(self, target, tickets=None):
+            calls.append((target, tickets))
+            return {"success": True, "confirmed": True}
+
+    watch = AutomationWatch(MT5(), Control())
+    sample = {"positions_count": 1, "balance": 1000.0}
+    assert watch._reconcile_server_side_protection(sample) is True
+    assert len(calls) == 1
+
+    scope["tickets"] = (1, 2)  # new scoped operation seconds later
+    assert watch._reconcile_server_side_protection(sample) is True
+    assert len(calls) == 1, "scope-change reinstall must be rate-limited"
+
+    now = [watch_module.time.monotonic() + 31]
+    monkeypatch.setattr(watch_module.time, "monotonic", lambda: now[0])
+    assert watch._reconcile_server_side_protection(sample) is True
+    assert len(calls) == 2
+
+
 def test_boot_reconciliation_does_not_clear_a_plan_without_a_confirmed_flat_read():
     from services.operational_runtime import OperationalRuntime
 
