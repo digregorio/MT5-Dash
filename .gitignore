@@ -84,3 +84,6 @@ Upgrade ICT.txt
 
 graphify-out/
 .superpowers/
+
+# Local M1 CSV exports (hundreds of MB each; never commit)
+/1M Data/
