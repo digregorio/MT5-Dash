@@ -49,7 +49,7 @@
 | Ntfy global | `pending`. ICT está desktop-only por padrão, mas não há decisão global registrada para os demais alertas. Template é fail-closed. | Decisão do operador, sem inferi-la de configuração local. Ver ADR-006. |
 | Aceite Value Profile | Runs locais não comprovam aceite nem utilidade estatística. `no_measured_effect` não autoriza promoção. | Gates do runbook e aprovação humana; auditar evidência local antes de criar novos runs. |
 | Parada da stack | `stop_dashboard.bat` encerra Vite Preview, portas 5173–5175/8000 e módulos homônimos sem filtrar diretório; pode atingir EdgeFinder/outro checkout. | Substituir por parada por PIDs/ownership registrados pelo launcher; até lá, os guias alertam para o alcance global. |
-| Decisão histórica de buffer TP | O ADR-012 original registra 0,63636%, mas o código atual declara `execution_margin_rate = 0.0`. | Reconciliar explicitamente decisão e código; não reintroduzir o buffer antigo por presumir que o ADR histórico continua vigente. |
+| Decisão histórica de buffer TP | **Reconciliado em 2026-12-14:** ADR-012 `accepted` com `execution_margin_rate = 0.0` como comportamento vigente; buffer histórico de 0,63636% permanece registrado como `superseded` e não deve ser reintroduzido sem nova evidência/ADR. | Nenhuma mudança de código nesta limpeza; eventual reintrodução exigiria branch própria `fix/tp-buffer-decision` com medição autorizada de slippage realizado. |
 | Aceite operacional geral | Conexão MT5, proveniência live, restart real, providers e aprovações humanas não foram exercidos. | Executar somente com autorização e registrar evidência datada. |
 
 ## 4. Rejeitado ou fora de escopo
@@ -63,3 +63,12 @@
 | Cópia direta de scripts Pine | `rejected` | Lookahead, repainting, pivôs tardios, séries não reprodutíveis e licença. |
 | Páginas sem fonte/licença | Deliberadamente não criadas | Walls por strike e demais itens listados em `history/ROUND2_COMPLETION.md`. |
 | Fases Value Profile B/C | **Não implementadas** nem autorizadas | Diagnóstico A não cria pools, targets, scores, ordens ou promoção automática. |
+
+## 5. Adendo 2026-12-14 — governança reconciliada e limpeza operacional em andamento
+
+- **Governança transplantada:** a ADR-019 e a regra permanente de branches/`AGENTS.md` foram trazidas da árvore suja oficial para a integração; `.cursorrules` recebeu a regra obrigatória de registro AEI. As ADR-001–018 da integração foram preservadas (ADR-017 = economia/backtest monetário; ADR-018 = DST-shadow).
+- **ADR-012 reconciliada:** por decisão explícita do operador em 2026-12-14, `execution_margin_rate = 0.0` em `services/tp_calculator.py` é o comportamento vigente; o buffer histórico de 0,63636% permanece como decisão `superseded` e a não adoção de TP parcial por grupo permanece registrada. Nenhuma alteração de código de TP foi feita nesta limpeza.
+- **AEI-004 reconciliada:** preservadas AEI-001..AEI-006 da integração; incorporado o adendo de medição de 2026-12-12 da AEI-004 da árvore suja, sem sobrescrever AEI-005/006 nem alterar conclusões. Registro AEI desta limpeza: **não se aplica** (não analisou estratégia/indicador).
+- **Estado de transição:** a pasta oficial está sendo consolidada pela sequência `docs/superpowers/plans/2026-12-14-consolidation-operational-unblock.md`; este adendo não declara a limpeza concluída nem aceite operacional. A reconciliação final de HEAD/ancestralidades/gates ocorre na Task 7 daquele plano.
+- **`.gitignore`:** `/1M Data/` passa a ignorar os 6 CSVs M1 locais (≈742 MB); nenhum CSV entra no índice.
+- **Limites:** nenhuma validação live, MT5, provider ou aceite operacional; os gates finais do HEAD consolidado ficam pendentes nas Tasks 5–7 do plano.
