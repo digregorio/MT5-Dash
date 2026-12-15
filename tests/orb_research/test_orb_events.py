@@ -9,16 +9,19 @@ e OR15 H=110/L=100 (extremo injetado as 09:30); barras planas restantes valem
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from services.orb_research.clock import ny_minute_of_day
+from services.orb_research.contracts import OrbBar
 from services.orb_research.events import (
     build_sessions,
     classify_e0,
     classify_e0_strict,
     classify_e15,
+    has_relevant_window_bar,
     strict_summary,
 )
 from tests.orb_research.helpers import make_session_bars
@@ -69,6 +72,27 @@ def test_build_sessions_ranges_minutes_and_calendar_flag():
     assert session.range_pre == (100.0, 110.0)  # (low, high)
     assert session.range_or15 == (100.0, 110.0)
     assert session.calendar_unverified is True
+
+
+def test_has_relevant_window_bar_matches_oracle_universe():
+    assert has_relevant_window_bar(_session()) is True
+    # Domingo 17:00 NY: o oraculo so olha [08:12, 16:00); a sessao existe
+    # no agrupamento por data NY, mas nao gera linha no CSV preservado.
+    evening = OrbBar(
+        epoch_utc=int(
+            datetime(2024, 1, 7, 17, 0, tzinfo=ZoneInfo("America/New_York")).timestamp()
+        ),
+        open=100.0,
+        high=101.0,
+        low=99.0,
+        close=100.0,
+        tick_volume=0,
+        real_volume=0,
+        spread_points=None,
+    )
+    outside = build_sessions([evening])[0]
+    assert outside.ny_date == date(2024, 1, 7)
+    assert has_relevant_window_bar(outside) is False
 
 
 def test_build_sessions_groups_sorts_multiple_dates():

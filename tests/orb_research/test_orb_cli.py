@@ -436,6 +436,39 @@ def test_replay_e0_matched_with_fake_oracle(tmp_path, capsys):
     assert set(payload["anchor_inventory"]) == set(ASSET_STEMS)
 
 
+def test_replay_e0_ignores_sessions_outside_oracle_window(tmp_path):
+    bars = _bars()
+    csv_map = {
+        symbol: _write_tsv(tmp_path / "csvs" / f"{symbol}_M1_2024.csv", bars)
+        for symbol in ASSET_STEMS
+    }
+    rows = _replay_rows_for(csv_map)
+    # Domingo 17:00 NY (22:00 UTC): existe no CSV, mas o oraculo nao cria
+    # registro porque nao ha barra em [08:12, 16:00) NY.
+    with csv_map["XAUUSD"].open("a", encoding="utf-8") as handle:
+        handle.write("2024.01.07\t22:00\t100\t101\t99\t100\t0\t0\t0\n")
+    preserved = _write_preserved(tmp_path / "preserved", rows)
+    oracle = _write_fake_oracle(tmp_path / "fake_oracle.py", rows)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    output = tmp_path / "replay.json"
+
+    code = _run(
+        [
+            "replay-e0",
+            "--oracle", str(oracle),
+            "--preserved-dir", str(preserved),
+            "--data-dir", str(data_dir),
+            *_replay_args(csv_map),
+            "--out-dir", str(tmp_path / "reexec"),
+            "--output", str(output),
+        ]
+    )
+
+    assert code == 0
+    assert json.loads(output.read_text(encoding="utf-8"))["status"] == "matched"
+
+
 def test_replay_e0_requires_six_assets_exit4(tmp_path):
     csv_map, preserved, oracle, data_dir = _replay_setup(tmp_path)
     code = _run(

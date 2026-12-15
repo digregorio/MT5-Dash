@@ -46,7 +46,11 @@ from services.orb_research.evaluation import (  # noqa: E402
     contrast_sensitivities,
     run_contrasts,
 )
-from services.orb_research.events import build_sessions, classify_e0  # noqa: E402
+from services.orb_research.events import (  # noqa: E402
+    build_sessions,
+    classify_e0,
+    has_relevant_window_bar,
+)
 from services.orb_research.execution import (  # noqa: E402
     CONTRACT_IDS,
     closed_curve_drawdown_r,
@@ -427,7 +431,10 @@ def _cmd_replay_e0(args) -> int:
         asset = ASSET_STEMS[symbol]
         # Via nova usa somente high/low, como o oraculo; open/close
         # incoerentes nao impedem a reconciliacao E0 e nao sao corrigidos.
+        # O oraculo so cria linha para datas com barra em [08:12, 16:00) NY.
         for session in build_sessions(iter_csv_high_low(path)):
+            if not has_relevant_window_bar(session):
+                continue
             new_rows.append(
                 classify_e0(session, asset=asset, source_file=Path(path).name).to_dict()
             )

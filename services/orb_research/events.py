@@ -58,6 +58,7 @@ __all__ = [
     "LAST_MINUTE",
     "OrbSession",
     "build_sessions",
+    "has_relevant_window_bar",
     "E0Row",
     "classify_e0",
     "StrictResult",
@@ -240,6 +241,20 @@ class OrbSession:
         if self.primary_common:
             cats.add("primary_common")
         return frozenset(cats)
+
+
+def has_relevant_window_bar(session: OrbSession) -> bool:
+    """True se a sessao tem ao menos uma barra em [08:12, 16:00) NY.
+
+    O CSV preservado do oraculo AEI-004 so contem datas com ao menos uma
+    barra nessa janela; sessoes de domingo a noite (17:00+) e datas sem
+    pregao nessa faixa nao aparecem. O replay E0 usa este filtro para
+    comparar exatamente o mesmo universo de linhas.
+    """
+    return any(
+        PRE_START_MINUTE <= minute < POST_END_MINUTE
+        for minute in session.minutes_present
+    )
 
 
 def build_sessions(bars: Iterable[OrbBar]) -> list[OrbSession]:
