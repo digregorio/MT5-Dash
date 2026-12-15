@@ -46,6 +46,40 @@ def test_index_all_exact_anchors_is_consistent():
     assert entry["source"].startswith("oracle_report")
 
 
+def test_oracle_index_labels_map_to_internal_asset_ids():
+    targets = {"cash_open": "2024-01-02T14:30:00+00:00"}
+    report = _report(
+        [
+            _file(
+                "NAS100-equivalent-export",
+                targets,
+                {"cash_open": True},
+                source_file="USATECHIDXUSD_M1_2024.csv",
+            ),
+            _file(
+                "US500-equivalent-export",
+                targets,
+                {"cash_open": True},
+                source_file="USA500IDXUSD_M1_2024.csv",
+            ),
+            _file(
+                "US30-equivalent-export",
+                targets,
+                {"cash_open": True},
+                source_file="USA30IDXUSD_M1_2024.csv",
+            ),
+        ]
+    )
+    inventory = build_anchor_inventory(report)
+    assert set(inventory) == set(ASSET_STEMS)
+    for asset in ("USATECHIDXUSD", "USA500IDXUSD", "USA30IDXUSD"):
+        assert inventory[asset]["asset"] == asset
+        assert inventory[asset]["status"] == "consistent"
+        assert inventory[asset]["source_file"] == f"{asset}_M1_2024.csv"
+    assert "NAS100-equivalent-export" not in inventory
+    assert validate_anchor_inventory(inventory) == []
+
+
 def test_partial_exact_anchors_is_consistent_with_partial_coverage():
     targets = {
         "sunday_reopen_2024-01-07": "2024-01-07T22:00:00+00:00",

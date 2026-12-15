@@ -24,6 +24,9 @@ from services.orb_research.contracts import ASSET_STEMS
 __all__ = ["build_anchor_inventory", "validate_anchor_inventory"]
 
 _SOURCE = "oracle_report:files[i].anchor_targets_found"
+# O oraculo publica stems como ``NAS100-equivalent-export``; o manifesto e o
+# gate usam os seis IDs internos (chaves de ASSET_STEMS), sem duplicar ativos.
+_ORACLE_TO_ASSET = {stem: asset for asset, stem in ASSET_STEMS.items()}
 _STATUSES = frozenset(
     {"consistent", "inconsistent", "not_available", "not_applicable"}
 )
@@ -36,8 +39,16 @@ def build_anchor_inventory(report) -> dict[str, dict]:
     for entry in files if isinstance(files, list) else []:
         if not isinstance(entry, Mapping):
             continue
-        asset = entry.get("asset")
-        if not isinstance(asset, str) or not asset:
+        oracle_asset = entry.get("asset")
+        if not isinstance(oracle_asset, str) or not oracle_asset:
+            continue
+        asset = _ORACLE_TO_ASSET.get(oracle_asset)
+        if asset is None and oracle_asset in ASSET_STEMS:
+            # Compatibilidade com relatores sinteticos que ja usam o ID interno.
+            asset = oracle_asset
+        if asset is None:
+            # Arquivos fora dos seis ativos permitidos nao entram no
+            # inventario; em particular, nunca promover US100 por rotulo.
             continue
         targets = entry.get("anchor_targets_utc")
         found = entry.get("anchor_targets_found")
