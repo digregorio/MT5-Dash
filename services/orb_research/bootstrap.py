@@ -344,7 +344,10 @@ def _normalize_blocks(blocks_by_year) -> dict[int, list[tuple[float, ...]]]:
             raw_list = list(raw_blocks)
         else:
             raise ResearchError(code, "blocks_by_year values must be sequences of blocks")
-        out[year] = [_block_values(b, year) for b in raw_list]
+        normalized = [_block_values(b, year) for b in raw_list]
+        if any(not values for values in normalized):
+            raise ResearchError(code, "block must have at least one observation")
+        out[year] = normalized
     return {year: out[year] for year in sorted(out)}
 
 

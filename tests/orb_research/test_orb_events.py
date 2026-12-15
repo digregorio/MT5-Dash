@@ -132,6 +132,25 @@ def test_historical_reproduction_category():
     )
 
 
+@pytest.mark.parametrize(
+    "minute,expected",
+    [
+        (M_PRE_START, False),
+        (M_PRE_END - 1, False),
+        (M_PRE_END, True),
+        (M_0930 - 1, True),
+        (M_0930, False),
+        (M_0945 - 1, False),
+        (M_0945, False),
+        (M_LAST, False),
+    ],
+)
+def test_primary_common_exact_window_boundaries(minute, expected):
+    # PRE gap em [09:12,09:30) nao altera elegibilidade; qualquer ausencia
+    # no range PRE, no OR15 ou no restante do pos ate 15:59 exclui.
+    assert _session(drop=(minute,)).primary_common is expected
+
+
 def test_primary_common_category():
     assert DAY.weekday() == 1  # terca
     assert _session().primary_common is True

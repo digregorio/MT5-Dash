@@ -448,6 +448,18 @@ def test_pps_replicates_draws_override_estimator():
     assert reps.tolist() == pytest.approx([1.0, -0.5, -0.5, -2.0])
 
 
+@pytest.mark.parametrize("replicate", [ht_replicates, pps_replicates])
+def test_replicates_reject_empty_raw_block_before_draws(replicate):
+    blocks = {2026: [[2.0], []]}
+    # O sorteio nunca seleciona o bloco vazio: a validacao nao pode depender
+    # de NaN/inf no caminho executado nem de qual indice foi sorteado.
+    draws = {2026: [[0, 0]]}
+    with pytest.raises(ResearchError) as excinfo:
+        replicate(blocks, reps=1, seed_keys=None, draws_override=draws)
+    assert excinfo.value.code == "invalid_bootstrap_blocks"
+    assert "empty" in excinfo.value.message or "at least one" in excinfo.value.message
+
+
 def test_pps_replicates_equal_block_sizes_matches_ht_on_same_draws():
     blocks = {2026: [[2.0], [0.0]]}  # tamanhos iguais, N=2
     draws = {2026: [[0, 1], [1, 1]]}

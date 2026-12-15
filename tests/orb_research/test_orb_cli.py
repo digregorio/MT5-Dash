@@ -474,6 +474,7 @@ def test_run_g1_writes_candidate_and_final_with_evidence_hashes(tmp_path, capsys
     assert final["replay_report"] == {
         "path": str(replay_report.resolve()),
         "sha256": sha256_file(replay_report),
+        "hash_basis": "raw_bytes",
     }
     assert final["decisions"] == G0_DECISIONS
     assert final["source_clock_status"] == {
@@ -518,6 +519,7 @@ def test_run_g1_classifies_temporal_evidence(tmp_path):
     assert final["temporal_evidence"]["XAUUSD"] == {
         "path": str(evidence.resolve()),
         "sha256": sha256_file(evidence),
+        "hash_basis": "raw_bytes",
     }
 
 
@@ -585,6 +587,41 @@ def test_run_g2_committed_generates_gross_and_net_null(tmp_path):
     assert all("gross_r" in r and "contract_id" in r for r in trades["records"])
     assert (run_dir / "opportunities.json").exists()
     assert (run_dir / "curves.json").exists()
+
+
+def test_primary_common_reporting_records_year_boundaries():
+    module = _load_cli()
+    days = (
+        date(2023, 12, 29),
+        date(2024, 1, 2),
+        date(2026, 12, 31),
+        date(2027, 1, 1),
+    )
+    records = [
+        SimpleNamespace(asset_id="XAUUSD", ny_date=day.isoformat())
+        for day in days
+    ]
+    sessions = {
+        "XAUUSD": [
+            SimpleNamespace(
+                ny_date=day,
+                primary_common=True,
+                pre_complete=True,
+                or15_complete=True,
+                post_complete=True,
+            )
+            for day in days
+        ]
+    }
+    included, metadata = module._primary_common_reporting_records(records, sessions)
+    assert [record.ny_date for record in included] == [
+        "2024-01-02",
+        "2026-12-31",
+    ]
+    assert metadata["records_total"] == 4
+    assert metadata["records_included"] == 2
+    assert metadata["records_excluded"] == 2
+    assert metadata["excluded_by_reason"] == {"outside_2024_2026": 2}
 
 
 def test_run_g2_curves_separate_primary_common_from_other_sessions(tmp_path):
@@ -802,6 +839,57 @@ def test_run_g3_descriptive_blocks_use_primary_common_and_preserve_full_inventor
     assert sum(
         row["n"] for row in report["sensitivities"]["trim_1pct"]
     ) == expected_trim_n
+
+
+def test_g2_g3_primary_outputs_are_invariant_to_outside_cohort_sessions(tmp_path):
+    def execute(root, bars_by_asset):
+        repo, manifest_path = _committed_repo(
+            root, commit=True, bars_by_asset=bars_by_asset
+        )
+        artifacts_root = root / "artifacts"
+        assert _run([
+            "run-g2",
+            "--manifest", str(manifest_path),
+            "--repo-root", str(repo),
+            "--run-id", "g2run",
+            "--artifacts-root", str(artifacts_root),
+        ]) == 0
+        calibration = root / "calibration.json"
+        calibration.write_text(
+            json.dumps({"status": "uncalibrated_bootstrap", "reasons": ["smoke"]}),
+            encoding="utf-8",
+        )
+        assert _run([
+            "run-g3",
+            "--run-id", "g2run",
+            "--artifacts-root", str(artifacts_root),
+            "--calibration", str(calibration),
+            "--manifest", str(manifest_path),
+            "--repo-root", str(repo),
+            "--reps", "3",
+        ]) == 0
+        run_dir = artifacts_root / "g2run"
+        return {
+            "report": json.loads((run_dir / "report.json").read_text("utf-8")),
+            "curves": json.loads((run_dir / "curves.json").read_text("utf-8")),
+        }
+
+    baseline_bars = {asset: _bars() for asset in ASSET_STEMS}
+    augmented_bars = dict(baseline_bars)
+    augmented_bars["BTCUSD"] = _bars() + _bars(date(2024, 1, 6))
+    augmented_bars["XAUUSD"] = _bars() + _bars(date(2024, 1, 7))[:5]
+    baseline = execute(tmp_path / "baseline", baseline_bars)
+    augmented = execute(tmp_path / "augmented", augmented_bars)
+
+    # A transformacao acrescenta sessoes reais fora da coorte; nao e vacua.
+    assert baseline["report"]["reporting_cohort"]["records_excluded"] == 0
+    assert augmented["report"]["reporting_cohort"]["records_excluded"] > 0
+    assert augmented["report"]["attempt_inventory"]["attempts"] > (
+        baseline["report"]["attempt_inventory"]["attempts"]
+    )
+    for field in ("metrics", "sensitivities", "contrasts", "promoted"):
+        assert augmented["report"][field] == baseline["report"][field]
+    assert augmented["curves"]["primary_common"] == baseline["curves"]["primary_common"]
 
 
 def test_run_g3_repo_root_default_matches_run_g2():

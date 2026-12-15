@@ -62,5 +62,12 @@
 - [x] Avaliar degeneração pré-réplica por somas HT e médias PPS, mantendo a checagem pós-réplica fail-closed.
 - [x] Regressões sintéticas, revisão fresh sem achados, suíte ORB 448 passed + contrato 12 passed e adendo AEI-004.
 
+### Task R7 — reprodução remota, hashes EOL e robustez de blocos (2026-12-15)
+- [x] Versionar o manifesto para `schema_version=2`: `text_lf` somente em código/configuração/oráculo e `raw_bytes` nos demais artefatos; validar a base declarada fail-closed.
+- [x] RED/GREEN: CRLF, LF e CR equivalentes para entradas `text_lf`; CSVs/artefatos preservam hashes crus; conteúdo alterado continua divergente.
+- [x] RED/GREEN: rejeitar blocos vazios crus em HT/PPS antes dos sorteios, inclusive com `draws_override` que não seleciona o bloco vazio.
+- [x] Fechar cobertura metamórfica da coorte e fronteiras de `primary_common`; confirmar denominador HT já coberto por fixture exata.
+- [x] Suíte ORB 465 passed + contrato 12 passed, revisão fresh sem achados, réplicas CRLF/LF verdes e adendo AEI-004. R7 publicada em branch própria, sem merge/PR; Linux/WSL não testado porque WSL não está instalado.
+
 ## Minors explicitamente adiados
 Acoplamento de janelas/buffer/cutoff ao `OrbConfig` (valores congelados coincidem), rótulos pós-cutoff neutros em P&L, deduplicação E0 já sinalizada pela auditoria e seleção multi-período de custo atualmente inativa (`documented_costs=[]`). Não misturar essas mudanças aos bloqueadores. A rechecagem de réplicas PPS degeneradas deixou de ser minor adiado: a revisão final a reproduziu como Important, e ela foi corrigida com regressão TDD e reavaliação independente.

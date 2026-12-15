@@ -7,6 +7,7 @@ temporario em ``tmp_path``. Nenhum CSV real, nenhum oraculo real.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import subprocess
 import sys
@@ -591,6 +592,7 @@ def test_candidate_to_final_manifest_contents(tmp_path):
 
     candidate, tree = _candidate_manifest(tmp_path / "synthetic")
     assert candidate["manifest_stage"] == "candidate"
+    assert candidate["schema_version"] == 2
     assert candidate["e0_replay_status"] == "matched"
     assert candidate["source_clock_status"] == {
         asset: "declared_only" for asset in ASSET_STEMS
@@ -603,17 +605,28 @@ def test_candidate_to_final_manifest_contents(tmp_path):
     # Hashes conferem com os arquivos sinteticos em disco.
     for asset, path in tree["csv_files"].items():
         entry = candidate["csv_files"][asset]
+        assert entry["hash_basis"] == "raw_bytes"
         assert entry["sha256"] == sha256_file(path)
         assert Path(entry["path"]) == path.resolve()
-    assert candidate["oracle_script"]["sha256"] == sha256_file(tree["oracle_path"])
-    assert candidate["config"]["sha256"] == sha256_file(tree["config_path"])
+    for section, path in (
+        ("oracle_script", tree["oracle_path"]),
+        ("config", tree["config_path"]),
+    ):
+        entry = candidate[section]
+        assert entry["hash_basis"] == "text_lf"
+        canonical = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        assert entry["sha256"] == hashlib.sha256(canonical).hexdigest()
+    assert candidate["replay_report"]["hash_basis"] == "raw_bytes"
     assert candidate["replay_report"]["sha256"] == sha256_file(
         tree["replay_report_path"]
     )
     code_entry = candidate["code_files"][0]
-    assert code_entry["sha256"] == sha256_file(tree["code_files"][0])
+    assert code_entry["hash_basis"] == "text_lf"
+    code_bytes = tree["code_files"][0].read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    assert code_entry["sha256"] == hashlib.sha256(code_bytes).hexdigest()
     for name in ("daily_event_rows.csv", "report.json"):
         entry = candidate["preserved_artifacts"][name]
+        assert entry["hash_basis"] == "raw_bytes"
         assert entry["sha256"] == sha256_file(tree["preserved_dir"] / name)
     # Versoes registradas.
     versions = candidate["versions"]
@@ -631,6 +644,73 @@ def test_candidate_to_final_manifest_contents(tmp_path):
         if key == "manifest_stage":
             continue
         assert final[key] == value
+
+
+def _rebuild_candidate_from_tree(tree):
+    from services.orb_research.manifests import G0_DECISIONS, build_candidate_manifest
+
+    return build_candidate_manifest(
+        csv_files=tree["csv_files"],
+        oracle_path=tree["oracle_path"],
+        preserved_dir=tree["preserved_dir"],
+        config_path=tree["config_path"],
+        code_files=tree["code_files"],
+        replay_report_path=tree["replay_report_path"],
+        source_clock_status={asset: "declared_only" for asset in ASSET_STEMS},
+        decisions=G0_DECISIONS,
+        contrasts=[{"contrast_id": f"C{i}"} for i in range(18)],
+        frozen_parameters={"block_weeks": 4, "replicas": 10000},
+    )
+
+
+def test_candidate_v2_text_lf_hashes_ignore_crlf_lf_and_cr(tmp_path):
+    _candidate, tree = _candidate_manifest(tmp_path / "synthetic")
+    entries = (
+        ("oracle_script", tree["oracle_path"]),
+        ("config", tree["config_path"]),
+        ("code_files", tree["code_files"][0]),
+    )
+    for section, path in entries:
+        lf = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        path.write_bytes(lf)
+        first = _rebuild_candidate_from_tree(tree)
+        original_digest = (
+            first[section][0]["sha256"]
+            if section == "code_files"
+            else first[section]["sha256"]
+        )
+        for eol in (b"\r\n", b"\r"):
+            path.write_bytes(lf.replace(b"\n", eol))
+            rebuilt = _rebuild_candidate_from_tree(tree)
+            digest = (
+                rebuilt[section][0]["sha256"]
+                if section == "code_files"
+                else rebuilt[section]["sha256"]
+            )
+            assert digest == original_digest
+        path.write_bytes(lf + b"\n# semantic content change\n")
+        changed = _rebuild_candidate_from_tree(tree)
+        changed_digest = (
+            changed[section][0]["sha256"]
+            if section == "code_files"
+            else changed[section]["sha256"]
+        )
+        assert changed_digest != original_digest
+
+
+def test_candidate_v2_raw_csv_hash_still_detects_eol_change(tmp_path):
+    _candidate, tree = _candidate_manifest(tmp_path / "synthetic")
+    path = tree["csv_files"]["XAUUSD"]
+    lf = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    path.write_bytes(lf)
+    baseline = _rebuild_candidate_from_tree(tree)
+    original = baseline["csv_files"]["XAUUSD"]["sha256"]
+    path.write_bytes(lf.replace(b"\n", b"\r\n"))
+    rebuilt = _rebuild_candidate_from_tree(tree)
+    entry = rebuilt["csv_files"]["XAUUSD"]
+    assert entry["hash_basis"] == "raw_bytes"
+    assert entry["sha256"] == sha256_file(path)
+    assert entry["sha256"] != original
 
 
 # ---------------------------------------------------------------------------
@@ -692,6 +772,62 @@ def test_validate_g2_committed_clean_ok(tmp_path):
     _commit_manifest(repo, manifest_path)
     # Sujeira alheia ao manifesto nao bloqueia (porcelain escopado).
     (repo / "unrelated_dirty.txt").write_text("dirty but unrelated\n", encoding="utf-8")
+    assert validate_final_manifest_for_g2(manifest_path, repo) == []
+
+
+def test_validate_g2_text_lf_accepts_crlf_but_raw_csv_eol_fails(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    repo, manifest_path, tree = _git_repo_with_final_manifest(tmp_path)
+    _commit_manifest(repo, manifest_path)
+    for path in (tree["oracle_path"], tree["config_path"], *tree["code_files"]):
+        lf = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        path.write_bytes(lf.replace(b"\n", b"\r\n"))
+    assert validate_final_manifest_for_g2(manifest_path, repo) == []
+
+    csv_path = tree["csv_files"]["XAUUSD"]
+    original_csv = csv_path.read_bytes()
+    lf = original_csv.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    changed_csv = lf if b"\r\n" in original_csv else lf.replace(b"\n", b"\r\n")
+    csv_path.write_bytes(changed_csv)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("csv_files.XAUUSD_hash_mismatch" in p for p in problems)
+
+
+def test_validate_g2_v2_rejects_wrong_or_missing_hash_basis(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["config"]["hash_basis"] = "raw_bytes"
+        data["csv_files"]["XAUUSD"].pop("hash_basis", None)
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("config_hash_basis_mismatch" in p for p in problems)
+    assert any("csv_files.XAUUSD_missing_hash_basis" in p for p in problems)
+
+
+def test_validate_g2_v1_without_hash_basis_keeps_raw_byte_semantics(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    repo, manifest_path, _tree = _git_repo_with_final_manifest(tmp_path)
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data["schema_version"] = 1
+
+    def convert_to_legacy_raw(value):
+        if isinstance(value, dict):
+            if "path" in value and "sha256" in value:
+                value.pop("hash_basis", None)
+                value["sha256"] = sha256_file(value["path"])
+            for nested in value.values():
+                convert_to_legacy_raw(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                convert_to_legacy_raw(nested)
+
+    convert_to_legacy_raw(data)
+    manifest_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _commit_manifest(repo, manifest_path)
     assert validate_final_manifest_for_g2(manifest_path, repo) == []
 
 

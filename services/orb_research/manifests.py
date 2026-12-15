@@ -5,7 +5,11 @@ reais por ativo, do script-oraculo, dos artefatos preservados
 (``daily_event_rows.csv``/``report.json``), do codigo, da config, versoes
 (Python/NumPy/tzdata), ``e0_replay_status``, ``source_clock_status`` por
 ativo, decisoes E3-E6/E8 verbatim, os 18 contrastes e parametros
-congelados, alem de ``oracle_metadata_errata``.
+congelados, alem de ``oracle_metadata_errata``. No schema v2, cada entrada
+declara ``hash_basis``: codigo/config/oraculo usam ``text_lf`` (UTF-8 com
+newlines universalmente canonicalizados), enquanto dados e artefatos usam
+``raw_bytes``. Manifestos v1 sem a marca conservam exclusivamente a semantica
+historica de bytes crus; nao sao reinterpretados como texto.
 
 ``build_final_manifest`` promove candidato a final (somente a marca de
 estagio muda; todo o restante e preservado verbatim).
@@ -26,6 +30,7 @@ commita automaticamente.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import platform
 import subprocess
@@ -87,9 +92,25 @@ ORACLE_METADATA_ERRATA = (
 )
 
 
-def _entry(path) -> dict:
+def _sha256_text_lf_file(path) -> str:
+    """SHA-256 de texto UTF-8 apos universal newlines canonicalizar para LF."""
+    with open(path, encoding="utf-8", newline=None) as handle:
+        canonical = handle.read().encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _entry(path, *, hash_basis: str = "raw_bytes") -> dict:
     p = Path(path)
-    return {"path": str(p.resolve()), "sha256": sha256_file(p)}
+    digest = (
+        _sha256_text_lf_file(p)
+        if hash_basis == "text_lf"
+        else sha256_file(p)
+    )
+    return {
+        "path": str(p.resolve()),
+        "sha256": digest,
+        "hash_basis": hash_basis,
+    }
 
 
 def _read_json_object(path, label):
@@ -172,7 +193,7 @@ def build_candidate_manifest(
         csv_entries = {str(k): _entry(v) for k, v in csv_files.items()}
     else:
         csv_entries = {Path(p).name: _entry(p) for p in csv_files}
-    code_entries = [_entry(p) for p in code_files]
+    code_entries = [_entry(p, hash_basis="text_lf") for p in code_files]
     code_entries.sort(key=lambda e: e["path"])
 
     if replay_report_path is not None:
@@ -185,16 +206,16 @@ def build_candidate_manifest(
         clock[str(asset)] = classify_temporal_status(evidence)
 
     manifest: dict = {
-        "schema_version": 1,
+        "schema_version": 2,
         "manifest_stage": "candidate",
         "csv_files": csv_entries,
-        "oracle_script": _entry(oracle_path),
+        "oracle_script": _entry(oracle_path, hash_basis="text_lf"),
         "preserved_artifacts": {
             "daily_event_rows.csv": _entry(preserved_dir / "daily_event_rows.csv"),
             "report.json": _entry(preserved_dir / "report.json"),
         },
         "code_files": code_entries,
-        "config": _entry(config_path),
+        "config": _entry(config_path, hash_basis="text_lf"),
         "versions": _versions(),
         "e0_replay_status": e0_replay_status,
         "source_clock_status": clock,
@@ -227,8 +248,8 @@ def build_final_manifest(candidate: Mapping) -> dict:
     return final
 
 
-def _validate_hash_entry(label, entry, entries, problems):
-    """Valida uma entrada {path, sha256}; presente sem path/sha256 e problema."""
+def _validate_hash_entry(label, entry, entries, problems, *, schema_version):
+    """Valida path/hash e a semantica declarada para essa entrada."""
     if not isinstance(entry, Mapping):
         problems.append(f"{label}_invalid_entry:{entry!r}")
         return
@@ -241,8 +262,25 @@ def _validate_hash_entry(label, entry, entries, problems):
     if not isinstance(sha256, str) or not sha256:
         problems.append(f"{label}_missing_sha256")
         valid = False
+
+    text_section = label == "config" or label == "oracle_script" or label.startswith("code_files")
+    expected_basis = "text_lf" if schema_version == 2 and text_section else "raw_bytes"
+    basis = entry.get("hash_basis")
+    if basis is None:
+        if schema_version == 2:
+            problems.append(f"{label}_missing_hash_basis")
+            valid = False
+        basis = "raw_bytes"  # v1 historico: nunca reinterpretar como texto.
+    elif not isinstance(basis, str) or basis not in {"raw_bytes", "text_lf"}:
+        problems.append(f"{label}_invalid_hash_basis:{basis!r}")
+        valid = False
+    if basis != expected_basis:
+        problems.append(
+            f"{label}_hash_basis_mismatch:{basis!r} != {expected_basis!r}"
+        )
+        valid = False
     if valid:
-        entries.append((label, str(path), sha256))
+        entries.append((label, str(path), sha256, basis))
 
 
 def _collect_hash_entries(manifest: Mapping):
@@ -253,11 +291,14 @@ def _collect_hash_entries(manifest: Mapping):
     ``path``/``sha256`` e problema (nunca ignorada). ``outputs``, quando
     presente, tem path/sha256 validados como as demais secoes.
     """
-    entries: list[tuple[str, str, str]] = []
+    entries: list[tuple[str, str, str, str]] = []
     problems: list[str] = []
+    schema_version = manifest.get("schema_version", 1)
 
     def emit(label, entry):
-        _validate_hash_entry(label, entry, entries, problems)
+        _validate_hash_entry(
+            label, entry, entries, problems, schema_version=schema_version
+        )
 
     csv_files = manifest.get("csv_files")
     if not csv_files:
@@ -298,12 +339,7 @@ def _collect_hash_entries(manifest: Mapping):
         code_files = []
     if isinstance(code_files, Mapping):
         for path, digest in code_files.items():
-            if not path or not str(path):
-                problems.append("code_files_missing_path")
-            elif not isinstance(digest, str) or not digest:
-                problems.append(f"code_files:{path}_missing_sha256")
-            else:
-                entries.append((f"code_files:{path}", str(path), digest))
+            emit(f"code_files:{path}", {"path": path, "sha256": digest})
     elif isinstance(code_files, (list, tuple)):
         for i, entry in enumerate(code_files):
             emit(f"code_files[{i}]", entry)
@@ -339,7 +375,7 @@ def _collect_hash_entries(manifest: Mapping):
 
 
 def _hash_entries(manifest: Mapping):
-    """Itera (rotulo, path, sha256 registrado) so das entradas validas."""
+    """Itera (rotulo, path, sha256, hash_basis) so das entradas validas."""
     entries, _problems = _collect_hash_entries(manifest)
     yield from entries
 
@@ -374,6 +410,10 @@ def validate_final_manifest_for_g2(manifest_path, repo_root) -> list[str]:
         return [f"manifest_invalid:{exc}"]
     if not isinstance(manifest, Mapping):
         return ["manifest_invalid:not a JSON object"]
+
+    schema_version = manifest.get("schema_version", 1)
+    if schema_version not in (1, 2):
+        problems.append(f"manifest_schema_version_unsupported:{schema_version!r}")
 
     stage = manifest.get("manifest_stage", manifest.get("stage"))
     if stage != "final":
@@ -492,12 +532,16 @@ def validate_final_manifest_for_g2(manifest_path, repo_root) -> list[str]:
 
     hash_entries, hash_problems = _collect_hash_entries(manifest)
     problems.extend(hash_problems)
-    for label, path_str, expected in hash_entries:
+    for label, path_str, expected, hash_basis in hash_entries:
         path = Path(path_str)
         if not path.exists():
             problems.append(f"{label}_missing:{path_str}")
             continue
-        actual = sha256_file(path)
+        actual = (
+            _sha256_text_lf_file(path)
+            if hash_basis == "text_lf"
+            else sha256_file(path)
+        )
         if actual != expected:
             problems.append(f"{label}_hash_mismatch:{path_str}")
 
