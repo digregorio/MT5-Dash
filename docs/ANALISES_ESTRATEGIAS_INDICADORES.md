@@ -26,7 +26,7 @@ O registro começa com o GEZEN. As avaliações anteriores de Kronos e AI Agent 
 | [AEI-001](#aei-001) | 2026-12-12 | GEZEN MTF Candle Intelligence V1.3.3 | `concluida` | `nao_integrar` agora; leitura visual manual plausível | Código fornecido/publicação e triagem local ICT/H4 |
 | [AEI-002](#aei-002) | 2026-12-12 | Under-Zero Cross — H1 EMA20/50 + M15 MACD(12,26,9) | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; eventual pesquisa offline separada exige regras congeladas | Texto fornecido pelo operador e inspeção do código; adendo preserva a tentativa inicial de acesso |
 | [AEI-003](#aei-003) | 2026-12-12 | Swing Breakout Gold 1H Strategy — WillyAlgoTrader v1.0.0 | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; hipótese de rompimento preservada para eventual pesquisa offline autorizada | Pine fornecido, publicação e comparação estática; backtest do autor não reproduzido |
-| [AEI-004](#aei-004) | 2026-12-12 | NY 09:30 Open — reversão do range 08:12–09:12 | `em_analise` | Pendente de conclusão documental; nenhuma integração autorizada | Texto fornecido pelo operador e comparação estática com ORB legado/ICT canônico |
+| [AEI-004](#aei-004) | 2026-12-13 | NY 09:30 Open / laboratório ORB Fade — proposta rev3 | `em_analise` | **G0 aprovado após rev3; implementação G1–G3 e correções R1–R6 validadas só com fixtures sintéticas (448 testes ORB + 12 de contrato, 2026-12-15).** Coorte primária separada de fins de semana/incompletos; nenhuma execução financeira real, calibração empírica completa ou aceite operacional. Próximo passo manual: G1 com manifesto final commitado pelo operador → G2; calibração completa antes de qualquer inferência. | Texto do operador, exports/oráculo locais, contrato canônico, [desenho do laboratório](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) e [plano de correções](superpowers/plans/2026-12-14-revisao-independente-orb-cli.md) |
 
 | [AEI-005](#aei-005) | 2026-12-12 | Backtest modular — economia por ativo/broker | `concluida` offline; aceite operacional não avaliado | `integrar` apenas policy fail-closed e direcionais verificados, sem FX aproximado | Policy aprovada, testes offline e matriz sem runs contaminados |
 | [AEI-006](#aei-006) | 2026-12-12 | DST-shadow — captura no worker e intents sem timestamp | `concluida` offline; holdout não avaliado | `experimentar_em_sombra` somente opt-in; nenhum enforcement | Captura opened/closed em banco separado, sem feed/toast de fechamento e com falha fail-open |
@@ -440,10 +440,557 @@ Somente com autorização posterior para pesquisa isolada e evidência nova:
 ### Acompanhamento
 
 - [x] Consultar índice, análises relacionadas, ADRs e fronteiras vigentes.
-- [ ] Concluir comparação, ambiguidades, alternativas, riscos e decisão fundamentada.
-- [ ] Verificar registro, referências e diff documental antes da entrega.
+- [x] Concluir comparação, ambiguidades, alternativas, riscos e decisão fundamentada.
+- [x] Verificar registro, referências e diff documental antes da entrega.
+
+### Adendo de 2026-12-12 — laboratório de reversão ORB (proposta)
+
+- **Estado / decisão / escopo:** `em_analise`; não integrar ao runtime. O operador
+  escolheu laboratório offline em estágios (abordagem A). O [desenho v1](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md)
+  aguarda revisão e aprovação; a escolha de abordagem não aprova todos os parâmetros.
+- **Fontes novas:** relatório forense ORB Fade/SFP/SMC/iFVG/Judas/SMT/order flow
+  fornecido na conversa; referências [1]–[59] sem bibliografia/URLs, não auditadas.
+  Contrato puro `services/backtest_contract.py`, adapters e `services/research/`
+  consultados em `integration/consolidate-features` @ `c4f1161`.
+- **Base / preservação:** proposta em `feat/orb-reversal-backtest-lab` derivada da
+  integração. A árvore oficial permanece `fix/api-zombie-consolidated`, com trabalho
+  preexistente. Seu registro AEI-004 completo, script, testes e artefatos do estudo
+  original ainda não estão nesta integração; não foram apagados nem substituídos.
+  Portabilidade/reprodução será gate explícito da implementação. A colisão de
+  ADR-017 entre árvores foi identificada e não reconciliada automaticamente.
+
+**Hipótese de valor incremental:** testar se confirmação de retorno/estrutura
+melhora expectativa líquida por oportunidade sobre fade cego, depois de custos,
+falta de fills e risco; não maximizar só a taxa de toque do extremo oposto.
+
+**Existente e alternativa simples:** já há contrato/envelope, persistência e
+infraestrutura de pesquisa; reutilizar partes puras, sem ligar a engine MT5 ou
+legado SMC. O estudo de eventos original permanece controle obrigatório. Fade
+cego/SFP/continuação são controles mais simples para justificar MSS/FVG/iFVG/SMT.
+
+**Método proposto:** seis exports M1 UTC+0 por metadado do operador, convertidos
+para NY com DST; índices rotulados como equivalências NAS100/US500/US30, sem
+prova de contrato. XAUUSD, GBPUSD e BTCUSD separados. Período aproximadamente
+2021-12-12–2026-12-12, último dia possivelmente incompleto. Manifesto/cutoff e
+coortes ainda serão congelados; não houve novo processamento nesta proposta.
+Comparar range PRE e OR15, causalidade no fechamento, execução próxima M1,
+stop/target/cutoff explícitos, ambiguidades conservadoras e custos documentados;
+sem metadados econômicos, líquido fica indisponível ou sensibilidade hipotética.
+Incerteza por semanas, contrastes pareados e correção de múltiplos testes; todos
+os anos já vistos são retrospectivos, não holdout virgem.
+
+**Evidências e limites:** estudo anterior na árvore oficial observou taxas de
+extremo oposto heterogêneas (não win rate negociável); esta proposta não reexecutou
+nem incorporou seus números como evidência no HEAD. Backtest de trades e ganho
+incremental **não testados**. A baseline de infraestrutura focada teve 26 passed
+em 1,22 s (`py -3.14 -m pytest tests/test_backtest_contract.py
+tests/test_backtest_adapters.py tests/test_backtest_matrix.py -q`), sem terminal/
+provider real; não é evidência financeira nem suíte global verde.
+
+**Complexidade / riscos:** múltiplas definições SMC, lookahead de pivôs, ordem
+intrabar desconhecida, qualidade/calendário e busca de parâmetros. Dados OHLC
+não medem DOM/CVD/absorção; O1 não testável. Fonte/base bid/ask e custos históricos
+não verificados impedem recomendar paper. Não importar custos atuais do broker
+para outro feed. O pacote research atual não suporta M1/M3 no contrato global.
+
+**Decisão fundamentada / reabertura:** manter pesquisa pendente, preservar E0 e
+construir primeiro controles simples sob contrato único, sujeito à aprovação do
+desenho. Estrutura só após gates de integridade; não simular order flow por volume
+de ticks. Candidato a paper exige economia, robustez, benefício incremental,
+limites de risco aprovados e futura validação prospectiva. Nenhum runtime,
+alerta, ordem, alteração operacional ou aceite autorizado por este adendo.
+
+#### Adendo complementar de 2026-12-12 — respostas à revisão de planejamento
+
+**Estado:** `em_analise`; desenho consolidado para aprovação, não aprovado. Os
+defaults abaixo são propostas técnicas explicitadas após as perguntas do operador;
+não representam aceitação de parâmetros, execução de testes financeiros ou P&L novo.
+
+- **Amostra / inferência:** 2022–23 para commissioning sem tuning de retorno;
+  2024–26 até a última sessão completa como conjunto retrospectivo primário.
+  Dezoito contrastes globais: F1-PRE−F0-PRE, F1-OR15−F0-OR15 e F1-OR15−controle
+  espelhado por ativo. Testar diferença pareada de R bruto por sessão elegível,
+  `sl_first`, long/short agrupados; zero somente na sessão elegível sem trade.
+  Bootstrap centrado sob H0, bilateral, 10.000 réplicas, seed 4004, blocos de quatro
+  semanas e Holm global α=0,05; blocos 1/8 semanas como sensibilidade.
+  Líquido hipotético é descritivo e não satisfaz gates econômicos. Todos esses
+  anos continuam retrospectivos; a nova família não cria holdout virgem.
+- **Denominadores:** coorte comum por ativo com todos os M1 dos dois ranges
+  PRE/OR15 e 09:30–15:59 NY, segunda–sexta; sem exigir continuidade noturna.
+  PRE 09:12–09:29 incompleto gera flag `unknown`, não exclusão. H1/H4, ATR,
+  midnight e fechamento anterior não são requisitos primários G1–G3.
+  Cobertura futura é seleção ex post declarada, nunca informação para o sinal.
+- **Causalidade / controles:** controle F1-OR15 espelha distâncias a partir da
+  abertura efetiva de entrada, não do close anterior; rejeição do fill F1 também
+  suprime o controle. C0 invalida ao violar o extremo oposto antes da confirmação;
+  primeira barra bilateral consome oportunidade sem trade em F0/F1/C0. F1 aceita
+  primeiro retorno no close das barras 1–3, sem reiniciar relógio; toque do alvo
+  antes/na confirmação cancela por ordem intrabar desconhecida.
+- **Economia / caudas:** sem piso adicional além de risco positivo; publicar
+  caudas e remoção descritiva do 1% de maior |R|. Manter grade de débito fixo
+  0/0,05/0,10/0,20 R e acrescentar 0/0,05/0,10/0,25/0,50% da largura do range,
+  convertido por risco inicial de cada trade. Não são custos verificados e não
+  alteram p-valores primários. Gates de candidato usam líquido documentado base/2×,
+  amostra mínima por candidato e robustez anual, sem pooling entre ativos/versões.
+- **G1 / evidência acessível:** leitura do script e listagem dos artefatos foram
+  verificadas em `C:\Users\aland\Metatrader Dash\MT5-Dash`; o script usa UTC+0
+  convertido por `America/New_York` com DST. Cabeçalhos tabulados dos seis exports
+  contêm DATE/TIME/OHLC/TICKVOL/VOL/SPREAD; unidades auxiliares não foram inferidas.
+  G1 usa tabela diária e `report.json` como resultados canônicos, exige E0 exato
+  em datas/estados/flags/contagens e tolerância absoluta `1e-12` nos números;
+  E0-strict novo exige fixtures próprias. Hashes do script/artefatos e semântica
+  de abertura M1 ainda serão congelados no manifesto G1; falha temporal ou
+  divergência não explicada bloqueia G2. Script e CSVs não foram reexecutados/
+  processados nesta revisão.
+- **Escopo / aprovação:** aprovação futura do desenho cobre os defaults; plano
+  separado vem depois. Após G1, manifesto específico commitado com hash antes de
+  qualquer P&L G2; G1–G3 objetivos fail-stop, sem sign-off intermediário se passam,
+  mas mudança metodológica exige nova versão/aprovação. Isso não dispensa os gates
+  independentes da consolidação/research. Primeira entrega só mercado, SL/TP, gaps e
+  `SESSION_CLOSE`; motor limite e variantes estruturais em G4. S1 ativa limite na
+  M1 após FVG completo com F1 prévio e MSS posterior, até cutoff; I1 exige as três
+  barras pós-início de OR15 e um único close satisfazendo FVG+CISD. G5 e eventual
+  paper continuam decisões humanas, com economia e limites de risco verificados.
+
+- **Resoluções de planejamento:** a implementação toma esta branch/worktree como
+  base; a árvore oficial é apenas oráculo read-only e a colisão ADR-017 só é
+  resolvida antes de merge. Sessões sem calendário versionado permanecem na coorte
+  se tiverem cobertura, com `calendar_unverified`; isso bloqueia G5, não altera
+  denominadores por uma exclusão silenciosa. F1 é o único candidato v1; F0/C0 e
+  controle espelhado são controles. Contraste favorável = efeito bruto positivo
+  e Holm bilateral <0,05; gate líquido exige custos documentados base/2×.
+
+**Decisão / razão / próximo passo:** manter pesquisa pendente de aprovação, pois
+as escolhas acima mudam amostra, frequência, risco e inferência e precisam ser
+congeladas antes de resultados. Alternativas mais simples continuam E0/E15 e
+F0/F1/C0; complexidade estrutural só após integridade G1–G3. Nenhuma evidência nova
+de rentabilidade foi produzida; benefício incremental **não testado**. Aprovação
+explícita do desenho permite elaborar o plano, não iniciar paper ou runtime.
+Fronteiras relacionadas: ADR-001/002/009/010/011/017 de `DECISIONS.md`; nenhuma
+decisão arquitetural/operacional vigente foi alterada por esta proposta.
+
+#### Adendo complementar de 2026-12-12 — fechamento da revisão metodológica
+
+**Estado:** `em_analise`; desenho atualizado, ainda aguardando aprovação humana;
+desempenho e P&L continuam **não testados**.
+
+O desenho foi atualizado para incorporar os fechamentos solicitados na revisão:
+G1 agora usa reprodução exata do oráculo E0, auditoria M1/DST e fixtures como
+critério objetivo, sem transformar a ausência de documentação externa do export
+em bloqueio impossível; contradições temporais e divergências não explicadas
+continuam fail-stop. F0 explicita o toque exato do alvo na barra de sweep, C0
+explicita a precedência de `invalidated_opposite`, e o adapter separa
+`SESSION_CLOSE` fechado de `END`/censura/cancelamento antes de
+`classify_trades()`.
+
+S1/S2 agora cancelam por alvo tocado antes da barra de fill, aplicam a política de
+ordem limite da Seção 7 na própria barra de fill, comparam novo extremo adverso
+pós-F1 ao extremo bruto congelado sem buffer, exigem `t_F1 < t_MSS` e exigem que
+a própria barra MSS de S2 também seja displacement. O DD MTM primário, MAE
+intrabar, DD de trades fechados, desempate da remoção de 1% e bootstrap com
+residual, blocos não sobrepostos e seed independente por contraste também foram
+determinados no desenho. A consequência conservadora de testar `gross R` na
+família primária foi registrada sem autorizar reteste líquido post hoc.
+
+Não houve processamento dos CSVs, execução do oráculo, implementação de G1--G3,
+P&L, runtime ou recomendação de paper. O próximo passo autorizado, após aprovação
+do desenho, é redigir o plano técnico separado de G1--G3 com módulos, schemas,
+CLI, nulabilidades e fixtures; nenhuma decisão desta revisão promove a hipótese.
+
+#### Adendo complementar de 2026-12-12 — validação do parecer independente
+
+**Estado deste adendo:** `concluida` a validação documental do parecer do subagente
+solicitada pelo operador; a investigação AEI-004 permanece `em_analise`.
+Achados confrontados com o desenho, contrato canônico e oráculo oficial read-only;
+sem alterar a spec, executar P&L ou autorizar implementação. **Decisão:** `adiar`
+o aceite final do desenho até resolver as ressalvas e obter aprovação humana.
+
+- [x] Consultar índice/AEI-004, ADRs e referências vigentes.
+- [x] Confrontar achados e separar falhas metodológicas de detalhes do plano/G4.
+- [x] Registrar julgamento fundamentado, limites e verificar o diff documental.
+
+**Veredito desta validação:** o parecer `APROVAR COM RESSALVAS` é tecnicamente
+sustentável como avaliação do desenho, não como autorização para criar o plano
+técnico G1–G3, executar P&L ou implementar. O desenho não está congelado.
+O parecer está majoritariamente correto e as duas ressalvas
+Altas são reais. Como G0 reserva ao desenho as decisões metodológicas e ao plano
+apenas sua tradução técnica, A1/A2 devem ser decididas no desenho antes da sua
+aprovação final; não basta transferi-las ao plano depois de aprovar o desenho.
+
+**Achados confirmados e julgamento:**
+
+1. **Alto — condição temporal de G1/G5 ainda incompleta** (`spec:121-150`,
+   `spec:621-623`). A reprodução de E0 valida conformidade com script/artefatos,
+   não certifica independentemente o relógio de origem nem a semântica de
+   `<DATE> <TIME>` como abertura M1. O `report.json` oficial atribui UTC+0 à
+   metadata informada pelo operador; contém seis âncoras cash-open encontradas
+   para cada export de índices, somente 1/4 âncoras de reabertura GBPUSD
+   encontradas, e nenhuma âncora para BTCUSD/XAUUSD. Fixtures sintéticas
+   verificam a conversão implementada, mas não substituem âncoras independentes
+   dos dados. O desenho deve dizer como falta de âncora/documentação termina
+   (sem cobertura, condição explícita para G5 ou aceitação humana), sem declarar
+   incompatibilidade por ausência. Isso não contradiz a tolerância numérica
+   `1e-12`: são evidências diferentes. Falha em replay e incerteza sobre a
+   semântica de origem devem continuar estados distintos.
+
+2. **Alto — gate OR15 não identifica os contrastes exigidos** (`spec:503-518`,
+   `spec:539-546`, `spec:567-585`). A família contém F1-OR15 vs F0-OR15 e
+   F1-OR15 vs controle espelhado; o gate diz apenas “contraste primário
+   correspondente favorável”. É preciso congelar antes de P&L se OR15 requer
+   ambos ou um contraste previamente designado; exigir ambos, como sugeriu o
+   revisor, é uma alternativa coerente e conservadora, mas não decorre
+   automaticamente do texto atual. PRE tem apenas F1-PRE vs F0-PRE.
+
+3. **Médio — E0-strict precisa de uma definição operacional não-vacuosa**
+   (`spec:191-208`; oráculo `aei004_event_study.py:109-130`). No oráculo, a
+   primeira barra que ultrapassa ambos os extremos já vira `ambiguous`; o
+   código retorna sem classificá-la como trigger direcional. Portanto a frase
+   “M1 do gatilho contém o alvo” pode deixar E0-strict sem diferença nessa
+   primeira barra. Definir se a sensibilidade se refere à barra posterior que
+   toca o extremo oposto, às igualdades (`<`/`<=`, `>`/`>=`) ou a outro evento;
+   E15 também precisa explicitar seu denominador e tratamento de sessões
+   incompletas. O parecer apontou a necessidade de fechar E0/E15, mas não esta
+   interação específica com a máquina real do oráculo.
+
+4. **Médio — matriz de estados do adapter/classificador** (`spec:49-56`;
+   `services/backtest_contract.py:158-205`). `END`/forced-end, `open`,
+   `invalid`, `cancelled` e `unrated` não são categorias equivalentes:
+   `cancelled` é contado pelo contrato como `forced_end`; `invalid` é ignorado
+   sem contador próprio; `unrated` tem contador próprio; `SESSION_CLOSE` normal
+   entra em W/L/BE se fechado e classificado. A spec já exige não enviar
+   cancelados como trades e o plano deve completar a matriz, os totais de
+   reconciliação e o teste dos casos invalid/unrated, sem mudar
+   `classify_trades()` por presunção.
+
+5. **Médio — bootstrap ainda tem pontos que afetam reprodutibilidade/ponderação**
+   (`spec:483-501`, `spec:526-533`, `spec:573-576`). O desenho especifica
+   centramento sob H0 e IC não centrado corretamente em conceito, mas não fixa
+   algoritmo/bytes/endian para converter SHA-256, gerador pseudoaleatório, ou
+   deixa inequívoco se `seed 4004` no cálculo de p-value é seed-base ou seed
+   final derivada por contraste. Além disso, blocos finais menores são
+   sorteados “com reposição até N observações” sem dizer se a seleção é
+   ponderada pelo comprimento: amostragem uniforme de blocos curtos e longos
+   pode sobrerrepresentar a semana residual. O plano não deve escolher isso
+   silenciosamente; congelar o esquema de blocos/amostragem antes de resultados.
+   O IC de R líquido em 2026 do gate também deve apontar para o mesmo método e
+   versão/semente de bootstrap.
+
+6. **Médio — microbordas S1/S2 são de G4, não bloqueiam plano G1–G3**
+   (`spec:275-315`). O revisor identificou corretamente que pivot inclusivo,
+   ATR/quartil degenerado, bordas FVG/CE, contagem dos cinco M1, janela OB e
+   estado após TP não creditado na barra do fill ainda pedem fixtures/regras
+   antes de congelar G4. Não constituem bloqueio metodológico adicional ao plano
+   G1–G3, que continua condicionado à aprovação humana do desenho; tampouco
+   autorizam implementar S1/S2 agora.
+
+7. **Baixo — DD MTM** (`spec:393-398`). A separação de DD MTM, excursão adversa
+   intrabar e curva de trades fechados é adequada; o plano deve tornar
+   reproduzíveis a ordem de construção da curva, marcação da barra de entrada e
+   cálculo peak-to-trough, com fixtures.
+
+**Pontos confirmados como corretos pelo parecer:** separação spec/plano; limites
+de timeframe e contratos research; bordas já escritas de F0/F1/C0; `SESSION_CLOSE`
+versus censura; núcleo S1/S2 e sua separação de G1–G3; família Holm em `gross R`
+e ressalva de não reciclar alpha; gates sem promoção automática e decisão humana
+de G5. A1/A2 bloqueiam declarar o desenho fechado. A criação do plano técnico
+continua subordinada à aprovação humana do desenho revisado, conforme o ciclo
+documental; o plano não pode resolver decisões metodológicas sem nova
+versão/aprovação da spec.
+
+**Limites:** revisão somente documental/estática do texto, contrato e script/
+artefatos já preservados. Nenhum CSV processado, hash refeito, oráculo reexecutado,
+teste ou P&L executado; não há evidência de rentabilidade nova. A spec permanece
+sem alterações nesta validação e aguarda correções/decisões e aprovação humana.
+
+#### Adendo complementar de 2026-12-12 — spec revisada após parecer independente
+
+**Estado:** edição documental solicitada e autorizada pelo operador; investigação
+AEI-004 permanece `em_analise`. **Decisão:** `adiar` aceite final do desenho e
+qualquer integração; registrar defaults técnicos propostos para revisão humana,
+não tratá-los como parâmetros já aprovados. O operador escolheu propor defaults
+diretamente na spec em vez de só listar perguntas e autorizou a edição inline.
+
+**Objeto/fontes:** [desenho v1 revisado](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md),
+parecer validado no adendo anterior, inspeção read-only de
+`C:\Users\aland\Metatrader Dash\MT5-Dash\tools\aei004_event_study.py`
+(`DayState`, linhas 109–130) e
+`C:\Users\aland\Metatrader Dash\MT5-Dash\docs\forensics\evidence\aei004-event-study-2026-12-12\report.json`
+(`protocol.opposite_touch`), além de `services/backtest_contract.py:158-235`.
+São referências locais rastreáveis para portabilidade/reprodução G1, ainda sem
+hashes recalculados nesta edição. Fronteiras ADR-001/002/009/010/011/017 mantidas;
+nenhuma decisão operacional vigente alterada.
+
+**Hipótese de valor incremental / comparação / alternativa simples:** eliminar
+escolhas silenciosas sobre aceitação temporal, contrastes, igualdade/censura e
+bootstrap antes de observar novos resultados. O ganho aqui é auditabilidade,
+não evidência de maior expectativa. E0 preservado e controles F0/F1/C0 seguem
+mais simples que variantes estruturais. Listar só decisões abertas seria menor
+esforço, mas deixaria o revisor sem regra concreta para aprovar/rejeitar.
+
+**Defaults propostos incorporados:**
+- Separar `e0_replay_status` de `source_clock_status`; falta de documentação/
+  âncora permite pesquisa condicional à declaração UTC+0/abertura M1, não prova
+  relógio incorreto nem verificação independente. G5 exige evidência temporal
+  independente por ativo/export. Presença de timestamp em feed contínuo e
+  fixtures sintéticas não satisfazem essa autenticação.
+- OR15 exige ambos os contrastes primários favoráveis; PRE, seu contraste único.
+  Alternativa de um contraste previamente escolhido foi preservada como tradeoff;
+  não haverá seleção post hoc do melhor dos dois.
+- E0-strict suplementar `same_trigger_bar_v1` explicita igualdade na barra
+  unilateral, `intrabar_order_unknown`, toque inclusivo posterior e censura no
+  primeiro gap. E15 ganha completude/denominadores e diagnóstico parcial separado;
+  não substitui o replay original nem converte desconhecidos em fracasso.
+- Matriz de adapter distingue fechados, END, open, cancelled, invalid e unrated,
+  com reconciliação nativa e falha de integridade para censura inesperada na
+  coorte completa. DD MTM tem origem, ordem de saída/marcação e peak-to-trough
+  explícitos. Microbordas S1/S2 são pendências de revisão G4, não código autorizado.
+- Bootstrap proposto fixa PCG64DXSM, chave ASCII/SHA-256 e seed unsigned
+  big-endian dos primeiros 16 bytes; reamostragem anual separada, residual com
+  probabilidade proporcional a sessões e sensibilidade uniforme. Essa escolha
+  é size-biased e não certifica pesos diários uniformes nem ausência de viés.
+  IC líquido 2026 usa o mesmo protocolo não centrado, net base documentado e
+  finalidade própria. Estados degenerados/não avaliáveis não passam gates e
+  não reduzem silenciosamente a família Holm de 18 hipóteses.
+
+**Evidência nova documental / correção de precisão:** o script local inspecionado
+usa violação **estrita** também para o extremo oposto posterior; a metadata do
+`report.json` descreve toque **inclusivo**. Logo a descrição resumida anterior
+de toque não resolve a semântica efetiva. Preservar ambos os originais e exigir
+reconciliação de versão executada/hashes/artefatos em G1; metadata equivocada
+exige errata separada, código divergente exige recuperar gerador ou manter
+`oracle_unreconciled`, bloqueando G2. Não se afirma diferença numérica nos CSVs:
+essa diferença de condição pode ou não afetar as observações reais.
+
+**Custos/riscos:** proposta mais conservadora pode bloquear candidato com
+vantagem só contra um controle, limitar G5 por proveniência e alterar incerteza
+com a regra de blocos. Tais custos estão explícitos e precisam de aprovação;
+não autorizam afrouxar regra após resultados. Mais estados/fixtures aumentam
+trabalho de validação, mas evitam escolher método implicitamente no código.
+
+**Validação / limites / reabertura:** revisão documental e whitespace, sem
+processamento de CSV, oráculo, teste de produto, medição ou P&L novo; desempenho
+**não testado**. Seis ativos continuam separados, UTC+0 → America/New_York;
+nenhum MT5/provider/automação/ordem iniciado. Reabrir decisões mediante correção
+documental fundamentada ou evidência temporal/oráculo nova, versionando antes
+de resultados. O desenho final ainda precisa de aprovação humana explícita;
+só depois será elaborado o plano de implementação G1–G3. O pequeno
+[plano desta edição documental](superpowers/plans/2026-12-12-orb-spec-review-clarifications.md)
+não é esse plano nem autoriza implementação financeira.
+
+#### Adendo complementar de 2026-12-13 — revisão independente pós-revisão da spec
+
+**Estado:** revisão independente executada por subagente fresh-context sobre a spec
+revisada. **Decisão:** `APROVAR COM RESSALVAS` — a spec está metodologicamente
+sólida, mas 7 itens Críticos foram resolvidos no texto e 8 itens Importantes ficam
+explicitamente marcados como "a congelar no manifesto G1".
+
+**Achados Críticos resolvidos:**
+- C1 (temporal upgrade): adicionada regra explícita `declared_only` →
+  `independently_verified` com checklist de documentação + comparação independente.
+- C3 (E0-strict denominador): definido como sessões com trigger unilateral E0 e
+  caminho completo sem gaps; `ambiguous_first_break` e `censored_before_trigger`
+  excluídos do denominador; `intrabar_order_unknown` permanece como categoria própria.
+- C4 (E15 decisão): tabela de decisão explícita para bilateral vs unilateral com
+  igualdade, consumo de oportunidade e busca posterior.
+- C5 (bootstrap delimiter): regra de parsing da string de seed com 6 campos
+  separados por `|`; `statistic_id` construído com `_` interno, sem `|`;
+  `purpose` é o último campo e pode conter `|` internamente.
+- C6 (declared_only flagging): todo output G2–G3 sob `declared_only` deve
+  conter campo `temporal_provenance: "declared_only"` e nota de rodapé.
+- C7 (Holm bootstrap): procedimento per-contrast explicitado — cada contraste
+  executa sua própria reamostragem pareada com seed derivada; 18 p-valores
+  ajustados conjuntamente por Holm.
+
+**Itens Importantes a congelar no manifesto G1** (seção "Itens a congelar no
+manifesto G1" adicionada à spec): encoding/CSV schema, regra de "portar E0",
+unidade de preço, igualdade vs estrita no modelo contínuo, grid de custos primário,
+comportamento `insufficient_blocks` por ano, fixture entrada/saída mesma M1,
+denominador E0-strict com cobertura parcial.
+
+**Limites:** revisão somente documental/estática. Nenhum CSV processado, hash
+refeito, oráculo reexecutado, teste de produto, P&L ou medição executada.
+Desempenho **não testado**. A spec permanece sem aprovação humana de G0.
+O plano G1–G3 continua bloqueado até aprovação explícita.
+
+<a id="aei-004-contrarrevisao"></a>
+
+#### Adendo de 2026-12-13 — contrarrevisão independente da proposta v1 e do parecer forense
+
+**Decisão recomendada: revisar antes de G0 (`NEEDS REVISION`).** A questão continua sendo se F1 acrescenta R por sessão sobre F0 e, em OR15, sobre a direção espelhada. A diferença entre evento e operação, o isolamento offline, a comparação por ativo, o reconhecimento da exploração prévia e a exigência dos dois contrastes OR15 devem ser preservados. O parecer anterior não resolve os conflitos abaixo. Rentabilidade e custos reais **não testados**.
+
+**Versões consultadas em 13/12:** [spec v1](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) local, SHA-256 `EC46C09F625876336377EFA1EFD29B31A1AE3D7591FCF5408BC8A288AAD1D6DC`, em `feat/orb-reversal-backtest-lab` @ `c4f1161`, mesma base observada de `integration/consolidate-features`. Pasta oficial em `fix/api-zombie-consolidated` @ `9d6bcd7`: `docs/forensics/2026-12-13-orb-reversal-backtest-lab-forensic-review.md` local, SHA-256 `4A64DF8B32C48F7762813461BD7DEC4DC205E30DF6C5EF4A4E0C109BCE552DBD`. Estes documentos não estavam rastreados pelos respectivos HEADs. O parecer (linhas 7, 293–304, 447) consolida avaliação anterior; não prova que C1–C7 estejam encerrados.
+
+**Pontos para reabrir antes do aceite:**
+
+1. **Inferência por sessão (spec 650–672, 735–745, 794–803).** Sortear proporcionalmente a `n_j`, incluir o bloco inteiro e truncar pode deslocar a média mesmo após centrar as diferenças. Contraexemplo sintético exato, um ano, dois blocos não vazios A=[1,1], B=[−2], N=3, média por sessão zero, P(A)=2/3. Enumerar até chegar a três observações e cortar o excesso: AA, AB, BA, BBA, BBB têm probabilidades (12,6,6,2,1)/27 e médias (1,0,0,−1,−2). Logo E[média bootstrap]=8/27. Isto demonstra o risco, sem estimar seu tamanho nos exports. Holm não corrige a distribuição nula de entrada. Exigir reamostragem coerente com a média por sessão, validação de centramento, erro tipo I e cobertura com blocos desiguais antes de usar p/IC como gate; alternativa simples enquanto isso: limitar a análise a efeitos descritivos.
+2. **E15 (324–349; parecer 46, 301).** H=110, L=100, primeira M1 high=111 e low=100, seguida de low=99: a prosa dá `trigger_up` com flag e depois `reached`; a tabela encerra como `ambiguous_first_break`. A condição de igualdade é inalcançável no ramo limpo. Formalizar uma única transição e o espelho; sugestão: reservar ambiguidade bilateral a duas violações estritas e manter igualdade como flag na série principal.
+3. **E0-strict (295–307; parecer 42, 300).** Com 6 sucessos, 2 falhas e 2 ordens desconhecidas em caminhos completos, a taxa sobre conhecidos é 75%; com desconhecidos no denominador vira 60%, o limite inferior. Publicar 75% e limites [60%,80%] separadamente; tratar trajetórias com gaps em outra tabela. Definir o caso sem desfechos conhecidos.
+4. **Relógio (181–196; parecer 40, 351–362).** A regra exige documentação E comparação; G5 permite documentação OU comparação. Escolher um predicado único por versão/export. Um deslocamento sistemático de uma M1 pode passar na tolerância de um minuto e confundir abertura com fechamento. Exigir teste que distinga 0 de ±1 minuto e fonte de mesmo instrumento/base ou equivalência demonstrada; não inferir erro de relógio de diferenças de preço entre CFD e futuro.
+5. **Congelamento (523–533, 700–704, 802–803, 841–856, 879–888).** E4 pode mudar um trade (mínima exatamente no SL de um long antes de subir ao TP); E6 já tem regra no corpo e E8 afeta G1 antes do manifesto final. Resolver decisões metodológicas antes do aceite ou exigir aprovação versionada prévia ao seu uso. Deixar no manifesto os fatos dos arquivos e as escolhas técnicas que preservem os resultados. Para a seed (679–690, 739–743, 799), usar uma finalidade por chamada, de enum fechado, e exemplos de bytes/digest em vez de admitir também a lista literal com separadores internos.
+
+**Errata do parecer, sem alterar o original:** nas linhas 349–350, a única âncora GBPUSD encontrada foi 2022-07-03 às 21:00 UTC, não 2022-01-02; 17:00 NY é 22:00/21:00 UTC e 09:30 NY é 14:30/13:30 UTC (inverno/verão). Não foram definidas âncoras dominicais para os índices. Ver `docs/forensics/evidence/aei004-event-study-2026-12-12/report.json:49–60,78–93,111–126,144–159` na árvore oficial. A divergência estrita/inclusiva aparece no próprio `tools/aei004_event_study.py:109–130,381`; o retorno na barra inicial é compatível com a busca posterior de E0. Reconciliar em G1 com `daily_event_rows.csv` e agregados, preservando os originais; sem confirmação numérica nesta revisão. As ressalvas do parecer sobre finitude e `unrated` são procedentes (`services/backtest_contract.py:141–155,193–211` na feature). ADR-012 consta `accepted` na oficial e `pending` na feature; a governança oficial é ADR-019, não uma segunda ADR-017. Reconciliar antes do merge.
+
+**Limites e reabertura:** inspeção documental, código e JSON locais, hashes dos dois documentos e enumeração sintética acima. Sem leitura dos CSVs de preços, replay, teste de produto, P&L ou runtime. Reavaliar G0 quando os casos acima tiverem resultados únicos, com método inferencial validado ou explicitamente descritivo. O bloqueio de G2 por oráculo não reconciliado continua vigente. Sem aceite operacional ou merge.
+
+#### Adendo de 2026-12-13 — correções R01–R09 aplicadas à spec rev2
+
+**Estado:** `em_analise`. **Decisão:** `adiar` — correções documentais incorporadas à spec rev2; aguarda nova revisão independente e aprovação humana explícita (G0). Não constitui autoaprovação.
+
+**Correções aplicadas:**
+
+- **R01 (bootstrap):** substituído o método PPS com truncamento por **HT uniforme** com denominador original fixo `N_y`, blocos de 4 semanas NY, `B_y` sorteios uniformes com reposição, `T*_y = (1/N_y)Σ_b S_y,J_b`. Esperança exata `E[T*_y]=T_y` demonstrada com fixture A=[+1,+1], B=[−2]. Sensibilidade PPS documentada como alternativa não primária. Calibração obrigatória antes de inferência: 5.000 experimentos × 2.000 réplicas, cenários iid/AR(1)/heteroscedástico/Student-t3, erro tipo I `[0,03;0,07]`, cobertura `[0,93;0,97]` para ≥13 blocos. Falha → `uncalibrated_bootstrap`, somente descritivo.
+- **R02 (E15):** tabela corrigida — `ambiguous_first_break` reservado a duas violações estritas (`high > H` E `low < L`). Igualdade no extremo oposto (`low == L` ou `high == H`) na barra do trigger unilateral produz `trigger_up`/`trigger_down` com flag `same_trigger_bar_intrabar_order_unknown` e busca posterior mantida. Fixture H=110, L=100, 09:45 high=111/low=100, 09:46 low=99 → `trigger_up` + flag → `reached`.
+- **R03 (E0-strict):** denominador único — taxa principal = `R/(R+F)`, `null` se `R+F=0`. Limites de identificação `[R/(R+F+U), (R+U)/(R+F+U)]` publicados separadamente. Censura antes/depois do trigger em tabela própria, fora da taxa. Fixture R=6, F=2, U=2 → 75% com limites [60%,80%].
+- **R04 (autenticação temporal):** predicado único **A E B** (documentação da origem **E** comparação temporal independente). Offset zero exato; −1/+1 minuto apenas diagnósticos, nunca escolha do melhor. OHLC match separado de match temporal; CFD vs futuro sem equivalência prévia não autentica preço nem reprova relógio. ≥95% das barras esperadas no universo pré-declarado, ≥2 transições DST/ano, hash/versão registrados. BTC 24/7 sem sessão NY → `declared_only` permanente sem fonte externa.
+- **R05 (congelamento):** E3–E6 e E8 decididos em G0 (não adiados para G1). E1, E2, E7 permanecem no plano G1.
+- **R06 (seeds):** `purpose` restrito a enum fechada `null_p`/`ci`/`ci_net_2026`, um valor por seed, sem `|` interno. Exatamente 5 separadores `|` na string. Fixtures golden com entrada ASCII, digest, seed final e primeiras sequências de índices.
+- **R07 (oráculo):** divergência estrita/inclusiva confirmada no próprio script (linha 381) e no `return` antecipado (linha 124). Procedimento G1: reexecutar hash-pinned, diff linha-a-linha, tolerância `1e-12` apenas em floats, `oracle_unreconciled` bloqueia G2.
+- **R08 (classificador):** validação de finitude e rótulo `pf_state` documentados como responsabilidade do adapter ORB; contrato global não alterado.
+- **R09 (errata forense):** âncoras GBPUSD corrigidas (2022-07-03 21:00 UTC, não 2022-01-02); conversões UTC publicadas com distinção inverno/verão; índices sem âncoras Sunday reopen; ADR-019 é governança oficial, não segunda ADR-017.
+
+**Limites:** correções documentais apenas; nenhum CSV processado, oráculo reexecutado, teste de produto, P&L ou runtime. A validade empírica do bootstrap HT uniforme **não foi testada** — a calibração é exigência de G3 antes de qualquer inferência. A spec rev2 **não está aprovada**; G0 requer nova revisão independente e aceite humano explícito.
 
 ---
+
+<a id="aei-004-rev2"></a>
+
+#### Adendo de 2026-12-13 — revisão focada da rev2 após as correções R01–R10
+
+**Decisão recomendada: adiar G0 (`NEEDS REVISION` pontual).** Estado `em_analise`. Mantida a hipótese de ganho incremental de F1 sobre F0 e, em OR15, também sobre o controle espelhado. O risco residual é aprovar um contraste sem variabilidade estimável ou certificar um relógio sem distinguir abertura de fechamento. Até resolver as regras, limitar a interpretação a efeitos descritivos condicionais.
+
+**Fontes locais (SHA-256):** [spec rev2](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) `934DEF5127D24EBF2286F5380FE88BC94D2A502A4B15D848C6725F8ACCBB8BFB` na feature `feat/orb-reversal-backtest-lab` @ `c4f1161`, mesma base de `integration/consolidate-features`; `docs/forensics/2026-12-13-orb-reversal-backtest-lab-forensic-review.md` `79F9854E56B06F42C3E1246325DE5E7CBDCFCFDAE3C5E1781CF42131C30D4EF0` na pasta oficial `fix/api-zombie-consolidated` @ `9d6bcd7`.
+
+**Conferido:** R01, o HT uniforme elimina o desvio do exemplo anterior: AA/AB/BA/BB dão (4/3, 0, 0, −4/3), média zero. R02, nas 9 combinações de high em {109,110,111} e low em {99,100,101} com H=110 e L=100, cada barra satisfaz uma única linha da tabela E15 (374–392). R03, E0-strict dá 75%, limites [60%,80%] para (6,2,2), censuras separadas (330–345). R06, uma finalidade e cinco separadores na spec (749–763). R09, errata das âncoras no parecer (459–468). O texto antigo de seed e relógio no parecer (432, 472) não deve prevalecer sobre a rev2.
+
+**Critérios para reconsiderar G0:**
+
+1. **R01 — unidade de variância e calibração (733–747, 765–772, 797–805, 854).** Em cada ano sintético 2024–26, usar 13 blocos, cada um com `[2,0]` repetido 5 vezes. Média global 1, diferenças diárias variáveis, mas `Σ(d−1)=0` em todos os blocos. Toda réplica nula vale zero. Sem proteção adicional, a fórmula dá `p=1/10001` e, na primeira posição de Holm, `18/10001`. Exigir `degenerate_variance` quando a estatística reamostrada tiver variância nula, considerando as somas centradas para o teste e as não centradas para o IC. Sem inferência nesse resultado; p calculado `null` e p de gate 1 em Holm. Especificar também a cobertura exigida para o IC anual `ci_net_2026` além da estatística combinada e como aplicar o mínimo de 13 blocos por ano/estatística, inclusive no combinado.
+2. **R04 — identificação do relógio (189–222).** A exigência A e B corrige o conflito. Porém, para minutos 0…59 comparados com −1…60, os offsets −1/0/+1 dão todos 60/60. A advertência sobre timestamps isolados não define o desempate. Exigir evidência independente que discrimine os offsets (evento identificável ou conteúdo comparável), com critério pré-declarado de melhoria material. Empate sem outra evidência discriminante → `declared_only`, G5 bloqueado. Isso não demonstra erro nos exports.
+3. **R05 — autoridade do manifesto (23, 330–345, 628–638, 765–772, 892–902, 930–939).** A lista final mantém E3–E6 e E8 como escolhas em G1, ao contrário do adendo de correções. Tornar explícitas as definições de G0 e registrar sua aplicação em G1, sem reabrir toque inclusivo, custos, elegibilidade do IC ou denominador. E1/E2/E7 podem permanecer no plano.
+
+**Acompanhamento:** R07, reconciliar o oráculo em G1 antes de G2. R08, a spec (87–99) exige R finito e separa `unrated`, mas falta especificar no adapter a rejeição de não finitos antes de classificar e o `pf_state` sem classificados (`services/backtest_contract.py:141–211`). R10, corrigir a menção residual à colisão ADR-017 (125–126 versus 114–120) e reconciliar ADR-012 antes do merge. Revisão documental e enumerações sintéticas somente. Calibração de G3, replay, custos, rentabilidade e produto **não testados**. Sem aceite humano ou merge.
+
+---
+
+<a id="aei-004-rev3"></a>
+
+#### Adendo de 2026-12-13 — revisão pontual da rev3 após a contrarrevisão R01–R10
+
+**Estado:** `em_analise`. **Decisão:** `adiar` G0 até aplicação das correções pontuais abaixo. Esta rev3 é limitada a ajustes metodológicos e editoriais; não redesenha a estratégia nem altera a arquitetura offline, os controles experimentais ou a família Holm.
+
+**Correções aplicadas na rev3:**
+
+- **R01-A (degeneração da unidade reamostrada):** a spec agora detecta `degenerate_variance` quando a variância das somas de bloco relevantes é nula, mesmo com diferenças diárias variáveis. O teste nulo usa somas centradas; o IC usa somas não centradas. Distribuição bootstrap constante não gera IC utilizável para gate; p calculado `null`, p de gate conservador 1 em Holm. Contraexemplo: 13 blocos por ano contendo `[2,0,2,0,2,0,2,0,2,0]` têm soma centrada zero em todos os blocos, produzindo estatística nula constante e p bruto `1/10001` sem proteção — agora bloqueado.
+- **R01-B (calibração anual e mínimo de blocos):** o gate `ci_net_2026` exige calibração específica do IC anual, não apenas do combinado. Mínimo de 13 blocos não vaziosos por ano/estatística; menos de 13 gera `small_block_count` e bloqueia inferência para gate, permitindo apenas efeitos descritivos. Combinado exige todos os anos da partição; `insufficient_blocks` em qualquer ano necessário propaga-se ao combinado. Calibração em G3 inclui cenários com blocos de 5, 13, 26 e 52, com exigência de erro tipo I `[0,03;0,07]` e cobertura `[0,93;0,97]` para cenários ≥13 blocos.
+- **R04-A (evidência temporal discriminante):** a spec agora formaliza desempate entre offsets: empate entre −1/0/+1 sem evento identificável ou conteúdo comparável que discrimine abertura versus fechamento → `declared_only`. Melhoria material é pré-definida como aumento absoluto de pelo menos 1 ponto percentual e pelo menos 5 barras no mesmo denominador. Offset zero confirmado por evento independente identificável ou por alinhamento de conteúdo comparável (OHLC) elegível para verificação; deslocamento sistemático sustentado por evidência independente → `contradicted`; fonte independente indisponível → `declared_only`. Particularmente relevante para BTCUSD e feeds praticamente contínuos.
+- **R05 (reconciliação E1–E8):** a seção final "Itens a congelar no manifesto G1" foi reconciliada com o corpo da spec. E3–E6 e E8 são decididos em G0 (não adiados para G1); E1 (encoding CSV), E2 (reprodução do oráculo) e E7 (fixture de mesma barra) permanecem no plano G1. Toque inclusivo de SL/TP (E4), denominador E0-strict (E8), grid de custos (E5), blocos insuficientes (E6) e unidade de preço (E3) estão definidos no corpo e devem ser registrados no manifesto G1 como decisões aprovadas, não como escolhas futuras.
+- **R08 (contrato adapter ORB):** a spec agora especifica explicitamente no adapter: rejeição de NaN e ±Inf antes da classificação; risco inicial inválido produz falha de integridade; somente `unrated` não pode apresentar `pf_state="all_breakeven"` como resultado econômico válido; `invalid` deve ter registro explícito no ledger de rejeições. Proteção localizada no adapter ORB, sem alteração do contrato global.
+- **R06/R09/R10 (limpeza editorial):** referências antigas de seed e relógio no relatório forense atualizadas; menção residual à colisão ADR-017 corrigida (governança oficial é ADR-019; ADR-017 econômica pertence à integração; divergência ADR-012 permanece pré-condição de merge).
+
+**Limites:** correções documentais apenas. Nenhum CSV processado, oráculo reexecutado, teste de produto, P&L ou runtime MT5 executado. Calibração empírica do bootstrap, cobertura anual, replay do oráculo e desempenho continuam **não testados**. G2 permanece condicionado à reconciliação futura do oráculo em G1; G5 exige autenticação temporal independente por ativo/export. A spec rev3 **não está aprovada**; G0 requer nova revisão independente e aceite humano explícito.
+
+---
+
+<a id="aei-004-parecer-rev3"></a>
+
+#### Adendo de 2026-12-13 — parecer independente localizado da rev3
+
+**Decisão:** `em_analise`; recomendar G0 após uma precisão em R01-B. Aceite humano pendente. A hipótese permanece F1 contra F0 e, em OR15, também contra o controle espelhado. Um intervalo combinado bem calibrado pode ocultar cobertura insuficiente no único ano usado pelo gate econômico. Enquanto faltar validação, manter efeitos descritivos sem promoção.
+
+**Fontes locais:** [spec rev3](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) SHA-256 `8116D1759CF194F2073F6584525B11E93B70E2A1F7A09A7332A63F918F4CEF33` na feature `feat/orb-reversal-backtest-lab` @ `c4f1161`, mesma base de `integration/consolidate-features`. Relatório `docs/forensics/2026-12-13-orb-reversal-backtest-lab-forensic-review.md` na oficial `fix/api-zombie-consolidated` @ `9d6bcd7`, SHA-256 `79F9854E56B06F42C3E1246325DE5E7CBDCFCFDAE3C5E1781CF42131C30D4EF0`, idêntico ao da revisão anterior.
+
+- **R01-A resolvido (803–813).** Repetindo os dados sintéticos da rev2 (2024–26, 13 blocos/ano de `[2,0]` × 5), as 390 observações têm média 1; somas brutas 10 e centradas 0 em todos os blocos. A regra agora exige `degenerate_variance`, p calculado `null`, p de gate 1 em Holm e bloqueio do IC/promoção.
+- **R01-B (15, 761–775, 793–801, 895, 979).** O mínimo de 13 blocos por ano necessário ficou explícito. Preservar a distinção de 793–794: 0–1 `insufficient_blocks`, 2–12 `small_block_count`. A introdução exige calibração anual, mas o procedimento nomeia apenas a estatística combinada e a linha 895 repete o protocolo sem exigir dois resultados separados. Para encerrar: por cenário aplicável com `B_y ≥ 13`, medir e publicar separadamente a cobertura do IC95% combinado e a do IC95% anual `ci_net_2026`, ambas em `[0,93;0,97]`; falha em qualquer uma aciona `uncalibrated_bootstrap`. Exemplo de aceite: 95% combinado e 92% anual deve reprovar. O erro tipo I continua ligado ao teste do contraste. Uniformizar “contagens de blocos” em 895 conforme 764.
+- **R04-A resolvido (195–245).** Minutos 0…59 contra −1…60 devolvem 60/60 nos três offsets. Sem discriminador, `declared_only` e G5 bloqueado. No mesmo denominador a melhoria precisa de ≥5 barras e ≥1 ponto percentual: 4/400 e 5/501 falham, 5/500 satisfaz apenas o limiar quantitativo.
+- **R05 resolvido quanto ao congelamento (971–986).** E3–E6 e E8 constam como definições do desenho; E1/E2/E7 permanecem no plano G1. A distinção ADR-017/019 foi corrigida (118–133); ADR-012 segue para reconciliação antes do merge.
+- **Ressalvas de rastreabilidade:** o adendo anterior descreve R08, mas a matriz da spec (77–103) não explicita rejeitar NaN/±Inf antes de classificar nem suprimir `all_breakeven` econômico quando só houver `unrated`. Registrar no contrato/testes do adapter. A limpeza do relatório oficial não foi confirmada: ainda há texto antigo de seed (432) e relógio (472); prevalecem as regras da rev3.
+
+**Limites:** leitura documental e recálculo dos casos sintéticos, sem testes do produto. Custos, desempenho, replay do oráculo (G1) e calibração empírica (G3) não testados. Sem aceite operacional ou merge.
+
+---
+
+**Fechamento da condição R01-B (2026-12-13)**
+A precisão de calibração dual (IC combinado + IC anual `ci_net_2026`) foi incorporada ao design (lines 761‑801, Seção 8). Ambas coberturas em `[0,93;0,97]` são obrigatórias; falha em qualquer uma aciona `uncalibrated_bootstrap`. Essa alteração fecha R01-B metodologicamente.
+
+---
+<font color="gray"><i>Estado: <b>em_analise</b>. Decisão: <b>APPROVE WITH CONDITION</b> após essa precisão. G0 aguarda aceite humano explícito; oráculo em G1. Nenhum CSV processado, oráculo reexecutado, teste de produto, P&L ou runtime MT5 executado.</i></font>
+
+---
+
+**Fechamento da revisão do plano G1–G3 (2026-12-13)**
+
+Duas revisões independentes identificaram bloqueadores no plano original. O plano foi reescrito (`docs/superpowers/plans/2026-12-13-plano-g1-g3.md`) endereçando todos os pontos:
+
+1. **Bootstrap HT / calibração**: mantido `ny_week_blocks_ht_v1` com denominador original fixo `T*_y = (1/N_y) Σ S_{y,J_b}`; cobertura dual (combinado + anual `ci_net_2026`) obrigatória em `[0,93;0,97]` separadamente; falha em qualquer uma → `uncalibrated_bootstrap` (sem promoção); 13 blocos em 2026 pode reprovar — aceita-se o resultado descritivo, não se afrouxam critérios.
+
+2. **Replay E0**: `replay-e0` valida tanto o script oráculo (hash-pinned) quanto o novo `E0StateMachine` nos mesmos dados; detecção de `oracle_unreconciled` (estrito vs inclusivo); tolerância `1e-12` com tratamento de ULP.
+
+3. **Manifesto G1**: dois estágios — (a) `audit-csv` + `replay-e0` escrevem manifesto **sem commit**; (b) `run-g2` recusa rodar sem manifesto válido (hashes CSVs, oracle script, preserved artifacts, code SHA, tzdata version, parâmetros congelados: buffer, cutoff, janelas, 18 contrastes, seeds, limiares `insufficient_blocks`/`small_block_count`). "Nenhum trade/P&L antes do pré-registro" em vez de "nenhum CSV processado".
+
+4. **Interfaces/contratos**: `ORB_TIMEFRAME_SECONDS` próprio em `services/orb_research/contracts.py` (não muta `services/research`); `zoneinfo` com fallback `pytz` (fingerprint tzdata registrado); timestamps corrigidos via `datetime(..., tzinfo=timezone.utc)`.
+
+5. **Requisitos da spec**: C0, controle espelhado, diagnóstico temporal −1/0/+1 (A+E B), `configuration.py`, `registry.py`, custos `net=null` com grade hipotética, `unrated_only` no adapter, `classify_trades` integration (censored/END não entram em W/L, `SESSION_CLOSE` válido), todos com testes TDD nas tasks correspondentes.
+
+6. **Checklist G2/G3**: G2 aceita `net=null` com motivos + sensibilidades; G3 `ci_net_2026` gate consulta status da calibração (`calibrated=True/False`).
+
+O plano passa nas 5 Review Focus (seed, cobertura dual, degeneração, autenticação temporal, adapter validações). 11 tasks TDD sequenciais; execução recomendada via sub‑agente. Nenhum CSV processado, oráculo reexecutado, P&L calculado ou MT5 iniciado. Aguarda escolha de abordagem de execução antes da Task 1.
+
+#### Retificação de 2026-12-13 — fechamento do plano ainda não validado
+
+O fechamento acima foi registrado prematuramente e **não constitui aceite do plano nem conclusão de G1–G3**. A inspeção de pré-flight posterior confirmou que a reescrita ainda continha imports e fixtures inválidos, exemplos incorretos de relógio/DST, testes vazios ou tautológicos, replay/manifesto incompletos e requisitos sem owner ou teste suficiente. O histórico foi preservado, mas sua afirmação de que todos os pontos estavam endereçados fica retificada por este adendo.
+
+**Estado vigente desta etapa:** plano `em_analise`; Task 1 não despachada; duas novas auditorias independentes somente leitura foram solicitadas contra a spec e as interfaces reais. A implementação só pode começar depois da correção, nova varredura de pré-flight e revisão independente sem bloqueadores. AEI-004 permanece `em_analise`, sem aceite operacional.
+
+**Limites:** trabalho documental; nenhum CSV financeiro processado, oráculo reexecutado, P&L calculado, teste de produto, MT5/provider/automação/ordem/paper trading iniciado. O ledger reproduzível do pré-flight está em `.superpowers/sdd/2026-12-13-plano-g1-g3/progress.md` (artefato local Git-ignored); o plano rastreável permanece em `docs/superpowers/plans/2026-12-13-plano-g1-g3.md`.
+
+#### Adendo de 2026-12-14 — implementação G1–G3 concluída (só sintética)
+
+**Decisão:** implementação offline do laboratório conforme spec rev3 e plano executável (`docs/superpowers/plans/2026-12-13-plano-g1-g3.md`), executada task a task (T1–T10) com implementer fresh, TDD e reviewer fresh por task; T11 = verificação integral + revisão whole-branch. AEI-004 permanece **`em_analise`**, sem aceite operacional. **Não foram executados G1–G3 sobre dados financeiros reais.**
+
+**Entregue (working tree não commitada, branch `feat/orb-reversal-backtest-lab`, BASE `c4f1161`):** pacote isolado `services/orb_research/` (contratos/config/registry, relógio NY/`zoneinfo`, auditoria CSV com header `<>`, eventos E0/E0-strict/E15, replay E0 em três vias + manifesto candidato/final fail-closed, execução F0/F1/C0 + espelhado, adapter para o `classify_trades` real sem mutar contratos globais, bootstrap HT `ny_week_blocks_ht_v1` com seeds PCG64DXSM de 6 campos, calibração dual B≥13 `[0,93;0,97]`, 18 contrastes + Holm + `candidate_gate`, reporting com proveniência temporal A+B e CLI única `tools/orb_research.py`), `config/orb_research_v1.toml`, `tzdata>=2024.1` em `requirements.txt`.
+
+**Evidência (reproduzível):** `py -3.14 -m pytest tests/orb_research -q` → **386 passed** (só fixtures sintéticas/`tmp_path`, oráculo falso, repo git temporário); `py -3.14 -m pytest tests/test_backtest_contract.py -q` → **12 passed**; `git diff <BASE> -- services/research/contracts.py services/backtest_contract.py` vazio; nenhum import de `services/backtest/`/`smart_money_automation`; revisão whole-branch fresh vs BASE: **APPROVED** (0 Critical/Important). `py -3.14 -m pytest tests/research -q` → 44 failed/3 errors **pré-existentes e não relacionados**: `unfingerprinted_dependency: services/dst_shadow_dashboard.py`, arquivo e suite inalterados vs BASE (diff vazio) e sem referência a `orb_research`.
+
+**Limites — `não testado`:** qualquer CSV financeiro real, replay do oráculo real, calibração completa (5000×2000), P&L, cobertura empírica B=13 e proveniência temporal real. Falha de calibração ⇒ `uncalibrated_bootstrap` descritivo sem promovidos, sem afrouxar B=13 nem `[0,93;0,97]`. `net=null` sem custos documentados.
+
+**Próximo passo do operador (manual, fora dos testes):** (1) `tools/orb_research.py audit-csv`/`replay-e0`/`run-g1` sobre exports reais e commitar **manualmente** o manifesto final em `docs/forensics/evidence/orb-reversal-g1/`; (2) `calibrate` completo (protocolo congelado) — se `uncalibrated_bootstrap`, G3 segue só descritivo; (3) só então `run-g2` (recusa sem manifesto final válido) e `run-g3`. Nenhum commit/push/merge foi feito nesta fase.
+
+#### Adendo de 2026-12-14 — correções da revisão independente da CLI/G1–G3
+
+**Revisão e decisão:** a revisão whole-branch posterior classificou o núcleo offline como aprovado com ressalvas, mas marcou a camada CLI/orquestração como **`NEEDS REVISION`** por três achados Important. As correções R1–R4 foram executadas conforme `docs/superpowers/plans/2026-12-14-revisao-independente-orb-cli.md`, sem alterar os gates nem autorizar execução financeira. AEI-004 permanece **`em_analise`**; a conclusão limita-se ao laboratório offline e às fixtures sintéticas.
+
+**Correções e valor incremental:**
+
+1. **Replay E0:** `replay-e0` traduz os seis símbolos por `ASSET_STEMS` para os identificadores de export e preserva o basename; `US100`/símbolo desconhecido são recusados. A equivalência relativo/absoluto fica restrita a `files[i].source_path`; demais campos e basenames divergentes continuam bloqueando. Isso remove falso `oracle_unreconciled` sem reabrir exclusões recursivas.
+2. **Manifesto G1:** decisões E3–E6/E8 são registradas em `G0_DECISIONS`; replay e proveniência temporal derivam de artefatos com hash e de `TemporalEvidence`/`classify_temporal_status`, não de overrides textuais. G2 revalida os seis CSVs, código, decisões, hashes e evidências; `declared_only` sem bundle continua permitido, sem promoção indevida.
+3. **Calibração/G3:** uma alegação `calibrated` exige protocolo 5000×2000, quatro cenários, blocos `(5,13,26,52)`, namespace e recomputação da cobertura dual. Smoke `uncalibrated_bootstrap` permanece descritivo. G3 revalida o manifesto e exige os seis ativos/18 contrastes antes do relatório.
+4. **Métricas e sensibilidades:** o relatório separa DD MTM cronológico do DD de trades fechados, publica `e_r_gross`/`fill_rate`, sensibilidades HT/PPS de 1/8 semanas, `tp_first`, grades hipotéticas, custo de equilíbrio e trim pelos maiores `|gross_r|`. Esses blocos são descritivos e não alimentam Holm, gates ou custos documentados.
+
+**Achado da revisão final e fechamento:** o revisor fresh reproduziu um Important adicional no PPS: médias de blocos constantes podiam gerar réplicas constantes com IC calibrado de largura zero, embora as somas HT variassem. Houve também um Minor: o PPS reutilizava `statistic_id` com sufixo `_ht`. Com TDD, o caso de 13 blocos desiguais e diferenças constantes falhou antes da correção; agora réplicas PPS constantes produzem `degenerate_variance=True`, `ci95=None` e `status="not_evaluable"`, enquanto o HT não degenerado permanece avaliável. Os identificadores/seeds são separados por `_ht` e `_pps`, como exige a spec. A reavaliação independente confirmou ambos resolvidos e retornou **SPEC COMPLIANCE PASS / CODE QUALITY APPROVED**.
+
+**Evidência reproduzível:** `py -3.14 -m pytest tests/orb_research -q` → **445 passed in 209.86s**, exit 0; `py -3.14 -m pytest tests/test_backtest_contract.py -q` → **12 passed in 4.13s**, exit 0. O log final está em `.superpowers/sdd/2026-12-14-revisao-independente-orb-cli/final-full-suite.log` (artefato local Git-ignored); briefs, relatórios e decisões da rodada estão no mesmo diretório local. Revisões R1–R3 não tiveram achados; a revisão final R1–R4 teve o Important/Minor acima, ambos corrigidos e reavaliados.
+
+**Custos, riscos e alternativas:** foram mantidas alterações pontuais na fronteira CLI/manifesto/relatório, sem pooling, sem `US100`, sem mutar contratos globais e sem reabrir o núcleo causal aprovado. A alternativa de confiar em metadados ou aceitar IC degenerado foi rejeitada por afrouxar o fail-closed. Minors documentados como não bloqueantes no plano permanecem adiados; a checagem PPS foi exceção necessária por ter se tornado Important com reprodução.
+
+**Limites — `não testado`:** CSVs financeiros reais, replay do oráculo real, proveniência temporal real, calibração empírica completa 5000×2000, cobertura real com B=13, custos documentados reais, P&L real, MT5/providers/ordens/automação e aceite operacional. Nenhum commit, push ou merge foi realizado. Falha de calibração continua implicando `uncalibrated_bootstrap`, G3 descritivo e nenhum promovido; B=13 e cobertura dual `[0,93;0,97]` permanecem inegociáveis.
+
+**Critério de reabertura:** executar a sequência real somente por decisão manual do operador, com manifesto final validado/commitado, evidência temporal e calibração completa; qualquer divergência de replay, hash, relógio, protocolo, cobertura ou degeneração reabre a análise e bloqueia inferência/promoção.
+
+#### Adendo de 2026-12-15 — coorte primária nos blocos descritivos e degeneração PPS
+
+**Nova revisão independente:** após o fechamento R1–R5, outro revisor confirmou todos aqueles achados corrigidos, mas reproduziu um **Important** novo e um **Minor**. O Important não contaminava Holm ou promoções, mas misturava sessões fora de `primary_common` nas métricas e sensibilidades descritivas; portanto bloqueava a interpretação desses blocos sobre exports reais de sete dias.
+
+**Causa e correção da coorte:** `run_contrasts` já filtrava `OrbSession.primary_common`, porém `run-g3` enviava todos os records de `trades.json` a métricas, `record_sensitivities` e `trim_1pct`, e `curves.json` agregava o mesmo fluxo. Com TDD, uma fixture de seis ativos na terça, sábado completo em BTCUSD e domingo parcial em XAUUSD reproduziu o defeito. Agora:
+
+- métricas, sensibilidades de records e trim usam somente `primary_common` em 2024–2026;
+- `attempt_inventory` preserva o universo integral, enquanto `reporting_cohort` publica totais, incluídos/excluídos e exclusões por ativo/motivo (`weekend`, `incomplete_or_censored`, `outside_2024_2026`, `missing_session`);
+- `curves.json` separa explicitamente `primary_common` e `outside_primary_common`, sem apagar fins de semana ou sessões incompletas e sem misturá-los silenciosamente.
+
+**Causa e correção PPS:** a flag pré-réplica usava somas de bloco HT também para PPS. Uma fixture com somas constantes `[2]*12+[1,1]` e médias PPS variáveis bloqueava o esquema errado. A degeneração agora é avaliada em somas para HT e médias para PPS. O caso inverso permanece fail-closed: réplicas PPS constantes geram `degenerate_variance=True`, `ci95=None` e `status="not_evaluable"`. Nenhum gate ou critério de calibração foi afrouxado.
+
+**Evidência:** os três arquivos afetados tiveram **130 passed**; o revisor fresh executou quatro regressões e um probe G2→G3 com 55 records = 42 primários/13 excluídos, retornando **SPEC PASS / CODE QUALITY APPROVED**, sem Critical/Important/Minor. Verificação final: `py -3.14 -m pytest tests/orb_research -q` → **448 passed in 134.32s**, exit 0; `py -3.14 -m pytest tests/test_backtest_contract.py -q` → **12 passed in 2.74s**, exit 0. Relatório e log locais: `.superpowers/sdd/2026-12-14-revisao-independente-orb-cli/task-R6-report.md` e `task-R6-full-suite.log`.
+
+**Decisão e limites:** correções R6 concluídas apenas no laboratório offline/sintético. AEI-004 permanece **`em_analise`**, sem aceite operacional, commit, push ou merge. Continua **não testado**: CSVs/oráculo real, proveniência temporal real, calibração 5000×2000, cobertura empírica B=13, custos/P&L reais, MT5/providers/ordens/automação. Falha de calibração continua implicando G3 descritivo e nenhum promovido.
 
 <a id="aei-005"></a>
 
