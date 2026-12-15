@@ -48,26 +48,26 @@ Fatos estruturais verificados em 2026-12-13 (re-medir na Task 1):
 
 **Objetivo:** Capturar o estado exato de branches, worktrees, alterações não commitadas e arquivos ignorados antes de qualquer alteração. O inventário de 2026-12-13 já executado contém erros (ver adendo); esta task **re-mede** e fecha as lacunas. Nenhuma alteração no repositório nesta task, exceto escrever o adendo de inventário e cópias de backup **fora** do repo.
 
-- [ ] 1.1 Re-medir branches locais com ahead/behind vs `integration/consolidate-features` e vs `main`, e divergência vs upstream (comando por branch; não confiar só em `for-each-ref`):
+- [x] 1.1 Re-medir branches locais com ahead/behind vs `integration/consolidate-features` e vs `main`, e divergência vs upstream (comando por branch; não confiar só em `for-each-ref`):
       ```powershell
       git -C $Official for-each-ref --format='%(refname:short) %(objectname)' refs/heads/
       git -C $Official rev-list --left-right --count integration/consolidate-features...<branch>
       git -C $Official rev-list --left-right --count main...<branch>
       ```
       Fotografia 2026-12-13 (atrás/à frente vs integração; SHA curto): `feat/backtest-modular-generico 01b74bf 148/0` (upstream +2), `feat/orb-reversal-backtest-lab c4f1161 0/0`, `feature/drex-integration-and-fixes 0872b77 158/2` (upstream divergente: 31 atrás/4 à frente), `feature/dst-shadow-v1 27f6e34 145/0`, `feature/forensic-remediation c3861fc 118/0`, `feature/ict-ai-operational-remediation 699e104 159/0`, `feature/prophet-h4-validation ff146b8 153/0`, `fix/api-zombie-consolidated 9d6bcd7 158/20`, `fix/research-baseline-signature 40a189c 0/1`, `integration/consolidate-features c4f1161 0/0` (upstream +1), `main a5522bf 275/0`, `rescue/backtest-wip-2026-12-10 ec3b0b8 148/1`, `rescue/forensic-ai-2026-12-10 83adeb2 117/1`, `rescue/forensic-econ-2026-12-10 b4966ad 117/0`, `rescue/main-wip-2026-12-10 41ff15b 157/0`, `rescue/mt5-session-2026-12-10 6e4cc14 159/0`, `rescue/ob-proximal-2026-12-10 1550e07 157/0`, `rescue/prophet-wip-2026-12-10 4729b35 152/0`, `research/historical-offline-g1 347520c 108/0`, `review/api-zumbi-2026-12-11 6a15278 158/15`.
-- [ ] 1.2 Listar as 12 worktrees (`git -C $Official worktree list --porcelain`), incluindo a destacada `ict-value-profile-diagnostic` @ `f730d01` (detached, sem branch) e registrando que `$WtInt` está em `fix/research-baseline-signature`.
-- [ ] 1.3 Para **cada** worktree relevante: contagem e lista `git -C <path> status --porcelain --untracked-files=all`. Fotografia 2026-12-13: pasta oficial 75 linhas (24 ` M`, 13 ` D`, 38 `??`); `$WtInt` 1 linha (`?? research-output.txt`, 164 bytes, saída truncada de suíte interrompida — arquivar fora do repo antes de qualquer geração de manifesto, que exige árvore limpa).
-- [ ] 1.4 **Inventariar artefatos ignorados por árvore** (o diretório `docs/research/baselines/` **não existe** na pasta oficial; o aviso `could not open directory` é esperado lá):
+- [x] 1.2 Listar as 12 worktrees (`git -C $Official worktree list --porcelain`), incluindo a destacada `ict-value-profile-diagnostic` @ `f730d01` (detached, sem branch) e registrando que `$WtInt` está em `fix/research-baseline-signature`.
+- [x] 1.3 Para **cada** worktree relevante: contagem e lista `git -C <path> status --porcelain --untracked-files=all`. Fotografia 2026-12-13: pasta oficial 75 linhas (24 ` M`, 13 ` D`, 38 `??`); `$WtInt` 1 linha (`?? research-output.txt`, 164 bytes, saída truncada de suíte interrompida — arquivar fora do repo antes de qualquer geração de manifesto, que exige árvore limpa).
+- [x] 1.4 **Inventariar artefatos ignorados por árvore** (o diretório `docs/research/baselines/` **não existe** na pasta oficial; o aviso `could not open directory` é esperado lá):
       ```powershell
       git -C $WtInt ls-files --others --ignored --exclude-standard -- docs/research/baselines/
       git -C $Official check-ignore -v docs/research/baselines/2026-12-10-integration-sources.json
       ```
       Registrar a proposta vigente **só em `$WtInt`**: `2026-12-10-integration-sources.json`, 102.064 bytes, SHA-256 `fbc20fe7048e30efca65833182f2a34c5ca363bdc8551fef3b7bef6815f9511d`, 634 fontes (47 added / 118 superseded / 469 unchanged vs predecessor 2026-12-03), `commit=40a189c…`, `status=proposed`, `hash_basis=mixed`, `approval_reference=""`. A proposta invalidada de 633 fontes (pré-assinatura `68e88a97…`, pós-assinatura `5e046bb3…`, commit `c4f1161`) **não existe mais como arquivo** (foi sobrescrita no mesmo caminho); seu SHA sobrevive como texto no registro tracked `docs/forensics/2026-12-10-research-baseline-approval.md`. `scripts/audit_backtest_economics_history.py` está **dentro** das 634; `tests/backtest/test_backtest_economics_policy.py` está **fora** (causa raiz na Task 2).
-- [ ] 1.5 Backup **fora do repositório**, verificado por tamanho/SHA (nunca literal não expandido):
+- [x] 1.5 Backup **fora do repositório**, verificado por tamanho/SHA (nunca literal não expandido):
       - `git -C $Official bundle create <TEMP>\mt5-dash-backup-<stamp>.bundle --all` e `git bundle verify`. Fotografia 2026-12-13: bundle existente `…\Temp\mt5-dash-backup-20261213-090628.bundle`, **42.409.600 bytes**, verificado.
       - **Cópia externa da proposta de 634 fontes** a partir de `$WtInt` (feita em 2026-12-13: `C:\Users\aland\AppData\Local\Temp\mt5-dash-ignored-backup-corrected-20261213-095339\2026-12-10-integration-sources.json`, SHA idêntico `fbc20fe7…f9511d`). O diretório antigo `mt5-dash-ignored-backup-20261213-090643` está **VAZIO** — a afirmação anterior de que os ignorados foram copiados era falsa. Re-verificar a cópia antes de remover `$WtInt`.
       - Governança: `…\Temp\mt5-dash-gov-backup-20261213-090643\` contém `STATUS.md`, `DECISIONS.md`, `ANALISES_ESTRATEGIAS_INDICADORES.md` (cópias da WT suja).
-- [ ] 1.6 Escrever/atualizar **adendo datado** em `.superpowers/sdd/2026-12-12-consolidation-cleanup/inventory/inventory-2026-12-13-corrected-addendum.md` (nunca editar o inventário original). Cada seção com timestamp próprio de medição.
+- [x] 1.6 Escrever/atualizar **adendo datado** em `.superpowers/sdd/2026-12-12-consolidation-cleanup/inventory/inventory-2026-12-13-corrected-addendum.md` (nunca editar o inventário original). Cada seção com timestamp próprio de medição.
 
 **Critério de conclusão:** adendo registrado, bundle verificado, cópia externa do JSON de 634 com SHA conferido, nenhuma alteração no repo além do adendo.
 
@@ -83,14 +83,14 @@ Fatos estruturais verificados em 2026-12-13 (re-medir na Task 1):
 
 Pré-condições: árvore de `$WtInt` limpa — arquivar `research-output.txt` para TEMP (cópia, depois remover o arquivo da worktree) e confirmar `git -C $WtInt status --porcelain --untracked-files=all` vazio **sem** apagar a cópia externa do JSON de 634 (Task 1.5; o JSON é ignorado, não aparece no status, mas bloqueia regeneração por recusar sobrescrita).
 
-- [ ] 2.1.1 (RED) Em `tests/research/test_hash_basis.py`, adicionar asserções que falham hoje: (a) `tests/backtest/test_backtest_economics_policy.py` pertence à clausura do gerador e aos nomes do loader; (b) `scripts/audit_backtest_economics_history.py` pertence aos nomes do loader; (c) um manifesto consolidado datado presente é incluído na união do loader (2.1.3). Rodar só esses testes e confirmar RED.
-- [ ] 2.1.2 (GREEN mínimo) Editar, somente nestes pontos:
+- [x] 2.1.1 (RED) Em `tests/research/test_hash_basis.py`, adicionar asserções que falham hoje: (a) `tests/backtest/test_backtest_economics_policy.py` pertence à clausura do gerador e aos nomes do loader; (b) `scripts/audit_backtest_economics_history.py` pertence aos nomes do loader; (c) um manifesto consolidado datado presente é incluído na união do loader (2.1.3). Rodar só esses testes e confirmar RED.
+- [x] 2.1.2 (GREEN mínimo) Editar, somente nestes pontos:
       - `scripts/build_research_baseline.py:93` — incluir `"tests/backtest"` na tupla de pastas declaradas (a pasta tem 5 `.py`: `test_backtest_economics_policy.py`, `test_engine_close_trade.py`, `test_engine_equity_curve.py`, `test_metrics_contract.py`, `test_sharpe_v1.py`; a clausura expande imports a partir deles).
       - `scripts/build_research_baseline.py:21,144-163` — parametrizar a saída: manter `OUTPUT` como **default** (compatibilidade) e aceitar `--output <caminho sob docs/research/baselines/>`; `write_manifest(repository, output=None)` mantém a recusa de sobrescrever arquivo existente (hoje `:149-150`). A Task 5 depende disto; sem isto, gerar `2026-12-13-…json` é inexequível.
       - `services/research/baseline_manifest.py:30` — incluir `"tests/backtest"` na tupla de pastas; `:11-19` — adicionar `"scripts/audit_backtest_economics_history.py"` a `_EXPLICIT_SOURCES` (espelho do gerador).
       - `services/research/baseline_manifest.py:10,26-29` — unir também, se presente, `docs/research/baselines/2026-12-13-consolidated-sources.json` (mesmo padrão de `if is_file(): names.update(...)`). **Declarado explicitamente:** o loader ignora os campos `commit`/`status`/`hash_basis` do JSON e re-hasheia os bytes atuais; ele não valida assinatura. Assinatura é registro de governança, não portão do loader.
-- [ ] 2.1.3 (GREEN) Rodar os testes novos + suíte research relevante afetada; confirmar verde. Nenhuma mudança de produção além de 2.1.2; nenhum skip novo.
-- [ ] 2.1.4 Commit pequeno e separado **na branch `fix/research-baseline-signature`** (branch de feature existente derivada da integração; não criar branch nova para isto), com mensagem indicando o fechamento `tests/backtest`. Sem `git add -A`:
+- [x] 2.1.3 (GREEN) Rodar os testes novos + suíte research relevante afetada; confirmar verde. Nenhuma mudança de produção além de 2.1.2; nenhum skip novo.
+- [x] 2.1.4 Commit pequeno e separado **na branch `fix/research-baseline-signature`** (branch de feature existente derivada da integração; não criar branch nova para isto), com mensagem indicando o fechamento `tests/backtest`. Sem `git add -A`:
       ```powershell
       git -C $WtInt add scripts/build_research_baseline.py services/research/baseline_manifest.py tests/research/test_hash_basis.py
       git -C $WtInt commit -m "fix(research): attest tests/backtest closure and parameterize manifest output"
@@ -99,19 +99,19 @@ Pré-condições: árvore de `$WtInt` limpa — arquivar `research-output.txt` p
 
 ### 2.2 Regeneração da proposta sobre HEAD limpo
 
-- [ ] 2.2.1 Confirmar cópia externa do JSON de 634 verificada (Task 1.5) e árvore limpa em `$WtInt`. Remover a cópia **ignorada** da worktree (o gerador recusa sobrescrever `OUTPUT`): primeiro confirmar SHA da cópia externa == `fbc20fe7…f9511d`, só então remover o arquivo da worktree.
-- [ ] 2.2.2 Gerar a nova proposta (caminho default, compatível com o loader atual):
+- [x] 2.2.1 Confirmar cópia externa do JSON de 634 verificada (Task 1.5) e árvore limpa em `$WtInt`. Remover a cópia **ignorada** da worktree (o gerador recusa sobrescrever `OUTPUT`): primeiro confirmar SHA da cópia externa == `fbc20fe7…f9511d`, só então remover o arquivo da worktree.
+- [x] 2.2.2 Gerar a nova proposta (caminho default, compatível com o loader atual):
       ```powershell
       py -3.14 scripts/build_research_baseline.py --repository $WtInt
       ```
       (executar com `$WtInt` como diretório de trabalho). Registrar: novo SHA-256 do JSON, contagens **recalculadas** (esperado total > 634 pela pasta `tests/backtest`; não reutilizar 47/118/469), `hash_basis` agregado, `commit` = HEAD pós-2.1.4. Os deltas são vs predecessor `2026-12-03-integration-sources.json` (review base `15bb796`, `build_research_baseline.py:20-22,83`), **não** vs a proposta de 634. Guardas existentes valem: árvore limpa obrigatória (`:42-45`), fontes precisam estar no HEAD (`:102-105`), LF/CRLF misto dentro de um arquivo falha (`:108-110`).
-- [ ] 2.2.3 Arquivar cópia externa datada da nova proposta (pré-assinatura) com SHA registrado. Ela é a identidade que será pedida em aprovação.
+- [x] 2.2.3 Arquivar cópia externa datada da nova proposta (pré-assinatura) com SHA registrado. Ela é a identidade que será pedida em aprovação.
 
 ### 2.3 Gates sobre a nova proposta (HEAD limpo, em `$WtInt`)
 
-- [ ] 2.3.1 Research: `py -3.14 -m pytest -q -ra -m "not live_provider" tests/research tests/test_research_dashboard.py tests/test_research_api.py` → **0 failed, 0 errors** (skips pré-existentes nomeados, se houver).
-- [ ] 2.3.2 Global: `py -3.14 -m pytest -q -m "not live_provider"` → **0 failed, 0 errors**. As 42F+3E anteriores eram `unfingerprinted_dependency` da causa raiz acima; se restar qualquer ocorrência, **parar** (não prosseguir para aprovação). Suíte global é longa (~1000s na evidência anterior): rodar sem timeout artificial e sem citá-la pela metade.
-- [ ] 2.3.3 Node/build (comandos reais; `package.json` só tem `dev/build/preview/start` — **não existe `npm test`**):
+- [x] 2.3.1 Research: `py -3.14 -m pytest -q -ra -m "not live_provider" tests/research tests/test_research_dashboard.py tests/test_research_api.py` → **0 failed, 0 errors** (skips pré-existentes nomeados, se houver).
+- [x] 2.3.2 Global: `py -3.14 -m pytest -q -m "not live_provider"` → **0 failed, 0 errors**. As 42F+3E anteriores eram `unfingerprinted_dependency` da causa raiz acima; se restar qualquer ocorrência, **parar** (não prosseguir para aprovação). Suíte global é longa (~1000s na evidência anterior): rodar sem timeout artificial e sem citá-la pela metade.
+- [x] 2.3.3 Node/build (comandos reais; `package.json` só tem `dev/build/preview/start` — **não existe `npm test`**):
       ```powershell
       node --test tests/*.test.mjs
       npm run build
@@ -120,35 +120,35 @@ Pré-condições: árvore de `$WtInt` limpa — arquivar `research-output.txt` p
 
 ### 2.4 Aprovação humana da proposta exata
 
-- [ ] 2.4.1 Apresentar ao operador: SHA-256 pré-assinatura, `commit`, contagens, `hash_basis`, e evidência 2.3. Pedir autorização **explícita para aquele SHA**.
-- [ ] 2.4.2 Sem aprovação explícita: **travar** — nenhum commit de assinatura, merge ou checkout. A aprovação de 633 fontes (invalidada) ou de qualquer outro HEAD **não** é herdada.
+- [x] 2.4.1 Apresentar ao operador: SHA-256 pré-assinatura, `commit`, contagens, `hash_basis`, e evidência 2.3. Pedir autorização **explícita para aquele SHA**.
+- [x] 2.4.2 Sem aprovação explícita: **travar** — nenhum commit de assinatura, merge ou checkout. A aprovação de 633 fontes (invalidada) ou de qualquer outro HEAD **não** é herdada.
 
 ### 2.5 Assinatura em commit separado (muta o JSON; branch research)
 
 Mecânica correta (padrão da assinatura invalidada, `docs/forensics/2026-12-10-research-baseline-approval.md`): a assinatura muda **somente** dois campos do JSON — `status: proposed → approved` e `approval_reference: "" → <caminho do .md de aprovação>` — mantendo `source_manifest`, `commit`, deltas e `hash_basis` semanticamente idênticos. O `.md` sozinho **não** entrega o manifesto: o JSON está ignorado por `.gitignore:54 (*.json)` e nunca foi trackeado; o commit de assinatura precisa de `git add -f` no JSON.
 
-- [ ] 2.5.1 Criar **novo** registro `docs/forensics/2026-12-13-research-baseline-approval.md` (não sobrescrever o registro de 633). Conteúdo mínimo: SHA pré-assinatura, `commit`, contagens, `hash_basis`, evidência 2.3, declaração de que a aprovação cobre exatamente aqueles bytes e não é aceite operacional/live.
-- [ ] 2.5.2 Mutar o JSON (script curto): carregar, alterar só os dois campos, regravar com `json.dumps(..., indent=2, sort_keys=True) + "\n"` (mesma forma do gerador `:151-154`). Calcular e registrar o SHA **pós-assinatura** no `.md` antes de commitar (mutação determinística).
-- [ ] 2.5.3 Commit separado, só assinatura (autorização explícita; substituir `<id>` por referência real antes):
+- [x] 2.5.1 Criar **novo** registro `docs/forensics/2026-12-13-research-baseline-approval.md` (não sobrescrever o registro de 633). Conteúdo mínimo: SHA pré-assinatura, `commit`, contagens, `hash_basis`, evidência 2.3, declaração de que a aprovação cobre exatamente aqueles bytes e não é aceite operacional/live.
+- [x] 2.5.2 Mutar o JSON (script curto): carregar, alterar só os dois campos, regravar com `json.dumps(..., indent=2, sort_keys=True) + "\n"` (mesma forma do gerador `:151-154`). Calcular e registrar o SHA **pós-assinatura** no `.md` antes de commitar (mutação determinística).
+- [x] 2.5.3 Commit separado, só assinatura (autorização explícita; substituir `<id>` por referência real antes):
       ```powershell
       git -C $WtInt add docs/forensics/2026-12-13-research-baseline-approval.md
       git -C $WtInt add -f docs/research/baselines/2026-12-10-integration-sources.json
       git -C $WtInt commit -m "docs(research): sign baseline proposal (human-approval-2026-12-13-<id>)"
       ```
-- [ ] 2.5.4 Verificar `git -C $WtInt ls-files docs/research/baselines/` lista o JSON trackeado e que o diff do commit tocou só o `.md` novo + os dois campos do JSON.
+- [x] 2.5.4 Verificar `git -C $WtInt ls-files docs/research/baselines/` lista o JSON trackeado e que o diff do commit tocou só o `.md` novo + os dois campos do JSON.
 
 ### 2.6 Merge da feature research na integração
 
 Hoje a integração está **sem checkout**. Sequência exequível (cada passo com `-C $WtInt`; autorização explícita antes do merge):
 
-- [ ] 2.6.1 Confirmar JSONs seguros fora da worktree (cópia externa 1.5 + JSON agora trackeado). Confirmar `$WtInt` limpo.
-- [ ] 2.6.2 Assumir a integração em `$WtInt` e mergear `--no-ff`:
+- [x] 2.6.1 Confirmar JSONs seguros fora da worktree (cópia externa 1.5 + JSON agora trackeado). Confirmar `$WtInt` limpo.
+- [x] 2.6.2 Assumir a integração em `$WtInt` e mergear `--no-ff`:
       ```powershell
       git -C $WtInt switch integration/consolidate-features
       git -C $WtInt merge --no-ff fix/research-baseline-signature -m "merge: research baseline signed (human-approval-2026-12-13-<id>)"
       ```
       A branch research fica temporariamente sem checkout (correto; commits preservados).
-- [ ] 2.6.3 Confirmar ancestralidade (`git -C $WtInt merge-base --is-ancestor fix/research-baseline-signature integration/consolidate-features`) e rodar gates rápidos pós-merge (research + node/build; global completo roda na Task 4/6 — se rodar aqui, registrar o resultado integral, nunca parcial).
+- [x] 2.6.3 Confirmar ancestralidade (`git -C $WtInt merge-base --is-ancestor fix/research-baseline-signature integration/consolidate-features`) e rodar gates rápidos pós-merge (research + node/build; global completo roda na Task 4/6 — se rodar aqui, registrar o resultado integral, nunca parcial).
 
 **Critério da Task 2:** correção 2.1 commitada, proposta regenerada aprovada por SHA exato, assinatura separada entregue (`.md` + JSON via `-f`), research mergeado na integração, gates sem failed/errors.
 
@@ -160,20 +160,20 @@ Hoje a integração está **sem checkout**. Sequência exequível (cada passo co
 
 ### 3.1 Verificações sobre a integração pós-Task 2 (HEAD contém `c4f1161`)
 
-- [ ] **D1b (G2/economia):** `services/economics_policy.py` — `resolve(symbol, server, account_currency)` com igualdade normalizada exata de server/currency e bloqueio `symbol_not_verified`/mismatch (fail-closed, sem FX aproximado). Testes: `tests/backtest/test_backtest_economics_policy.py` verdes dentro do gate global da Task 2.3.2.
-- [ ] **D2 (DST-shadow):** `config.py:202` — `DST_SHADOW_FILTERS_ENABLED` default `"false"` (opt-in). Captura só de closed trades sem feed/toast é comportamento de `services/ict/alert_worker.py`/serviços correlatos já na integração (commit `6b6f1f7`); verificar por teste existente nomeado, não por inspeção solta.
-- [ ] **D3 (open_sig):** `services/ict/alert_worker.py` `intent_inputs(open_sig)` (~`:1364-1369`) trata `open_sig` sem `time` como inacionável/expira sem chamar provider; teste correspondente nomeado e verde.
-- [ ] **D4 (Drex):** testes `tests/test_drex_*.py` na integração usam chave fake + mocks, sem alteração de produção e sem skips novos (evidência da integração `c4f1161`); confirmar contagem de skipped inalterada no gate global.
-- [ ] Se qualquer item falhar: criar **uma** branch `fix/<slug>` derivada da integração **em `$WtInt`** (`git -C $WtInt switch -c fix/<slug> integration/consolidate-features`), corrigir com TDD, merge `--no-ff` autorizado, gates. Não abrir as quatro branches preventivamente.
+- [x] **D1b (G2/economia):** `services/economics_policy.py` — `resolve(symbol, server, account_currency)` com igualdade normalizada exata de server/currency e bloqueio `symbol_not_verified`/mismatch (fail-closed, sem FX aproximado). Testes: `tests/backtest/test_backtest_economics_policy.py` verdes dentro do gate global da Task 2.3.2.
+- [x] **D2 (DST-shadow):** `config.py:202` — `DST_SHADOW_FILTERS_ENABLED` default `"false"` (opt-in). Captura só de closed trades sem feed/toast é comportamento de `services/ict/alert_worker.py`/serviços correlatos já na integração (commit `6b6f1f7`); verificar por teste existente nomeado, não por inspeção solta.
+- [x] **D3 (open_sig):** `services/ict/alert_worker.py` `intent_inputs(open_sig)` (~`:1364-1369`) trata `open_sig` sem `time` como inacionável/expira sem chamar provider; teste correspondente nomeado e verde.
+- [x] **D4 (Drex):** testes `tests/test_drex_*.py` na integração usam chave fake + mocks, sem alteração de produção e sem skips novos (evidência da integração `c4f1161`); confirmar contagem de skipped inalterada no gate global.
+- [x] Se qualquer item falhar: criar **uma** branch `fix/<slug>` derivada da integração **em `$WtInt`** (`git -C $WtInt switch -c fix/<slug> integration/consolidate-features`), corrigir com TDD, merge `--no-ff` autorizado, gates. Não abrir as quatro branches preventivamente. **Nao acionado: nenhum item falhou; nenhuma branch de correcao foi necessaria.**
 
 ### 3.2 D5 — Salvamento da governança (branch própria, escopo fechado)
 
 Fonte: árvore **suja** da pasta oficial. Destino: branch `docs/governance-adr019-salvage` criada em `$WtInt` a partir da integração pós-Task 2.
 
-- [ ] 3.2.1 **Transplantar** o texto da ADR-019 de `$Official\docs\DECISIONS.md` (único lugar onde existe) para o `docs/DECISIONS.md` da integração, **depois** da ADR-018, como seção nova. Não copiar o arquivo WT por cima (ele não tem ADR-017/018).
-- [ ] 3.2.2 Reconciliar ADR-012: comparar o corpo ADR-012 da WT suja com o da integração (diff por seção); em divergência, registrar a divergência no commit/PR da branch e aplicar a regra vigente (integração prevalece, salvo deliberação contrária registrada). Idem para a seção de governança de branches em `AGENTS.md`: comparar WT (untracked na pasta oficial) com a versão da integração e transplantar somente o que falta, sem apagar regras da integração.
-- [ ] 3.2.3 Atualizar `docs/STATUS.md` da branch registrando: integração pós-research, ADR-019 transplantada, estado sujo da pasta oficial e ponteiro para a Task 6 (disposição completa). Não declarar checkout oficial concluído.
-- [ ] 3.2.4 Gates documentais cabíveis verdes, commit e merge `--no-ff` autorizados na integração (em `$WtInt`).
+- [x] 3.2.1 **Transplantar** o texto da ADR-019 de `$Official\docs\DECISIONS.md` (único lugar onde existe) para o `docs/DECISIONS.md` da integração, **depois** da ADR-018, como seção nova. Não copiar o arquivo WT por cima (ele não tem ADR-017/018).
+- [x] 3.2.2 Reconciliar ADR-012: comparar o corpo ADR-012 da WT suja com o da integração (diff por seção); em divergência, registrar a divergência no commit/PR da branch e aplicar a regra vigente (integração prevalece, salvo deliberação contrária registrada). Idem para a seção de governança de branches em `AGENTS.md`: comparar WT (untracked na pasta oficial) com a versão da integração e transplantar somente o que falta, sem apagar regras da integração.
+- [x] 3.2.3 Atualizar `docs/STATUS.md` da branch registrando: integração pós-research, ADR-019 transplantada, estado sujo da pasta oficial e ponteiro para a Task 6 (disposição completa). Não declarar checkout oficial concluído.
+- [x] 3.2.4 Gates documentais cabíveis verdes, commit e merge `--no-ff` autorizados na integração (em `$WtInt`).
 
 ### 3.3 D1a — deadband TP (verificação pós-merge, Task 4)
 
@@ -202,25 +202,25 @@ Se a re-medição mostrar arquivo **fora** dessas listas: parar e consultar o op
 
 Estado verificado: integração tem chaves 1–17, `SCHEMA_VERSION=17`; zombie tem 1–16 + **18** (DDL de convergência que re-executa DDLs backtest + backfill `alert_keys_seen`), `SCHEMA_VERSION=18`. Não há colisão de número. Resolução obrigatória no merge: manter **1–18 completos** (17 da integração + 18 do zombie) e `SCHEMA_VERSION=18`; conferir idempotência da 18 sobre banco já na 17.
 
-- [ ] Testes nomeados verdes sobre: banco novo (fresh), banco na v17 com upgrade, banco na v18: `tests/test_sqlite_store.py`, `tests/test_ict_vp_storage.py` (ambos na lista de conflitos).
+- [x] Testes nomeados verdes sobre: banco novo (fresh), banco na v17 com upgrade, banco na v18: `tests/test_sqlite_store.py`, `tests/test_ict_vp_storage.py` (ambos na lista de conflitos).
 
 ### 4.3 Merge principal
 
-- [ ] 4.3.1 Em `$WtInt` (integração assumida, limpa), com autorização explícita:
+- [x] 4.3.1 Em `$WtInt` (integração assumida, limpa), com autorização explícita:
       ```powershell
       git -C $WtInt merge --no-ff fix/api-zombie-consolidated -m "merge: api-zombie-consolidated (20 commits)"
       ```
-- [ ] 4.3.2 Resolver os 9 conflitos arquivo a arquivo, manualmente (nunca `--ours`/`--theirs` em bloco). Se surgir conflito em `docs/DECISIONS.md`, preservar ADR-001–019 e parar em divergência não coberta por 3.2.2.
-- [ ] 4.3.3 Revisar semanticamente os 8 auto-mergeados de 4.1.
-- [ ] 4.3.4 Gates pós-merge **integrais** (comandos separados; PowerShell 5.1 não aceita `&&`):
+- [x] 4.3.2 Resolver os 9 conflitos arquivo a arquivo, manualmente (nunca `--ours`/`--theirs` em bloco). Se surgir conflito em `docs/DECISIONS.md`, preservar ADR-001–019 e parar em divergência não coberta por 3.2.2.
+- [x] 4.3.3 Revisar semanticamente os 8 auto-mergeados de 4.1.
+- [x] 4.3.4 Gates pós-merge **integrais** (comandos separados; PowerShell 5.1 não aceita `&&`):
       ```powershell
       py -3.14 -m pytest -q -m "not live_provider"
       node --test tests/*.test.mjs
       npm run build
       ```
       Critério: 0 failed / 0 errors; contagens de Node/build **observadas** (não 101/459 por decreto). Não existe `tests/test_links.py`; não inventar gate de links — checagem de links, se exigida, é script separado localizado por busca e citado pelo caminho real. `py -3.14` é o launcher correto no Windows (`python -3.14` falha com `Unknown option: -3`).
-- [ ] 4.3.5 Verificar D1a (Task 3.3).
-- [ ] 4.3.6 Se gate falhar: **não** declarar concluído. Merge não publicado: ou abortar antes do commit de merge (`git -C $WtInt merge --abort`, só com conflitos por resolver) ou, já mergeado localmente, reverter por decisão registrada do operador. Sem push em nenhum caso sem autorização.
+- [x] 4.3.5 Verificar D1a (Task 3.3).
+- [x] 4.3.6 Se gate falhar: **não** declarar concluído. Merge não publicado: ou abortar antes do commit de merge (`git -C $WtInt merge --abort`, só com conflitos por resolver) ou, já mergeado localmente, reverter por decisão registrada do operador. Sem push em nenhum caso sem autorização. **Nao acionado: os gates passaram; nenhum abort/revert foi necessario.**
 
 **Critério da Task 4:** zombie ancestral da integração, 9 conflitos resolvidos com evidência, chaves 1–18/`SCHEMA_VERSION=18` íntegros, gates integrais verdes, D1a verificado.
 
@@ -230,15 +230,15 @@ Estado verificado: integração tem chaves 1–17, `SCHEMA_VERSION=17`; zombie t
 
 **Objetivo:** Sobre o HEAD final (research + governança + zombie mergeados), gerar manifesto **aditivo datado**, testar, aprovar por SHA exato distinto, assinar em commit separado. Depende da Task 2.1.2 (`--output` + união no loader); sem ela, esta task é inexequível.
 
-- [ ] 5.1 Pré-condições: integração em `$WtInt`, árvore limpa (`status --porcelain --untracked-files=all` vazio; JSONs trackeados da Task 2 não sujam), gates da Task 4 verdes.
-- [ ] 5.2 Gerar (arquivo **novo**, recusa sobrescrita; não apaga o de 2026-12-10 nem aprovações anteriores):
+- [x] 5.1 Pré-condições: integração em `$WtInt`, árvore limpa (`status --porcelain --untracked-files=all` vazio; JSONs trackeados da Task 2 não sujam), gates da Task 4 verdes.
+- [x] 5.2 Gerar (arquivo **novo**, recusa sobrescrita; não apaga o de 2026-12-10 nem aprovações anteriores):
       ```powershell
       py -3.14 scripts/build_research_baseline.py --repository $WtInt --output docs/research/baselines/2026-12-13-consolidated-sources.json
       ```
       Registrar SHA-256, `commit` (HEAD consolidado), contagens vs predecessor 2026-12-03 (review base `15bb796` — **não** vs proposta de 634), `hash_basis` agregado, `approval_reference=""`. Confirmar que `tests/backtest/test_backtest_economics_policy.py` e `scripts/audit_backtest_economics_history.py` estão em `source_manifest`. Arquivar cópia externa pré-assinatura com SHA.
-- [ ] 5.3 Gates: research e global (`-m "not live_provider"`, 0F/0E), `node --test tests/*.test.mjs`, `npm run build` (contagens observadas).
-- [ ] 5.4 Nova aprovação humana explícita **deste SHA** (distinta das anteriores). Sem ela: travar; manifesto permanece proposta não assinada.
-- [ ] 5.5 Assinatura: novo registro `docs/forensics/2026-12-13-consolidated-baseline-approval.md`; mutar **somente** `status`+`approval_reference` do JSON consolidado (padrão 2.5, SHA pós-assinatura registrado no `.md`); branch própria a partir da integração em `$WtInt`:
+- [x] 5.3 Gates: research e global (`-m "not live_provider"`, 0F/0E), `node --test tests/*.test.mjs`, `npm run build` (contagens observadas).
+- [x] 5.4 Nova aprovação humana explícita **deste SHA** (distinta das anteriores). Sem ela: travar; manifesto permanece proposta não assinada.
+- [x] 5.5 Assinatura: novo registro `docs/forensics/2026-12-13-consolidated-baseline-approval.md`; mutar **somente** `status`+`approval_reference` do JSON consolidado (padrão 2.5, SHA pós-assinatura registrado no `.md`); branch própria a partir da integração em `$WtInt`:
       ```powershell
       git -C $WtInt switch -c fix/research-baseline-final-signature integration/consolidate-features
       git -C $WtInt add docs/forensics/2026-12-13-consolidated-baseline-approval.md
@@ -270,30 +270,30 @@ Sem essa disposição completa e árvore limpa, **não** há checkout (6.3).
 
 ### 6.2 STATUS final (antes do checkout, em branch própria)
 
-- [ ] 6.2.1 Branch `docs/status-final-reconciliation` em `$WtInt` a partir da integração: atualizar `docs/STATUS.md` com HEAD consolidado, ancestralidades, gates observados, tabela de destinos (6.4) e ressalva de que o checkout oficial é o passo seguinte. Commit + merge `--no-ff` autorizados. (Nunca commit direto na integração; nunca editar STATUS pós-checkout fora de branch própria mergeada.)
+- [x] 6.2.1 Branch `docs/status-final-reconciliation` em `$WtInt` a partir da integração: atualizar `docs/STATUS.md` com HEAD consolidado, ancestralidades, gates observados, tabela de destinos (6.4) e ressalva de que o checkout oficial é o passo seguinte. Commit + merge `--no-ff` autorizados. (Nunca commit direto na integração; nunca editar STATUS pós-checkout fora de branch própria mergeada.)
 
 ### 6.3 Ordem de checkout (a ordem importa: JSONs fora da worktree antes de removê-la)
 
-- [ ] 6.3.1 Backup refrescado (bundle `--all` verificado + cópias externas dos JSONs de 2026-12-10 e consolidado com SHA conferido vs `git -C $WtInt ls-files`).
-- [ ] 6.3.2 Confirmar em `$WtInt`: limpo, integração assumida, gates da Task 5 verdes.
-- [ ] 6.3.3 Ancestralidade:
+- [x] 6.3.1 Backup refrescado (bundle `--all` verificado + cópias externas dos JSONs de 2026-12-10 e consolidado com SHA conferido vs `git -C $WtInt ls-files`).
+- [x] 6.3.2 Confirmar em `$WtInt`: limpo, integração assumida, gates da Task 5 verdes.
+- [x] 6.3.3 Ancestralidade:
       ```powershell
       git -C $WtInt merge-base --is-ancestor fix/api-zombie-consolidated integration/consolidate-features
       git -C $WtInt merge-base --is-ancestor fix/research-baseline-signature integration/consolidate-features
       ```
       (exit 0 = ancestral; sem `&&`).
-- [ ] 6.3.4 Remover a worktree auxiliar (só agora, com JSONs seguros):
+- [x] 6.3.4 Remover a worktree auxiliar (só agora, com JSONs seguros):
       ```powershell
       git -C $Official worktree remove $WtInt
       ```
       A partir daqui a integração está checkout em nenhum lugar.
-- [ ] 6.3.5 Confirmar pasta oficial limpa após 6.1 e então:
+- [x] 6.3.5 Confirmar pasta oficial limpa após 6.1 e então:
       ```powershell
       git -C $Official switch integration/consolidate-features
       git -C $Official status --porcelain --untracked-files=all
       git -C $Official branch --show-current
       ```
-- [ ] 6.3.6 Gates finais **na pasta oficial**: global `-m "not live_provider"`, `node --test tests/*.test.mjs`, `npm run build` (contagens observadas registradas no STATUS via branch docs se divergirem).
+- [x] 6.3.6 Gates finais **na pasta oficial**: global `-m "not live_provider"`, `node --test tests/*.test.mjs`, `npm run build` (contagens observadas registradas no STATUS via branch docs se divergirem).
 
 ### 6.4 Destino registrado (20 branches + detached + 12 worktrees)
 

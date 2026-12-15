@@ -58,7 +58,7 @@
 - Consumes: backup de 2026-12-14; HEAD integração `0842f0a`; HEAD zumbi `9d6bcd7`.
 - Produces: pasta oficial limpa na integração, com `1M Data/` ainda não ignorada (só aparece como `?? 1M Data/`), árvore suja preservada apenas no backup; evidência do estado.
 
-- [ ] **Step 1: Re-verificar backup e refs**
+- [x] **Step 1: Re-verificar backup e refs**
 
 Run:
 ```powershell
@@ -74,7 +74,7 @@ git log -1 --oneline integration/consolidate-features
 ```
 Expected: bundle `okay`; `copied=56 deleted=13 skipped=6`; os 2 hashes de `dirty_ignored` conferem com `Get-FileHash` dos arquivos em `dirty_ignored/`; branch atual `fix/api-zombie-consolidated`; HEAD `9d6bcd7`; integração `0842f0a`. Se o backup não conferir, criar novo backup completo (incluindo `dirty_ignored`) antes de prosseguir.
 
-- [ ] **Step 2: Re-medir conflitos do merge zumbi (não congelar lista antiga)**
+- [x] **Step 2: Re-medir conflitos do merge zumbi (não congelar lista antiga)**
 
 Run:
 ```powershell
@@ -82,7 +82,7 @@ git merge-tree --write-tree --name-only --no-messages integration/consolidate-fe
 ```
 Expected: exit `1` com exatamente os 9 arquivos listados em "Estado verificado" (além da primeira linha do OID da árvore). Se aparecer arquivo fora da lista, **parar** e consultar o operador.
 
-- [ ] **Step 3: Conferir hashes dos 56 arquivos copiados e normalizar a árvore oficial**
+- [x] **Step 3: Conferir hashes dos 56 arquivos copiados e normalizar a árvore oficial**
 
 Run (verifica que cada arquivo sujo atual existe em `$Bak\dirty` com os mesmos bytes; se algum divergir, parar):
 ```powershell
@@ -120,7 +120,7 @@ git status --porcelain --untracked-files=all
 ```
 Expected: status mostra apenas `?? "1M Data/"` (ou os 6 CSVs) **e** `?? docs/superpowers/plans/2026-12-14-consolidation-operational-unblock.md` (este plano, criado após o backup; cópia já salva em `$Bak\dirty\`); nenhum outro `M`/`D`/`??`. Não usar `git clean`.
 
-- [ ] **Step 4: Trocar a pasta oficial para a integração e confirmar base do backend**
+- [x] **Step 4: Trocar a pasta oficial para a integração e confirmar base do backend**
 
 Run:
 ```powershell
@@ -144,7 +144,7 @@ Expected: branch `integration/consolidate-features`; `git status` vazio exceto `
 - Consumes: 6 CSVs locais em `1M Data/` (742.027.339 bytes; não copiados no backup por tamanho, permanecem no lugar).
 - Produces: regra `/1M Data/` no `.gitignore` mergeada na integração; CSVs fora do índice e invisíveis no status.
 
-- [ ] **Step 1: Criar branch e adicionar a regra**
+- [x] **Step 1: Criar branch e adicionar a regra**
 
 Run:
 ```powershell
@@ -156,7 +156,7 @@ Editar `.gitignore` acrescentando ao final:
 /1M Data/
 ```
 
-- [ ] **Step 2: Verificar que os CSVs estão ignorados e não rastreados**
+- [x] **Step 2: Verificar que os CSVs estão ignorados e não rastreados**
 
 Run:
 ```powershell
@@ -166,7 +166,7 @@ git status --porcelain --untracked-files=all
 ```
 Expected: `check-ignore` aponta `.gitignore` com `/1M Data/`; `git ls-files` vazio; status mostra no máximo `.gitignore` modificado e o plano `2026-12-14-consolidation-operational-unblock.md` como `??` — nenhum CSV listado.
 
-- [ ] **Step 3: Commit e merge na integração**
+- [x] **Step 3: Commit e merge na integração**
 
 Run:
 ```powershell
@@ -197,7 +197,7 @@ Expected: merge criado; `check-ignore` confirma a regra; status mostra apenas es
 - Consumes: cópias em `$Bak\dirty\...` (árvore suja oficial) e conteúdo atual da integração (ADR-001–018, STATUS research).
 - Produces: `AGENTS.md` e `.cursorrules` com a regra ADR-019/AEI; `docs/DECISIONS.md` com ADR-001–019 coexistindo; decisão sobre ADR-012 registrada; STATUS/README reconciliados sem perder conteúdo da integração nem addenda úteis da árvore suja.
 
-- [ ] **Step 1: Criar branch e inspecionar divergências antes de editar**
+- [x] **Step 1: Criar branch e inspecionar divergências antes de editar**
 
 Run:
 ```powershell
@@ -208,7 +208,7 @@ git diff --no-index -- .cursorrules "$Bak\dirty\.cursorrules"
 ```
 Expected: divergências visíveis. Regra de resolução: **nunca copiar `$Bak\dirty\docs\DECISIONS.md` inteiro por cima** (ele não tem ADR-017/018). Transplantar apenas a seção `## ADR-019` para depois da ADR-018, preservando ADR-001–018 da integração.
 
-- [ ] **Step 2: Aplicar governança e registrar ADR-012**
+- [x] **Step 2: Aplicar governança e registrar ADR-012**
 
 - `docs/DECISIONS.md`: manter ADR-001–018 verbatim; acrescentar `## ADR-019 - Main preservada, integração única; feature só concluída no merge` com texto da árvore suja, atualizando referência de base/estado para a realidade pós-limpeza (sem apagar motivos históricos).
 - `AGENTS.md`: manter seções da integração e acrescentar a seção `## Estrutura de branches e definição de concluído (regra permanente)` da árvore suja (itens 1–8), ajustando apenas ponteiros datados se necessário.
@@ -217,7 +217,7 @@ Expected: divergências visíveis. Regra de resolução: **nunca copiar `$Bak\di
 - `docs/README.md`, `docs/OFFICIAL_SOURCE_OF_TRUTH.md`, `docs/STATUS.md`: reconciliar por seção mantendo o estado mais novo da integração (research assinado, HEADs, docs mais recentes) e os addendos da árvore suja aplicáveis; declarar explicitamente o estado de transição até a Task 7. Não sobrescrever docs/README/STATUS/forenses com versões antigas do backup.
 - `docs/ANALISES_ESTRATEGIAS_INDICADORES.md`: reconciliação bidirecional — a integração já contém AEI-001..AEI-006 (AEI-004 resumida/incompleta); o backup tem AEI-001..AEI-004, porém com o **Adendo de medição — 2026-12-12 da AEI-004**. Preservar AEI-005 e AEI-006 da integração e incorporar **apenas** o adendo/tabela de medição da AEI-004 vindo do backup, sem sobrescrever o arquivo inteiro nem alterar conclusões; não criar AEI novo.
 
-- [ ] **Step 3: Verificar coerência documental**
+- [x] **Step 3: Verificar coerência documental**
 
 Run:
 ```powershell
@@ -229,7 +229,7 @@ git status --short
 ```
 Expected: sem erro de whitespace; ADR-017, ADR-018 e ADR-019 presentes; regra de branches em `AGENTS.md`; apenas arquivos desta task modificados.
 
-- [ ] **Step 4: Commit e merge na integração**
+- [x] **Step 4: Commit e merge na integração**
 
 Run:
 ```powershell
@@ -267,7 +267,7 @@ Expected: merge concluído sem conflito; `git status` limpo.
 - Consumes: backup `$Bak\dirty` e `$Bak\dirty_ignored` (inclui os 2 JSONs de evidência) e a lista fechada de 12 caminhos ausentes acima.
 - Produces: somente esses documentos/evidências/planos preservados no repositório via integração, sem downgrade documental; ferramenta AEI-004 e teste no HEAD da integração.
 
-- [ ] **Step 1: Branch docs e restauração apenas dos caminhos ausentes**
+- [x] **Step 1: Branch docs e restauração apenas dos caminhos ausentes**
 
 Run:
 ```powershell
@@ -288,7 +288,7 @@ foreach ($p in @(
 ```
 Copiar de `$Bak\dirty\...` os 9 documentos/planos/specs listados em **Files** (incluindo `docs/superpowers/plans/2026-12-14-consolidation-operational-unblock.md`) + `docs/forensics/evidence/aei004-event-study-2026-12-12/daily_event_rows.csv`; copiar de `$Bak\dirty_ignored\` os 2 JSONs (`docs/forensics/evidence/aei004-event-study-2026-12-12/report.json` e `docs/forensics/2026-11-17-tp-asset-economics.json`). Total: exatamente os 12 caminhos de docs/evidências listados em Files. Não copiar `$Bak\dirty\AGENTS.md`, `.cursorrules`, `docs/DECISIONS.md`, `docs/ANALISES...` (já tratados na Task 3) nem `1M Data/`. Não tocar em nenhum dos 45 caminhos já existentes na integração.
 
-- [ ] **Step 2: Verificar que só houve adições e versionar os 2 JSONs explicitamente**
+- [x] **Step 2: Verificar que só houve adições e versionar os 2 JSONs explicitamente**
 
 Run:
 ```powershell
@@ -300,7 +300,7 @@ git diff --cached --name-status
 ```
 Expected: todas as entradas do diff staged são `A` (adições), nenhum arquivo existente alterado/deletado, incluindo os 2 JSONs (forçados com `-f` pela regra do AGENTS de rastrear evidências reproduzíveis). Se aparecer `M`/`D` em caminho já existente, **parar** e revisar (não fazer downgrade).
 
-- [ ] **Step 3: Commit docs e merge**
+- [x] **Step 3: Commit docs e merge**
 
 Run:
 ```powershell
@@ -310,7 +310,7 @@ git merge --no-ff docs/official-tree-docs-salvage -m "merge: official-tree docum
 ```
 Expected: merge concluído; `git status --porcelain --untracked-files=all` vazio (o plano agora é rastreado; `1M Data` ignorada).
 
-- [ ] **Step 4: Branch do utilitário AEI-004, teste e merge**
+- [x] **Step 4: Branch do utilitário AEI-004, teste e merge**
 
 Run:
 ```powershell
@@ -340,7 +340,7 @@ Expected: merge concluído; suíte do arquivo verde no HEAD da integração.
 - Consumes: integração com Tasks 2–4 mergeadas; branch zumbi `9d6bcd7`.
 - Produces: zumbi ancestral da integração; migrations 1–18 com `SCHEMA_VERSION = 18`; conflitos resolvidos sem `--ours`/`--theirs` em bloco; gates verdes.
 
-- [ ] **Step 1: Re-medir conflitos e iniciar merge**
+- [x] **Step 1: Re-medir conflitos e iniciar merge**
 
 Run:
 ```powershell
@@ -351,7 +351,7 @@ git merge --no-ff fix/api-zombie-consolidated -m "merge: api-zombie-consolidated
 ```
 Expected: árvore limpa antes do merge; conflitos exatamente os 9 arquivos previstos (mais eventual conflito documental resolvido manualmente, preservando Task 3). Se aparecer arquivo fora da lista, **parar** e consultar o operador.
 
-- [ ] **Step 2: Resolver conflitos arquivo a arquivo**
+- [x] **Step 2: Resolver conflitos arquivo a arquivo**
 
 Regras mínimas:
 - `services/storage/sqlite_store.py`: manter migrations 1–18 completas (17 da integração `backtest_*` + 18 de convergência `alert_keys_seen`/backtest), `SCHEMA_VERSION = 18`; conferir idempotência fresh/v17/v18.
@@ -366,7 +366,7 @@ Regras mínimas:
   - `src/main.jsx`, `src/lib.jsx`, `services/automation_watch.py`, `tests/test_dema_supertrend_board.py`, `tests/test_server_side_tp.py`: revisar hunks dos dois lados e manter ambas as funcionalidades.
 - Nota de ambiente: `git merge-tree --write-tree` precisa de permissão de escrita em `.git/objects` (por isso a lista de conflitos foi medida no shell normal, não em sandbox restrito); se `py -3.14` não resolver no shell usado, usar `C:\Users\aland\AppData\Local\Programs\Python\Python314\python.exe`.
 
-- [ ] **Step 3: Gates específicos antes do commit de merge**
+- [x] **Step 3: Gates específicos antes do commit de merge**
 
 Run:
 ```powershell
@@ -374,7 +374,7 @@ py -3.14 -m pytest tests/test_sqlite_store.py tests/test_ict_vp_storage.py tests
 ```
 Expected: verde, incluindo migração fresh/v17/v18 e deadband TP. Corrigir antes de concluir o merge.
 
-- [ ] **Step 4: Concluir merge e verificar ancestralidade**
+- [x] **Step 4: Concluir merge e verificar ancestralidade**
 
 Run:
 ```powershell
@@ -398,7 +398,7 @@ Expected: exit `0`; status limpo; `services/storage/sqlite_store.py` com `SCHEMA
 - Consumes: integração limpa e estável após Task 5; `scripts/build_research_baseline.py --output` (já implementado em `be6c20c`); loader que une `2026-12-13-consolidated-sources.json` se presente.
 - Produces: proposta consolidada aprovada e assinada em commit separado, mergeada na integração; preserva aprovações anteriores de 2026-12-10 e 2026-12-14.
 
-- [ ] **Step 1: Gerar proposta sobre HEAD consolidado limpo**
+- [x] **Step 1: Gerar proposta sobre HEAD consolidado limpo**
 
 Run:
 ```powershell
@@ -408,7 +408,7 @@ py -3.14 scripts/build_research_baseline.py --repository "C:\Users\aland\Metatra
 ```
 Expected: gerador aceita árvore limpa e cria novo arquivo (recusa sobrescrita); registrar SHA-256, `commit`, contagens vs predecessor 2026-12-03, `hash_basis` agregado, `approval_reference=""`; confirmar presença de `tests/backtest/test_backtest_economics_policy.py` e `scripts/audit_backtest_economics_history.py` em `source_manifest`. Arquivar cópia externa pré-assinatura com SHA.
 
-- [ ] **Step 2: Gates completos na HEAD consolidada**
+- [x] **Step 2: Gates completos na HEAD consolidada**
 
 Run:
 ```powershell
@@ -419,11 +419,11 @@ npm run build
 ```
 Expected: 0 failed/0 errors em todos; registrar contagens observadas (não reutilizar 921/2843/101/459 de outra HEAD). Skips ambientais nomeados permitidos apenas se pré-existentes; não converter falha em skip.
 
-- [ ] **Step 3: Aprovação humana do SHA exato (GATE — parar e esperar)**
+- [x] **Step 3: Aprovação humana do SHA exato (GATE — parar e esperar)**
 
 Apresentar ao operador **juntos**: (a) SHA-256 exato do JSON pré-assinatura, (b) `commit` do HEAD consolidado, (c) `delta_counts` contra o predecessor `2026-12-03-integration-sources.json` (`15bb796`) + lista dos novos `tests/`/`tools/` atestados (incluindo `tests/test_aei004_event_study.py`, `tools/aei004_event_study.py` e os arquivos novos trazidos pelo zumbi), (d) `hash_basis` agregado, (e) contagens reais dos 4 gates (avisar que a suíte global em `4f7ad9e` levou ~3h04min; não usar timeout curto e não citar contagens de outra HEAD). Sem aprovação explícita daquele SHA, **parar**: não assinar, não mergear e registrar o bloqueio no STATUS (não declarar consolidação concluída). A aprovação de 699 fontes de 2026-12-14 não é herdada.
 
-- [ ] **Step 4: Assinatura em commit separado e merge (LF obrigatório no Windows)**
+- [x] **Step 4: Assinatura em commit separado e merge (LF obrigatório no Windows)**
 
 Após aprovação explícita:
 ```powershell
@@ -452,7 +452,7 @@ Expected: JSON consolidado rastreado (`git ls-files`), diff do commit de assinat
 - Consumes: integração final com Tasks 2–6 mergeadas; pasta oficial em `integration/consolidate-features`.
 - Produces: `docs/STATUS.md` reconciliado no HEAD final; pasta oficial limpa na integração; worktree auxiliar removida; gates finais observados; `1M Data/` ignorada e fora do índice.
 
-- [ ] **Step 1: Atualizar STATUS final em branch própria**
+- [x] **Step 1: Atualizar STATUS final em branch própria**
 
 Run:
 ```powershell
@@ -466,7 +466,7 @@ git switch integration/consolidate-features
 git merge --no-ff docs/status-final-reconciliation -m "merge: final consolidated status reconciliation"
 ```
 
-- [ ] **Step 2: Limpar worktree auxiliar e branches mergeadas autorizadas**
+- [x] **Step 2: Limpar worktree auxiliar e branches mergeadas autorizadas**
 
 Verificar antes de remover que a worktree está limpa e não tem JSON ignorado exclusivo:
 ```powershell
@@ -477,7 +477,7 @@ git worktree remove $Wt
 ```
 Expected: worktree limpa e sem JSON exclusivo (manifesto de 2026-12-10 está rastreado na integração); remoção OK. Depois, somente com autorização, remover com `git branch -d` as branches já mergeadas/ancestrais (`chore/ignore-1m-data`, `docs/governance-adr019-salvage`, `docs/official-tree-docs-salvage`, `feat/aei004-event-study-salvage`, `fix/research-baseline-final-signature`, `fix/research-baseline-signature`, `fix/api-zombie-consolidated`, `docs/status-final-reconciliation`), preservando `rescue/*` e as branches fora de escopo listadas no plano-mãe. Conferir com `git branch --no-merged integration/consolidate-features`: após as Tasks 2–6 devem restar **4** branches não mergeadas (`feature/drex-integration-and-fixes`, `rescue/backtest-wip-2026-12-10`, `rescue/forensic-ai-2026-12-10` e `review/api-zumbi-2026-12-11`; `fix/api-zombie-consolidated` já é ancestral após a Task 5 e pode ser removida com `git branch -d`); não apagar trabalho não autorizado nem as outras worktrees listadas.
 
-- [ ] **Step 3: Confirmar pasta oficial, `.gitignore` e estado limpo**
+- [x] **Step 3: Confirmar pasta oficial, `.gitignore` e estado limpo**
 
 Run:
 ```powershell
@@ -490,7 +490,7 @@ git merge-base --is-ancestor fix/api-zombie-consolidated integration/consolidate
 ```
 Expected: branch `integration/consolidate-features`; status vazio; `git ls-files` vazio; `check-ignore` aponta `/1M Data/`; ancestralidade exit `0`.
 
-- [ ] **Step 4: Gates finais na pasta oficial**
+- [x] **Step 4: Gates finais na pasta oficial**
 
 Run:
 ```powershell
