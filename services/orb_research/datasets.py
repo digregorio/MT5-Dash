@@ -30,16 +30,26 @@ Contrato iter vs. audit (decisao da Task 2, documentada e testada):
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from services.orb_research.clock import ny_datetime
 from services.orb_research.contracts import OrbBar
 from services.research.contracts import ResearchError
 
-__all__ = ["EXPECTED_HEADER", "CsvAudit", "iter_csv_bars", "audit_csv", "sha256_file"]
+__all__ = [
+    "EXPECTED_HEADER",
+    "CsvAudit",
+    "HighLowBar",
+    "iter_csv_bars",
+    "iter_csv_high_low",
+    "audit_csv",
+    "sha256_file",
+]
 
 EXPECTED_HEADER = (
     "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>"
@@ -73,6 +83,43 @@ class CsvAudit:
     bad_ohlc: int
     unaligned_seconds: int
     header_ok: bool
+    bad_ohlc_ny_dates: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class HighLowBar:
+    """Barra minima para E0: epoch + high/low (o oraculo ignora open/close).
+
+    Existe para reproduzir o oraculo mesmo quando open/close do export sao
+    incoerentes com high/low; essas linhas nunca entram na execucao G2.
+    """
+
+    epoch_utc: int
+    high: float
+    low: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.epoch_utc, int) or isinstance(self.epoch_utc, bool):
+            raise ResearchError(
+                "invalid_orb_bar",
+                f"epoch_utc must be int, got {self.epoch_utc!r}",
+            )
+        for name, value in (("high", self.high), ("low", self.low)):
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(float(value))
+                or float(value) <= 0
+            ):
+                raise ResearchError(
+                    "invalid_orb_bar",
+                    f"{name} must be finite > 0, got {value!r}",
+                )
+        if float(self.low) > float(self.high):
+            raise ResearchError(
+                "invalid_orb_bar",
+                f"high/low incoherent: requires low <= high, got {self.low!r} > {self.high!r}",
+            )
 
 
 def sha256_file(path: str | Path) -> str:
@@ -172,13 +219,23 @@ def _read_header(handle, path: str | Path) -> bool:
     return True
 
 
-def iter_csv_bars(path: str | Path) -> Iterator[OrbBar]:
+def iter_csv_bars(
+    path: str | Path,
+    *,
+    skip_invalid_ohlc: bool = False,
+    invalid_sink: list | None = None,
+) -> Iterator[OrbBar]:
     """Itera ``OrbBar`` do TSV MT5 em ``path``; fail-closed com linha.
 
     Header exato obrigatorio (linha 1); cada linha malformada --
     estrutural ou OHLC rejeitado por ``OrbBar`` -- levanta
     ``ResearchError('invalid_csv_row')`` citando a linha fisica.
     Linhas em branco sao ignoradas (mas contam na numeracao fisica).
+
+    ``skip_invalid_ohlc=True`` existe somente para execucao G2 apos a
+    auditoria: a linha incoerente e registrada em ``invalid_sink`` como
+    ``(line_no, epoch_utc, detail)`` e omitida; o chamador deve excluir a
+    sessao NY inteira e comprovar que a data estava no manifesto.
     """
     with open(path, encoding="utf-8-sig", newline="") as handle:
         _read_header(handle, path)
@@ -190,7 +247,30 @@ def iter_csv_bars(path: str | Path) -> Iterator[OrbBar]:
                 yield _to_orb_bar(raw)
             except ResearchError as exc:
                 detail = exc.message or str(exc)
+                if skip_invalid_ohlc:
+                    if invalid_sink is not None:
+                        invalid_sink.append((line_no, raw.epoch_utc, detail))
+                    continue
                 raise _invalid_row(line_no, detail) from exc
+
+
+def iter_csv_high_low(path: str | Path) -> Iterator[HighLowBar]:
+    """Itera high/low do TSV mesmo com open/close incoerentes (replay E0).
+
+    O oraculo AEI-004 usa somente ``<HIGH>``/``<LOW>``; esta via reproduz
+    exatamente o que ele observa. High/low ainda precisam ser finitos,
+    positivos e coerentes (``low <= high``).
+    """
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        _read_header(handle, path)
+        for line_no, line in enumerate(handle, start=2):
+            if not line.strip():
+                continue
+            raw = _parse_raw_row(line, line_no)
+            try:
+                yield HighLowBar(epoch_utc=raw.epoch_utc, high=raw.high, low=raw.low)
+            except ResearchError as exc:
+                raise _invalid_row(line_no, exc.message or str(exc)) from exc
 
 
 def audit_csv(path: str | Path) -> CsvAudit:
@@ -212,6 +292,7 @@ def audit_csv(path: str | Path) -> CsvAudit:
     gap_gt_60s = 0
     max_gap_seconds = 0
     bad_ohlc = 0
+    bad_ohlc_ny_dates: dict[str, int] = {}
     unaligned_seconds = 0
     seen_epochs: set[int] = set()
 
@@ -260,6 +341,8 @@ def audit_csv(path: str | Path) -> CsvAudit:
                 # Auditoria: OHLC/volume/spread rejeitado por OrbBar conta
                 # como bad_ohlc em vez de propagar (ver docstring do modulo).
                 bad_ohlc += 1
+                ny_date = ny_datetime(raw.epoch_utc).date().isoformat()
+                bad_ohlc_ny_dates[ny_date] = bad_ohlc_ny_dates.get(ny_date, 0) + 1
 
     return CsvAudit(
         sha256=digest,
@@ -274,4 +357,5 @@ def audit_csv(path: str | Path) -> CsvAudit:
         bad_ohlc=bad_ohlc,
         unaligned_seconds=unaligned_seconds,
         header_ok=True,
+        bad_ohlc_ny_dates=dict(sorted(bad_ohlc_ny_dates.items())),
     )

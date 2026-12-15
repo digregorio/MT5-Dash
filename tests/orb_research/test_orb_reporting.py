@@ -499,3 +499,37 @@ def test_record_sensitivities_same_bar_missing_required_field_is_integrity_failu
     with pytest.raises(ResearchError) as excinfo:
         reporting.record_sensitivities(records)
     assert excinfo.value.code == "integrity_failure"
+
+# ---------------------------------------------------------------------------
+# R9/R1: campos de proveniencia para QUALQUER saida G1-G3 (nao so o G3)
+# ---------------------------------------------------------------------------
+
+
+def test_temporal_provenance_fields_declared_only_uses_literal_note():
+    fields = reporting.temporal_provenance_fields(
+        {"XAUUSD": "declared_only", "BTCUSD": "independently_verified"}
+    )
+    assert fields == {
+        "temporal_provenance": "declared_only",
+        "temporal_provenance_note": DECLARED_NOTE,
+    }
+
+
+def test_temporal_provenance_fields_contradicted_has_distinct_note():
+    fields = reporting.temporal_provenance_fields(
+        {"XAUUSD": "independently_verified", "BTCUSD": "contradicted"}
+    )
+    assert fields["temporal_provenance"] == "contradicted"
+    assert fields["temporal_provenance_note"] == reporting.CONTRADICTED_NOTE
+
+
+def test_temporal_provenance_fields_all_verified_are_omitted():
+    assert reporting.temporal_provenance_fields(
+        {asset: "independently_verified" for asset in ("XAUUSD", "BTCUSD")}
+    ) == {}
+
+
+def test_temporal_provenance_fields_missing_or_unknown_status_is_declared_only():
+    # Fail-closed: ausencia/valor desconhecido nunca vira "verified".
+    assert reporting.temporal_provenance_fields({})["temporal_provenance"] == "declared_only"
+    assert reporting.temporal_provenance_fields({"XAUUSD": "unknown"})["temporal_provenance"] == "declared_only"

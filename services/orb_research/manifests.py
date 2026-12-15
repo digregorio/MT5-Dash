@@ -38,9 +38,16 @@ from collections.abc import Iterable, Mapping
 from dataclasses import fields
 from pathlib import Path
 
+from services.orb_research.anchors import (
+    build_anchor_inventory,
+    validate_anchor_inventory,
+)
 from services.orb_research.contracts import ASSET_STEMS, TemporalEvidence
-from services.orb_research.datasets import sha256_file
-from services.orb_research.reporting import classify_temporal_status
+from services.orb_research.datasets import audit_csv, sha256_file
+from services.orb_research.reporting import (
+    classify_temporal_status,
+    temporal_provenance_fields,
+)
 from services.research.contracts import ResearchError
 
 __all__ = [
@@ -48,6 +55,7 @@ __all__ = [
     "ORACLE_METADATA_ERRATA",
     "build_candidate_manifest",
     "build_final_manifest",
+    "build_replay_inputs",
     "validate_final_manifest_for_g2",
 ]
 
@@ -167,6 +175,119 @@ def _versions() -> dict:
     }
 
 
+def build_audit_entry(asset, path) -> dict:
+    """Auditoria serializavel de um CSV, incluindo datas NY com OHLC invalido."""
+    audit = audit_csv(path)
+    entry = {"asset": str(asset), "path": str(Path(path).resolve())}
+    for field_def in fields(audit):
+        entry[field_def.name] = getattr(audit, field_def.name)
+    return entry
+
+
+def invalid_ohlc_sessions_from_audits(audits) -> list[dict]:
+    """Sessoes NY que precisam ser excluidas da execucao por OHLC invalido."""
+    sessions: list[dict] = []
+    if not isinstance(audits, Mapping):
+        return sessions
+    for asset, entry in audits.items():
+        if not isinstance(entry, Mapping):
+            continue
+        dates = entry.get("bad_ohlc_ny_dates") or {}
+        if not isinstance(dates, Mapping):
+            continue
+        for ny_date, count in sorted(dates.items()):
+            sessions.append(
+                {"asset": str(asset), "ny_date": str(ny_date), "bad_rows": int(count)}
+            )
+    return sessions
+
+
+def build_replay_inputs(*, csv_files, oracle_path, preserved_dir) -> dict:
+    """Hashes que vinculam o replay E0 aos CSVs e ao oraculo efetivamente usados."""
+    csv_entries = {str(k): _entry(v) for k, v in dict(csv_files).items()}
+    preserved = Path(preserved_dir)
+    return {
+        "csv_files": csv_entries,
+        "oracle_script": _entry(oracle_path, hash_basis="text_lf"),
+        "preserved_artifacts": {
+            name: _entry(preserved / name)
+            for name in ("daily_event_rows.csv", "report.json")
+        },
+    }
+
+
+def _fallback_anchor_inventory() -> dict:
+    return {
+        asset: {
+            "asset": asset,
+            "source_file": None,
+            "status": "not_applicable" if asset == "BTCUSD" else "not_available",
+            "source": "manifest:no_anchor_report",
+            "coverage": {
+                "expected": 0,
+                "found": 0,
+                "missing": [],
+                "found_targets": {},
+            },
+        }
+        for asset in ASSET_STEMS
+    }
+
+
+def _replay_payload(path) -> dict:
+    payload = _read_json_object(path, "replay report")
+    status = payload.get("status")
+    if status not in ("matched", "mismatch", "oracle_unreconciled", "unavailable"):
+        raise ResearchError(
+            "invalid_manifest", f"replay report status missing/invalid: {status!r}"
+        )
+    return payload
+
+
+def validate_replay_inputs(report_inputs, *, csv_entries, oracle_entry, preserved_entries) -> list[str]:
+    """Compara os hashes do replay com as entradas do manifesto (fail-closed)."""
+    problems: list[str] = []
+    if not isinstance(report_inputs, Mapping):
+        return ["replay_inputs_missing_or_invalid"]
+    reported_csv = report_inputs.get("csv_files")
+    if not isinstance(reported_csv, Mapping):
+        problems.append("replay_inputs.csv_files_missing")
+        reported_csv = {}
+    if set(reported_csv) != set(ASSET_STEMS):
+        problems.append(
+            "replay_inputs.csv_files_assets_mismatch:"
+            f"missing={sorted(set(ASSET_STEMS) - set(reported_csv))}, "
+            f"extra={sorted(set(reported_csv) - set(ASSET_STEMS))}"
+        )
+    for asset in ASSET_STEMS:
+        reported = reported_csv.get(asset)
+        expected = csv_entries.get(asset) if isinstance(csv_entries, Mapping) else None
+        if not isinstance(reported, Mapping) or not isinstance(expected, Mapping):
+            problems.append(f"replay_inputs.csv_files.{asset}_missing")
+            continue
+        if reported.get("sha256") != expected.get("sha256"):
+            problems.append(f"replay_inputs.csv_files.{asset}_hash_mismatch")
+    reported_oracle = report_inputs.get("oracle_script")
+    if not isinstance(reported_oracle, Mapping) or not isinstance(oracle_entry, Mapping):
+        problems.append("replay_inputs.oracle_script_missing")
+    elif reported_oracle.get("sha256") != oracle_entry.get("sha256"):
+        problems.append("replay_inputs.oracle_script_hash_mismatch")
+    reported_preserved = report_inputs.get("preserved_artifacts")
+    if not isinstance(reported_preserved, Mapping):
+        problems.append("replay_inputs.preserved_artifacts_missing")
+        reported_preserved = {}
+    for name in ("daily_event_rows.csv", "report.json"):
+        reported = reported_preserved.get(name)
+        expected = (
+            preserved_entries.get(name) if isinstance(preserved_entries, Mapping) else None
+        )
+        if not isinstance(reported, Mapping) or not isinstance(expected, Mapping):
+            problems.append(f"replay_inputs.preserved_artifacts.{name}_missing")
+        elif reported.get("sha256") != expected.get("sha256"):
+            problems.append(f"replay_inputs.preserved_artifacts.{name}_hash_mismatch")
+    return problems
+
+
 def build_candidate_manifest(
     *,
     csv_files,
@@ -181,29 +302,67 @@ def build_candidate_manifest(
     decisions: Mapping | None = None,
     contrasts: Iterable | None = None,
     frozen_parameters: Mapping | None = None,
+    csv_audits: Mapping | None = None,
+    anchor_inventory: Mapping | None = None,
+    replay_inputs: Mapping | None = None,
     extra: Mapping | None = None,
 ) -> dict:
     """Constroi o manifesto candidato (estagio 1) com hashes recomputados.
 
     ``csv_files``: mapping ativo -> path (preferido) ou iteravel de paths
     (chave = nome do arquivo). ``code_files``: iteravel de paths de codigo.
+    ``csv_audits``/``anchor_inventory``/``replay_inputs`` sao persistidos
+    verbatim quando fornecidos; sem eles, auditoria e hashes sao recomputados
+    e o inventario de ancoras cai para ``not_available``/``not_applicable``
+    (nunca promove relogio por omissao).
     """
     preserved_dir = Path(preserved_dir)
     if isinstance(csv_files, Mapping):
         csv_entries = {str(k): _entry(v) for k, v in csv_files.items()}
+        csv_paths = {str(k): v for k, v in csv_files.items()}
     else:
-        csv_entries = {Path(p).name: _entry(p) for p in csv_files}
+        csv_paths = {Path(p).name: p for p in csv_files}
+        csv_entries = {key: _entry(p) for key, p in csv_paths.items()}
     code_entries = [_entry(p, hash_basis="text_lf") for p in code_files]
     code_entries.sort(key=lambda e: e["path"])
 
+    replay_payload = None
     if replay_report_path is not None:
-        e0_replay_status = _replay_status(replay_report_path)
+        replay_payload = _replay_payload(replay_report_path)
+        e0_replay_status = replay_payload["status"]
     clock = dict(source_clock_status or {})
     temporal_entries = {}
     for asset, path in dict(temporal_evidence or {}).items():
         evidence = _load_temporal_evidence(path)
         temporal_entries[str(asset)] = _entry(path)
         clock[str(asset)] = classify_temporal_status(evidence)
+
+    audit_entries = (
+        copy.deepcopy(dict(csv_audits))
+        if csv_audits is not None
+        else {
+            asset: build_audit_entry(asset, path)
+            for asset, path in sorted(csv_paths.items())
+        }
+    )
+    invalid_sessions = invalid_ohlc_sessions_from_audits(audit_entries)
+    if anchor_inventory is not None:
+        anchors = copy.deepcopy(dict(anchor_inventory))
+    elif isinstance(replay_payload, Mapping) and isinstance(
+        replay_payload.get("anchor_inventory"), Mapping
+    ):
+        anchors = copy.deepcopy(dict(replay_payload["anchor_inventory"]))
+    else:
+        anchors = _fallback_anchor_inventory()
+    inputs = (
+        copy.deepcopy(dict(replay_inputs))
+        if replay_inputs is not None
+        else build_replay_inputs(
+            csv_files=csv_paths,
+            oracle_path=oracle_path,
+            preserved_dir=preserved_dir,
+        )
+    )
 
     manifest: dict = {
         "schema_version": 2,
@@ -224,7 +383,12 @@ def build_candidate_manifest(
         "decisions": copy.deepcopy(dict(decisions or {})),
         "contrasts": copy.deepcopy(list(contrasts or [])) if contrasts is not None else [],
         "frozen_parameters": copy.deepcopy(dict(frozen_parameters or {})),
+        "csv_audits": audit_entries,
+        "invalid_ohlc_sessions": invalid_sessions,
+        "anchor_inventory": anchors,
+        "replay_inputs": inputs,
     }
+    manifest.update(temporal_provenance_fields(clock))
     if replay_report_path is not None:
         manifest["replay_report"] = _entry(replay_report_path)
     if extra:
@@ -388,6 +552,104 @@ def _git(repo_root, args: list[str]):
     )
 
 
+def _validate_csv_audits(manifest: Mapping) -> list[str]:
+    """R3: auditoria dos seis CSVs persistida e revalidada no gate de G2."""
+    problems: list[str] = []
+    audits = manifest.get("csv_audits")
+    if not isinstance(audits, Mapping):
+        return ["csv_audits_missing_or_invalid"]
+    if set(audits) != set(ASSET_STEMS):
+        problems.append(
+            "csv_audits_assets_mismatch:"
+            f"missing={sorted(set(ASSET_STEMS) - set(audits))}, "
+            f"extra={sorted(set(audits) - set(ASSET_STEMS))}"
+        )
+    csv_entries = manifest.get("csv_files")
+    csv_entries = csv_entries if isinstance(csv_entries, Mapping) else {}
+    invalid = manifest.get("invalid_ohlc_sessions")
+    declared_invalid: set[tuple[str, str]] = set()
+    if invalid is None:
+        invalid = []
+    if not isinstance(invalid, list):
+        problems.append(f"invalid_ohlc_sessions_invalid:{type(invalid).__name__}")
+        invalid = []
+    for item in invalid:
+        if not isinstance(item, Mapping):
+            problems.append(f"invalid_ohlc_sessions_invalid_entry:{item!r}")
+            continue
+        asset = item.get("asset")
+        ny_date = item.get("ny_date")
+        if not isinstance(asset, str) or not isinstance(ny_date, str):
+            problems.append(f"invalid_ohlc_sessions_invalid_entry:{item!r}")
+            continue
+        declared_invalid.add((asset, ny_date))
+
+    for asset, entry in audits.items():
+        if asset not in ASSET_STEMS:
+            continue
+        if not isinstance(entry, Mapping):
+            problems.append(f"csv_audits.{asset}_invalid_entry")
+            continue
+        if entry.get("asset") != asset:
+            problems.append(f"csv_audits.{asset}_asset_mismatch")
+        if entry.get("header_ok") is not True:
+            problems.append(f"csv_audits.{asset}_header_invalid")
+        rows = entry.get("rows")
+        if not isinstance(rows, int) or isinstance(rows, bool) or rows <= 0:
+            problems.append(f"csv_audits.{asset}_rows_invalid:{rows!r}")
+        if entry.get("monotonic") is not True:
+            problems.append(f"csv_audits.{asset}_not_monotonic")
+        duplicates = entry.get("duplicate_epochs")
+        if not isinstance(duplicates, int) or isinstance(duplicates, bool) or duplicates != 0:
+            problems.append(f"csv_audits.{asset}_duplicate_epochs:{duplicates!r}")
+        unaligned = entry.get("unaligned_seconds")
+        if not isinstance(unaligned, int) or isinstance(unaligned, bool) or unaligned != 0:
+            problems.append(f"csv_audits.{asset}_unaligned_seconds:{unaligned!r}")
+        csv_entry = csv_entries.get(asset)
+        if not isinstance(csv_entry, Mapping):
+            problems.append(f"csv_audits.{asset}_missing_csv_entry")
+        else:
+            if entry.get("sha256") != csv_entry.get("sha256"):
+                problems.append(f"csv_audits.{asset}_hash_mismatch")
+            path = entry.get("path")
+            if not isinstance(path, (str, Path)) or not str(path):
+                problems.append(f"csv_audits.{asset}_missing_path")
+            elif str(Path(path).resolve()) != str(Path(str(csv_entry.get("path"))).resolve()):
+                problems.append(f"csv_audits.{asset}_path_mismatch")
+        bad_ohlc = entry.get("bad_ohlc")
+        dates = entry.get("bad_ohlc_ny_dates") or {}
+        if not isinstance(bad_ohlc, int) or isinstance(bad_ohlc, bool) or bad_ohlc < 0:
+            problems.append(f"csv_audits.{asset}_bad_ohlc_invalid:{bad_ohlc!r}")
+            continue
+        if not isinstance(dates, Mapping):
+            problems.append(f"csv_audits.{asset}_bad_ohlc_ny_dates_invalid")
+            continue
+        try:
+            declared_bad = sum(int(v) for v in dates.values())
+        except (TypeError, ValueError):
+            problems.append(f"csv_audits.{asset}_bad_ohlc_ny_dates_invalid_value")
+            declared_bad = None
+        if declared_bad is not None and declared_bad != bad_ohlc:
+            problems.append(f"csv_audits.{asset}_bad_ohlc_ny_dates_sum_mismatch")
+        for ny_date in dates:
+            if (asset, str(ny_date)) not in declared_invalid:
+                problems.append(
+                    f"invalid_ohlc_sessions_missing:{asset}:{ny_date}"
+                )
+        if bad_ohlc == 0 and dates:
+            problems.append(f"csv_audits.{asset}_bad_ohlc_ny_dates_unexpected")
+
+    for asset, ny_date in sorted(declared_invalid):
+        if asset not in ASSET_STEMS:
+            problems.append(f"invalid_ohlc_sessions_unknown_asset:{asset}")
+            continue
+        entry = audits.get(asset)
+        dates = entry.get("bad_ohlc_ny_dates") if isinstance(entry, Mapping) else None
+        if not isinstance(dates, Mapping) or ny_date not in dates:
+            problems.append(f"invalid_ohlc_sessions_not_audited:{asset}:{ny_date}")
+    return problems
+
+
 def validate_final_manifest_for_g2(manifest_path, repo_root) -> list[str]:
     """Valida o manifesto final para G2; retorna problemas (vazia = ok).
 
@@ -428,16 +690,59 @@ def validate_final_manifest_for_g2(manifest_path, repo_root) -> list[str]:
         replay_path = replay_report.get("path")
         if isinstance(replay_path, (str, Path)) and str(replay_path) and Path(replay_path).exists():
             try:
-                report_status = _replay_status(replay_path)
+                report_payload = _replay_payload(replay_path)
             except (ResearchError, OSError, json.JSONDecodeError) as exc:
                 detail = exc.message if isinstance(exc, ResearchError) else str(exc)
                 problems.append(f"replay_report_status_invalid:{detail}")
             else:
+                report_status = report_payload["status"]
                 if report_status != e0_status:
                     problems.append(
                         "replay_report_status_mismatch:"
                         f"manifest={e0_status!r}, report={report_status!r}"
                     )
+                # R2: o replay precisa ter sido produzido dos MESMOS CSVs,
+                # oraculo e artefatos preservados registrados no manifesto.
+                # v1 preserva a semantica historica (sem inputs/auditorias).
+                if schema_version == 2:
+                    problems.extend(
+                        validate_replay_inputs(
+                            report_payload.get("inputs"),
+                            csv_entries=manifest.get("csv_files"),
+                            oracle_entry=manifest.get("oracle_script"),
+                            preserved_entries=manifest.get("preserved_artifacts"),
+                        )
+                    )
+                    problems.extend(
+                        validate_replay_inputs(
+                            manifest.get("replay_inputs"),
+                            csv_entries=manifest.get("csv_files"),
+                            oracle_entry=manifest.get("oracle_script"),
+                            preserved_entries=manifest.get("preserved_artifacts"),
+                        )
+                    )
+
+    if schema_version == 2:
+        problems.extend(_validate_csv_audits(manifest))
+
+        inventory = manifest.get("anchor_inventory")
+        if not inventory:
+            problems.append("anchor_inventory_missing_or_empty")
+        else:
+            problems.extend(validate_anchor_inventory(inventory))
+
+        expected_provenance = temporal_provenance_fields(
+            manifest.get("source_clock_status")
+            if isinstance(manifest.get("source_clock_status"), Mapping)
+            else {}
+        )
+        for key, value in expected_provenance.items():
+            if manifest.get(key) != value:
+                problems.append(f"{key}_mismatch")
+        if not expected_provenance:
+            for key in ("temporal_provenance", "temporal_provenance_note"):
+                if key in manifest:
+                    problems.append(f"{key}_unexpected")
 
     if manifest.get("decisions") != G0_DECISIONS:
         problems.append("decisions_mismatch: != G0_DECISIONS")

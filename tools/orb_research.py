@@ -26,14 +26,20 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from services.orb_research.anchors import build_anchor_inventory  # noqa: E402
 from services.orb_research.artifacts import write_artifact  # noqa: E402
 from services.orb_research.calibration import (  # noqa: E402
     calibration_status_from_report,
     run_calibration,
 )
+from services.orb_research.clock import ny_datetime  # noqa: E402
 from services.orb_research.configuration import load_orb_config  # noqa: E402
 from services.orb_research.contracts import ASSET_STEMS, OrbExecutionRecord  # noqa: E402
-from services.orb_research.datasets import audit_csv, iter_csv_bars  # noqa: E402
+from services.orb_research.datasets import (  # noqa: E402
+    audit_csv,
+    iter_csv_bars,
+    iter_csv_high_low,
+)
 from services.orb_research.evaluation import (  # noqa: E402
     PRIMARY_CONTRASTS,
     candidate_gate,
@@ -49,9 +55,12 @@ from services.orb_research.execution import (  # noqa: E402
 )
 from services.orb_research.manifests import (  # noqa: E402
     G0_DECISIONS,
+    build_audit_entry,
     build_candidate_manifest,
     build_final_manifest,
+    build_replay_inputs,
     validate_final_manifest_for_g2,
+    validate_replay_inputs,
 )
 from services.orb_research.registry import OrbRegistry  # noqa: E402
 from services.orb_research.replay import run_oracle_reexec, three_way_replay  # noqa: E402
@@ -59,6 +68,7 @@ from services.orb_research.reporting import (  # noqa: E402
     build_g3_report,
     inventory_from_records,
     record_sensitivities,
+    temporal_provenance_fields,
 )
 from services.research.contracts import ResearchError  # noqa: E402
 
@@ -409,10 +419,15 @@ def _cmd_replay_e0(args) -> int:
     unknown = [asset for asset in csv_map if asset not in ASSET_STEMS]
     if unknown:
         _fail_config(f"unknown asset(s) in --csv: {unknown}; US100 is forbidden")
+    missing = [asset for asset in ASSET_STEMS if asset not in csv_map]
+    if missing:
+        _fail_config(f"replay-e0 requires the six assets; missing {missing}")
     new_rows = []
     for symbol, path in csv_map.items():
         asset = ASSET_STEMS[symbol]
-        for session in build_sessions(iter_csv_bars(path)):
+        # Via nova usa somente high/low, como o oraculo; open/close
+        # incoerentes nao impedem a reconciliacao E0 e nao sao corrigidos.
+        for session in build_sessions(iter_csv_high_low(path)):
             new_rows.append(
                 classify_e0(session, asset=asset, source_file=Path(path).name).to_dict()
             )
@@ -420,6 +435,12 @@ def _cmd_replay_e0(args) -> int:
     replay = three_way_replay(args.preserved_dir, (report, rows), new_rows)
     payload = {
         "status": replay.status,
+        "inputs": build_replay_inputs(
+            csv_files=csv_map,
+            oracle_path=args.oracle,
+            preserved_dir=args.preserved_dir,
+        ),
+        "anchor_inventory": build_anchor_inventory(report),
         "missing_artifacts": list(replay.missing_artifacts),
         "differences": {
             "preserved_vs_reexec": _diff_payload(replay.preserved_vs_reexec),
@@ -453,11 +474,45 @@ def _cmd_run_g1(args) -> int:
     if missing:
         _fail_config(f"run-g1 requires the six assets; missing {missing}")
 
-    for asset, path in csv_map.items():
-        audit = audit_csv(path)
-        if not audit.header_ok or audit.rows == 0:
+    # R2: o replay report precisa apontar para estes CSVs/oraculo/preservados.
+    replay_payload = json.loads(Path(args.replay_report).read_text(encoding="utf-8"))
+    expected_inputs = build_replay_inputs(
+        csv_files=csv_map,
+        oracle_path=args.oracle,
+        preserved_dir=args.preserved_dir,
+    )
+    input_problems = validate_replay_inputs(
+        replay_payload.get("inputs"),
+        csv_entries=expected_inputs["csv_files"],
+        oracle_entry=expected_inputs["oracle_script"],
+        preserved_entries=expected_inputs["preserved_artifacts"],
+    )
+    if input_problems:
+        raise ResearchError(
+            "invalid_manifest",
+            "replay report does not match these CSVs/oracle/preserved artifacts: "
+            + "; ".join(input_problems),
+        )
+
+    # R3: auditoria dos seis arquivos persistida no manifesto.
+    csv_audits = {
+        asset: build_audit_entry(asset, path) for asset, path in csv_map.items()
+    }
+    for asset, entry in csv_audits.items():
+        if not entry["header_ok"] or entry["rows"] == 0:
             raise ResearchError(
-                "invalid_csv_header", f"{asset}: header invalid or no rows in {path}"
+                "invalid_csv_header", f"{asset}: header invalid or no rows"
+            )
+        if (
+            not entry["monotonic"]
+            or entry["duplicate_epochs"]
+            or entry["unaligned_seconds"]
+        ):
+            raise ResearchError(
+                "invalid_csv_audit",
+                f"{asset}: monotonic={entry['monotonic']}, "
+                f"duplicate_epochs={entry['duplicate_epochs']}, "
+                f"unaligned_seconds={entry['unaligned_seconds']}",
             )
 
     clock = {asset: "declared_only" for asset in csv_map}
@@ -493,6 +548,9 @@ def _cmd_run_g1(args) -> int:
         source_clock_status=clock,
         decisions=G0_DECISIONS,
         contrasts=contrasts,
+        csv_audits=csv_audits,
+        anchor_inventory=replay_payload.get("anchor_inventory"),
+        replay_inputs=replay_payload.get("inputs"),
         frozen_parameters={
             "pre_start": config.pre_start,
             "pre_end": config.pre_end,
@@ -551,8 +609,30 @@ def _cmd_run_g2(args) -> int:
     records: list[dict] = []
     opportunities: list[dict] = []
     curve_groups: dict[tuple, list] = {}
+    declared_invalid = {
+        (item["asset"], item["ny_date"]): item
+        for item in manifest.get("invalid_ohlc_sessions", [])
+    }
+    observed_invalid_rows = 0
     for asset, entry in csv_files.items():
-        sessions = build_sessions(iter_csv_bars(entry["path"]))
+        invalid_sink: list = []
+        bars = iter_csv_bars(
+            entry["path"], skip_invalid_ohlc=True, invalid_sink=invalid_sink
+        )
+        for line_no, epoch_utc, detail in invalid_sink:
+            observed_invalid_rows += 1
+            ny_date = ny_datetime(epoch_utc).date().isoformat()
+            if (asset, ny_date) not in declared_invalid:
+                raise ResearchError(
+                    "invalid_csv_row",
+                    f"{asset} line {line_no}: invalid OHLC outside manifest-declared "
+                    f"invalid sessions ({ny_date}): {detail}",
+                )
+        sessions = [
+            session
+            for session in build_sessions(bars)
+            if (asset, session.ny_date.isoformat()) not in declared_invalid
+        ]
         for session in sessions:
             curve_cohort = (
                 "primary_common"
@@ -598,31 +678,45 @@ def _cmd_run_g2(args) -> int:
                 points.append(cumulative)
         curves.setdefault(cohort, {}).setdefault(asset, {})[contract_id] = {
             "closed_points_r": points,
-            "dd_mtm_r": closed_curve_drawdown_r(group),
+            "dd_closed_trades_r": closed_curve_drawdown_r(group),
         }
 
     has_costs = bool(config.documented_costs)
     net_field = "per_record_net_r" if has_costs else None
     net_reason = None if has_costs else _NO_COST_REASON
+    provenance = temporal_provenance_fields(manifest.get("source_clock_status"))
     trades_payload = {
         "run_id": args.run_id,
         "manifest": str(manifest_path),
         "records": records,
         "net": net_field,
         "net_reason": net_reason,
+        **provenance,
     }
     opportunities_payload = {
         "run_id": args.run_id,
         "records": opportunities,
         "net": net_field,
         "net_reason": net_reason,
+        **provenance,
+    }
+    curves_payload = {"cohorts": curves, **provenance}
+    invalid_ledger = {
+        "run_id": args.run_id,
+        "manifest": str(manifest_path),
+        "excluded_sessions": sorted(
+            declared_invalid.values(), key=lambda item: (item["asset"], item["ny_date"])
+        ),
+        "observed_invalid_rows": observed_invalid_rows,
+        **provenance,
     }
     run_dir = Path(args.artifacts_root) / args.run_id
     # Pre-checa conflitos antes de escrever qualquer arquivo do run.
     planned = [
         (run_dir / "trades.json", trades_payload),
         (run_dir / "opportunities.json", opportunities_payload),
-        (run_dir / "curves.json", curves),
+        (run_dir / "curves.json", curves_payload),
+        (run_dir / "invalid_sessions.json", invalid_ledger),
     ]
     _precheck_no_directory_destinations([path for path, _payload in planned])
     for path, payload in planned:

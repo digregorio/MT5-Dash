@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.orb_research.contracts import ASSET_STEMS, TemporalEvidence
-from services.orb_research.datasets import sha256_file
+from services.orb_research.datasets import iter_csv_high_low, sha256_file
 from services.orb_research.events import build_sessions, classify_e0
 from tests.orb_research.helpers import make_session_bars
 
@@ -162,8 +162,22 @@ def _write_fake_oracle(script_path: Path, rows):
     return script_path
 
 
-def _write_replay_report(path: Path, status="matched") -> Path:
-    path.write_text(json.dumps({"status": status, "differences": {}}), encoding="utf-8")
+def _write_replay_report(
+    path: Path,
+    status="matched",
+    *,
+    csv_files=None,
+    oracle=None,
+    preserved=None,
+) -> Path:
+    payload = {"status": status, "differences": {}}
+    if csv_files is not None and oracle is not None and preserved is not None:
+        from services.orb_research.manifests import build_replay_inputs
+
+        payload["inputs"] = build_replay_inputs(
+            csv_files=csv_files, oracle_path=oracle, preserved_dir=preserved
+        )
+    path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
 
@@ -193,12 +207,19 @@ def _write_temporal_evidence(path: Path, **overrides) -> Path:
 def _g1_setup(tmp_path: Path):
     bars = _bars()
     csv_args = []
+    csv_map = {}
     for asset in ASSET_STEMS:
         path = _write_tsv(tmp_path / "csvs" / f"{asset}_M1_2024.csv", bars)
         csv_args += ["--csv", f"{asset}={path}"]
+        csv_map[asset] = path
     oracle = _write_fake_oracle(tmp_path / "fake_oracle.py", [_base_row()])
     preserved = _write_preserved(tmp_path / "preserved", [_base_row()])
-    replay_report = _write_replay_report(tmp_path / "replay.json")
+    replay_report = _write_replay_report(
+        tmp_path / "replay.json",
+        csv_files=csv_map,
+        oracle=oracle,
+        preserved=preserved,
+    )
     artifacts_root = tmp_path / "artifacts" / "orb_research"
     args = [
         "run-g1",
@@ -254,7 +275,12 @@ def _committed_repo(tmp_path: Path, *, commit=True, bars_by_asset=None):
     config_path = synth / "orb_config.toml"
     config_path.write_text("schema_version = 1\n# synthetic\n", encoding="utf-8")
     preserved = _write_preserved(synth / "preserved", [_base_row()])
-    replay_report = _write_replay_report(synth / "replay.json")
+    replay_report = _write_replay_report(
+        synth / "replay.json",
+        csv_files=csv_files,
+        oracle=oracle,
+        preserved=preserved,
+    )
     candidate = build_candidate_manifest(
         csv_files=csv_files,
         oracle_path=oracle,
@@ -356,19 +382,41 @@ def test_audit_csv_bad_header_exit3(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _replay_setup(tmp_path, *, rows_day=None):
+def _replay_rows_for(csv_map):
+    rows = []
+    for symbol, path in csv_map.items():
+        asset = ASSET_STEMS[symbol]
+        for session in build_sessions(iter_csv_high_low(path)):
+            rows.append(
+                classify_e0(session, asset=asset, source_file=path.name).to_dict()
+            )
+    return rows
+
+
+def _replay_setup(tmp_path):
     bars = _bars()
-    csv_path = _write_tsv(tmp_path / "XAUUSD_M1_2024.csv", bars)
-    rows = _expected_new_rows(csv_path)
+    csv_map = {}
+    for symbol in ASSET_STEMS:
+        csv_map[symbol] = _write_tsv(
+            tmp_path / "csvs" / f"{symbol}_M1_2024.csv", bars
+        )
+    rows = _replay_rows_for(csv_map)
     preserved = _write_preserved(tmp_path / "preserved", rows)
     oracle = _write_fake_oracle(tmp_path / "fake_oracle.py", rows)
     data_dir = tmp_path / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    return csv_path, preserved, oracle, data_dir
+    return csv_map, preserved, oracle, data_dir
+
+
+def _replay_args(csv_map):
+    args = []
+    for symbol, path in csv_map.items():
+        args += ["--csv", f"{symbol}={path}"]
+    return args
 
 
 def test_replay_e0_matched_with_fake_oracle(tmp_path, capsys):
-    csv_path, preserved, oracle, data_dir = _replay_setup(tmp_path)
+    csv_map, preserved, oracle, data_dir = _replay_setup(tmp_path)
     output = tmp_path / "replay.json"
     code = _run(
         [
@@ -376,7 +424,7 @@ def test_replay_e0_matched_with_fake_oracle(tmp_path, capsys):
             "--oracle", str(oracle),
             "--preserved-dir", str(preserved),
             "--data-dir", str(data_dir),
-            "--csv", f"XAUUSD={csv_path}",
+            *_replay_args(csv_map),
             "--out-dir", str(tmp_path / "reexec"),
             "--output", str(output),
         ]
@@ -384,12 +432,29 @@ def test_replay_e0_matched_with_fake_oracle(tmp_path, capsys):
     assert code == 0
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["status"] == "matched"
+    assert set(payload["inputs"]["csv_files"]) == set(ASSET_STEMS)
+    assert set(payload["anchor_inventory"]) == set(ASSET_STEMS)
+
+
+def test_replay_e0_requires_six_assets_exit4(tmp_path):
+    csv_map, preserved, oracle, data_dir = _replay_setup(tmp_path)
+    code = _run(
+        [
+            "replay-e0",
+            "--oracle", str(oracle),
+            "--preserved-dir", str(preserved),
+            "--data-dir", str(data_dir),
+            "--csv", f"XAUUSD={csv_map['XAUUSD']}",
+            "--out-dir", str(tmp_path / "reexec"),
+        ]
+    )
+    assert code == 4
 
 
 def test_replay_e0_mismatch_exit3(tmp_path):
-    csv_path, preserved, oracle, data_dir = _replay_setup(tmp_path)
-    # Nova via diverge: CSV de outra sessao (2024-01-03) contra preservado/oraculo.
-    other = _write_tsv(
+    csv_map, preserved, oracle, data_dir = _replay_setup(tmp_path)
+    # Nova via diverge: XAUUSD de outra sessao contra preservado/oraculo.
+    csv_map["XAUUSD"] = _write_tsv(
         tmp_path / "other" / "XAUUSD_M1_2024.csv",
         make_session_bars(date(2024, 1, 3)),
     )
@@ -400,7 +465,7 @@ def test_replay_e0_mismatch_exit3(tmp_path):
             "--oracle", str(oracle),
             "--preserved-dir", str(preserved),
             "--data-dir", str(data_dir),
-            "--csv", f"XAUUSD={other}",
+            *_replay_args(csv_map),
             "--out-dir", str(tmp_path / "reexec"),
             "--output", str(output),
         ]
@@ -410,9 +475,16 @@ def test_replay_e0_mismatch_exit3(tmp_path):
 
 
 def test_replay_e0_translates_usatechidxusd_and_uses_csv_basename(tmp_path):
-    csv_path = _write_tsv(tmp_path / "broker-export.csv", _bars())
-    rows = _expected_new_rows(csv_path, asset="NAS100-equivalent-export")
-    assert rows[0]["source_file"] == "broker-export.csv"
+    bars = _bars()
+    csv_map = {}
+    for symbol in ASSET_STEMS:
+        name = "broker-export.csv" if symbol == "USATECHIDXUSD" else f"{symbol}_M1_2024.csv"
+        csv_map[symbol] = _write_tsv(tmp_path / "csvs" / name, bars)
+    rows = _replay_rows_for(csv_map)
+    tech_row = next(
+        row for row in rows if row["asset"] == "NAS100-equivalent-export"
+    )
+    assert tech_row["source_file"] == "broker-export.csv"
     preserved = _write_preserved(tmp_path / "preserved", rows)
     oracle = _write_fake_oracle(tmp_path / "fake_oracle.py", rows)
     data_dir = tmp_path / "data"
@@ -425,7 +497,7 @@ def test_replay_e0_translates_usatechidxusd_and_uses_csv_basename(tmp_path):
             "--oracle", str(oracle),
             "--preserved-dir", str(preserved),
             "--data-dir", str(data_dir),
-            "--csv", f"USATECHIDXUSD={csv_path}",
+            *_replay_args(csv_map),
             "--out-dir", str(tmp_path / "reexec"),
             "--output", str(output),
         ]
@@ -493,7 +565,9 @@ def test_run_g1_without_replay_report_exit4(tmp_path):
 
 def test_run_g1_derives_replay_status_from_report(tmp_path):
     args, artifacts_root, replay_report = _g1_setup(tmp_path)
-    _write_replay_report(replay_report, status="mismatch")
+    payload = json.loads(replay_report.read_text(encoding="utf-8"))
+    payload["status"] = "mismatch"
+    replay_report.write_text(json.dumps(payload), encoding="utf-8")
 
     assert _run(args) == 3
     final = json.loads(
@@ -605,6 +679,32 @@ def test_run_g2_committed_generates_gross_and_net_null(tmp_path):
     assert (run_dir / "curves.json").exists()
 
 
+def test_g2_outputs_carry_declared_only_provenance(tmp_path):
+    repo, manifest_path = _committed_repo(tmp_path, commit=True)
+    artifacts_root = tmp_path / "artifacts"
+    assert _run(
+        [
+            "run-g2",
+            "--manifest", str(manifest_path),
+            "--repo-root", str(repo),
+            "--run-id", "g2run",
+            "--artifacts-root", str(artifacts_root),
+        ]
+    ) == 0
+    run_dir = artifacts_root / "g2run"
+    note = (
+        "Resultados condicionais à declaração UTC+0/abertura M1 do export; "
+        "não constituem validação independente do relógio de origem."
+    )
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    assert manifest["temporal_provenance"] == "declared_only"
+    assert manifest["temporal_provenance_note"] == note
+    for name in ("trades.json", "opportunities.json", "curves.json"):
+        payload = json.loads((run_dir / name).read_text("utf-8"))
+        assert payload["temporal_provenance"] == "declared_only"
+        assert payload["temporal_provenance_note"] == note
+
+
 def test_primary_common_reporting_records_year_boundaries():
     module = _load_cli()
     days = (
@@ -663,15 +763,19 @@ def test_run_g2_curves_separate_primary_common_from_other_sessions(tmp_path):
     run_dir = artifacts_root / "g2run"
     curves = json.loads((run_dir / "curves.json").read_text("utf-8"))
     trades = json.loads((run_dir / "trades.json").read_text("utf-8"))["records"]
-    assert set(curves) == {"primary_common", "outside_primary_common"}
-    assert set(curves["primary_common"]) == set(ASSET_STEMS)
-    assert set(curves["outside_primary_common"]) == {"BTCUSD", "XAUUSD"}
+    assert curves["temporal_provenance"] == "declared_only"
+    cohorts = curves["cohorts"]
+    assert set(cohorts) == {"primary_common", "outside_primary_common"}
+    assert set(cohorts["primary_common"]) == set(ASSET_STEMS)
+    assert set(cohorts["outside_primary_common"]) == {"BTCUSD", "XAUUSD"}
     for cohort_name, included_day in (
         ("primary_common", SESSION_DAY.isoformat()),
         ("outside_primary_common", None),
     ):
-        for asset, by_contract in curves[cohort_name].items():
+        for asset, by_contract in cohorts[cohort_name].items():
             for contract_id, curve in by_contract.items():
+                assert "dd_closed_trades_r" in curve
+                assert "dd_mtm_r" not in curve
                 expected = sum(
                     r["asset_id"] == asset
                     and r["contract_id"] == contract_id
@@ -905,7 +1009,10 @@ def test_g2_g3_primary_outputs_are_invariant_to_outside_cohort_sessions(tmp_path
     )
     for field in ("metrics", "sensitivities", "contrasts", "promoted"):
         assert augmented["report"][field] == baseline["report"][field]
-    assert augmented["curves"]["primary_common"] == baseline["curves"]["primary_common"]
+    assert (
+        augmented["curves"]["cohorts"]["primary_common"]
+        == baseline["curves"]["cohorts"]["primary_common"]
+    )
 
 
 def test_run_g3_repo_root_default_matches_run_g2():
