@@ -13,7 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from services.orb_research.datasets import audit_csv, iter_csv_bars, sha256_file
+from services.orb_research.datasets import (
+    HighLowBar,
+    audit_csv,
+    iter_csv_bars,
+    iter_csv_high_low,
+    sha256_file,
+)
 from services.research.contracts import ResearchError
 
 HEADER = "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>"
@@ -220,6 +226,34 @@ def test_iter_csv_bars_bad_ohlc_raises_with_line_number(tmp_path):
         list(iter_csv_bars(path))
     assert excinfo.value.code == "invalid_csv_row"
     assert "line 3" in str(excinfo.value)
+
+
+def test_iter_csv_high_low_preserves_inverted_high_low_verbatim(tmp_path):
+    # GBPUSD 2024-10-10 tem linhas com low > high. O oraculo AEI-004 le
+    # HIGH/LOW brutos e nao valida coerencia; o replay E0 precisa ver os
+    # mesmos valores para reconciliar. A execucao G2 exclui a sessao NY
+    # inteira por meio de invalid_ohlc_sessions.
+    path = _write_tsv(
+        tmp_path,
+        [
+            _line(time_s="14:30"),
+            _line(time_s="14:31", open_s="100", high_s="99", low_s="101", close_s="100"),
+        ],
+    )
+    bars = list(iter_csv_high_low(path))
+    assert [bar.epoch_utc for bar in bars] == [EPOCH_1430, EPOCH_1431]
+    assert (bars[1].high, bars[1].low) == (99.0, 101.0)
+
+
+def test_iter_csv_high_low_rejects_non_finite_prices(tmp_path):
+    path = _write_tsv(
+        tmp_path,
+        [_line(time_s="14:30", high_s="nan")],
+    )
+    with pytest.raises(ResearchError) as excinfo:
+        list(iter_csv_high_low(path))
+    assert excinfo.value.code == "invalid_csv_row"
+    assert "line 2" in str(excinfo.value)
 
 
 def test_iter_csv_bars_invalid_date_raises_with_line_number(tmp_path):

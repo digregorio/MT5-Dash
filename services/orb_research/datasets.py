@@ -92,6 +92,10 @@ class HighLowBar:
 
     Existe para reproduzir o oraculo mesmo quando open/close do export sao
     incoerentes com high/low; essas linhas nunca entram na execucao G2.
+    High/low sao preservados verbatim, inclusive quando ``low > high``: o
+    oraculo AEI-004 le os campos brutos e nao valida essa coerencia, e o
+    replay E0 precisa observar exatamente o mesmo conteudo. A auditoria
+    registra as datas NY afetadas para que G2 as exclua por inteiro.
     """
 
     epoch_utc: int
@@ -115,11 +119,9 @@ class HighLowBar:
                     "invalid_orb_bar",
                     f"{name} must be finite > 0, got {value!r}",
                 )
-        if float(self.low) > float(self.high):
-            raise ResearchError(
-                "invalid_orb_bar",
-                f"high/low incoherent: requires low <= high, got {self.low!r} > {self.high!r}",
-            )
+        # Sem checagem low <= high: valores brutos sao preservados para o
+        # replay E0. A coerencia OHLC e auditada separadamente (``bad_ohlc``)
+        # e tratada pela exclusao da sessao NY, nunca por reparo de preco.
 
 
 def sha256_file(path: str | Path) -> str:
@@ -258,8 +260,9 @@ def iter_csv_high_low(path: str | Path) -> Iterator[HighLowBar]:
     """Itera high/low do TSV mesmo com open/close incoerentes (replay E0).
 
     O oraculo AEI-004 usa somente ``<HIGH>``/``<LOW>``; esta via reproduz
-    exatamente o que ele observa. High/low ainda precisam ser finitos,
-    positivos e coerentes (``low <= high``).
+    exatamente o que ele observa. High/low precisam ser finitos e positivos,
+    mas ``low > high`` e aceito verbatim: e uma incoerencia do export que a
+    auditoria registra e G2 exclui na sessao NY inteira, sem reparar precos.
     """
     with open(path, encoding="utf-8-sig", newline="") as handle:
         _read_header(handle, path)
