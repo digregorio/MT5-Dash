@@ -567,6 +567,22 @@ def test_run_g2_without_commit_exit2_no_trade_artifact(tmp_path):
     assert not (artifacts_root / "g2run").exists()
 
 
+def test_run_g2_invalid_utf8_text_hash_is_structured_gate_block(tmp_path, capsys):
+    repo, manifest_path = _committed_repo(tmp_path, commit=True)
+    (repo / "synthetic" / "orb_config.toml").write_bytes(b"\xff\xfe\x00")
+    artifacts_root = tmp_path / "artifacts"
+    code = _run([
+        "run-g2",
+        "--manifest", str(manifest_path),
+        "--repo-root", str(repo),
+        "--run-id", "g2run",
+        "--artifacts-root", str(artifacts_root),
+    ])
+    assert code == 2
+    assert "config_invalid_utf8" in capsys.readouterr().err
+    assert not (artifacts_root / "g2run").exists()
+
+
 def test_run_g2_committed_generates_gross_and_net_null(tmp_path):
     repo, manifest_path = _committed_repo(tmp_path, commit=True)
     artifacts_root = tmp_path / "artifacts"

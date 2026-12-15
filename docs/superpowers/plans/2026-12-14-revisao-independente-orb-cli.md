@@ -69,5 +69,11 @@
 - [x] Fechar cobertura metamórfica da coorte e fronteiras de `primary_common`; confirmar denominador HT já coberto por fixture exata.
 - [x] Suíte ORB 465 passed + contrato 12 passed, revisão fresh sem achados, réplicas CRLF/LF verdes e adendo AEI-004. R7 publicada em branch própria, sem merge/PR; Linux/WSL não testado porque WSL não está instalado.
 
+### Task R8 — fechamento dos minors da revisão pós-R7 (2026-12-15)
+- [x] Restaurar a asserção exata de `outputs.*_hash_mismatch` com `hash_basis="raw_bytes"` no teste sintético.
+- [x] RED/GREEN: UTF-8 inválido em entrada `text_lf` deve retornar `{label}_invalid_utf8`, sem exceção/traceback, mantendo G2/G3 fail-closed.
+- [x] Cobrir `schema_version` desconhecido e manifesto v1 com `text_lf`, ambos rejeitados.
+- [x] Suíte ORB 469 passed + contrato 12 passed, revisão fresh sem achados e adendo AEI-004; R8 validada antes da integração local, sem push/PR.
+
 ## Minors explicitamente adiados
 Acoplamento de janelas/buffer/cutoff ao `OrbConfig` (valores congelados coincidem), rótulos pós-cutoff neutros em P&L, deduplicação E0 já sinalizada pela auditoria e seleção multi-período de custo atualmente inativa (`documented_costs=[]`). Não misturar essas mudanças aos bloqueadores. A rechecagem de réplicas PPS degeneradas deixou de ser minor adiado: a revisão final a reproduziu como Important, e ela foi corrigida com regressão TDD e reavaliação independente.

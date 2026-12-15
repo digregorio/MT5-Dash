@@ -537,11 +537,15 @@ def validate_final_manifest_for_g2(manifest_path, repo_root) -> list[str]:
         if not path.exists():
             problems.append(f"{label}_missing:{path_str}")
             continue
-        actual = (
-            _sha256_text_lf_file(path)
-            if hash_basis == "text_lf"
-            else sha256_file(path)
-        )
+        try:
+            actual = (
+                _sha256_text_lf_file(path)
+                if hash_basis == "text_lf"
+                else sha256_file(path)
+            )
+        except UnicodeDecodeError:
+            problems.append(f"{label}_invalid_utf8:{path_str}")
+            continue
         if actual != expected:
             problems.append(f"{label}_hash_mismatch:{path_str}")
 

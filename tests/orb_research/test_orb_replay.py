@@ -794,6 +794,42 @@ def test_validate_g2_text_lf_accepts_crlf_but_raw_csv_eol_fails(tmp_path):
     assert any("csv_files.XAUUSD_hash_mismatch" in p for p in problems)
 
 
+def test_validate_g2_text_lf_invalid_utf8_returns_structured_problem(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    repo, manifest_path, tree = _git_repo_with_final_manifest(tmp_path)
+    _commit_manifest(repo, manifest_path)
+    tree["config_path"].write_bytes(b"\xff\xfe\x00")
+    try:
+        problems = validate_final_manifest_for_g2(manifest_path, repo)
+    except UnicodeDecodeError as exc:
+        pytest.fail(f"invalid UTF-8 escaped validation: {exc}")
+    assert any(problem.startswith("config_invalid_utf8:") for problem in problems)
+
+
+def test_validate_g2_unknown_schema_version_fails_closed(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["schema_version"] = 3
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert "manifest_schema_version_unsupported:3" in problems
+
+
+def test_validate_g2_v1_text_lf_is_not_reinterpreted(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["schema_version"] = 1
+        assert data["config"]["hash_basis"] == "text_lf"
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("config_hash_basis_mismatch" in problem for problem in problems)
+
+
 def test_validate_g2_v2_rejects_wrong_or_missing_hash_basis(tmp_path):
     from services.orb_research.manifests import validate_final_manifest_for_g2
 
@@ -959,13 +995,20 @@ def test_validate_g2_outputs_wrong_hash_fails_committed_clean(tmp_path):
     def mutate(data):
         preserved_path = data["preserved_artifacts"]["daily_event_rows.csv"]["path"]
         data["outputs"] = {
-            "daily_event_rows.csv": {"path": preserved_path, "sha256": "0" * 64}
+            "daily_event_rows.csv": {
+                "path": preserved_path,
+                "sha256": "0" * 64,
+                "hash_basis": "raw_bytes",
+            }
         }
 
     repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
     problems = validate_final_manifest_for_g2(manifest_path, repo)
     assert problems
-    assert any("outputs" in p and "hash" in p for p in problems)
+    assert any(
+        problem.startswith("outputs.daily_event_rows.csv_hash_mismatch:")
+        for problem in problems
+    )
 
 
 def test_validate_g2_outputs_correct_hash_ok(tmp_path):
