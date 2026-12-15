@@ -1,0 +1,45 @@
+# Laboratorio ORB-fade v1 (plano G1-G3, Task 1) -- protocolo congelado.
+# schema_version=1 e validado estritamente por services/orb_research/configuration.py.
+
+schema_version = 1
+
+# Vazio = nenhum custo verificado: sem cenario documentado para ativo/periodo,
+# o resultado liquido e null com motivo nas tasks posteriores (nunca inventado).
+documented_costs = []
+
+[windows]
+pre_start = "08:12"
+pre_end = "09:12"
+or15_start = "09:30"
+or15_end = "09:45"
+buffer_fraction = 0.01
+cutoff = "10:30"
+horizon = "15:59"
+
+[bootstrap]
+block_weeks = 4
+replicas = 10000
+seed_namespace = 4004
+
+[calibration]
+ext = 5000
+int = 2000
+
+[thresholds]
+ci = [0.93, 0.97]
+type1 = [0.03, 0.07]
+alpha = 0.05
+
+# Grades hipoteticas sao descritivas: nunca entram no Holm nem satisfazem gate economico.
+[hypothetical_grades]
+r = [0.0, 0.05, 0.10, 0.20]
+percent_range = [0.0, 0.0005, 0.001, 0.0025, 0.005]
+
+# Seis ativos separados, sem pooling e nunca US100 (Global Constraints do plano).
+[assets]
+USATECHIDXUSD = "NAS100-equivalent-export"
+USA500IDXUSD = "US500-equivalent-export"
+USA30IDXUSD = "US30-equivalent-export"
+XAUUSD = "XAUUSD"
+GBPUSD = "GBPUSD"
+BTCUSD = "BTCUSD"

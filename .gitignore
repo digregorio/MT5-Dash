@@ -87,3 +87,8 @@ graphify-out/
 
 # Local M1 CSV exports (hundreds of MB each; never commit)
 /1M Data/
+
+# ORB research lab (plano G1-G3): artefatos de execucao nunca sao versionados;
+# o manifesto final G1 (JSON revisado) e evidencia versionada.
+/artifacts/orb_research/
+!/docs/forensics/evidence/orb-reversal-g1/*.json
