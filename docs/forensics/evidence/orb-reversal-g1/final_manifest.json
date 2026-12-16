@@ -1,0 +1,581 @@
+{
+  "anchor_inventory": {
+    "BTCUSD": {
+      "asset": "BTCUSD",
+      "coverage": {
+        "expected": 0,
+        "found": 0,
+        "found_targets": {},
+        "missing": []
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "BTCUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "not_applicable"
+    },
+    "GBPUSD": {
+      "asset": "GBPUSD",
+      "coverage": {
+        "expected": 4,
+        "found": 1,
+        "found_targets": {
+          "sunday_reopen_2022-07-03": "2022-07-03T21:00:00+00:00"
+        },
+        "missing": [
+          "sunday_reopen_2022-01-02",
+          "sunday_reopen_2025-01-05",
+          "sunday_reopen_2025-07-06"
+        ]
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "GBPUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "consistent"
+    },
+    "USA30IDXUSD": {
+      "asset": "USA30IDXUSD",
+      "coverage": {
+        "expected": 6,
+        "found": 6,
+        "found_targets": {
+          "cash_open_2022-01-03": "2022-01-03T14:30:00+00:00",
+          "cash_open_2022-07-01": "2022-07-01T13:30:00+00:00",
+          "cash_open_2025-01-02": "2025-01-02T14:30:00+00:00",
+          "cash_open_2025-07-01": "2025-07-01T13:30:00+00:00",
+          "cash_open_2026-01-02": "2026-01-02T14:30:00+00:00",
+          "cash_open_2026-07-01": "2026-07-01T13:30:00+00:00"
+        },
+        "missing": []
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "USA30IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "consistent"
+    },
+    "USA500IDXUSD": {
+      "asset": "USA500IDXUSD",
+      "coverage": {
+        "expected": 6,
+        "found": 6,
+        "found_targets": {
+          "cash_open_2022-01-03": "2022-01-03T14:30:00+00:00",
+          "cash_open_2022-07-01": "2022-07-01T13:30:00+00:00",
+          "cash_open_2025-01-02": "2025-01-02T14:30:00+00:00",
+          "cash_open_2025-07-01": "2025-07-01T13:30:00+00:00",
+          "cash_open_2026-01-02": "2026-01-02T14:30:00+00:00",
+          "cash_open_2026-07-01": "2026-07-01T13:30:00+00:00"
+        },
+        "missing": []
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "USA500IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "consistent"
+    },
+    "USATECHIDXUSD": {
+      "asset": "USATECHIDXUSD",
+      "coverage": {
+        "expected": 6,
+        "found": 6,
+        "found_targets": {
+          "cash_open_2022-01-03": "2022-01-03T14:30:00+00:00",
+          "cash_open_2022-07-01": "2022-07-01T13:30:00+00:00",
+          "cash_open_2025-01-02": "2025-01-02T14:30:00+00:00",
+          "cash_open_2025-07-01": "2025-07-01T13:30:00+00:00",
+          "cash_open_2026-01-02": "2026-01-02T14:30:00+00:00",
+          "cash_open_2026-07-01": "2026-07-01T13:30:00+00:00"
+        },
+        "missing": []
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "USATECHIDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "consistent"
+    },
+    "XAUUSD": {
+      "asset": "XAUUSD",
+      "coverage": {
+        "expected": 0,
+        "found": 0,
+        "found_targets": {},
+        "missing": []
+      },
+      "source": "oracle_report:files[i].anchor_targets_found",
+      "source_file": "XAUUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "status": "not_available"
+    }
+  },
+  "code_files": [
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\__init__.py",
+      "sha256": "94ce6088130aaba748866cc54e6ec3e3aa1b6595653f3075837dc799df3b6b01"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\adapters\\__init__.py",
+      "sha256": "7e8b98228a1dadcf7aea4d647b8e69e440fa97de5737be6a765ca1437cf46c40"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\adapters\\orb_reversal.py",
+      "sha256": "1d712c2de40e8c155ccc3fcadb4bf0036f0b9b100c1b8d5157b860eee1152d5e"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\anchors.py",
+      "sha256": "62ef76683461cd1cf1a7138274102984022316ae16eeb28d4e3726f17912a247"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\artifacts.py",
+      "sha256": "d491c81972ffdf7ada3fbc6da44e46082131675927fecf9ed5520d041bf9dfec"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\bootstrap.py",
+      "sha256": "a8c7b34999f7310d2f6c20c48ecfe79e5316289824f9855605e5dbb1960ccffc"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\calibration.py",
+      "sha256": "488807cfc81587589e6479395b65e66d4d13e78e4ed681102dac2f4d30cae610"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\clock.py",
+      "sha256": "eee543ebb7bba7c4a7c52a7bbaa414b3dc1c37766001e2be2094fdaf8d595273"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\configuration.py",
+      "sha256": "8b0343347621c4f5cb0d499ce9edcbdb5c470d1d2a5ec3b0d0c340050ae8eaf8"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\contracts.py",
+      "sha256": "a8f4d93c196036f64363b73fe606e22f7f8782a54b9ebe4df162946dfaddf115"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\datasets.py",
+      "sha256": "a2d860fa8121cd49169cd06b67b6e7000e53a3d2c04ad76261602d27838c7dea"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\evaluation.py",
+      "sha256": "030a3186a48c9cf83cfe6299a26ff349cec65ac3d57e84218be4d518ef902156"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\events.py",
+      "sha256": "0d32e73786cc66aaaeb18bdc4dfff8f6a53cf699cdc3bc27dd1a8038f71bc8cd"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\execution.py",
+      "sha256": "9aec58ea14cccd5c914708a1ffc7e33afb58387e3fcf31e1b4941b82aeec6f60"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\manifests.py",
+      "sha256": "d1ba6475a426b867c90cfa70531f7d745bc61c3ca20df210c284e857bc3953dd"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\registry.py",
+      "sha256": "d40fe42da5ce04a3fbf4dc2ef73d6450a1d989fdbc1a484252c2e7005b1a7744"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\replay.py",
+      "sha256": "63d80a3d003e773e53d9b8c2b34380d29bc49cdedd62c240219ff904c6348a52"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\reporting.py",
+      "sha256": "348c98c28c606f12aa376cd9abd38555bdc991212f01a34f1dad7001c240c5cc"
+    },
+    {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\tools\\orb_research.py",
+      "sha256": "b558c9653ef4decb92cca972a983f771105a3d2bc2f488ab35ebd0943204981d"
+    }
+  ],
+  "config": {
+    "hash_basis": "text_lf",
+    "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\config\\orb_research_v1.toml",
+    "sha256": "1d48a0a7601c6260c7a55d67af3cac406a0f0e4e1c07f5e113d4fe2f154fa891"
+  },
+  "contrasts": [
+    {
+      "asset": "USATECHIDXUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "USATECHIDXUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "USATECHIDXUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA500IDXUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA500IDXUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA500IDXUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA30IDXUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA30IDXUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "USA30IDXUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "XAUUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "XAUUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "XAUUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "GBPUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "GBPUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "GBPUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "BTCUSD",
+      "left": "F1-PRE",
+      "right": "F0-PRE",
+      "statistic_id": "F1-PRE-F0-PRE_gross_sl-first_ht"
+    },
+    {
+      "asset": "BTCUSD",
+      "left": "F1-OR15",
+      "right": "F0-OR15",
+      "statistic_id": "F1-OR15-F0-OR15_gross_sl-first_ht"
+    },
+    {
+      "asset": "BTCUSD",
+      "left": "F1-OR15",
+      "right": "MIRROR-F1-OR15",
+      "statistic_id": "F1-OR15-MIRROR-F1-OR15_gross_sl-first_ht"
+    }
+  ],
+  "csv_audits": {
+    "BTCUSD": {
+      "asset": "BTCUSD",
+      "bad_ohlc": 0,
+      "bad_ohlc_ny_dates": {},
+      "duplicate_epochs": 0,
+      "first_epoch": 1639301880,
+      "gap_gt_60s": 32069,
+      "header_ok": true,
+      "last_epoch": 1797068280,
+      "max_gap_seconds": 110700,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\BTCUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 2561020,
+      "sha256": "fd0d3e76fd86cfcef1e61d58c43e064bf3b82f888b1f0fe0349daf48d182ced2",
+      "size": 167504598,
+      "unaligned_seconds": 0
+    },
+    "GBPUSD": {
+      "asset": "GBPUSD",
+      "bad_ohlc": 495,
+      "bad_ohlc_ny_dates": {
+        "2024-10-09": 71,
+        "2024-10-10": 424
+      },
+      "duplicate_epochs": 0,
+      "first_epoch": 1639346400,
+      "gap_gt_60s": 6455,
+      "header_ok": true,
+      "last_epoch": 1797026340,
+      "max_gap_seconds": 259260,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\GBPUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 1862190,
+      "sha256": "1d299201c98d9715fb621611e3af742c0bd95a4632879a51b659608f5f028b9b",
+      "size": 112216502,
+      "unaligned_seconds": 0
+    },
+    "USA30IDXUSD": {
+      "asset": "USA30IDXUSD",
+      "bad_ohlc": 0,
+      "bad_ohlc_ny_dates": {},
+      "duplicate_epochs": 0,
+      "first_epoch": 1639352700,
+      "gap_gt_60s": 2762,
+      "header_ok": true,
+      "last_epoch": 1797023640,
+      "max_gap_seconds": 265680,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA30IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 1710682,
+      "sha256": "de39e6a9dbb5446586b16dcb916d77ff527f112a3d38854ec1654c313082c1ea",
+      "size": 113134416,
+      "unaligned_seconds": 0
+    },
+    "USA500IDXUSD": {
+      "asset": "USA500IDXUSD",
+      "bad_ohlc": 0,
+      "bad_ohlc_ny_dates": {},
+      "duplicate_epochs": 0,
+      "first_epoch": 1639352700,
+      "gap_gt_60s": 18258,
+      "header_ok": true,
+      "last_epoch": 1797023640,
+      "max_gap_seconds": 265620,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA500IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 1691396,
+      "sha256": "be358c3ff850253e13c8bb9ae3723b768d191453ef058ea92eeaaa0e9b356a28",
+      "size": 103986937,
+      "unaligned_seconds": 0
+    },
+    "USATECHIDXUSD": {
+      "asset": "USATECHIDXUSD",
+      "bad_ohlc": 0,
+      "bad_ohlc_ny_dates": {},
+      "duplicate_epochs": 0,
+      "first_epoch": 1639352700,
+      "gap_gt_60s": 1484,
+      "header_ok": true,
+      "last_epoch": 1797023640,
+      "max_gap_seconds": 265920,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USATECHIDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 1710501,
+      "sha256": "e278e6e2d602171f3936f320b9e03ba14f9deb6429baad735b3083bd001f18f4",
+      "size": 112800954,
+      "unaligned_seconds": 0
+    },
+    "XAUUSD": {
+      "asset": "XAUUSD",
+      "bad_ohlc": 0,
+      "bad_ohlc_ny_dates": {},
+      "duplicate_epochs": 0,
+      "first_epoch": 1639350000,
+      "gap_gt_60s": 1652,
+      "header_ok": true,
+      "last_epoch": 1797026340,
+      "max_gap_seconds": 262920,
+      "monotonic": true,
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\XAUUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "rows": 1773915,
+      "sha256": "5cb4160b97af2a692e0823100b94caf97a7bcd28c4c3c1bdd3eddefd8c7b9c6f",
+      "size": 132383932,
+      "unaligned_seconds": 0
+    }
+  },
+  "csv_files": {
+    "BTCUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\BTCUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "fd0d3e76fd86cfcef1e61d58c43e064bf3b82f888b1f0fe0349daf48d182ced2"
+    },
+    "GBPUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\GBPUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "1d299201c98d9715fb621611e3af742c0bd95a4632879a51b659608f5f028b9b"
+    },
+    "USA30IDXUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA30IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "de39e6a9dbb5446586b16dcb916d77ff527f112a3d38854ec1654c313082c1ea"
+    },
+    "USA500IDXUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA500IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "be358c3ff850253e13c8bb9ae3723b768d191453ef058ea92eeaaa0e9b356a28"
+    },
+    "USATECHIDXUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USATECHIDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "e278e6e2d602171f3936f320b9e03ba14f9deb6429baad735b3083bd001f18f4"
+    },
+    "XAUUSD": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\XAUUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+      "sha256": "5cb4160b97af2a692e0823100b94caf97a7bcd28c4c3c1bdd3eddefd8c7b9c6f"
+    }
+  },
+  "decisions": {
+    "E3": "o buffer contínuo é comparado ao OHLC na mesma unidade nativa do export (pontos/ticks/currency conforme o feed); nenhuma conversão adicional é aplicada. O modelo contínuo usa comparação direta na unidade declarada.",
+    "E4": "toque é **inclusivo** (`low <= stop` para stop de compra, `high >= target` para alvo de compra; análogo para venda). Igualdade exata conta como toque. Mesma M1 com ambos SL e TP tocados permanece `sl_first`.",
+    "E5": "cenário net base documentado com spread round-trip, slippage por lado, comissão round-trip e financiamento em R fixo ou % da amplitude conforme fonte; grade hipotética em débitos de R (0/0,05/0,10/0,20 R) é suplementar e descritiva. O cenário primário é o documentado; a grade em R é sensibilidade.",
+    "E6": "`insufficient_blocks` em qualquer ano necessário (ex.: 2026) bloqueia o IC daquele ano e propaga-se ao IC combinado. O gate `ci_net_2026` falha se 2026 tiver `insufficient_blocks`, independentemente de 2024/25. Menos de 13 blocos não vaziosos gera `small_block_count` e bloqueia inferência para gate.",
+    "E8": "taxa principal = `R/(R+F)` sobre desfechos conhecidos; `intrabar_order_unknown` (U) permanece no denominador total para limites `[R/(R+F+U), (R+U)/(R+F+U)]` publicados separadamente. Censura antes/depois do trigger em tabela própria, fora da taxa."
+  },
+  "e0_replay_status": "matched",
+  "frozen_parameters": {
+    "alpha": 0.05,
+    "block_weeks": 4,
+    "buffer_fraction": 0.01,
+    "calibration_ext": 5000,
+    "calibration_int": 2000,
+    "cutoff": "10:30",
+    "horizon": "15:59",
+    "or15_end": "09:45",
+    "or15_start": "09:30",
+    "pre_end": "09:12",
+    "pre_start": "08:12",
+    "replicas": 10000,
+    "seed_namespace": 4004
+  },
+  "invalid_ohlc_sessions": [
+    {
+      "asset": "GBPUSD",
+      "bad_rows": 71,
+      "ny_date": "2024-10-09"
+    },
+    {
+      "asset": "GBPUSD",
+      "bad_rows": 424,
+      "ny_date": "2024-10-10"
+    }
+  ],
+  "manifest_stage": "final",
+  "oracle_metadata_errata": "Oracle metadata (report protocol) describes the opposite touch as inclusive (low <= range_low after an up trigger / high >= range_high after a down trigger), while the oracle code uses strict violations (high > range_high / low < range_low, and E0's opposite is likewise strict). Errata preserved verbatim: the oracle is not corrected here; E0-strict (same_trigger_bar_v1) is a separate definition.",
+  "oracle_script": {
+    "hash_basis": "text_lf",
+    "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\tools\\aei004_event_study.py",
+    "sha256": "d8e7cf78453a2e0c9ce2e1f1f36ec87dd2fa3d553e8007f14388195a372f4b77"
+  },
+  "preserved_artifacts": {
+    "daily_event_rows.csv": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\docs\\forensics\\evidence\\aei004-event-study-2026-12-12\\daily_event_rows.csv",
+      "sha256": "ae77b651c20ffb6935fc7af32c44d1892ea7c31eb17a2acaec8be06feadb698a"
+    },
+    "report.json": {
+      "hash_basis": "raw_bytes",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\docs\\forensics\\evidence\\aei004-event-study-2026-12-12\\report.json",
+      "sha256": "677672c389a928e37afc3111780983e3954ebd85feceb95e5ffa8f4f90363cc7"
+    }
+  },
+  "replay_inputs": {
+    "csv_files": {
+      "BTCUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\BTCUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "fd0d3e76fd86cfcef1e61d58c43e064bf3b82f888b1f0fe0349daf48d182ced2"
+      },
+      "GBPUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\GBPUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "1d299201c98d9715fb621611e3af742c0bd95a4632879a51b659608f5f028b9b"
+      },
+      "USA30IDXUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA30IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "de39e6a9dbb5446586b16dcb916d77ff527f112a3d38854ec1654c313082c1ea"
+      },
+      "USA500IDXUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USA500IDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "be358c3ff850253e13c8bb9ae3723b768d191453ef058ea92eeaaa0e9b356a28"
+      },
+      "USATECHIDXUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\USATECHIDXUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "e278e6e2d602171f3936f320b9e03ba14f9deb6429baad735b3083bd001f18f4"
+      },
+      "XAUUSD": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\1M Data\\XAUUSD_M1_2021-12-12_2026-12-12_MT5.csv",
+        "sha256": "5cb4160b97af2a692e0823100b94caf97a7bcd28c4c3c1bdd3eddefd8c7b9c6f"
+      }
+    },
+    "oracle_script": {
+      "hash_basis": "text_lf",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\tools\\aei004_event_study.py",
+      "sha256": "d8e7cf78453a2e0c9ce2e1f1f36ec87dd2fa3d553e8007f14388195a372f4b77"
+    },
+    "preserved_artifacts": {
+      "daily_event_rows.csv": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\docs\\forensics\\evidence\\aei004-event-study-2026-12-12\\daily_event_rows.csv",
+        "sha256": "ae77b651c20ffb6935fc7af32c44d1892ea7c31eb17a2acaec8be06feadb698a"
+      },
+      "report.json": {
+        "hash_basis": "raw_bytes",
+        "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\docs\\forensics\\evidence\\aei004-event-study-2026-12-12\\report.json",
+        "sha256": "677672c389a928e37afc3111780983e3954ebd85feceb95e5ffa8f4f90363cc7"
+      }
+    }
+  },
+  "replay_report": {
+    "hash_basis": "raw_bytes",
+    "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\artifacts\\orb_research\\replay-e0-reexec.json",
+    "sha256": "d2af77d9c9775120e5d68b341b91835026faa26247c2fa08508fcb91b2ca8ec1"
+  },
+  "schema_version": 2,
+  "source_clock_status": {
+    "BTCUSD": "declared_only",
+    "GBPUSD": "declared_only",
+    "USA30IDXUSD": "declared_only",
+    "USA500IDXUSD": "declared_only",
+    "USATECHIDXUSD": "declared_only",
+    "XAUUSD": "declared_only"
+  },
+  "temporal_evidence": {},
+  "temporal_provenance": "declared_only",
+  "temporal_provenance_note": "Resultados condicionais à declaração UTC+0/abertura M1 do export; não constituem validação independente do relógio de origem.",
+  "versions": {
+    "numpy": "2.5.4",
+    "python": "3.14.10",
+    "tzdata": "2026.6"
+  }
+}
