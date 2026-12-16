@@ -40,6 +40,7 @@ __all__ = [
     "CONTRADICTED_NOTE",
     "DECLARED_ONLY_NOTE",
     "classify_temporal_status",
+    "temporal_provenance_fields",
     "build_g3_report",
     "inventory_from_records",
     "record_sensitivities",
@@ -73,6 +74,37 @@ _PROTECTED_REPORT_KEYS = frozenset({
 })
 
 TemporalStatus = Literal["declared_only", "independently_verified", "contradicted"]
+
+
+def temporal_provenance_fields(statuses) -> dict:
+    """Campos de proveniencia temporal para qualquer saida G1-G3.
+
+    Regra unica da spec (secao 4): sob ``declared_only`` de qualquer ativo,
+    toda saida carrega o campo e a nota literal; ``contradicted`` usa nota
+    distinta; somente quando TODOS os status sao exatamente
+    ``independently_verified`` campo e nota sao omitidos. Ausencia,
+    colecao vazia, valor desconhecido ou formato inesperado => fail-closed
+    ``declared_only`` (nunca "verified" por omissao).
+    """
+    if isinstance(statuses, Mapping):
+        values = [str(value) for value in statuses.values()]
+    elif isinstance(statuses, (list, tuple, set, frozenset)):
+        values = [str(value) for value in statuses]
+    elif isinstance(statuses, str):
+        values = [statuses]
+    else:
+        values = []
+    if "contradicted" in values:
+        return {
+            "temporal_provenance": "contradicted",
+            "temporal_provenance_note": CONTRADICTED_NOTE,
+        }
+    if values and all(value == "independently_verified" for value in values):
+        return {}
+    return {
+        "temporal_provenance": "declared_only",
+        "temporal_provenance_note": DECLARED_ONLY_NOTE,
+    }
 
 _DISCRIMINANTS = ("identifiable_event", "content_alignment")
 _EPS_RATE = 1e-12

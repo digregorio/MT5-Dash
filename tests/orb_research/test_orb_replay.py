@@ -512,8 +512,22 @@ def test_three_way_unavailable_missing_artifact(tmp_path, missing):
 # ---------------------------------------------------------------------------
 
 
-def _write_replay_report(path: Path, status="matched") -> Path:
-    path.write_text(json.dumps({"status": status, "differences": {}}), encoding="utf-8")
+def _write_replay_report(
+    path: Path,
+    status="matched",
+    *,
+    csv_files=None,
+    oracle=None,
+    preserved=None,
+) -> Path:
+    payload = {"status": status, "differences": {}}
+    if csv_files is not None and oracle is not None and preserved is not None:
+        from services.orb_research.manifests import build_replay_inputs
+
+        payload["inputs"] = build_replay_inputs(
+            csv_files=csv_files, oracle_path=oracle, preserved_dir=preserved
+        )
+    path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
 
@@ -543,10 +557,14 @@ def _write_temporal_evidence(path: Path, **overrides) -> Path:
 def _synthetic_tree(root: Path):
     """CSVs sinteticos (6 ativos), oraculo falso, codigo sintetico, config."""
     root.mkdir(parents=True, exist_ok=True)
+    header = (
+        "<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>"
+    )
+    row = "2024.01.02\t08:12:00\t100\t101\t99\t100\t1\t0\t0"
     csv_files = {}
     for asset in ASSET_STEMS:
         path = root / f"{asset}_M1_2024.csv"
-        path.write_text(f"<DATE>\t<TIME>\tsynthetic-{asset}\n", encoding="utf-8")
+        path.write_text(f"{header}\n{row}\n", encoding="utf-8")
         csv_files[asset] = path
     oracle = _write_fake_oracle(root / "fake_oracle.py", [_base_row()], _report())
     code_file = root / "synthetic_code.py"
@@ -554,7 +572,12 @@ def _synthetic_tree(root: Path):
     config_path = root / "orb_config.toml"
     config_path.write_text('schema_version = 1\n# synthetic\n', encoding="utf-8")
     preserved = _write_preserved(root / "preserved", [_base_row(), _second_row()], _report())
-    replay_report = _write_replay_report(root / "replay.json")
+    replay_report = _write_replay_report(
+        root / "replay.json",
+        csv_files=csv_files,
+        oracle=oracle,
+        preserved=preserved,
+    )
     return {
         "csv_files": csv_files,
         "oracle_path": oracle,
@@ -570,7 +593,13 @@ def _candidate_manifest(root: Path, **overrides):
 
     tree = _synthetic_tree(root)
     replay_status = overrides.pop("e0_replay_status", "matched")
-    _write_replay_report(tree["replay_report_path"], status=replay_status)
+    _write_replay_report(
+        tree["replay_report_path"],
+        status=replay_status,
+        csv_files=tree["csv_files"],
+        oracle=tree["oracle_path"],
+        preserved=tree["preserved_dir"],
+    )
     kwargs = {
         "csv_files": tree["csv_files"],
         "oracle_path": tree["oracle_path"],
@@ -597,6 +626,8 @@ def test_candidate_to_final_manifest_contents(tmp_path):
     assert candidate["source_clock_status"] == {
         asset: "declared_only" for asset in ASSET_STEMS
     }
+    assert candidate["temporal_provenance"] == "declared_only"
+    assert candidate["temporal_provenance_note"]
     # oracle_metadata_errata presente, nomeando inclusivo x estrito.
     errata = candidate["oracle_metadata_errata"]
     assert errata
@@ -1215,3 +1246,93 @@ def test_validate_g2_temporal_evidence_json_requires_exact_keys(tmp_path, mode):
         "temporal_evidence" in problem and "keys" in problem
         for problem in problems
     )
+
+# ---------------------------------------------------------------------------
+# R9: gates R1-R4 explicitos (replay vinculado, auditoria, ancoras, proveniencia)
+# ---------------------------------------------------------------------------
+
+
+def test_validate_g2_replay_inputs_must_match_manifest_csvs(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    repo, manifest_path, tree = _git_repo_with_final_manifest(tmp_path)
+    _commit_manifest(repo, manifest_path)
+    payload = json.loads(tree["replay_report_path"].read_text(encoding="utf-8"))
+    payload["inputs"]["csv_files"]["XAUUSD"]["sha256"] = "0" * 64
+    tree["replay_report_path"].write_text(json.dumps(payload), encoding="utf-8")
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any(
+        "replay_inputs.csv_files.XAUUSD_hash_mismatch" in p for p in problems
+    )
+
+
+def test_validate_g2_replay_inputs_must_be_recorded_in_manifest(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data.pop("replay_inputs", None)
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("replay_inputs_missing_or_invalid" in p for p in problems)
+
+
+def test_validate_g2_blocks_csv_audit_duplicates(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["csv_audits"]["XAUUSD"]["duplicate_epochs"] = 1
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("csv_audits.XAUUSD_duplicate_epochs" in p for p in problems)
+
+
+def test_validate_g2_blocks_bad_ohlc_without_declared_invalid_session(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["csv_audits"]["XAUUSD"]["bad_ohlc"] = 1
+        data["csv_audits"]["XAUUSD"]["bad_ohlc_ny_dates"] = {"2024-01-02": 1}
+        data["invalid_ohlc_sessions"] = []
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any(
+        "invalid_ohlc_sessions_missing:XAUUSD:2024-01-02" in p for p in problems
+    )
+
+
+def test_validate_g2_blocks_inconsistent_anchor_inventory(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["anchor_inventory"]["BTCUSD"]["status"] = "inconsistent"
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("anchor_inventory_inconsistent:BTCUSD" in p for p in problems)
+
+
+def test_validate_g2_blocks_provenance_mismatch(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["temporal_provenance"] = "independently_verified"
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    problems = validate_final_manifest_for_g2(manifest_path, repo)
+    assert any("temporal_provenance_mismatch" in p for p in problems)
+
+def test_validate_g2_accepts_bad_ohlc_when_sessions_declared(tmp_path):
+    from services.orb_research.manifests import validate_final_manifest_for_g2
+
+    def mutate(data):
+        data["csv_audits"]["XAUUSD"]["bad_ohlc"] = 2
+        data["csv_audits"]["XAUUSD"]["bad_ohlc_ny_dates"] = {"2024-01-02": 2}
+        data["invalid_ohlc_sessions"] = [
+            {"asset": "XAUUSD", "ny_date": "2024-01-02", "bad_rows": 2}
+        ]
+
+    repo, manifest_path, _tree = _tampered_committed_manifest(tmp_path, mutate)
+    assert validate_final_manifest_for_g2(manifest_path, repo) == []

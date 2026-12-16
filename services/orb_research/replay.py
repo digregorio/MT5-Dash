@@ -44,7 +44,9 @@ __all__ = [
     "three_way_replay",
 ]
 
-ORACLE_TIMEOUT_SECONDS = 300
+# Exportacoes reais de ~8 milhoes de linhas levam varios minutos no
+# pandas; 300s e curto demais para a reexecucao integral.
+ORACLE_TIMEOUT_SECONDS = 1800
 
 # Chaves volateis do topo do report.json do oraculo (C1): SOMENTE estas,
 # SOMENTE no nivel raiz. Nada aninhado e excluido (ex.: summaries.X.timestamp
