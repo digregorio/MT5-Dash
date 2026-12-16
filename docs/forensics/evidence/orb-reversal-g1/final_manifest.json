@@ -103,103 +103,103 @@
   "code_files": [
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\__init__.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\__init__.py",
       "sha256": "94ce6088130aaba748866cc54e6ec3e3aa1b6595653f3075837dc799df3b6b01"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\adapters\\__init__.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\adapters\\__init__.py",
       "sha256": "7e8b98228a1dadcf7aea4d647b8e69e440fa97de5737be6a765ca1437cf46c40"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\adapters\\orb_reversal.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\adapters\\orb_reversal.py",
       "sha256": "1d712c2de40e8c155ccc3fcadb4bf0036f0b9b100c1b8d5157b860eee1152d5e"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\anchors.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\anchors.py",
       "sha256": "62ef76683461cd1cf1a7138274102984022316ae16eeb28d4e3726f17912a247"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\artifacts.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\artifacts.py",
       "sha256": "d491c81972ffdf7ada3fbc6da44e46082131675927fecf9ed5520d041bf9dfec"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\bootstrap.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\bootstrap.py",
       "sha256": "a8c7b34999f7310d2f6c20c48ecfe79e5316289824f9855605e5dbb1960ccffc"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\calibration.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\calibration.py",
       "sha256": "488807cfc81587589e6479395b65e66d4d13e78e4ed681102dac2f4d30cae610"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\clock.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\clock.py",
       "sha256": "eee543ebb7bba7c4a7c52a7bbaa414b3dc1c37766001e2be2094fdaf8d595273"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\configuration.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\configuration.py",
       "sha256": "8b0343347621c4f5cb0d499ce9edcbdb5c470d1d2a5ec3b0d0c340050ae8eaf8"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\contracts.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\contracts.py",
       "sha256": "a8f4d93c196036f64363b73fe606e22f7f8782a54b9ebe4df162946dfaddf115"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\datasets.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\datasets.py",
       "sha256": "a2d860fa8121cd49169cd06b67b6e7000e53a3d2c04ad76261602d27838c7dea"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\evaluation.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\evaluation.py",
       "sha256": "030a3186a48c9cf83cfe6299a26ff349cec65ac3d57e84218be4d518ef902156"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\events.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\events.py",
       "sha256": "0d32e73786cc66aaaeb18bdc4dfff8f6a53cf699cdc3bc27dd1a8038f71bc8cd"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\execution.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\execution.py",
       "sha256": "9aec58ea14cccd5c914708a1ffc7e33afb58387e3fcf31e1b4941b82aeec6f60"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\manifests.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\manifests.py",
       "sha256": "d1ba6475a426b867c90cfa70531f7d745bc61c3ca20df210c284e857bc3953dd"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\registry.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\registry.py",
       "sha256": "d40fe42da5ce04a3fbf4dc2ef73d6450a1d989fdbc1a484252c2e7005b1a7744"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\replay.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\replay.py",
       "sha256": "63d80a3d003e773e53d9b8c2b34380d29bc49cdedd62c240219ff904c6348a52"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\services\\orb_research\\reporting.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\services\\orb_research\\reporting.py",
       "sha256": "348c98c28c606f12aa376cd9abd38555bdc991212f01a34f1dad7001c240c5cc"
     },
     {
       "hash_basis": "text_lf",
-      "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\tools\\orb_research.py",
+      "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\tools\\orb_research.py",
       "sha256": "4b3a6f02ac0c4d90a8f686ec2248d97897af275872a70eaf4c66f367542f12fa"
     }
   ],
   "config": {
     "hash_basis": "text_lf",
-    "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\config\\orb_research_v1.toml",
+    "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\config\\orb_research_v1.toml",
     "sha256": "1d48a0a7601c6260c7a55d67af3cac406a0f0e4e1c07f5e113d4fe2f154fa891"
   },
   "contrasts": [
@@ -558,7 +558,7 @@
   },
   "replay_report": {
     "hash_basis": "raw_bytes",
-    "path": "C:\\Users\\aland\\.local\\share\\opencode\\worktree\\459cfb\\orb-reversal-backtest-lab\\artifacts\\orb_research\\replay-e0-reexec.json",
+    "path": "C:\\Users\\aland\\Metatrader Dash\\MT5-Dash\\artifacts\\orb_research\\replay-e0-official-2026-12-16.json",
     "sha256": "d2af77d9c9775120e5d68b341b91835026faa26247c2fa08508fcb91b2ca8ec1"
   },
   "schema_version": 2,
