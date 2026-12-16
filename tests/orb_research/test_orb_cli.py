@@ -252,8 +252,15 @@ def _git(repo: Path, *args, commit_prefix=False):
     return subprocess.run(cmd, check=True, capture_output=True, text=True)
 
 
-def _committed_repo(tmp_path: Path, *, commit=True, bars_by_asset=None):
-    """Repo git sintetico com manifesto final (harness de T4) sobre CSVs validos."""
+def _committed_repo(
+    tmp_path: Path, *, commit=True, bars_by_asset=None, raw_append_by_asset=None
+):
+    """Repo git sintetico com manifesto final (harness de T4).
+
+    ``raw_append_by_asset`` permite acrescentar linhas TSV brutas (inclusive
+    OHLC incoerente) antes da auditoria/manifesto, mantendo hashes e replay
+    inputs consistentes.
+    """
     from services.orb_research.manifests import (
         G0_DECISIONS,
         build_candidate_manifest,
@@ -268,7 +275,11 @@ def _committed_repo(tmp_path: Path, *, commit=True, bars_by_asset=None):
     csv_files = {}
     for asset in ASSET_STEMS:
         asset_bars = bars if bars_by_asset is None else bars_by_asset[asset]
-        csv_files[asset] = _write_tsv(synth / f"{asset}_M1_2024.csv", asset_bars)
+        csv_path = _write_tsv(synth / f"{asset}_M1_2024.csv", asset_bars)
+        for raw_line in (raw_append_by_asset or {}).get(asset, ()):
+            with csv_path.open("a", encoding="utf-8") as handle:
+                handle.write(raw_line + "\n")
+        csv_files[asset] = csv_path
     oracle = _write_fake_oracle(synth / "fake_oracle.py", [_base_row()])
     code_file = synth / "synthetic_code.py"
     code_file.write_text("# synthetic code\n", encoding="utf-8")
@@ -710,6 +721,51 @@ def test_run_g2_committed_generates_gross_and_net_null(tmp_path):
     assert all("gross_r" in r and "contract_id" in r for r in trades["records"])
     assert (run_dir / "opportunities.json").exists()
     assert (run_dir / "curves.json").exists()
+
+
+def test_run_g2_counts_and_excludes_declared_invalid_ohlc_sessions(tmp_path):
+    invalid_day = date(2024, 1, 3)
+    bars_by_asset = {asset: _bars() for asset in ASSET_STEMS}
+    bars_by_asset["XAUUSD"] = _bars() + _bars(invalid_day)
+    # 2024-01-04 00:00 UTC = 2024-01-03 19:00 NY. A linha fica depois das
+    # barras validas (monotonica), tem high < low e pertence a sessao NY 01-03.
+    raw_append = {
+        "XAUUSD": ["2024.01.04\t00:00\t100\t99\t101\t100\t0\t0\t0"]
+    }
+    repo, manifest_path = _committed_repo(
+        tmp_path,
+        commit=True,
+        bars_by_asset=bars_by_asset,
+        raw_append_by_asset=raw_append,
+    )
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    assert manifest["invalid_ohlc_sessions"] == [
+        {"asset": "XAUUSD", "ny_date": "2024-01-03", "bad_rows": 1}
+    ]
+    artifacts_root = tmp_path / "artifacts"
+    assert _run(
+        [
+            "run-g2",
+            "--manifest", str(manifest_path),
+            "--repo-root", str(repo),
+            "--run-id", "g2run",
+            "--artifacts-root", str(artifacts_root),
+        ]
+    ) == 0
+
+    run_dir = artifacts_root / "g2run"
+    ledger = json.loads((run_dir / "invalid_sessions.json").read_text("utf-8"))
+    assert ledger["observed_invalid_rows"] == 1
+    assert ledger["excluded_sessions"] == manifest["invalid_ohlc_sessions"]
+    records = json.loads((run_dir / "trades.json").read_text("utf-8"))["records"]
+    assert any(
+        r["asset_id"] == "XAUUSD" and r["ny_date"] == SESSION_DAY.isoformat()
+        for r in records
+    )
+    assert not any(
+        r["asset_id"] == "XAUUSD" and r["ny_date"] == invalid_day.isoformat()
+        for r in records
+    )
 
 
 def test_g2_outputs_carry_declared_only_provenance(tmp_path):

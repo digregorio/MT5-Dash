@@ -626,6 +626,10 @@ def _cmd_run_g2(args) -> int:
         bars = iter_csv_bars(
             entry["path"], skip_invalid_ohlc=True, invalid_sink=invalid_sink
         )
+        # Consome o gerador antes de ler o sink: so depois de build_sessions
+        # todas as linhas invalidas foram observadas e podem ser reconciliadas
+        # com o manifesto. Nenhum trade e produzido antes dessa validacao.
+        all_sessions = build_sessions(bars)
         for line_no, epoch_utc, detail in invalid_sink:
             observed_invalid_rows += 1
             ny_date = ny_datetime(epoch_utc).date().isoformat()
@@ -637,7 +641,7 @@ def _cmd_run_g2(args) -> int:
                 )
         sessions = [
             session
-            for session in build_sessions(bars)
+            for session in all_sessions
             if (asset, session.ny_date.isoformat()) not in declared_invalid
         ]
         for session in sessions:
