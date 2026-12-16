@@ -311,11 +311,33 @@ def _net_r(record, scenario):
     return float(record.gross_r) - debit, None
 
 
-def _sessions_by_asset(csv_files):
+def _sessions_by_asset(csv_files, invalid_ohlc_sessions=()):
+    """Reconstroi a coorte G3 aplicando o mesmo ledger de OHLC do G2."""
+    declared_invalid = {
+        (item["asset"], item["ny_date"]): item
+        for item in invalid_ohlc_sessions
+    }
     out = {}
     for asset, entry in csv_files.items():
         path = entry["path"] if isinstance(entry, dict) else entry
-        out[asset] = build_sessions(iter_csv_bars(path))
+        invalid_sink = []
+        bars = iter_csv_bars(
+            path, skip_invalid_ohlc=True, invalid_sink=invalid_sink
+        )
+        all_sessions = build_sessions(bars)
+        for line_no, epoch_utc, detail in invalid_sink:
+            ny_date = ny_datetime(epoch_utc).date().isoformat()
+            if (asset, ny_date) not in declared_invalid:
+                raise ResearchError(
+                    "invalid_csv_row",
+                    f"{asset} line {line_no}: invalid OHLC outside manifest-declared "
+                    f"invalid sessions ({ny_date}): {detail}",
+                )
+        out[asset] = [
+            session
+            for session in all_sessions
+            if (asset, session.ny_date.isoformat()) not in declared_invalid
+        ]
     return out
 
 
@@ -847,7 +869,9 @@ def _cmd_run_g3(args) -> int:
     trades = json.loads(trades_path.read_text(encoding="utf-8"))
     records = [_dict_to_record(r) for r in trades.get("records", [])]
     csv_files = manifest["csv_files"]
-    sessions_by_asset = _sessions_by_asset(csv_files)
+    sessions_by_asset = _sessions_by_asset(
+        csv_files, manifest.get("invalid_ohlc_sessions", [])
+    )
     assets = list(ASSET_STEMS)
     reporting_records, reporting_cohort = _primary_common_reporting_records(
         records, sessions_by_asset

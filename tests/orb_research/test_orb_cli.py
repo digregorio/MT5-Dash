@@ -767,6 +767,29 @@ def test_run_g2_counts_and_excludes_declared_invalid_ohlc_sessions(tmp_path):
         for r in records
     )
 
+    # G3 deve reconstruir exatamente a coorte pos-ledger: a linha invalida
+    # nao pode abortar a leitura e a sessao declarada nao pode voltar como
+    # zero nos denominadores dos contrastes.
+    calibration = tmp_path / "calibration.json"
+    calibration.write_text(
+        json.dumps({"status": "uncalibrated_bootstrap", "reasons": ["smoke"]}),
+        encoding="utf-8",
+    )
+    assert _run(
+        [
+            "run-g3",
+            "--run-id", "g2run",
+            "--artifacts-root", str(artifacts_root),
+            "--calibration", str(calibration),
+            "--manifest", str(manifest_path),
+            "--repo-root", str(repo),
+            "--reps", "3",
+        ]
+    ) == 0
+    report = json.loads((run_dir / "report.json").read_text("utf-8"))
+    assert all(row["n_sessions"] == 1 for row in report["contrasts"])
+    assert report["promoted"] == []
+
 
 def test_g2_outputs_carry_declared_only_provenance(tmp_path):
     repo, manifest_path = _committed_repo(tmp_path, commit=True)
