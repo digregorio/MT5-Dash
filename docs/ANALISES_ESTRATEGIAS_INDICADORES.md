@@ -26,7 +26,7 @@ O registro começa com o GEZEN. As avaliações anteriores de Kronos e AI Agent 
 | [AEI-001](#aei-001) | 2026-12-12 | GEZEN MTF Candle Intelligence V1.3.3 | `concluida` | `nao_integrar` agora; leitura visual manual plausível | Código fornecido/publicação e triagem local ICT/H4 |
 | [AEI-002](#aei-002) | 2026-12-12 | Under-Zero Cross — H1 EMA20/50 + M15 MACD(12,26,9) | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; eventual pesquisa offline separada exige regras congeladas | Texto fornecido pelo operador e inspeção do código; adendo preserva a tentativa inicial de acesso |
 | [AEI-003](#aei-003) | 2026-12-12 | Swing Breakout Gold 1H Strategy — WillyAlgoTrader v1.0.0 | `concluida` (revisão técnica; desempenho não testado) | `nao_integrar` agora; hipótese de rompimento preservada para eventual pesquisa offline autorizada | Pine fornecido, publicação e comparação estática; backtest do autor não reproduzido |
-| [AEI-004](#aei-004) | 2026-12-16 | NY 09:30 Open / laboratório ORB Fade — proposta rev3 | `em_analise` | **G0 aprovado; G1/G2 executados nos seis exports M1 reais em 2026-12-16.** Replay E0 `matched` nas três vias (0 diferenças), manifesto v2 final rastreado e limpo; G2 com 62.839 records/19.469 opportunities, somente `gross` (`net=null`), duas sessões GBPUSD excluídas (495 linhas) e proveniência `declared_only`. Suíte final: 507 passed. Integração local `be45d09`; manifesto regenerado na pasta oficial (`6dd807a`) e G2 oficial verificado. Sem calibração/G3, evidência temporal independente, custos, edge ou aceite operacional; artefatos brutos locais/Git-ignored. | Manifesto em `forensics/evidence/orb-reversal-g1/final_manifest.json`, adendo AEI-004 de 2026-12-16, exports/oráculo locais, [desenho](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) e [plano](superpowers/plans/2026-12-13-plano-g1-g3.md) |
+| [AEI-004](#aei-004) | 2026-12-16 | NY 09:30 Open / laboratório ORB Fade — proposta rev3 | `em_analise` | **G1/G2/G3 executados nos seis exports M1 reais; G3 somente descritivo.** Calibração completa 5000×2000 reprovou 7 critérios de cobertura (`uncalibrated_bootstrap`); 18 contrastes sem p/IC de gate, `promoted=[]`, sem líquido verificado e `declared_only`. G2: 62.839 records/19.469 opportunities; correção G3 do ledger em `315ebf8`; suíte 507 passed e `OFFICIAL_G3_ASSERTIONS_OK`. Sem evidência temporal independente, custos, edge, G5 ou aceite operacional; artefatos brutos locais/Git-ignored. | Manifesto em `forensics/evidence/orb-reversal-g1/final_manifest.json`, adendos AEI-004 de 2026-12-16, exports/oráculo locais, [desenho](superpowers/specs/2026-12-12-orb-reversal-backtest-lab-design.md) e [plano](superpowers/plans/2026-12-13-plano-g1-g3.md) |
 
 | [AEI-005](#aei-005) | 2026-12-12 | Backtest modular — economia por ativo/broker | `concluida` offline; aceite operacional não avaliado | `integrar` apenas policy fail-closed e direcionais verificados, sem FX aproximado | Policy aprovada, testes offline e matriz sem runs contaminados |
 | [AEI-006](#aei-006) | 2026-12-12 | DST-shadow — captura no worker e intents sem timestamp | `concluida` offline; holdout não avaliado | `experimentar_em_sombra` somente opt-in; nenhum enforcement | Captura opened/closed em banco separado, sem feed/toast de fechamento e com falha fail-open |
@@ -1127,6 +1127,53 @@ A verificação local `py -3.14 artifacts/orb_research/tmp/verify_g2.py` termino
 **Regeneração oficial:** `replay-e0` foi reexecutado na pasta oficial com saída `artifacts/orb_research/replay-e0-official-2026-12-16.json`, novamente `matched` e com zero diferenças nas três vias. `run-g1 --run-id g1-2026-12-16-official` gerou o manifesto com todos os caminhos em `C:\Users\aland\Metatrader Dash\MT5-Dash`, sem referências à worktree; a evidência rastreada foi atualizada no commit `6dd807a`. `run-g2 --run-id g2-2026-12-16-official` terminou exit 0. A verificação local `artifacts/orb_research/tmp/verify_g2_official.py` terminou em `OFFICIAL_G2_ASSERTIONS_OK`: 62.839 records, 19.469 opportunities, 43.370 filled, seis ativos, 84 curvas, `net=null`, 495 linhas inválidas no ledger e zero records nas duas sessões GBPUSD excluídas.
 
 **Pendência menor e limites:** a CLI confirma fail-closed que toda linha OHLC inválida pertence a uma sessão declarada, mas ainda não exige a igualdade aritmética entre o total observado e `bad_rows`; essa igualdade (495) foi verificada pelo script local, e os hashes/auditorias continuam impedindo alteração silenciosa dos CSVs. O hardening adicional fica adiado para não invalidar novamente os hashes sem necessidade funcional. Permanecem todos os limites anteriores: `declared_only`, sem G3/calibração, custos, inferência de edge ou aceite operacional; artefatos brutos locais/Git-ignored; nenhum MT5/provider/automação/ordem iniciado.
+
+#### Adendo de 2026-12-16 — calibração completa e G3 oficial, somente descritivo
+
+**Objeto, estado e decisão:** foi executada a fase G3 autorizada sobre `g2-2026-12-16-official`, depois da calibração sintética completa exigida pelo protocolo. A calibração **reprovou sete critérios obrigatórios**; portanto o veredito é `uncalibrated_bootstrap`, G3 é exclusivamente descritivo e `promoted=[]`. AEI-004 permanece **`em_analise`**. Não se alterou o bootstrap, os cenários, as seeds, os limites de aceitação ou os contrastes para obter passagem, e não se inferiu edge, rentabilidade ou aceite operacional.
+
+**Protocolo e reprodução da calibração:** `config/orb_research_v1.toml` manteve `ext=5000`, `int=2000`, namespace 4004, blocos `(5,13,26,52)` e cenários `iid`, `ar1_0.5`, `heteroskedastic`, `student_t3`. Para reduzir o tempo de parede, cada cenário independente foi executado em um processo com o protocolo completo, sem reduzir repetições:
+
+```powershell
+py -3.14 tools/orb_research.py calibrate --config config/orb_research_v1.toml --scenarios <cenario> --output artifacts/orb_research/calibration-2026-12-16-official-<cenario>.json
+py -3.14 artifacts/orb_research/tmp/merge_calibration_official.py
+```
+
+O merge local conferiu cenários/blocos exatos, 5000×2000 em todas as entradas, denominadores completos nos casos B≥13, 60.000 chaves externas (4 cenários × 3 finalidades × 5000), hashes dos quatro insumos e recomputou `evaluate_calibration`; terminou em `OFFICIAL_CALIBRATION_MERGE_OK`. O relatório reconciliado é `artifacts/orb_research/calibration-2026-12-16-official.json`. B=5 permaneceu `small_block_count`, com métricas nulas e zero denominadores válidos, fora da aceitação. A coleta de códigos de saída do wrapper PowerShell falhou por valores nulos, mas os quatro JSONs foram lidos integralmente, os logs de erro estavam vazios e o merge estrutural/recomputado terminou exit 0; não se presumiu sucesso a partir do wrapper.
+
+**Métricas empíricas (5000 experimentos por ponto):**
+
+| Cenário | B | Tipo I combinado | Cobertura combinada | Cobertura anual |
+|---|---:|---:|---:|---:|
+| iid | 13 | 0,0652 | 0,9336 | **0,9142** |
+| iid | 26 | 0,0576 | 0,9396 | **0,9260** |
+| iid | 52 | 0,0552 | 0,9418 | 0,9412 |
+| AR(1) 0,5 | 13 | 0,0658 | 0,9338 | **0,9158** |
+| AR(1) 0,5 | 26 | 0,0552 | 0,9448 | 0,9372 |
+| AR(1) 0,5 | 52 | 0,0530 | 0,9468 | 0,9380 |
+| heteroskedastic | 13 | 0,0630 | 0,9318 | **0,9024** |
+| heteroskedastic | 26 | 0,0614 | 0,9368 | **0,9292** |
+| heteroskedastic | 52 | 0,0516 | 0,9448 | 0,9364 |
+| Student-t3 | 13 | 0,0692 | **0,9248** | **0,9126** |
+| Student-t3 | 26 | 0,0536 | 0,9442 | 0,9310 |
+| Student-t3 | 52 | 0,0544 | 0,9434 | 0,9410 |
+
+Negrito marca as sete violações de `[0,93;0,97]`; todos os erros tipo I ficaram dentro de `[0,03;0,07]`. Essa calibração avalia somente o procedimento nos DGPs sintéticos congelados, não prova calibração ou descalibração dos seis ativos reais. A falha não autoriza afrouxar B=13, trocar o IC anual pelo combinado nem escolher cenários favoráveis.
+
+**Correção de integridade encontrada no preflight:** a primeira leitura real de G3 falhou em `invalid_csv_row` na linha 1.055.164 de GBPUSD (2024-10-10 00:11 UTC, sessão NY 2024-10-09 já declarada). A causa foi o helper `_sessions_by_asset`, que relia os CSVs sem `skip_invalid_ohlc` e sem o ledger do manifesto. A correção aplica a mesma exclusão integral das sessões declaradas e continua fail-closed para qualquer linha fora delas. O teste de regressão falhou antes da correção e passou depois, verificando também que a sessão excluída não retorna como zero nos denominadores. Suíte posterior: **507 passed in 535,74 s**, exit 0. Commit de código/teste/manifesto: `315ebf8`. A mudança ficou restrita à reconstrução G3; os records G2 existentes não foram alterados.
+
+**Execução e resultado G3:**
+
+```powershell
+py -3.14 tools/orb_research.py run-g3 --run-id g2-2026-12-16-official --artifacts-root artifacts/orb_research/g2 --calibration artifacts/orb_research/calibration-2026-12-16-official.json --manifest docs/forensics/evidence/orb-reversal-g1/final_manifest.json --repo-root .
+py -3.14 artifacts/orb_research/tmp/verify_g3_official.py
+```
+
+O relatório `artifacts/orb_research/g2/g2-2026-12-16-official/report.json` contém 18 contrastes, 72 sensibilidades de contraste e 309 grupos de métricas. O verificador terminou em `OFFICIAL_G3_ASSERTIONS_OK`: três contrastes por ativo, todos `uncalibrated_bootstrap`, `p_calc=null`, `ci95=null` e `gate_p=1`; `promoted=[]`; replay `matched`; seis auditorias; `declared_only` com a nota literal; e `documented_costs=[]`. A coorte descritiva `primary_common` contém 28.269 records e exclui 34.570 do inventário total de 62.839, sem apagar o inventário de tentativas.
+
+Os efeitos brutos pareados por sessão (PRE/F0, OR15/F0 e OR15/espelho, respectivamente) são apenas descritivos: USATECHIDXUSD −0,087406/+0,152073/−0,046392 (n=693); USA500IDXUSD −0,187425/−0,053538/+0,141694 (n=682); USA30IDXUSD −0,183054/+0,089386/−0,099101 (n=691); XAUUSD +0,127579/+0,003338/+0,083332 (n=733); GBPUSD −0,626345/−0,470375/+0,021856 (n=709); BTCUSD −0,693388/−0,397379/+0,210763 (n=749). Eles não receberam inferência e não demonstram vantagem ou prejuízo líquido. As grades hipotéticas de custo permanecem sensibilidades descritivas, nunca cenário documentado, `ci_net_2026` ou gate econômico.
+
+**Custos, complexidade, limites e reabertura:** o custo computacional foi reduzido por paralelização entre cenários já independentes, sem alterar sequências, seeds ou métricas; a reconciliação adicionou verificação estrutural, não nova inferência. Artefatos brutos, scripts locais, calibração e relatório são Git-ignored e dependem dos exports locais; comandos e métricas essenciais ficam neste registro rastreado. A revisão independente final **não foi concluída**: duas tentativas falharam por indisponibilidade do provedor (rede/429); os testes e verificadores locais não substituem esse parecer. Não houve MT5, providers de mercado, automação, paper trading ou ordens. G5 continua bloqueado; não houve custos documentados, líquido verificado, evidência temporal independente ou aceite operacional. Reabrir antes de qualquer mudança de bootstrap/calibração, nova família inferencial, cenário de custos, evidência temporal, reexecução com código/configuração diferentes ou proposta de candidato. Uma revisão futura exige evidência nova e não deve apagar estas razões de reprovação.
 
 <a id="aei-005"></a>
 
