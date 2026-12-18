@@ -5,6 +5,7 @@ schema, cobertura e exemplos numéricos do protocolo candidato, nunca desempenho
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -13,6 +14,15 @@ import subprocess
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_PACK_PATH = (
     REPO_ROOT / "tests/orb_research/fixtures/orb_g4_microedges_v1.json"
+)
+MANIFEST_PATH = (
+    REPO_ROOT / "docs/forensics/evidence/orb-reversal-g4/preparation_manifest.json"
+)
+SPEC_PATH = (
+    REPO_ROOT / "docs/superpowers/specs/2026-12-17-orb-g4-preparation-design.md"
+)
+PRIMARY_MANIFEST_PATH = (
+    REPO_ROOT / "docs/forensics/evidence/orb-reversal-g1/final_manifest.json"
 )
 
 REQUIRED_CASES = {
@@ -90,6 +100,11 @@ def load_json(path: Path):
         return json.load(handle)
 
 
+def text_lf_sha256(path: Path) -> str:
+    normalized = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    return hashlib.sha256(normalized).hexdigest()
+
+
 def case_by_id() -> dict[str, dict]:
     pack = load_json(FIXTURE_PACK_PATH)
     return {case["id"]: case for case in pack["cases"]}
@@ -120,6 +135,70 @@ def test_fixture_pack_is_versionable():
         check=False,
     )
     assert result.returncode == 1, "fixture congelada continua ignorada"
+
+
+def test_manifest_is_versionable():
+    """O manifesto revisado não pode ser descartado pelo ignore global de JSON."""
+    relative = MANIFEST_PATH.relative_to(REPO_ROOT).as_posix()
+    result = subprocess.run(
+        ["git", "check-ignore", "-q", "--", relative],
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    assert result.returncode == 1, "manifesto secundário continua ignorado"
+
+
+def test_manifest_freezes_secondary_gate_and_provenance():
+    manifest = load_json(MANIFEST_PATH)
+    assert manifest["schema_version"] == 1
+    assert manifest["protocol_id"] == "orb-g4-preparation-v1"
+    assert manifest["manifest_stage"] == "secondary_candidate"
+    assert manifest["review_status"] == "pending_review"
+    assert manifest["implementation_gate"] == "blocked_pending_g4_review"
+    assert manifest["approved_by"] is None
+    assert manifest["approved_at"] is None
+    assert manifest["engine_sequence"] == ["limit_engine", "S1", "S2", "I1", "J1", "T1"]
+    assert manifest["limit_engine_version"] == "limit_fill_v1"
+    assert manifest["variant_code_implemented"] is False
+    assert manifest["real_data_used"] is False
+    assert manifest["runtime_authorized"] is False
+    assert manifest["temporal_provenance"] == "declared_only"
+    assert manifest["calendar_unverified"] is True
+    assert manifest["documented_costs"] == []
+    assert manifest["net"] is None
+    assert manifest["bootstrap_status"] == "uncalibrated_bootstrap"
+    assert manifest["inference_gate"] == "blocked"
+    assert manifest["promoted"] == []
+
+    assert manifest["assets"] == [
+        "BTCUSD",
+        "GBPUSD",
+        "USA30IDXUSD",
+        "USA500IDXUSD",
+        "USATECHIDXUSD",
+        "XAUUSD",
+    ]
+    assert "US100" not in manifest["assets"]
+    assert manifest["pooling"] is False
+    assert manifest["variant_status"]["O1"] == "blocked_missing_data"
+    assert set(manifest["microedges"]) == REQUIRED_RULES
+    assert manifest["base_commit"] == "6f693bd9e3ff618964e791370c975f689f00ae42"
+
+
+def test_manifest_text_lf_hashes_match():
+    manifest = load_json(MANIFEST_PATH)
+    artifacts = manifest["artifacts"]
+    assert set(artifacts) == {"spec", "fixtures", "primary_manifest"}
+    for entry in artifacts.values():
+        path = REPO_ROOT / entry["path"]
+        assert not Path(entry["path"]).is_absolute()
+        assert entry["hash_basis"] == "text_lf"
+        assert entry["sha256"] == text_lf_sha256(path)
+
+    fixture_bytes = FIXTURE_PACK_PATH.read_bytes()
+    normalized = fixture_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    mutated_digest = hashlib.sha256(normalized + b"\n").hexdigest()
+    assert mutated_digest != text_lf_sha256(FIXTURE_PACK_PATH)
 
 
 def test_fixture_pack_schema_and_coverage():

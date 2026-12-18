@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "protocol_id": "orb-g4-preparation-v1",
+  "created_at": "2026-12-18",
+  "base_commit": "6f693bd9e3ff618964e791370c975f689f00ae42",
+  "manifest_stage": "secondary_candidate",
+  "review_status": "pending_review",
+  "implementation_gate": "blocked_pending_g4_review",
+  "approved_by": null,
+  "approved_at": null,
+  "engine_sequence": [
+    "limit_engine",
+    "S1",
+    "S2",
+    "I1",
+    "J1",
+    "T1"
+  ],
+  "limit_engine_version": "limit_fill_v1",
+  "limit_engine_implemented": false,
+  "variant_code_implemented": false,
+  "real_data_used": false,
+  "runtime_authorized": false,
+  "assets": [
+    "BTCUSD",
+    "GBPUSD",
+    "USA30IDXUSD",
+    "USA500IDXUSD",
+    "USATECHIDXUSD",
+    "XAUUSD"
+  ],
+  "pooling": false,
+  "variant_status": {
+    "S1": "blocked_pending_g4_review",
+    "S2": "blocked_pending_g4_review",
+    "I1": "blocked_pending_g4_review",
+    "J1": "blocked_pending_g4_review",
+    "T1": "blocked_pending_g4_review",
+    "O1": "blocked_missing_data"
+  },
+  "microedges": [
+    "G4-P1",
+    "G4-O1",
+    "G4-A1",
+    "G4-A2",
+    "G4-D1",
+    "G4-F1",
+    "G4-C1",
+    "G4-V1",
+    "G4-X1"
+  ],
+  "temporal_provenance": "declared_only",
+  "calendar_unverified": true,
+  "documented_costs": [],
+  "net": null,
+  "bootstrap_status": "uncalibrated_bootstrap",
+  "inference_gate": "blocked",
+  "promoted": [],
+  "artifacts": {
+    "spec": {
+      "path": "docs/superpowers/specs/2026-12-17-orb-g4-preparation-design.md",
+      "hash_basis": "text_lf",
+      "sha256": "276964d6fd10a1acb102210e5226043474ba1d67f5d3f68739602506d77e2bfa"
+    },
+    "fixtures": {
+      "path": "tests/orb_research/fixtures/orb_g4_microedges_v1.json",
+      "hash_basis": "text_lf",
+      "sha256": "94ad8db7a67adfe305ed5f2296e14a346b68c33922ee36e9a67fe43fc463bcee"
+    },
+    "primary_manifest": {
+      "path": "docs/forensics/evidence/orb-reversal-g1/final_manifest.json",
+      "hash_basis": "text_lf",
+      "sha256": "83cd0fb4bd827ad5f13fdf36bb29cda05974101970f0a43d2acd34547e750357"
+    }
+  }
+}
