@@ -92,3 +92,5 @@ graphify-out/
 # o manifesto final G1 (JSON revisado) e evidencia versionada.
 /artifacts/orb_research/
 !/docs/forensics/evidence/orb-reversal-g1/*.json
+# Fixture declarativa G4 congelada para revisao, nao artefato de execucao.
+!/tests/orb_research/fixtures/orb_g4_microedges_v1.json

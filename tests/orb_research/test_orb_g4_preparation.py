@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_PACK_PATH = (
@@ -108,6 +109,17 @@ def _walk(value):
 
 def _close(actual: float, expected: float) -> bool:
     return math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-12)
+
+
+def test_fixture_pack_is_versionable():
+    """A fixture congelada não pode desaparecer do pacote por *.json."""
+    relative = FIXTURE_PACK_PATH.relative_to(REPO_ROOT).as_posix()
+    result = subprocess.run(
+        ["git", "check-ignore", "-q", "--", relative],
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    assert result.returncode == 1, "fixture congelada continua ignorada"
 
 
 def test_fixture_pack_schema_and_coverage():

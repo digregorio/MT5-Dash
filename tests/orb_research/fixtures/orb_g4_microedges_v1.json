@@ -1,0 +1,386 @@
+{
+  "schema_version": 1,
+  "fixture_pack_id": "orb-g4-microedges-v1",
+  "protocol_id": "orb-g4-preparation-v1",
+  "review_status": "pending_review",
+  "cases": [
+    {
+      "id": "P1-EARLIEST-INCLUSIVE",
+      "rule": "G4-P1",
+      "description": "O centro exatamente em s-30 é elegível quando confirmado antes do sweep.",
+      "input": {"s": 40, "p": 10, "confirmation": 12, "direction": "short", "pivot_low": 100, "neighbor_lows": [102, 101, 101.5, 103], "contiguous": true},
+      "expected": {"status": "selected", "selected_p": 10, "level": 100}
+    },
+    {
+      "id": "P1-LATEST-INCLUSIVE",
+      "rule": "G4-P1",
+      "description": "O centro em s-3 é o mais tardio possível porque confirma em s-1.",
+      "input": {"s": 40, "p": 37, "confirmation": 39, "direction": "short", "pivot_low": 100, "neighbor_lows": [102, 101, 101.5, 103], "contiguous": true},
+      "expected": {"status": "selected", "selected_p": 37, "level": 100}
+    },
+    {
+      "id": "P1-TOO-OLD",
+      "rule": "G4-P1",
+      "description": "Um único centro em s-31 está fora da janela e não vira estrutura.",
+      "input": {"s": 40, "p": 9, "confirmation": 11, "direction": "short", "pivot_low": 100, "neighbor_lows": [102, 101, 101.5, 103], "contiguous": true},
+      "expected": {"status": "no_structure/pivot_unavailable", "selected_p": null}
+    },
+    {
+      "id": "P1-CONFIRMED-ON-SWEEP",
+      "rule": "G4-P1",
+      "description": "O centro em s-2 só seria conhecido no close do sweep e é tardio.",
+      "input": {"s": 40, "p": 38, "confirmation": 40, "direction": "short", "pivot_low": 100, "neighbor_lows": [102, 101, 101.5, 103], "contiguous": true},
+      "expected": {"status": "no_structure/pivot_unavailable", "selected_p": null}
+    },
+    {
+      "id": "P1-TIE-REJECTED",
+      "rule": "G4-P1",
+      "description": "Empate com qualquer vizinho elimina o pivot estrito.",
+      "input": {"s": 40, "p": 37, "confirmation": 39, "direction": "short", "pivot_low": 100, "neighbor_lows": [102, 100, 101.5, 103], "contiguous": true},
+      "expected": {"status": "no_structure/pivot_unavailable", "selected_p": null, "reason": "tie"}
+    },
+    {
+      "id": "P1-MOST-RECENT",
+      "rule": "G4-P1",
+      "description": "Entre pivots válidos, o centro mais recente é congelado.",
+      "input": {"s": 40, "valid_candidates": [14, 28, 37], "contiguous": true},
+      "expected": {"status": "selected", "selected_p": 37}
+    },
+    {
+      "id": "P1-GAP-NO-FALLBACK",
+      "rule": "G4-P1",
+      "description": "Gap na faixa potencial impede fallback para um pivot antigo válido.",
+      "input": {"s": 40, "required_interval": [8, 39], "missing_minute": 38, "valid_older_pivot": 20},
+      "expected": {"status": "invalid/pivot_coverage_gap", "selected_p": null, "fallback_used": false}
+    },
+    {
+      "id": "O1-SWEEP-INCLUSIVE",
+      "rule": "G4-O1",
+      "description": "A barra do sweep pode ser o último candle oposto de S2.",
+      "input": {"s": 0, "d": 5, "direction": "short", "candles": [{"i": 0, "open": 100, "close": 102, "low": 99, "high": 103}]},
+      "expected": {"status": "selected", "selected_i": 0, "zone": [99, 103], "midpoint": 101}
+    },
+    {
+      "id": "O1-TEN-BAR-OLDEST",
+      "rule": "G4-O1",
+      "description": "O candidato em d-10 é o mais antigo incluído na busca.",
+      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 10, "open": 101, "close": 103, "low": 100, "high": 104}]},
+      "expected": {"status": "selected", "selected_i": 10, "zone": [100, 104], "midpoint": 102}
+    },
+    {
+      "id": "O1-ELEVEN-BARS-EXCLUDED",
+      "rule": "G4-O1",
+      "description": "O único candle oposto em d-11 está fora da busca.",
+      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 9, "open": 101, "close": 103, "low": 100, "high": 104}]},
+      "expected": {"status": "no_structure/ob_unavailable", "selected_i": null}
+    },
+    {
+      "id": "O1-DOJI-SKIPPED",
+      "rule": "G4-O1",
+      "description": "Doji mais recente não conta e a busca recua ao candle oposto válido.",
+      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 18, "open": 101, "close": 103, "low": 100, "high": 104}, {"i": 19, "open": 103, "close": 103, "low": 102, "high": 105}]},
+      "expected": {"status": "selected", "selected_i": 18, "doji_rejected_i": 19}
+    },
+    {
+      "id": "O1-LAST-OPPOSITE",
+      "rule": "G4-O1",
+      "description": "A busca seleciona o candle oposto mais recente, não uma zona retrospectiva preferida.",
+      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 12, "open": 100, "close": 104, "low": 99, "high": 105}, {"i": 18, "open": 102, "close": 103, "low": 101, "high": 103.5}]},
+      "expected": {"status": "selected", "selected_i": 18, "zone": [101, 103.5], "midpoint": 102.25}
+    },
+    {
+      "id": "O1-DISPLACEMENT-EXCLUDED",
+      "rule": "G4-O1",
+      "description": "A barra d não participa mesmo em uma fixture que a marca artificialmente como oposta.",
+      "input": {"s": 0, "d": 5, "direction": "short", "candles": [{"i": 5, "open": 100, "close": 102, "low": 99, "high": 103}]},
+      "expected": {"status": "no_structure/ob_unavailable", "selected_i": null}
+    },
+    {
+      "id": "O1-GAP-INVALID",
+      "rule": "G4-O1",
+      "description": "Gap dentro da janela de busca não é ignorado para preservar um OB antigo.",
+      "input": {"s": 0, "d": 20, "search_interval": [10, 19], "missing_i": 18, "valid_older_ob": 10},
+      "expected": {"status": "invalid/ob_coverage_gap", "selected_i": null, "fallback_used": false}
+    },
+    {
+      "id": "A1-WILDER-GOLDEN",
+      "rule": "G4-A1",
+      "description": "Quatorze TRs constantes semeiam ATR e o próximo valor usa a recorrência Wilder.",
+      "input": {"true_ranges": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4]},
+      "expected": {"seed_atr": 2, "next_atr": 2.142857142857143, "seed_available_minute": 584, "first_middle_minute": 585}
+    },
+    {
+      "id": "A1-FIRST-AVAILABLE-0944",
+      "rule": "G4-A1",
+      "description": "O seed fica disponível em 09:44 e pode avaliar o middle 09:45.",
+      "input": {"session_start": 570, "middle_minute": 585, "prior_atr_minute": 584, "completed_history_bars": 15, "contiguous": true},
+      "expected": {"status": "available", "atr_minute": 584, "uses_middle_bar_in_atr": false}
+    },
+    {
+      "id": "A1-WARMUP-0943",
+      "rule": "G4-A1",
+      "description": "Middle 09:44 exigiria ATR 09:43 ainda não semeado.",
+      "input": {"session_start": 570, "middle_minute": 584, "prior_atr_minute": 583, "completed_history_bars": 14, "contiguous": true},
+      "expected": {"status": "invalid/atr_warmup", "atr": null}
+    },
+    {
+      "id": "A1-GAP",
+      "rule": "G4-A1",
+      "description": "Um minuto ausente na história do seed impede costurar o ATR.",
+      "input": {"session_start": 570, "middle_minute": 585, "required_interval": [570, 584], "missing_minute": 577, "completed_history_bars": 14},
+      "expected": {"status": "invalid/atr_coverage_gap", "atr": null}
+    },
+    {
+      "id": "A2-ATR-ZERO",
+      "rule": "G4-A2",
+      "description": "ATR zero após warmup válido não torna os limiares automaticamente aceitos.",
+      "input": {"warmup_complete": true, "contiguous": true, "atr": 0},
+      "expected": {"status": "invalid/atr_nonpositive", "displacement": false, "fvg": false}
+    },
+    {
+      "id": "A2-NONFINITE",
+      "rule": "G4-A2",
+      "description": "Representação não finita tem precedência depois de warmup e cobertura.",
+      "input": {"warmup_complete": true, "contiguous": true, "atr_representation": "NaN"},
+      "expected": {"status": "invalid/nonfinite", "displacement": false, "fvg": false}
+    },
+    {
+      "id": "A2-RANGE-ZERO",
+      "rule": "G4-A2",
+      "description": "Range OR15 sem amplitude é inválido e não gera risco ou trade.",
+      "input": {"range_high": 110, "range_low": 110},
+      "expected": {"status": "invalid/range_zero", "trade": false, "initial_risk": null}
+    },
+    {
+      "id": "A2-BAR-RANGE-ZERO",
+      "rule": "G4-A2",
+      "description": "Barra de amplitude zero falha displacement sem divisão pelo range.",
+      "input": {"direction": "short", "open": 105, "high": 105, "low": 105, "close": 105, "atr": 2},
+      "expected": {"displacement": false, "reason": "zero_bar_range", "quartile": null}
+    },
+    {
+      "id": "D1-SHORT-EXACT-ACCEPT",
+      "rule": "G4-D1",
+      "description": "Short no quartil inferior exato e acima do corpo mínimo é aceito.",
+      "input": {"direction": "short", "open": 110, "high": 112, "low": 100, "close": 103, "atr": 2},
+      "expected": {"displacement": true, "quartile_boundary": 103, "body": 7}
+    },
+    {
+      "id": "D1-SHORT-QUARTILE-REJECT",
+      "rule": "G4-D1",
+      "description": "Short um centésimo acima do quartil inferior é rejeitado.",
+      "input": {"direction": "short", "open": 110, "high": 112, "low": 100, "close": 103.01, "atr": 2},
+      "expected": {"displacement": false, "quartile_boundary": 103, "reason": "quartile"}
+    },
+    {
+      "id": "D1-LONG-EXACT-ACCEPT",
+      "rule": "G4-D1",
+      "description": "Long no quartil superior exato é aceito.",
+      "input": {"direction": "long", "open": 100, "high": 112, "low": 100, "close": 109, "atr": 2},
+      "expected": {"displacement": true, "quartile_boundary": 109, "body": 9}
+    },
+    {
+      "id": "D1-LONG-QUARTILE-REJECT",
+      "rule": "G4-D1",
+      "description": "Long um centésimo abaixo do quartil superior é rejeitado.",
+      "input": {"direction": "long", "open": 100, "high": 112, "low": 100, "close": 108.99, "atr": 2},
+      "expected": {"displacement": false, "quartile_boundary": 109, "reason": "quartile"}
+    },
+    {
+      "id": "D1-BODY-EXACT-ACCEPT",
+      "rule": "G4-D1",
+      "description": "Corpo exatamente igual a 1,5 ATR é aceito com quartil válido.",
+      "input": {"direction": "short", "open": 106, "high": 112, "low": 100, "close": 103, "atr": 2},
+      "expected": {"displacement": true, "body": 3, "minimum_body": 3}
+    },
+    {
+      "id": "D1-BODY-REJECT",
+      "rule": "G4-D1",
+      "description": "Corpo um centésimo abaixo de 1,5 ATR é rejeitado.",
+      "input": {"direction": "short", "open": 105.99, "high": 112, "low": 100, "close": 103, "atr": 2},
+      "expected": {"displacement": false, "body": 2.99, "minimum_body": 3, "reason": "body"}
+    },
+    {
+      "id": "D1-DOJI-REJECT",
+      "rule": "G4-D1",
+      "description": "Doji no quartil exato não é displacement direcional.",
+      "input": {"direction": "short", "open": 103, "high": 112, "low": 100, "close": 103, "atr": 2},
+      "expected": {"displacement": false, "body": 0, "reason": "doji"}
+    },
+    {
+      "id": "F1-BEARISH-GAP-EXACT-ACCEPT",
+      "rule": "G4-F1",
+      "description": "FVG bearish com gap exatamente igual a 0,10 ATR é aceito.",
+      "input": {"direction": "short", "low_a": 105, "high_c": 104.8, "atr": 2, "middle_displacement": true},
+      "expected": {"fvg": true, "gap": 0.2, "zone": [104.8, 105], "ce": 104.9}
+    },
+    {
+      "id": "F1-BEARISH-EQUAL-REJECT",
+      "rule": "G4-F1",
+      "description": "Igualdade entre high da terceira e low da primeira não forma FVG.",
+      "input": {"direction": "short", "low_a": 105, "high_c": 105, "atr": 2, "middle_displacement": true},
+      "expected": {"fvg": false, "gap": 0, "reason": "strict_equality"}
+    },
+    {
+      "id": "F1-GAP-BELOW-REJECT",
+      "rule": "G4-F1",
+      "description": "Gap positivo mas abaixo de 0,10 ATR não forma o FVG da variante.",
+      "input": {"direction": "short", "low_a": 105, "high_c": 104.81, "atr": 2, "middle_displacement": true},
+      "expected": {"fvg": false, "gap": 0.19, "minimum_gap": 0.2, "reason": "gap_below_minimum"}
+    },
+    {
+      "id": "F1-BULLISH-GAP-EXACT-ACCEPT",
+      "rule": "G4-F1",
+      "description": "FVG bullish espelha gap mínimo, zona e CE do caso bearish.",
+      "input": {"direction": "long", "high_a": 100, "low_c": 100.2, "atr": 2, "middle_displacement": true},
+      "expected": {"fvg": true, "gap": 0.2, "zone": [100, 100.2], "ce": 100.1}
+    },
+    {
+      "id": "F1-KNOWN-ONLY-THIRD-CLOSE",
+      "rule": "G4-F1",
+      "description": "O FVG só é conhecido no close da terceira barra e ativa na seguinte.",
+      "input": {"completion_minute": 590, "completion_bar_ce_touched": true},
+      "expected": {"known_at_close": 590, "first_activation_minute": 591, "fill_on_completion_bar": false}
+    },
+    {
+      "id": "C1-SELL-EQUAL-FILL",
+      "rule": "G4-C1",
+      "description": "High exatamente no CE de uma venda limite conta como toque.",
+      "input": {"direction": "short", "ce": 104.9, "open": 104.8, "high": 104.9, "low": 100.5, "close": 101, "stop": 112, "target": 100},
+      "expected": {"filled": true, "fill_price": 104.9, "price_improvement": 0}
+    },
+    {
+      "id": "C1-BUY-EQUAL-FILL",
+      "rule": "G4-C1",
+      "description": "Low exatamente no CE de uma compra limite conta como toque.",
+      "input": {"direction": "long", "ce": 100.1, "open": 100.2, "high": 101, "low": 100.1, "close": 100.8, "stop": 99, "target": 105},
+      "expected": {"filled": true, "fill_price": 100.1, "price_improvement": 0}
+    },
+    {
+      "id": "C1-NO-IMPROVEMENT-SELL",
+      "rule": "G4-C1",
+      "description": "Abertura acima da venda limite não concede melhoria favorável no modelo.",
+      "input": {"direction": "short", "ce": 104.9, "open": 106, "high": 106.2, "low": 105.4, "close": 105.8, "stop": 112, "target": 100},
+      "expected": {"filled": true, "fill_price": 104.9, "price_improvement": 0, "gap_through_level": true}
+    },
+    {
+      "id": "C1-GEOMETRY-REJECT",
+      "rule": "G4-C1",
+      "description": "Venda com entrada além do stop não possui risco positivo coerente.",
+      "input": {"direction": "short", "ce": 105, "open": 105, "high": 105.2, "low": 101, "close": 102, "stop": 104, "target": 100},
+      "expected": {"status": "invalid/limit_geometry", "filled": false, "fill_price": null}
+    },
+    {
+      "id": "V1-FIFTH-INCLUSIVE",
+      "rule": "G4-V1",
+      "description": "A quinta M1 depois da conclusão ainda é elegível.",
+      "input": {"completion_minute": 590, "first_touch_minute": 595, "contiguous": true},
+      "expected": {"eligible_minutes": [591, 592, 593, 594, 595], "fill_minute": 595, "fill_ordinal": 5, "status": "filled"}
+    },
+    {
+      "id": "V1-SIXTH-EXCLUDED",
+      "rule": "G4-V1",
+      "description": "O primeiro toque na sexta M1 ocorre depois da expiração.",
+      "input": {"completion_minute": 590, "first_touch_minute": 596, "contiguous": true},
+      "expected": {"eligible_minutes": [591, 592, 593, 594, 595], "fill_minute": null, "status": "expired/limit_validity"}
+    },
+    {
+      "id": "V1-CUTOFF-1029",
+      "rule": "G4-V1",
+      "description": "Uma ordem conhecida no close 10:28 pode preencher na abertura 10:29.",
+      "input": {"completion_minute": 628, "first_touch_minute": 629, "contiguous": true},
+      "expected": {"eligible": true, "fill_minute": 629, "fill_ordinal": 1, "status": "filled"}
+    },
+    {
+      "id": "V1-CUTOFF-1030",
+      "rule": "G4-V1",
+      "description": "A abertura 10:30 não preenche mesmo sendo a primeira das cinco barras.",
+      "input": {"completion_minute": 629, "first_touch_minute": 630, "contiguous": true},
+      "expected": {"eligible": false, "fill_minute": null, "status": "expired/cutoff"}
+    },
+    {
+      "id": "V1-GAP",
+      "rule": "G4-V1",
+      "description": "Gap nas cinco barras não posterga o fill para outra barra útil.",
+      "input": {"completion_minute": 590, "required_interval": [591, 595], "missing_minute": 592, "first_touch_minute": 596},
+      "expected": {"status": "invalid/limit_coverage_gap", "fill_minute": null, "postponed": false}
+    },
+    {
+      "id": "X1-TARGET-PREFILL-CANCELS",
+      "rule": "G4-X1",
+      "description": "Toque do alvo em barra estritamente anterior ao fill cancela a ordem.",
+      "input": {"event": "prefill_target", "target_touched": true},
+      "expected": {"status": "cancelled/target_prefill", "filled": false, "gross_r": null}
+    },
+    {
+      "id": "X1-FILL-SL",
+      "rule": "G4-X1",
+      "description": "Fill com toque de SL resulta em fill seguido de stop.",
+      "input": {"ce_touched": true, "sl_touched": true, "adverse_violation": false, "target_touched": false},
+      "expected": {"primary_outcome": "fill_sl", "status": "filled", "exit_reason": "sl", "gross_r": -1, "sl_first": false, "same_bar_sl_tp": false}
+    },
+    {
+      "id": "X1-FILL-SL-TP",
+      "rule": "G4-X1",
+      "description": "SL e TP na barra de fill preservam a precedência conservadora de SL.",
+      "input": {"ce_touched": true, "sl_touched": true, "adverse_violation": false, "target_touched": true},
+      "expected": {"primary_outcome": "fill_sl", "status": "filled", "exit_reason": "sl", "gross_r": -1, "sl_first": true, "same_bar_sl_tp": true}
+    },
+    {
+      "id": "X1-FILL-ADVERSE-CANCELS",
+      "rule": "G4-X1",
+      "description": "Sem SL, violação bruta adversa na barra de fill cancela por ordem desconhecida.",
+      "input": {"ce_touched": true, "sl_touched": false, "adverse_violation": true, "target_touched": false},
+      "expected": {"primary_outcome": "cancel_adverse", "status": "cancelled/fill_bar_adverse_extreme_ambiguous", "filled": false, "gross_r": null}
+    },
+    {
+      "id": "X1-FILL-ADVERSE-SL-WINS",
+      "rule": "G4-X1",
+      "description": "Toque de SL tem precedência sobre violação adversa e TP na barra de fill.",
+      "input": {"ce_touched": true, "sl_touched": true, "adverse_violation": true, "target_touched": true},
+      "expected": {"primary_outcome": "fill_sl", "status": "filled", "exit_reason": "sl", "gross_r": -1, "sl_first": true, "same_bar_sl_tp": true}
+    },
+    {
+      "id": "X1-ADVERSE-EQUALITY-CONTINUES",
+      "rule": "G4-X1",
+      "description": "Igualdade no extremo bruto sem buffer não é violação e permite o fill.",
+      "input": {"ce_touched": true, "sl_touched": false, "adverse_violation": false, "adverse_equality": true, "target_touched": false},
+      "expected": {"primary_outcome": "fill_continue", "status": "filled", "position_open_after_fill_bar": true, "fill_bar_target_not_credited": false}
+    },
+    {
+      "id": "X1-TARGET-ONLY-THEN-TP",
+      "rule": "G4-X1",
+      "description": "TP-only no fill mantém a posição e um novo toque posterior sai por TP.",
+      "input": {"ce_touched": true, "sl_touched": false, "adverse_violation": false, "target_touched": true, "later_event": "tp"},
+      "expected": {"primary_outcome": "fill_continue_target_not_credited", "status": "filled", "fill_bar_target_not_credited": true, "position_open_after_fill_bar": true, "later_exit": "tp"}
+    },
+    {
+      "id": "X1-TARGET-ONLY-THEN-SL",
+      "rule": "G4-X1",
+      "description": "TP-only no fill não impede uma saída posterior por SL.",
+      "input": {"ce_touched": true, "sl_touched": false, "adverse_violation": false, "target_touched": true, "later_event": "sl"},
+      "expected": {"primary_outcome": "fill_continue_target_not_credited", "status": "filled", "fill_bar_target_not_credited": true, "position_open_after_fill_bar": true, "later_exit": "sl"}
+    },
+    {
+      "id": "X1-TARGET-ONLY-SESSION-CLOSE",
+      "rule": "G4-X1",
+      "description": "Sem novo SL/TP, a posição que teve TP-only no fill fecha na sessão.",
+      "input": {"ce_touched": true, "sl_touched": false, "adverse_violation": false, "target_touched": true, "later_event": "session_close"},
+      "expected": {"primary_outcome": "fill_continue_target_not_credited", "status": "filled", "fill_bar_target_not_credited": true, "position_open_after_fill_bar": true, "later_exit": "session_close", "gross_r": "mark_to_session_close"}
+    },
+    {
+      "id": "X1-SENSITIVITY-TP-FIRST",
+      "rule": "G4-X1",
+      "description": "Sensibilidade separada credita TP na barra de fill sem alterar a primária.",
+      "input": {"scenario": "fill_bar_tp_first", "ce_touched": true, "sl_touched": false, "adverse_violation": false, "target_touched": true},
+      "expected": {"scenario": "fill_bar_tp_first", "status": "filled", "exit_reason": "tp", "exit_on_fill_bar": true, "primary_overwritten": false}
+    },
+    {
+      "id": "X1-SENSITIVITY-TARGET-FIRST",
+      "rule": "G4-X1",
+      "description": "Sensibilidade separada representa alvo antes do fill e cancela a ordem.",
+      "input": {"scenario": "fill_bar_target_first", "ce_touched": true, "sl_touched": false, "adverse_violation": false, "target_touched": true},
+      "expected": {"scenario": "fill_bar_target_first", "status": "cancelled/target_before_fill", "filled": false, "primary_overwritten": false}
+    }
+  ]
+}
