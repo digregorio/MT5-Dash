@@ -85,8 +85,8 @@
       "id": "O1-LAST-OPPOSITE",
       "rule": "G4-O1",
       "description": "A busca seleciona o candle oposto mais recente, não uma zona retrospectiva preferida.",
-      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 12, "open": 100, "close": 104, "low": 99, "high": 105}, {"i": 18, "open": 102, "close": 103, "low": 101, "high": 103.5}]},
-      "expected": {"status": "selected", "selected_i": 18, "zone": [101, 103.5], "midpoint": 102.25}
+      "input": {"s": 0, "d": 20, "direction": "short", "candles": [{"i": 12, "open": 100, "close": 104, "low": 99, "high": 105}, {"i": 19, "open": 102, "close": 103, "low": 101, "high": 103.5}]},
+      "expected": {"status": "selected", "selected_i": 19, "zone": [101, 103.5], "midpoint": 102.25}
     },
     {
       "id": "O1-DISPLACEMENT-EXCLUDED",

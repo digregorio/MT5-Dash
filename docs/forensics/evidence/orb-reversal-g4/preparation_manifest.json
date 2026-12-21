@@ -65,7 +65,7 @@
     "fixtures": {
       "path": "tests/orb_research/fixtures/orb_g4_microedges_v1.json",
       "hash_basis": "text_lf",
-      "sha256": "94ad8db7a67adfe305ed5f2296e14a346b68c33922ee36e9a67fe43fc463bcee"
+      "sha256": "e2f5dc980221ac1e29a2acf2aceee110cfd5f26686f643101595fe1483b68a17"
     },
     "primary_manifest": {
       "path": "docs/forensics/evidence/orb-reversal-g1/final_manifest.json",
