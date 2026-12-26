@@ -6,6 +6,8 @@ schema, cobertura e exemplos numéricos do protocolo candidato, nunca desempenho
 from __future__ import annotations
 
 import copy
+from decimal import Decimal
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -125,8 +127,41 @@ def _walk(value):
         yield value
 
 
-def _close(actual: float, expected: float) -> bool:
-    return math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-12)
+def _dec(value) -> Decimal:
+    return Decimal(str(value))
+
+
+def _displacement_ok(data: dict) -> bool:
+    high, low = _dec(data["high"]), _dec(data["low"])
+    open_, close = _dec(data["open"]), _dec(data["close"])
+    atr = _dec(data["atr"])
+    body = abs(close - open_)
+    body_ok = body >= Decimal("1.5") * atr
+    if data["direction"] == "short":
+        directional = open_ > close
+        quartile_ok = close <= low + Decimal("0.25") * (high - low)
+    else:
+        directional = open_ < close
+        quartile_ok = close >= low + Decimal("0.75") * (high - low)
+    return directional and body_ok and quartile_ok and high > low
+
+
+CANONICAL_ARTIFACTS = {
+    "spec": SPEC_PATH,
+    "fixtures": FIXTURE_PACK_PATH,
+    "primary_manifest": PRIMARY_MANIFEST_PATH,
+}
+
+
+def _assert_manifest_hashes(manifest: dict):
+    artifacts = manifest["artifacts"]
+    assert set(artifacts) == set(CANONICAL_ARTIFACTS)
+    for key, path in CANONICAL_ARTIFACTS.items():
+        entry = artifacts[key]
+        assert set(entry) == {"path", "hash_basis", "sha256"}
+        assert entry["path"] == path.relative_to(REPO_ROOT).as_posix()
+        assert entry["hash_basis"] == "text_lf"
+        assert entry["sha256"] == text_lf_sha256(path)
 
 
 def _assert_tracked_and_not_ignored(path: Path):
@@ -147,13 +182,21 @@ def _assert_tracked_and_not_ignored(path: Path):
 
 
 def _assert_manifest_gate(manifest: dict):
+    assert manifest["manifest_stage"] == "secondary_approved"
+    assert manifest["review_status"] == "approved"
+    assert manifest["approved_by"] == "operator"
+    assert manifest["approved_at"] == "2026-12-26"
+    assert manifest["approval_reference"] == (
+        "docs/forensics/2026-12-26-orb-g4-approval.md"
+    )
+    assert manifest["implementation_gate"] == "limit_engine_authorized"
     assert manifest["limit_engine_implemented"] is False
     assert manifest["variant_status"] == {
-        "S1": "blocked_pending_g4_review",
-        "S2": "blocked_pending_g4_review",
-        "I1": "blocked_pending_g4_review",
-        "J1": "blocked_pending_g4_review",
-        "T1": "blocked_pending_g4_review",
+        "S1": "blocked_pending_limit_engine",
+        "S2": "blocked_pending_limit_engine",
+        "I1": "blocked_pending_limit_engine",
+        "J1": "blocked_pending_limit_engine",
+        "T1": "blocked_pending_limit_engine",
         "O1": "blocked_missing_data",
     }
 
@@ -164,6 +207,7 @@ def _assert_pivot_semantics(case: dict):
         first, last = data["required_interval"]
         assert first <= data["missing_minute"] <= last
         assert expected["status"] == "invalid/pivot_coverage_gap"
+        assert expected["selected_p"] is None
         assert expected["fallback_used"] is False
         return
     if "valid_candidates" in data:
@@ -216,9 +260,14 @@ def _assert_ob_semantics(case: dict):
     assert expected["status"] == "selected"
     assert expected["selected_i"] == selected["i"]
     if "zone" in expected:
-        assert expected["zone"] == [selected["low"], selected["high"]]
+        assert [_dec(value) for value in expected["zone"]] == [
+            _dec(selected["low"]),
+            _dec(selected["high"]),
+        ]
     if "midpoint" in expected:
-        assert _close(expected["midpoint"], (selected["low"] + selected["high"]) / 2)
+        assert _dec(expected["midpoint"]) == (
+            _dec(selected["low"]) + _dec(selected["high"])
+        ) / 2
 
 
 def _assert_fvg_semantics(case: dict):
@@ -230,32 +279,39 @@ def _assert_fvg_semantics(case: dict):
         return
 
     if data["direction"] == "short":
-        gap = data["low_a"] - data["high_c"]
-        zone = [data["high_c"], data["low_a"]]
+        low_a, high_c = _dec(data["low_a"]), _dec(data["high_c"])
+        gap = low_a - high_c
+        zone = [high_c, low_a]
     else:
-        gap = data["low_c"] - data["high_a"]
-        zone = [data["high_a"], data["low_c"]]
-    fvg = data["middle_displacement"] and gap > 0 and gap >= 0.10 * data["atr"]
+        low_c, high_a = _dec(data["low_c"]), _dec(data["high_a"])
+        gap = low_c - high_a
+        zone = [high_a, low_c]
+    fvg = (
+        data["middle_displacement"]
+        and gap > 0
+        and gap >= Decimal("0.10") * _dec(data["atr"])
+    )
     assert expected["fvg"] is fvg
     if "gap" in expected:
-        assert _close(expected["gap"], gap)
+        assert _dec(expected["gap"]) == gap
     if fvg:
-        assert expected["zone"] == zone
-        assert _close(expected["ce"], (zone[0] + zone[1]) / 2)
+        assert [_dec(value) for value in expected["zone"]] == zone
+        assert _dec(expected["ce"]) == (zone[0] + zone[1]) / 2
 
 
 def _assert_ce_semantics(case: dict):
     data, expected = case["input"], case["expected"]
+    ce, stop, target = _dec(data["ce"]), _dec(data["stop"]), _dec(data["target"])
     if data["direction"] == "short":
-        geometry = data["stop"] > data["ce"] > data["target"]
-        touched = data["high"] >= data["ce"]
+        geometry = stop > ce > target
+        touched = _dec(data["high"]) >= ce
     else:
-        geometry = data["stop"] < data["ce"] < data["target"]
-        touched = data["low"] <= data["ce"]
+        geometry = stop < ce < target
+        touched = _dec(data["low"]) <= ce
     filled = geometry and touched
     assert expected["filled"] is filled
     if filled:
-        assert _close(expected["fill_price"], data["ce"])
+        assert _dec(expected["fill_price"]) == ce
         assert expected["price_improvement"] == 0
     else:
         assert expected["status"] == "invalid/limit_geometry"
@@ -268,6 +324,7 @@ def _assert_validity_semantics(case: dict):
         first, last = data["required_interval"]
         assert first <= data["missing_minute"] <= last
         assert expected["status"] == "invalid/limit_coverage_gap"
+        assert expected["fill_minute"] is None
         assert expected["postponed"] is False
         return
 
@@ -296,10 +353,20 @@ def _assert_fill_semantics(case: dict):
     if data.get("event") == "prefill_target":
         assert expected["status"] == "cancelled/target_prefill"
         assert expected["filled"] is False
+        assert expected["gross_r"] is None
         return
     if "scenario" in data:
         assert expected["scenario"] == data["scenario"]
         assert expected["primary_overwritten"] is False
+        if data["scenario"] == "fill_bar_tp_first":
+            assert expected["status"] == "filled"
+            assert expected["exit_reason"] == "tp"
+            assert expected["exit_on_fill_bar"] is True
+        elif data["scenario"] == "fill_bar_target_first":
+            assert expected["status"] == "cancelled/target_before_fill"
+            assert expected["filled"] is False
+        else:
+            raise AssertionError(f"cenário X1 desconhecido: {data['scenario']}")
         return
 
     if not data["ce_touched"]:
@@ -323,14 +390,18 @@ def _assert_fill_semantics(case: dict):
     elif outcome == "cancel_adverse":
         assert expected["status"] == "cancelled/fill_bar_adverse_extreme_ambiguous"
         assert expected["filled"] is False
+        assert expected["gross_r"] is None
     elif outcome == "fill_continue_target_not_credited":
         assert expected["status"] == "filled"
         assert expected["fill_bar_target_not_credited"] is True
         assert expected["position_open_after_fill_bar"] is True
         assert expected["later_exit"] == data["later_event"]
+        if data["later_event"] == "session_close":
+            assert expected["gross_r"] == "mark_to_session_close"
     elif outcome == "fill_continue":
         assert expected["status"] == "filled"
         assert expected["position_open_after_fill_bar"] is True
+        assert expected["fill_bar_target_not_credited"] is False
 
 
 def _assert_extended_case_semantics(case: dict):
@@ -361,11 +432,17 @@ def test_manifest_freezes_secondary_gate_and_provenance():
     manifest = load_json(MANIFEST_PATH)
     assert manifest["schema_version"] == 1
     assert manifest["protocol_id"] == "orb-g4-preparation-v1"
-    assert manifest["manifest_stage"] == "secondary_candidate"
-    assert manifest["review_status"] == "pending_review"
-    assert manifest["implementation_gate"] == "blocked_pending_g4_review"
-    assert manifest["approved_by"] is None
-    assert manifest["approved_at"] is None
+    assert manifest["manifest_stage"] == "secondary_approved"
+    assert manifest["review_status"] == "approved"
+    assert manifest["implementation_gate"] == "limit_engine_authorized"
+    assert manifest["approved_by"] == "operator"
+    assert manifest["approved_at"] == "2026-12-26"
+    assert manifest["approval_reference"] == (
+        "docs/forensics/2026-12-26-orb-g4-approval.md"
+    )
+    approval_path = REPO_ROOT / manifest["approval_reference"]
+    assert approval_path.is_file()
+    _assert_manifest_gate(manifest)
     assert manifest["engine_sequence"] == ["limit_engine", "S1", "S2", "I1", "J1", "T1"]
     assert manifest["limit_engine_version"] == "limit_fill_v1"
     assert manifest["variant_code_implemented"] is False
@@ -394,15 +471,14 @@ def test_manifest_freezes_secondary_gate_and_provenance():
     assert manifest["base_commit"] == "6f693bd9e3ff618964e791370c975f689f00ae42"
 
 
+def test_approval_reference_is_versionable():
+    manifest = load_json(MANIFEST_PATH)
+    _assert_tracked_and_not_ignored(REPO_ROOT / manifest["approval_reference"])
+
+
 def test_manifest_text_lf_hashes_match():
     manifest = load_json(MANIFEST_PATH)
-    artifacts = manifest["artifacts"]
-    assert set(artifacts) == {"spec", "fixtures", "primary_manifest"}
-    for entry in artifacts.values():
-        path = REPO_ROOT / entry["path"]
-        assert not Path(entry["path"]).is_absolute()
-        assert entry["hash_basis"] == "text_lf"
-        assert entry["sha256"] == text_lf_sha256(path)
+    _assert_manifest_hashes(manifest)
 
     fixture_bytes = FIXTURE_PACK_PATH.read_bytes()
     normalized = fixture_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
@@ -447,12 +523,12 @@ def test_fixture_semantic_goldens():
     cases = case_by_id()
 
     atr = cases["A1-WILDER-GOLDEN"]
-    trs = atr["input"]["true_ranges"]
+    trs = [Fraction(str(value)) for value in atr["input"]["true_ranges"]]
     assert len(trs) == 15
-    seed = sum(trs[:14]) / 14
+    seed = sum(trs[:14], Fraction(0)) / 14
     next_atr = (13 * seed + trs[14]) / 14
-    assert seed == 2
-    assert _close(next_atr, 15 / 7)
+    assert seed == Fraction(2)
+    assert next_atr == Fraction(15, 7)
     assert atr["expected"] == {
         "seed_atr": 2,
         "next_atr": 15 / 7,
@@ -475,37 +551,33 @@ def test_fixture_semantic_goldens():
         "D1-DOJI-REJECT",
     ):
         case = cases[case_id]
-        data = case["input"]
-        high, low = data["high"], data["low"]
-        body = abs(data["close"] - data["open"])
-        body_ok = body >= 1.5 * data["atr"]
-        if data["direction"] == "short":
-            directional = data["open"] > data["close"]
-            quartile_ok = data["close"] <= low + 0.25 * (high - low)
-        else:
-            directional = data["open"] < data["close"]
-            quartile_ok = data["close"] >= low + 0.75 * (high - low)
-        actual = directional and body_ok and quartile_ok and high > low
+        actual = _displacement_ok(case["input"])
         assert actual is case["expected"]["displacement"], case_id
 
-    assert cases["D1-SHORT-EXACT-ACCEPT"]["input"]["close"] == 103
-    assert cases["D1-LONG-EXACT-ACCEPT"]["input"]["close"] == 109
-    assert cases["D1-BODY-EXACT-ACCEPT"]["expected"]["body"] == 3
-    assert cases["D1-BODY-REJECT"]["expected"]["body"] == 2.99
+    assert _dec(cases["D1-SHORT-EXACT-ACCEPT"]["input"]["close"]) == _dec(103)
+    assert _dec(cases["D1-LONG-EXACT-ACCEPT"]["input"]["close"]) == _dec(109)
+    assert _dec(cases["D1-BODY-EXACT-ACCEPT"]["expected"]["body"]) == _dec(3)
+    assert _dec(cases["D1-BODY-REJECT"]["expected"]["body"]) == _dec("2.99")
 
     bearish = cases["F1-BEARISH-GAP-EXACT-ACCEPT"]
-    bear_gap = bearish["input"]["low_a"] - bearish["input"]["high_c"]
-    assert _close(bear_gap, 0.2)
-    assert bear_gap >= 0.10 * bearish["input"]["atr"]
-    assert bearish["expected"]["zone"] == [104.8, 105]
-    assert _close(bearish["expected"]["ce"], 104.9)
+    bear_gap = _dec(bearish["input"]["low_a"]) - _dec(bearish["input"]["high_c"])
+    assert bear_gap == _dec("0.2")
+    assert bear_gap >= Decimal("0.10") * _dec(bearish["input"]["atr"])
+    assert [_dec(value) for value in bearish["expected"]["zone"]] == [
+        _dec("104.8"),
+        _dec(105),
+    ]
+    assert _dec(bearish["expected"]["ce"]) == _dec("104.9")
 
     bullish = cases["F1-BULLISH-GAP-EXACT-ACCEPT"]
-    bull_gap = bullish["input"]["low_c"] - bullish["input"]["high_a"]
-    assert _close(bull_gap, 0.2)
-    assert bull_gap >= 0.10 * bullish["input"]["atr"]
-    assert bullish["expected"]["zone"] == [100, 100.2]
-    assert _close(bullish["expected"]["ce"], 100.1)
+    bull_gap = _dec(bullish["input"]["low_c"]) - _dec(bullish["input"]["high_a"])
+    assert bull_gap == _dec("0.2")
+    assert bull_gap >= Decimal("0.10") * _dec(bullish["input"]["atr"])
+    assert [_dec(value) for value in bullish["expected"]["zone"]] == [
+        _dec(100),
+        _dec("100.2"),
+    ]
+    assert _dec(bullish["expected"]["ce"]) == _dec("100.1")
     assert cases["F1-BEARISH-EQUAL-REJECT"]["expected"]["fvg"] is False
     assert cases["F1-GAP-BELOW-REJECT"]["expected"]["fvg"] is False
     assert cases["F1-KNOWN-ONLY-THIRD-CLOSE"]["expected"] == {
@@ -590,10 +662,82 @@ def test_fixture_extended_semantics_and_mutations():
     mutated = copy.deepcopy(cases["X1-TARGET-ONLY-THEN-TP"])
     mutated["input"]["ce_touched"] = False
     mutations.append(mutated)
+    mutated = copy.deepcopy(cases["P1-GAP-NO-FALLBACK"])
+    mutated["expected"]["selected_p"] = 20
+    mutations.append(mutated)
+    mutated = copy.deepcopy(cases["V1-GAP"])
+    mutated["expected"]["fill_minute"] = 596
+    mutations.append(mutated)
+    mutated = copy.deepcopy(cases["X1-TARGET-ONLY-SESSION-CLOSE"])
+    mutated["expected"]["gross_r"] = -1
+    mutations.append(mutated)
+    mutated = copy.deepcopy(cases["X1-SENSITIVITY-TP-FIRST"])
+    mutated["expected"]["exit_reason"] = "sl"
+    mutations.append(mutated)
+    mutated = copy.deepcopy(cases["X1-SENSITIVITY-TARGET-FIRST"])
+    mutated["expected"]["filled"] = True
+    mutations.append(mutated)
+    mutated = copy.deepcopy(cases["X1-TARGET-PREFILL-CANCELS"])
+    mutated["expected"]["gross_r"] = 0
+    mutations.append(mutated)
 
     for mutated in mutations:
         with pytest.raises(AssertionError):
             _assert_extended_case_semantics(mutated)
+
+
+def test_decimal_boundary_equalities_are_exact():
+    fvg_case = {
+        "rule": "G4-F1",
+        "input": {
+            "direction": "short",
+            "low_a": 105.3,
+            "high_c": 105.0,
+            "atr": 3,
+            "middle_displacement": True,
+        },
+        "expected": {
+            "fvg": True,
+            "gap": 0.3,
+            "zone": [105.0, 105.3],
+            "ce": 105.15,
+        },
+    }
+    _assert_fvg_semantics(fvg_case)
+
+    assert _displacement_ok(
+        {
+            "direction": "short",
+            "open": 0.15,
+            "close": 0,
+            "high": 0.15,
+            "low": 0,
+            "atr": 0.1,
+        }
+    ) is True
+    assert _displacement_ok(
+        {
+            "direction": "long",
+            "open": 0.1,
+            "close": 0.4,
+            "high": 0.5,
+            "low": 0.1,
+            "atr": 0.1,
+        }
+    ) is True
+
+
+def test_manifest_hash_paths_are_canonical():
+    manifest = load_json(MANIFEST_PATH)
+    _assert_manifest_hashes(manifest)
+
+    mutated = copy.deepcopy(manifest)
+    mutated["artifacts"]["fixtures"]["path"] = (
+        PRIMARY_MANIFEST_PATH.relative_to(REPO_ROOT).as_posix()
+    )
+    mutated["artifacts"]["fixtures"]["sha256"] = text_lf_sha256(PRIMARY_MANIFEST_PATH)
+    with pytest.raises(AssertionError):
+        _assert_manifest_hashes(mutated)
 
 
 def test_manifest_gate_rejects_implementation_mutations():
@@ -611,7 +755,22 @@ def test_manifest_gate_rejects_implementation_mutations():
         _assert_manifest_gate(mutated)
 
     mutated = copy.deepcopy(manifest)
-    mutated["variant_status"]["EXTRA"] = "blocked_pending_g4_review"
+    mutated["variant_status"]["EXTRA"] = "blocked_pending_limit_engine"
+    with pytest.raises(AssertionError):
+        _assert_manifest_gate(mutated)
+
+    mutated = copy.deepcopy(manifest)
+    mutated["review_status"] = "pending_review"
+    with pytest.raises(AssertionError):
+        _assert_manifest_gate(mutated)
+
+    mutated = copy.deepcopy(manifest)
+    mutated["approved_by"] = None
+    with pytest.raises(AssertionError):
+        _assert_manifest_gate(mutated)
+
+    mutated = copy.deepcopy(manifest)
+    mutated["implementation_gate"] = "blocked_pending_g4_review"
     with pytest.raises(AssertionError):
         _assert_manifest_gate(mutated)
 

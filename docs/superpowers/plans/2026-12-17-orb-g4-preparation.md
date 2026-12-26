@@ -157,7 +157,7 @@ Expected: FAIL por manifesto ausente.
 
 - [ ] **Step 3: Create the secondary manifest**
 
-Não modificar o TOML v1 nem o manifesto G1. Registrar `created_at=2026-12-17`, caminhos relativos ao repo, hashes calculados após o conteúdo final da Task 1 e campos de revisão/autorização exatamente como no teste. Não incluir hash do próprio manifesto nem campos voláteis de máquina.
+Não modificar o TOML v1 nem o manifesto G1. Registrar `created_at=2026-12-18` (data real de execução; a spec/plano permanecem datados de 2026-12-17), caminhos relativos ao repo, hashes calculados após o conteúdo final da Task 1 e campos de revisão/autorização exatamente como no teste. Não incluir hash do próprio manifesto nem campos voláteis de máquina.
 
 - [ ] **Step 4: Run manifest and fixture tests**
 
